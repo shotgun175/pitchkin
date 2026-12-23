@@ -33,7 +33,9 @@ const GOOD = [
   '      - name: Install with npm ci',
   '        run: npm ci --ignore-scripts',
   '      - if: github.event_name == \'push\' && matrix.browser != "webkit"',
-  '        run: echo "version=$(npx --no-install playwright --version | cut -d\' \' -f2)" >> "$GITHUB_OUTPUT"',
+  '        run: |',
+  '          version="$(npx --no-install playwright --version | cut -d\' \' -f2)"',
+  '          echo "version=$version" >> "$GITHUB_OUTPUT"',
   '      - run: |',
   "          # npm ci would need --ignore-scripts, and an apostrophe here isn't a quote",
   '          if [ "$RUN" = "true" ]; then',
@@ -282,6 +284,36 @@ describe('installs (S1)', () => {
 
   it('leaves a step name alone', () => {
     expect(stepProblems('- name: npm ci without flags', '  run: echo hi')).toEqual([]);
+  });
+});
+
+describe('step outputs', () => {
+  it.each([
+    ['in double quotes', 'echo "tag=$(node tag.mjs)" >> "$GITHUB_OUTPUT"'],
+    ['without quotes', 'echo tag=$(node tag.mjs) >> $GITHUB_OUTPUT'],
+    ['through a pipe inside', 'echo "v=$(npx --no-install x | cut -c2-)" >> "$GITHUB_OUTPUT"'],
+    ['with printf', 'printf "tag=%s" "$(node tag.mjs)" >> "$GITHUB_OUTPUT"'],
+    ['with the file first', '>> "$GITHUB_OUTPUT" echo "tag=$(node tag.mjs)"'],
+    ['with braces', 'echo "tag=$(node tag.mjs)" >> "${GITHUB_OUTPUT}"'],
+    ['through tee', 'echo "tag=$(node tag.mjs)" | tee -a "$GITHUB_OUTPUT"'],
+    ['in a group', '{ echo "tag=$(node tag.mjs)"; echo "x=1"; } >> "$GITHUB_OUTPUT"'],
+    ['after a condition', 'if true; then echo "a=$(date)" >> "$GITHUB_OUTPUT"; fi'],
+  ])('refuses a command substitution that echo would swallow, %s', (_name, script) => {
+    expect(scriptProblems(script)).toContainEqual(
+      expect.stringMatching(/hides a failed command.*tag="\$\(/),
+    );
+  });
+
+  it('accepts a variable assigned first, and an echo that writes elsewhere', () => {
+    expect(
+      scriptProblems(
+        'tag="$(node tag.mjs)"',
+        'echo "tag=$tag" >> "$GITHUB_OUTPUT"',
+        'echo "took $(date) seconds" >> "$GITHUB_STEP_SUMMARY"',
+        'echo "found $(date)" >&2',
+      ),
+    ).toEqual([]);
+    expect(scriptProblems('echo "found $(date)"')).toEqual([]);
   });
 });
 

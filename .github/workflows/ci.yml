@@ -231,7 +231,9 @@ jobs:
           node-version-file: .nvmrc
       - id: base
         name: Find the last release tag
-        run: echo "tag=$(node scripts/last-release-tag.mjs)" >> "$GITHUB_OUTPUT"
+        run: |
+          tag="$(node scripts/last-release-tag.mjs)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Say why there is nothing to compare
         if: steps.base.outputs.tag == '' || needs.changes.outputs.compat != 'true'
         env:
@@ -296,7 +298,9 @@ jobs:
       RUN_E2E: ${{ needs.changes.outputs.docs_only != 'true' }}
     steps:
       - id: start
-        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+        run: |
+          at="$(date +%s)"
+          echo "at=$at" >> "$GITHUB_OUTPUT"
       - if: env.RUN_E2E == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -310,7 +314,9 @@ jobs:
         run: npm ci --ignore-scripts
       - id: playwright
         if: env.RUN_E2E == 'true'
-        run: echo "version=$(npx --no-install playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+        run: |
+          version="$(npx --no-install playwright --version)"
+          echo "version=${version#Version }" >> "$GITHUB_OUTPUT"
       - id: browsers
         if: env.RUN_E2E == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

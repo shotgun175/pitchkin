@@ -1,9 +1,9 @@
 // The workflow lint (spec 11.11, 12.8, S1, S2): only the plain YAML and bash it can read; GitHub's
 // own actions pinned by full SHA with a version comment; no pull_request_target or workflow_run;
 // top-level permissions {}; checkout without persisted credentials; installs without scripts and npx
-// without installs; the Cloudflare token only on wrangler steps; no printing in backup.yml; in ci.yml
-// an unfiltered pull_request trigger with edited, no secrets and read-only jobs. Local actions under
-// .github/actions/ follow the same step rules.
+// without installs; no step output that hides a failed command; the Cloudflare token only on wrangler
+// steps; no printing in backup.yml; in ci.yml an unfiltered pull_request trigger with edited, no
+// secrets and read-only jobs. Local actions under .github/actions/ follow the same step rules.
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { isMain, report } from './lib/cli.mjs';
@@ -222,6 +222,34 @@ export function installProblems(file, doc) {
 }
 
 /**
+ * Refuses a command substitution inside echo or printf that writes a step output. The step's exit
+ * code is then echo's, so a crash of the inner command reads as an empty output.
+ *
+ * @param {string} file The file's path.
+ * @param {WorkflowFile} doc The read file.
+ * @returns {string[]} Problems.
+ */
+export function outputProblems(file, doc) {
+  /** @type {string[]} */
+  const problems = [];
+  for (const run of runEntries(doc)) {
+    const { text, lineOf } = scriptOf(run);
+    if (!text.includes('GITHUB_OUTPUT')) continue;
+    for (const { line, words } of readShell(text).commands) {
+      const prints = words.some((word) => ['echo', 'printf'].includes(programName(word)));
+      if (!prints || !words.some((word) => word.includes('$()'))) continue;
+      // Without a file of its own it may write there through a pipe or the { } around it.
+      const elsewhere = words.some((word) => /^&?>/.test(word));
+      if (!elsewhere || words.some((word) => word.includes('GITHUB_OUTPUT')))
+        problems.push(
+          `${file}:${lineOf(line)}: $( ) inside echo or printf hides a failed command from GITHUB_OUTPUT; write tag="$(command)" on its own line, then echo "tag=$tag"`,
+        );
+    }
+  }
+  return problems;
+}
+
+/**
  * Keeps CLOUDFLARE_API_TOKEN in the env of a step that runs wrangler, never wider (S1).
  *
  * @param {string} file The file's path.
@@ -369,6 +397,7 @@ export function workflowProblems(file, text) {
     ...usesProblems(file, doc),
     ...checkoutProblems(file, doc),
     ...installProblems(file, doc),
+    ...outputProblems(file, doc),
     ...tokenProblems(file, doc),
     ...(isAction
       ? compositeProblems(file, doc)

@@ -65,7 +65,7 @@ npm run test:e2e -- --project=iphone-webkit
 | `desktop-keyboard`  | Desktop Chromium, 1280 by 800, keyboard only                                                |
 | `firefox-policy`    | Desktop Firefox, for the content security policy and header checks                          |
 
-Every end-to-end test fails if the page makes a request that leaves this machine.
+End-to-end tests reach `localhost` only. A proxy setting that leads nowhere blocks HTTP and HTTPS to any other machine, for the test's own pages, for `browser.newContext()` and for the `request` fixture. What the test's own pages ask for beyond this machine is also recorded and fails the test; for the other two, the blocked request fails with a connection error where the test makes it.
 
 ## Line endings and encodings on Windows
 

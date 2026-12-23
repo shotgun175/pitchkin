@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, isLocalUrl, test } from '../fixtures';
 
 type Profile = {
@@ -133,6 +135,47 @@ test('a request that leaves this machine is blocked and recorded (spec 12.1)', a
   expect(socket).toBe('closed');
   expect(offsite.urls).toEqual(['https://example.com/', 'ws://192.0.2.1/']);
   offsite.urls.length = 0;
+});
+
+test.describe('with a server on this machine', () => {
+  let origin = '';
+  const server = createServer((request, response) => {
+    if (request.url === '/away') response.writeHead(302, { location: 'https://example.com/' });
+    response.end('local');
+  });
+
+  test.beforeAll(async () => {
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  test.afterAll(async () => {
+    await new Promise((done) => server.close(done));
+  });
+
+  test('the request fixture reaches this machine only', async ({ request }) => {
+    expect(await (await request.get(`${origin}/`)).text()).toBe('local');
+    await expect(request.get('https://example.com/', { timeout: 10_000 })).rejects.toThrow(
+      /ECONNREFUSED 127\.0\.0\.1:9/,
+    );
+  });
+
+  test('a context of its own reaches this machine only', async ({ browser }) => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await page.goto(`${origin}/`);
+      await expect(page.locator('body')).toHaveText('local');
+      await expect(page.goto('https://example.com/', { timeout: 10_000 })).rejects.toThrow();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a redirect that leaves this machine is blocked and recorded', async ({ page, offsite }) => {
+    await expect(page.goto(`${origin}/away`, { timeout: 10_000 })).rejects.toThrow();
+    expect(offsite.urls).toEqual(['https://example.com/']);
+    offsite.urls.length = 0;
+  });
 });
 
 test('only loopback addresses count as local', () => {

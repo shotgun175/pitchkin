@@ -3,7 +3,7 @@ import { test as base, expect } from '@playwright/test';
 /** Options a Playwright project can set for Pitchkin's fixtures. */
 export type PitchkinOptions = { standalone: boolean };
 
-/** Requests that tried to leave this machine during one test. */
+/** What the pages of the test's own context asked for beyond this machine. */
 export type Offsite = { urls: string[] };
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -34,7 +34,15 @@ function pretendStandalone(): void {
   Object.defineProperty(navigator, 'standalone', { configurable: true, get: () => true });
 }
 
-/** Pitchkin's test: every request that leaves localhost is blocked and fails the test (spec 12.1). */
+/**
+ * Pitchkin's test keeps the network on this machine (spec 12.1) in two halves:
+ * - Blocked: the dead proxy in playwright.config.ts stops HTTP and HTTPS to any other machine, after
+ *   a redirect too, from the test's own pages, from browser.newContext() and from the request
+ *   fixture. A context or a browser that sets its own proxy is not covered.
+ * - Recorded, which fails the test: only requests and WebSockets of the pages in the test's own
+ *   context. A test that opens another context, or uses the request fixture, sees the blocked
+ *   request as its own error.
+ */
 export const test = base.extend<PitchkinOptions & { offsite: Offsite }>({
   standalone: [false, { option: true }],
   context: async ({ context, standalone }, use) => {
@@ -60,7 +68,7 @@ export const test = base.extend<PitchkinOptions & { offsite: Offsite }>({
         },
       );
       await use(offsite);
-      expect(offsite.urls, 'requests that left this machine (spec 12.1)').toEqual([]);
+      expect(offsite.urls, 'requests that tried to leave this machine').toEqual([]);
     },
     { auto: true },
   ],

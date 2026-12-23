@@ -22,6 +22,9 @@ export default defineConfig<PitchkinOptions>({
   retries: process.env['CI'] ? 1 : 0,
   reporter: process.env['CI'] ? [['list'], ['github']] : [['list']],
   use: {
+    // Nothing listens on port 9, so whatever is not for this machine fails to connect. The other
+    // half of the guard, in fixtures.ts, records what the test's own pages ask for.
+    proxy: { server: 'http://127.0.0.1:9', bypass: 'localhost,127.0.0.1,[::1]' },
     locale: 'en-US',
     timezoneId: 'America/New_York',
     trace: 'retain-on-failure',
