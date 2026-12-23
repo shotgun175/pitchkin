@@ -152,12 +152,14 @@ export const decimalText = v.pipe(
 
 /**
  * Typed text: normalized (spec 7.11), never blank, at most limit graphemes and at most
- * UNITS_PER_GRAPHEME code units for each of them. A blank result answers name_invalid, the code
- * of the Worker's 422. The return type is valibot's own.
+ * UNITS_PER_GRAPHEME code units for each of them. A raw text over twice that size is refused
+ * before it is normalized, so its size costs no CPU; a paste with stray spaces still fits. A blank
+ * result answers name_invalid, the code of the Worker's 422. The return type is valibot's own.
  */
 export function text(kind: TextKind, limit: number) {
   return v.pipe(
     v.string('type'),
+    v.check((raw: string) => raw.length <= 2 * limit * UNITS_PER_GRAPHEME, 'too_long'),
     v.transform((input: string) => normalizeText(input, kind)),
     v.check((normalized: string) => !isBlank(normalized), 'name_invalid'),
     v.check(

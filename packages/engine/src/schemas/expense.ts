@@ -25,6 +25,9 @@ import {
   wholeNumber,
 } from './common';
 
+/** At most this many files on one bill: one receipt today, with room for more later. */
+const MAX_BILL_FILES = 10;
+
 /** A non-empty list of different seats, at most as many as a group may have. */
 const seatList = v.pipe(
   cappedList(seatId, MAX_GROUP_SEATS),
@@ -157,7 +160,7 @@ export const ExpenseStateSchema = v.pipe(
       items: v.exactOptional(v.strictObject({ lines: itemLines, claimOpen: flag }, 'type')),
       files: v.exactOptional(
         v.pipe(
-          v.array(entityId, 'type'),
+          cappedList(entityId, MAX_BILL_FILES),
           v.check((ids: string[]) => allDifferent(ids), 'duplicate'),
         ),
       ),

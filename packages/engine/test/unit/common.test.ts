@@ -25,7 +25,7 @@ import {
 } from '../../src/schemas/common';
 import { parseWith } from '../../src/schemas/issues';
 import { CURRENCY_EXPONENTS } from '../../src/money/currencies';
-import { graphemeCount, MAX_GROUP_SEATS } from '../../src/text/normalize';
+import { graphemeCount, LIMITS, MAX_GROUP_SEATS } from '../../src/text/normalize';
 import { ENGINE_VERSION, ENGINE_VERSIONS, SCHEMA_VERSION } from '../../src/version';
 
 /** The codes a schema answers for an input, or [] when it passes. */
@@ -129,6 +129,26 @@ describe('field schemas (spec 7.1, 7.7, 7.11)', () => {
       expect(segment).toHaveBeenCalledTimes(1);
     } finally {
       segment.mockRestore();
+    }
+  });
+
+  it('refuses a raw text over twice its cap before it is normalized', () => {
+    const normalize = vi.spyOn(String.prototype, 'normalize');
+    try {
+      for (const [kind, limit] of [
+        ['line', LIMITS.seatName],
+        ['multiline', LIMITS.note],
+      ] as const) {
+        const most = limit * 32;
+        const padded = `Sam${' '.repeat(most - 3)}`;
+        expect(parseWith(text(kind, limit), padded)).toEqual({ ok: true, value: 'Sam' });
+        expect(normalize).toHaveBeenCalledTimes(1);
+        normalize.mockClear();
+        expect(codes(text(kind, limit), `${padded} `)).toEqual(['too_long']);
+        expect(normalize).not.toHaveBeenCalled();
+      }
+    } finally {
+      normalize.mockRestore();
     }
   });
 

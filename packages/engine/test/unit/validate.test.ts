@@ -324,22 +324,37 @@ describe('validateOpState (spec 7.11)', () => {
     }
   });
 
+  it('takes at most 10 files on a bill, and reads none of a longer list', () => {
+    const bill = (files: unknown[]): unknown =>
+      validateOpState(op('expense.put', 'expense', E1, { ...BILL, files }));
+    const ids = Array.from(
+      { length: 11 },
+      (_, n) => `0199f2a0-0000-7000-8000-${String(n).padStart(12, '0')}`,
+    );
+    const tooLong = { ok: false, issues: [{ path: 'files', code: 'too_long' }] };
+    expect(bill(ids.slice(0, 10))).toMatchObject({ ok: true });
+    expect(bill(ids)).toEqual(tooLong);
+    expect(bill(Array.from({ length: 11 }, () => 7))).toEqual(tooLong);
+  });
+
   it('answers a few issues for a map or list of any size', () => {
     const bad = Object.fromEntries(Array.from({ length: 5000 }, (_, n) => [`x${n}`, 'x']));
     expect(validateOpState(op('expense.put', 'expense', E1, { ...BILL, owed: bad }))).toEqual({
       ok: false,
       issues: [{ path: 'owed', code: 'too_long' }],
     });
-    const files = Array.from({ length: 5000 }, () => 'x');
-    const result = validateOpState(op('expense.put', 'expense', E1, { ...BILL, files }));
+    const lines = Array.from({ length: 5000 }, () => 'x');
+    const itemized = { ...BILL, split: { m: 'items', in: null }, items: { lines, claimOpen: 0 } };
+    const result = validateOpState(op('expense.put', 'expense', E1, itemized));
     expect(result.ok ? 0 : result.issues.length).toBe(MAX_ISSUES);
   });
 
   it('never searches the issues it has found so far, which would take quadratic time', () => {
-    const files = Array.from({ length: 5000 }, () => 'x');
+    const lines = Array.from({ length: 5000 }, () => 'x');
+    const itemized = { ...BILL, split: { m: 'items', in: null }, items: { lines, claimOpen: 0 } };
     const includes = vi.spyOn(Array.prototype, 'includes');
     try {
-      validateOpState(op('expense.put', 'expense', E1, { ...BILL, files }));
+      validateOpState(op('expense.put', 'expense', E1, itemized));
       const longest = includes.mock.contexts.map((list) => (list as unknown[]).length);
       expect(Math.max(0, ...longest)).toBeLessThan(100);
     } finally {
