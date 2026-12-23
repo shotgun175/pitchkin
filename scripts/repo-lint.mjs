@@ -315,7 +315,8 @@ export function npmrcProblems(path, text) {
 
 /**
  * Fails what would pass the coverage gate unseen (spec 12.3): in the engine and db sources, a comment
- * that leaves code out, and a file that does not end in .ts, which the gate and the type check skip.
+ * that leaves code out, a file that does not end in .ts, which the gate and the type check skip, and
+ * a file named like a test, which the gate skips and no test project runs.
  *
  * @param {string} path The file's path.
  * @param {string} text The file's text.
@@ -328,6 +329,10 @@ export function coverageGapProblems(path, text) {
   if (!path.endsWith('.ts'))
     problems.push(
       `${path}: only .ts files live here; the coverage gate and the type check skip others`,
+    );
+  if (/\.(?:test|spec)\.ts$/i.test(path))
+    problems.push(
+      `${path}: named like a test, so the coverage gate skips it and no project runs it; tests live under test/`,
     );
   const comment = COVERAGE_IGNORE.exec(text)?.[0].replace(/\s+/g, ' ');
   if (comment !== undefined)

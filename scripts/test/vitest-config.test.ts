@@ -54,18 +54,25 @@ describe('vitest.config.ts', () => {
     expect(config.test?.allowOnly).toBe(false);
   });
 
+  // Functions and statements go beyond spec 12.3: a one-line function that no test calls counts as a
+  // covered line and has no branch.
   it('gates coverage on the engine sources: 100% for money, splits and fold, 95% for the rest (spec 12.3)', () => {
     const coverage = config.test?.coverage as unknown as {
       include?: string[];
       thresholds?: Record<string, unknown>;
     };
     expect(coverage.include).toEqual(['packages/engine/src/**/*.ts']);
+    const all = (percent: number): Record<string, number> => ({
+      lines: percent,
+      branches: percent,
+      functions: percent,
+      statements: percent,
+    });
     expect(coverage.thresholds).toEqual({
-      lines: 95,
-      branches: 95,
-      'packages/engine/src/money/**': { lines: 100, branches: 100 },
-      'packages/engine/src/splits/**': { lines: 100, branches: 100 },
-      'packages/engine/src/fold/**': { lines: 100, branches: 100 },
+      ...all(95),
+      'packages/engine/src/money/**': all(100),
+      'packages/engine/src/splits/**': all(100),
+      'packages/engine/src/fold/**': all(100),
     });
   });
 

@@ -257,6 +257,18 @@ describe('the sources behind the coverage gate (spec 12.3)', () => {
     expect(coverageGapProblems('packages/engine/test/x.json', '{}')).toEqual([]);
   });
 
+  it('hold no file named like a test, which the report leaves out and no project runs', () => {
+    for (const folder of FOLDERS) {
+      for (const name of ['money/round.test.ts', 'round.spec.ts', 'money/Round.Test.ts'])
+        expect(coverageGapProblems(folder + name, ''), name).toEqual([
+          expect.stringMatching(/named like a test/),
+        ]);
+      for (const name of ['test.ts', 'money/latest.ts', 'spec.test-data.ts'])
+        expect(coverageGapProblems(folder + name, ''), name).toEqual([]);
+    }
+    expect(coverageGapProblems('packages/engine/test/unit/round.test.ts', '')).toEqual([]);
+  });
+
   it('are checked by the whole lint', () => {
     const repo = makeTempRepo();
     try {

@@ -65,12 +65,30 @@ export default defineConfig({
       include: ['packages/engine/src/**/*.ts'],
       reportsDirectory: 'coverage/engine',
       reporter: ['text-summary', 'json-summary'],
+      // Functions and statements catch a one-line function that no test calls.
       thresholds: {
         lines: 95,
         branches: 95,
-        'packages/engine/src/money/**': { lines: 100, branches: 100 },
-        'packages/engine/src/splits/**': { lines: 100, branches: 100 },
-        'packages/engine/src/fold/**': { lines: 100, branches: 100 },
+        functions: 95,
+        statements: 95,
+        'packages/engine/src/money/**': {
+          lines: 100,
+          branches: 100,
+          functions: 100,
+          statements: 100,
+        },
+        'packages/engine/src/splits/**': {
+          lines: 100,
+          branches: 100,
+          functions: 100,
+          statements: 100,
+        },
+        'packages/engine/src/fold/**': {
+          lines: 100,
+          branches: 100,
+          functions: 100,
+          statements: 100,
+        },
       },
     },
     projects: [
