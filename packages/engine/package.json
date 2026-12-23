@@ -1,0 +1,8 @@
+{
+  "name": "@pitchkin/engine",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The shared engine the phone and the Worker both run: money, splits, the fold and schemas.",
+  "license": "MIT",
+  "type": "module"
+}

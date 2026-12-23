@@ -1,0 +1,8 @@
+{
+  "name": "@pitchkin/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The one Cloudflare Worker: the /api routes and the dispatcher.",
+  "license": "MIT",
+  "type": "module"
+}

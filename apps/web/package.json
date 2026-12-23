@@ -1,0 +1,8 @@
+{
+  "name": "@pitchkin/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The installable web app, served as static files.",
+  "license": "MIT",
+  "type": "module"
+}
