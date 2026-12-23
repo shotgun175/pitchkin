@@ -503,9 +503,9 @@ ORDER BY due_at LIMIT 1`,
   /** Adds {metric: n} to the totals of day ?1. */
   usageUpsert: `INSERT INTO usage_daily (day, metric, value) SELECT ?1, c.key, c.value FROM json_each(?2) AS c WHERE true
 ON CONFLICT (day, metric) DO UPDATE SET value = value + excluded.value`,
-  /** Sets the totals of day ?1 to {metric: n}. */
+  /** Raises the totals of day ?1 to {metric: n}. None goes down: what D1 says of itself comes late. */
   usageSet: `INSERT INTO usage_daily (day, metric, value) SELECT ?1, c.key, c.value FROM json_each(?2) AS c WHERE true
-ON CONFLICT (day, metric) DO UPDATE SET value = excluded.value`,
+ON CONFLICT (day, metric) DO UPDATE SET value = max(value, excluded.value)`,
 
   // Signing in and out.
 

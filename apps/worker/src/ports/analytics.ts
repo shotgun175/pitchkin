@@ -63,7 +63,9 @@ function read(answer: Answer): DayTotals | 'auth' | 'failed' {
     rowsRead: total(account.d1, 'rowsRead'),
     rowsWritten: total(account.d1, 'rowsWritten'),
   };
-  return Object.values(totals).every(Number.isSafeInteger) ? totals : 'failed';
+  // The run that asks is a request itself, so a day without any is an answer that says nothing.
+  const said = Object.values(totals).every(Number.isSafeInteger) && totals.requests > 0;
+  return said ? totals : 'failed';
 }
 
 /** Cloudflare's analytics API. Neither its words nor the token ever reach the log. */

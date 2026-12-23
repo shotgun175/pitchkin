@@ -184,7 +184,7 @@ async function drain(waiting: Promise<void>[]): Promise<void> {
 }
 
 /**
- * Adds a request to the counts of the day, and writes them when it is time: only to the database of
+ * Adds a request to the counts of the day, and writes those that are due: only to the database of
  * this environment, and never while that is being worked on.
  */
 async function account({ deps, now, wait }: Ctx, waiting: Promise<void>[]): Promise<void> {
@@ -199,8 +199,10 @@ async function account({ deps, now, wait }: Ctx, waiting: Promise<void>[]): Prom
   };
   usage.add('requests', 1);
   countQueries();
-  if (env.maintenance || !isPinned(env) || !usage.flushDue(now)) return;
-  wait(flushUsage(deps, now));
+  if (env.maintenance || !isPinned(env)) return;
+  const due = usage.flushDue(now);
+  if (due === false) return;
+  wait(flushUsage(deps, now, due));
   await drain(waiting);
   countQueries();
 }

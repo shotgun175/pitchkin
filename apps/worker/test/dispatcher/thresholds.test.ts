@@ -3,7 +3,7 @@ import { seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sealChallenge } from '../../src/auth/challenge-cookie';
 import { CountingDb } from '../../src/db/counting';
-import { overrideDeps } from '../../src/deps';
+import { overrideDeps, settled } from '../../src/deps';
 import { parseConfig } from '../../src/env';
 import type { OwnerMetric } from '../../src/jobs/thresholds';
 import { flushUsage, Usage, type Metric } from '../../src/mw/usage';
@@ -16,7 +16,7 @@ import { memoryLogger } from '../helpers/fakes';
 import { HOUR, MINUTE, queue, QUIET, runAt, waiting } from '../helpers/jobs';
 import { askJoin, newId, WRONG } from '../helpers/join';
 import { call } from '../helpers/request';
-import { emptyLedger, post, withDb } from '../helpers/signin';
+import { emptyLedger, post, rowsOf, withDb } from '../helpers/signin';
 import { sync } from '../helpers/sync';
 import { withTokens } from '../helpers/tokens';
 import { makeAccount } from '../helpers/world';
@@ -185,16 +185,27 @@ describe('what really happens', () => {
     await flushUsage({ db: new CountingDb(ledger()), usage }, NOON);
     return look();
   }
+  /** The same with nothing but the requests: whatever an isolate did not store by itself is lost. */
+  async function alone(times: number, work: (i: number) => Promise<unknown>): Promise<string[]> {
+    const clock = testClock(NOON - times * 61_000);
+    withTokens({ usage: new Usage(), log: memoryLogger(), clock });
+    for (let i = 0; i < times; i += 1) {
+      await work(i);
+      await settled();
+      clock.advance(61_000);
+    }
+    return look();
+  }
 
   it('21 joins by a wrong link', async () => {
     const body = { secret: WRONG, seat: 's000000001' };
-    expect(await after(21, () => askJoin(newId(), body))).toEqual(['join_fail']);
+    expect(await alone(21, () => askJoin(newId(), body))).toEqual(['join_fail']);
   });
 
   it('21 wrong recovery codes', async () => {
     const wrong = (): Promise<Response> =>
       post('/api/auth/recovery', { code: '0000-0000-0000-0000', locale: 'en' });
-    expect(await after(21, wrong)).toEqual(['recovery_fail']);
+    expect(await alone(21, wrong)).toEqual(['recovery_fail']);
   });
 
   it('51 requests from another origin', async () => {
@@ -229,9 +240,16 @@ describe('what really happens', () => {
       return answer.status;
     };
     const seen: number[] = [];
-    const raised = await after(1, async () => seen.push(await signIn(5), await signIn(4)));
+    withTokens({ usage: new Usage(), log: memoryLogger(), clock: testClock(NOON) });
+    seen.push(await signIn(5), await signIn(4));
+    await settled();
     expect(seen).toEqual([200, 401]);
-    expect(raised).toEqual(['wa_counter_regression']);
+    // The owner is told by the refusal itself, not by the next look at the counts.
+    const id = `owner_alert:wa_counter_regression:${TODAY}`;
+    expect((await waiting())[id]).toMatchObject({ due_at: NOON });
+    expect(await rowsOf('usage_daily')).toContainEqual(
+      expect.objectContaining({ metric: 'wa_counter_regression', value: 1 }),
+    );
   });
 
   it('half of the rows of a day, told as soon as an isolate stores what it read', async () => {

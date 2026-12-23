@@ -16,6 +16,7 @@ import {
 import { createAccount, insertPasskey } from '../auth/signup';
 import { beginCeremony, openCeremony, refusePasskey, useCeremony, useUp } from '../auth/webauthn';
 import { labelOf } from '../auth/label';
+import { ownerAlertStmt } from '../jobs/thresholds';
 import { requireCap } from '../limits';
 import { requireLevel } from '../mw/level';
 import { fail, reply } from '../mw/problem';
@@ -67,7 +68,10 @@ export async function passkeyOptions(ctx: Ctx, input: PasskeyOptions): Promise<R
   return reply(ctx, { options });
 }
 
-/** Refuses a sign-in whose count went back, and tells the account's history of it, once. */
+/**
+ * Refuses a sign-in whose count went back, and tells the account's history and the owner of it, once: there
+ * may be a copy of the passkey.
+ */
 async function refuseCounter(
   ctx: Ctx,
   ceremony: Challenge,
@@ -84,6 +88,7 @@ async function refuseCounter(
       await useUp(ceremony, now),
     ],
     events: [{ ...refused, device_id: session?.deviceId ?? null, a, k: 1 }],
+    last: [ownerAlertStmt('wa_counter_regression', now)],
   });
   if (committed !== 'ok') return 'stale';
   ctx.count('wa_counter_regression');
