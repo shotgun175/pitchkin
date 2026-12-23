@@ -94,7 +94,7 @@ export const ROUTES: readonly RouteDef[] = [
     auth: 'none',
     body: SMALL,
     prefilter: 'join',
-    limits: ['join', 'join_fail'],
+    limits: ['join', 'rejoin', 'join_fail'],
     schema: () => JoinSchema,
     handler: join,
   }),

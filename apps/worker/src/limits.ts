@@ -10,6 +10,7 @@ export { nextUtcDay, utcDay };
 /** Everything that is limited by a counter. A name ending in _all is shared by everyone. */
 export type CapName =
   | 'join'
+  | 'rejoin'
   | 'join_fail'
   | 'invite_fail'
   | 'signin'
@@ -36,6 +37,7 @@ export type Cap = {
 /** The limits, before CAP_SCALE. */
 export const CAPS = {
   join: { n: 30, window: 'day', code: 'rate_limited' },
+  rejoin: { n: 10, window: 'day', code: 'rate_limited' },
   join_fail: { n: 10, window: 'day', code: 'rate_limited' },
   invite_fail: { n: 10, window: 'day', code: 'rate_limited' },
   signin: { n: 20, window: 'day', code: 'rate_limited' },

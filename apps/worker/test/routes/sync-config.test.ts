@@ -165,6 +165,14 @@ describe('the account part', () => {
     expect(log.requests.at(-1)?.q).toBe(q + 1);
   });
 
+  it('says that there are more events only when there are', async () => {
+    given({}, later());
+    const { ana } = await withEvents(100);
+    const { account } = await sync(ana);
+    expect(account).toMatchObject({ seq: 100, more: false });
+    expect(account?.events).toHaveLength(100);
+  });
+
   it('brings what belongs to the account, each part in its place', async () => {
     given({}, later());
     const { ana, id } = await withEvents(1);

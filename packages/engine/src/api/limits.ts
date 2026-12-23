@@ -8,7 +8,7 @@ export const SYNC_LIMITS = {
   weight: 5_000,
   /** Names on all the bills of one request, which the phone sizes its batches by. */
   seats: 2_500,
-  /** The names a guest's phone leaves free below the most a group can have. */
+  /** The names a guest of a group leaves free below the most it can have. */
   guestSeatMargin: 50,
   /** Op rows in one pulled page. */
   pageRows: 300,

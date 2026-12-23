@@ -142,13 +142,13 @@ describe('the most names of a group', () => {
     expect(tables.one(ana, puts(E, 0, bill(E, [seatNo(0), seatNo(3)]))).status).toBe(200);
   });
 
-  it('is 150 for the phone of a guest, by the kind of the device', () => {
+  it('is 150 for everybody who is there by the link, whatever their phone', () => {
     const tables = crowded(149);
     expect(tables.one(guest(), adds(seatNo(3))).status).toBe(200);
     expect(refused(tables, adds(seatNo(4)), guest())).toMatchObject({ reason: 'seat_cap' });
-    // An account that is a guest here still has an account's phone.
+    // An account that is a guest here has a phone of its own, and no more names for that.
     const visitor = { ...guest(), account: uuid(9, 0xc) };
-    expect(tables.one(visitor, adds(seatNo(4))).status).toBe(200);
+    expect(refused(tables, adds(seatNo(4)), visitor)).toMatchObject({ reason: 'seat_cap' });
     expect(tables.one(ana, adds(seatNo(5))).status).toBe(200);
   });
 

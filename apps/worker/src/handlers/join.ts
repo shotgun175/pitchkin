@@ -229,9 +229,13 @@ async function writesOf(
   return { seat: seatId, writes };
 }
 
-/** Takes one of the joins a group may have in a day. */
-async function requireJoin(ctx: Ctx, g: string): Promise<void> {
-  if (await takeCap(ctx, 'join', g)) return;
+/**
+ * Takes one of the joins of a day. A link has some for phones that are new to the group; a phone that is
+ * or was in it has a few of its own there, so strangers with an old link cannot use up its way back.
+ */
+async function requireJoin(ctx: Ctx, { row, grant }: Found): Promise<void> {
+  if (grant !== null) return requireCap(ctx, 'rejoin', grant.device_id, row.id);
+  if (await takeCap(ctx, 'join', row.id, String(row.link_epoch))) return;
   ctx.count('join_cap');
   refuseCap(ctx, 'join');
 }
@@ -255,7 +259,7 @@ export async function join(ctx: Ctx, input: Join): Promise<Response> {
     if (session === null) guest ??= await newGuest(ctx, input.locale);
     const { seat, writes } = await writesOf(ctx, input, found, guest);
     // Whatever refuses a join has been checked by now, so only one that is to land takes from the cap.
-    if (stale === null) await requireJoin(ctx, g);
+    if (stale === null) await requireJoin(ctx, found);
     const committed = await commitWrites(deps.db, now, writes);
     if (committed !== 'ok') {
       stale = committed;

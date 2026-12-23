@@ -290,7 +290,7 @@ FROM json_each(?1) AS c CROSS JOIN accounts a ON a.id = c.value->>'a'`,
 UPDATE accounts SET event_seq = event_seq + added.k FROM added WHERE accounts.id = added.a`,
   /** Drops the notice settings of the grants that a link reset ended in some groups. */
   endGrants: `UPDATE guest_grants SET notify = NULL
-WHERE group_id IN (SELECT value FROM json_each(?1))
+WHERE group_id IN (SELECT value FROM json_each(?1)) AND notify IS NOT NULL
   AND link_epoch < (SELECT g.link_epoch FROM groups g WHERE g.id = guest_grants.group_id)`,
   /**
    * Clears the push subscription of the guest devices with a grant in some groups that have no live

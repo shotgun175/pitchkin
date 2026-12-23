@@ -301,7 +301,7 @@ export class Working {
     delta: Effect,
     balances: Effect,
   ): GroupCounts | CapReason {
-    const { caps, actor } = this.input;
+    const { caps } = this.input;
     const own = change.entityKind === 'seat' ? change.entityId : null;
     const touched = Object.values(delta).flatMap((row) => Object.keys(row));
     if (own !== null) touched.push(own);
@@ -317,8 +317,7 @@ export class Working {
       },
       touched,
     );
-    const margin =
-      change.kind === 'seat.add' && actor.deviceKind === 'guest' ? caps.guestSeatMargin : 0;
+    const margin = change.kind === 'seat.add' && group.via === 'guest' ? caps.guestSeatMargin : 0;
     return capReason(before, after, { ...caps, seats: caps.seats - margin }) ?? after;
   }
 

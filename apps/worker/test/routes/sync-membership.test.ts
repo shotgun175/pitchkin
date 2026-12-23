@@ -125,6 +125,47 @@ describe('a group the phone holds and is no longer in', () => {
     expect([reply.groups, reply.ops]).toEqual([[], []]);
   });
 
+  it('has the reason that says most when several are true', async () => {
+    const bo = (await person('Bo')).account as string;
+    const old = { linkEpoch: 2 };
+    const erased = { purgingAt: 5, deletedAt: 1 };
+    const cases: [string, object, { status?: string; account?: string } | null, object, unknown][] =
+      [
+        [
+          'revoked, claimed, removed, old link',
+          old,
+          { status: 'removed', account: bo },
+          { revokedAt: 5 },
+          'signed_out',
+        ],
+        ['claimed, removed, old link', old, { status: 'removed', account: bo }, {}, 'claimed'],
+        ['removed, old link', old, { status: 'removed' }, {}, 'removed'],
+        ['being erased, revoked', erased, {}, { revokedAt: 5 }, 'purged'],
+        // Nobody who never had a place learns that there is such a group.
+        ['being erased, no place', erased, null, {}, 'unknown'],
+      ];
+    for (const [name, group, seat, grant, why] of cases) {
+      const [who, g] = [await visitor(), await makeGroup(group)];
+      const id = await makeSeat(g, seat ?? {});
+      if (seat !== null) await makeGrant(who.device, g, id, grant);
+      expect(await goneFor(ctxOf(who), [g]), name).toEqual([{ g, why }]);
+    }
+    // An account that also has a grant: its own name decides, removed or in use.
+    for (const [status, reasons] of [
+      ['removed', ['removed']],
+      ['active', []],
+    ] as const) {
+      const [who, g] = [await person(), await makeGroup()];
+      await makeSeat(g, { account: who.account as string, status });
+      await makeGrant(who.device, g, await makeSeat(g), { revokedAt: 5 });
+      const gone = await goneFor(ctxOf(who), [g]);
+      expect(
+        gone.map(({ why }) => why),
+        status,
+      ).toEqual(reasons);
+    }
+  });
+
   it('is asked about in one statement, however many there are, and never while it is there', async () => {
     const g = await makeGroup();
     const who = await visitor(g, await makeSeat(g));
@@ -171,6 +212,16 @@ describe('what a guest sees', () => {
     expect(reply.results).toMatchObject([{ status: 404, code: 'not_found' }]);
     expect(reply.account).toBeNull();
     expect(JSON.stringify(reply)).not.toContain('SENTINEL');
+  });
+
+  it('comes in the order of the ids, whatever order the places have', async () => {
+    const who = await visitor();
+    const groups = [await makeGroup(), await makeGroup(), await makeGroup()].sort();
+    for (const i of [2, 0, 1]) {
+      const g = groups[i] as string;
+      await makeGrant(who.device, g, await makeSeat(g));
+    }
+    expect((await sync(who)).groups.map(({ g }) => g)).toEqual(groups);
   });
 
   it('is the name of the account where they have both', async () => {

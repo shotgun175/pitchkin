@@ -60,7 +60,7 @@ export type PlanInput = {
     accountResets: number;
     seats: number;
     currencies: number;
-    /** The names that a guest's phone must leave free. */
+    /** The names that whoever is there by the link must leave free. */
     guestSeatMargin: number;
     /** The bytes of the ops that all conflicts of one answer may bring. */
     conflictBytes: number;

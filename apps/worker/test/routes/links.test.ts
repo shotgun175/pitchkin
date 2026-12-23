@@ -207,6 +207,18 @@ describe('a link that is reset', () => {
     expect(endpoints).toEqual([[{ at: null }], [{ at: 'https://push.example/1' }]]);
   });
 
+  it('leaves the group with whoever does it by a name of their account', async () => {
+    const { g, ana: owner } = await joined();
+    const reply = await sync(owner, {
+      cursors: { [g]: 6 },
+      ops: [links('link.reset', SECRET, NEXT, g)],
+    });
+    expect(reply.results).toMatchObject([{ status: 200, seq: 7 }]);
+    expect(rowIn(reply, g)).toMatchObject({ link_secret: NEXT, link_epoch: 2, head_seq: 7 });
+    expect(reply.ops.map(({ seq, kind }) => [seq, kind])).toEqual([[7, 'link.reset']]);
+    expect(reply.gone).toEqual([]);
+  });
+
   it('ends the place of the guest who does it as well, in the same answer', async () => {
     const { g, guests } = await joined();
     const [guest] = guests;

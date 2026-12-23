@@ -229,7 +229,10 @@ describe('the reads of groups and their callers', () => {
     await addGrant('elsewhere-too', 'home', 's2');
     await addGrant('rejoined', 'reset', 's2', 2);
     await sql("UPDATE groups SET link_epoch = 2 WHERE id = 'reset'");
-    await run('endGrants', ['reset']);
+    // Of the four, the one that joined by the new link is as it was.
+    expect((await run('endGrants', ['reset'])).meta.changes).toBe(3);
+    // What was ended before is not written again.
+    expect((await run('endGrants', ['reset'])).meta.changes).toBe(0);
     await run('clearOrphanPush', ['reset']);
     const quiet = await sql(
       "SELECT device_id, group_id FROM guest_grants WHERE notify IS NULL AND group_id IN ('reset', 'home') ORDER BY device_id",

@@ -222,7 +222,7 @@ describe('a name that cannot be picked', () => {
     expect((await refusal(await askJoin(g, body))).slice(0, 2)).toEqual([status, code]);
   });
 
-  it('is a new one where 150 count, for a guest; the listed ones stay open', async () => {
+  it('is a new one where 150 count; the listed ones stay open', async () => {
     const { g, ana } = await shared();
     const more = (from: number, to: number) =>
       Array.from({ length: to - from }, (_, i) => adds(seatNo(from + i), `P${from + i}`, { g }));
@@ -241,9 +241,14 @@ describe('a name that cannot be picked', () => {
       );
     expect(await dumpAll()).toEqual(before);
     await join(g, { seat: CY });
-    // The phone of an account may use the last 50.
+    // Neither may the phone of an account whose place comes from the link; the group's own people may.
     const friend = await person('Fay');
-    await join(g, { newSeatName: 'Fay' }, friend);
+    expect(await refusal(await askJoin(g, { newSeatName: 'Fay' }, friend.cookie))).toEqual(
+      no('seat_cap'),
+    );
+    expect((await apply(ana, [adds(seatNo(149), 'Fay', { g })])).results).toMatchObject([
+      { status: 200 },
+    ]);
   });
 });
 
@@ -265,6 +270,33 @@ describe('a phone that joins again', () => {
     for (const body of [{ seat: ANA }, { seat: BO }, { newSeatName: 'Ana' }])
       expect((await join(g, body, ana)).seat).toBe(ANA);
     expect(await dumpAll()).toEqual(before);
+  });
+
+  it('holds no name that was removed or that somebody claimed since', async () => {
+    const { g, ana } = await shared();
+    const bo = await person('Bo');
+    const [first, second] = [await join(g, { seat: BO }), await join(g, { seat: CY })];
+    await run(
+      'UPDATE seats SET account_id = ?3 WHERE group_id = ?1 AND id = ?2',
+      g,
+      BO,
+      bo.account,
+    );
+    await run(
+      "UPDATE seats SET status = 'removed' WHERE group_id = ?1 AND id IN (?2, ?3)",
+      g,
+      CY,
+      ANA,
+    );
+    for (const [body, { phone }, reason] of [
+      [{ seat: BO }, first, 'seat_taken'],
+      [{ seat: CY }, second, 'seat_inactive'],
+    ] as const)
+      expect(await refusal(await askJoin(g, body, phone.cookie))).toEqual(no(reason));
+    // The name of Ana's account is gone too: she comes back as a guest, or not at all.
+    expect(await refusal(await askJoin(g, { seat: ANA }, ana.cookie))).toEqual(no('seat_inactive'));
+    expect((await join(g, { seat: DI }, ana)).seat).toBe(DI);
+    expect(rowIn(await sync(ana), g)).toMatchObject({ seat: DI, via: 'guest' });
   });
 
   it('keeps its session and only gains a place, as a guest also with an account', async () => {
@@ -389,13 +421,16 @@ describe('a link that does not open', () => {
 });
 
 describe('how many may join', () => {
-  it('is 30 a day for a group; whoever is in already does not count', async () => {
+  /** The bucket that counts the new phones of a group's link. */
+  const joins = (g: string, epoch = 1): string => `join:${g}:${epoch}`;
+
+  it('is 30 new phones a day for a link; whoever has their name already does not count', async () => {
     const { g, ana } = await shared();
     const usage = new Usage();
     given({ usage });
     const { phone } = await join(g, { seat: BO });
-    expect(await counter(`join:${g}`)).toBe(1);
-    await setCounter(`join:${g}`, 29);
+    expect(await counter(joins(g))).toBe(1);
+    await setCounter(joins(g), 29);
     await join(g, { seat: BO });
     expect(usage.take()).toMatchObject({ join: 2, ops: 2 });
     const before = await dumpAll();
@@ -411,11 +446,52 @@ describe('how many may join', () => {
     await join(g, { seat: BO });
   });
 
+  it('starts anew with a new link, and a phone that was there before never takes one', async () => {
+    const { g, ana } = await shared();
+    const { phone } = await join(g, { seat: BO });
+    await setCounter(joins(g), 30);
+    expect(await refusal(await askJoin(g, { seat: BO }))).toEqual([429, 'rate_limited']);
+    // Another name, with the link still full.
+    await join(g, { seat: CY }, phone);
+    const next = 'B'.repeat(22);
+    await apply(ana, [op('link.reset', { g, link: { from: SECRET, to: next } })]);
+    await join(g, { seat: BO, secret: next });
+    await setCounter(joins(g, 2), 30);
+    expect(await refusal(await askJoin(g, { seat: BO, secret: next }))).toEqual([
+      429,
+      'rate_limited',
+    ]);
+    // The place of the first phone ended with the old link.
+    await join(g, { seat: BO, secret: next }, phone);
+    expect([await counter(joins(g)), await counter(joins(g, 2))]).toEqual([30, 30]);
+    expect(await counter(`rejoin:${phone.device}:${g}`)).toBe(2);
+  });
+
+  it('is 10 a day for a phone that was there before, in each group', async () => {
+    const [{ g }, { g: other }] = [await shared(), await shared()];
+    const { phone } = await join(g, { seat: BO });
+    await join(other, { seat: BO }, phone);
+    const usage = new Usage();
+    given({ usage });
+    for (let i = 0; i < 10; i += 1) await join(g, { seat: i % 2 === 0 ? CY : BO }, phone);
+    usage.take();
+    const before = await dumpAll();
+    const late = await askJoin(g, { seat: CY }, phone.cookie);
+    expect(late.headers.get('retry-after')).toBe('86400');
+    expect(await refusal(late)).toEqual([429, 'rate_limited']);
+    // The group is not full, so nobody is told that it is.
+    expect(usage.take()).not.toHaveProperty('join_cap');
+    // The name it has is still its own.
+    await join(g, { seat: BO }, phone);
+    expect(await dumpAll()).toEqual(before);
+    await join(other, { seat: CY }, phone);
+  });
+
   it('does not take one of the 30 for a join that is refused', async () => {
     const { g } = await shared();
     await askJoin(g, { seat: ANA });
     await askJoin(g, { seat: BO, secret: WRONG });
-    expect(await counter(`join:${g}`)).toBe(0);
+    expect(await counter(joins(g))).toBe(0);
   });
 });
 
@@ -446,7 +522,7 @@ describe('a join while others write', () => {
       'seat.add',
       'device.join',
     ]);
-    expect(await counter(`join:${g}`)).toBe(1);
+    expect(await counter(`join:${g}:1`)).toBe(1);
     const { devices } = await dumpAll();
     expect(devices.filter(({ id }) => id === phone.device)).toHaveLength(1);
   });
