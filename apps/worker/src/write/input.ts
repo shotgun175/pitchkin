@@ -62,6 +62,8 @@ export type PlanInput = {
     currencies: number;
     /** The names that a guest's phone must leave free. */
     guestSeatMargin: number;
+    /** The bytes of the ops that all conflicts of one answer may bring. */
+    conflictBytes: number;
   };
   ops: readonly PhoneOp[];
 };

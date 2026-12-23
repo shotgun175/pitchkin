@@ -238,11 +238,11 @@ describe('the statements of a write', () => {
       ids.map((id, i) => entity(id, { last_seq: 12 - i, deleted: i === 1 ? 1 : 0 })),
     );
     const seqs = (rows: OpRow[]): number[] => rows.map((row) => row.seq);
-    expect(seqs(await read<OpRow>('bootstrapPage', 'g', '', 2))).toEqual([12, 11]);
-    expect(seqs(await read<OpRow>('bootstrapPage', 'g', 'e2', 2))).toEqual([10]);
-    expect(seqs(await read<OpRow>('recentOps', 'g', 3, 7))).toEqual([12, 11, 10, 7]);
-    expect(seqs(await read<OpRow>('recentOps', 'g', 3, 11))).toEqual([12, 11, 10, 11]);
-    expect(seqs(await read<OpRow>('historyPage', 'g', 10, 3))).toEqual([9, 8, 7]);
+    expect(seqs(await read<OpRow>('bootstrapPage', 'g', '', 2, 1_000))).toEqual([12, 11]);
+    expect(seqs(await read<OpRow>('bootstrapPage', 'g', 'e2', 2, 1_000))).toEqual([10]);
+    expect(seqs(await read<OpRow>('recentOps', 'g', 3, 7, 1_000))).toEqual([12, 11, 10, 7]);
+    expect(seqs(await read<OpRow>('recentOps', 'g', 3, 11, 1_000))).toEqual([12, 11, 10, 11]);
+    expect(seqs(await read<OpRow>('historyPage', 'g', 10, 3, 1_000))).toEqual([9, 8, 7]);
   });
 });
 
@@ -258,7 +258,7 @@ describe('sinceBase', () => {
       ]),
     );
     const revs = async (s: number, b: number): Promise<number[]> =>
-      (await read<OpRow>('sinceBase', [{ g: 'chain', s, b }])).map((row) => row.rev);
+      (await read<OpRow>('sinceBase', [{ g: 'chain', s, b }], 1_000_000)).map((row) => row.rev);
     expect(await revs(24, 9)).toEqual([12, 11, 10]);
     expect(await revs(6, 0)).toEqual([3, 2, 1]);
     expect(await revs(6, 3)).toEqual([]);
@@ -269,7 +269,7 @@ describe('sinceBase', () => {
       { g: 'chain', s: 24, b: 10 },
       { g: 'chain', s: 6, b: 1 },
     ];
-    const rows = await read<OpRow>('sinceBase', two);
+    const rows = await read<OpRow>('sinceBase', two, 1_000_000);
     expect(rows.map((row) => row.rev).sort((a, b) => a - b)).toEqual([2, 3, 11, 12]);
   });
 
@@ -285,10 +285,14 @@ describe('sinceBase', () => {
           op(g, i + 1, { entity_id: 'e', rev: i + 1, prev_seq: i === 0 ? null : i }),
         ),
       );
-    const rows = await read<OpRow>('sinceBase', [
-      { g: 'long', s: 500, b: 0 },
-      { g: 'short', s: 50, b: 0 },
-    ]);
+    const rows = await read<OpRow>(
+      'sinceBase',
+      [
+        { g: 'long', s: 500, b: 0 },
+        { g: 'short', s: 50, b: 0 },
+      ],
+      1_000_000,
+    );
     const revs = (g: string): number[] =>
       rows.filter((row) => row.group_id === g).map((row) => row.rev);
     expect([revs('long').length, revs('short').length]).toEqual([350, 50]);

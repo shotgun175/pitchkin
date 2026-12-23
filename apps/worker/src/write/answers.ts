@@ -41,9 +41,28 @@ export const replayed = (seq: number, rev: number): Answer => ({
   replay: 1,
 });
 
+/**
+ * A conflict that shows what a thing is now, and the latest of the ops a phone has not seen, with a sign
+ * when there are more. All conflicts of a request share one number of bytes. The first shows at least
+ * what the thing is; when that of another no longer fits, its op has to be sent again.
+ */
+function conflict(work: Working, head: OpRecord | undefined, { ops, whole }: Since): Answer {
+  if (!work.showHead(head)) return BUSY;
+  const latest = ops.slice(-SYNC_LIMITS.sinceRows).reverse();
+  const cut = latest.findIndex((op) => !work.showOp(op));
+  const since = (cut === -1 ? latest : latest.slice(0, cut)).reverse();
+  return {
+    status: 409,
+    code: 'conflict',
+    head: head ?? null,
+    since,
+    ...(whole && since.length === ops.length ? {} : { more: 1 }),
+  };
+}
+
 /** A conflict that shows what a thing is now, and none of its ops. */
-export function conflictAt(head: OpRecord | undefined): Answer {
-  return { status: 409, code: 'conflict', head: head ?? null, since: [] };
+export function conflictAt(work: Working, head: OpRecord | undefined): Answer {
+  return conflict(work, head, { ops: [], whole: true });
 }
 
 /** The ops of a thing after a revision, oldest first, and whether that is all of them. */
@@ -60,7 +79,7 @@ export function sinceOf(work: Working, { g }: GroupWork, e: string, base: number
   return { ops, whole: ops[0]?.rev === base + 1 };
 }
 
-/** A conflict with the ops a phone has not seen: the oldest of them, and a sign when there are more. */
+/** A conflict with the ops a phone has not seen, as far as they were read. */
 export function conflictSince(
   work: Working,
   group: GroupWork,
@@ -69,14 +88,6 @@ export function conflictSince(
   base: number,
 ): Answer {
   const head = work.headOf(group, kind, e);
-  if (head === undefined || base >= head.rev) return conflictAt(head);
-  const { ops, whole } = sinceOf(work, group, e, base);
-  const more = !whole || ops.length > SYNC_LIMITS.sinceRows;
-  return {
-    status: 409,
-    code: 'conflict',
-    head,
-    since: ops.slice(0, SYNC_LIMITS.sinceRows),
-    ...(more ? { more: 1 } : {}),
-  };
+  if (head === undefined || base >= head.rev) return conflictAt(work, head);
+  return conflict(work, head, sinceOf(work, group, e, base));
 }

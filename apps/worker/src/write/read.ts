@@ -100,10 +100,11 @@ class Wanted {
   /** Reads everything in one batch, each statement only when something is on its list. */
   async read(ctx: Ctx, order: readonly string[]): Promise<<T>(sql: string) => T[]> {
     const wanted = order.filter((sql) => this.#lists.has(sql));
-    const statements: Stmt[] = wanted.map((sql) => ({
-      sql,
-      params: [JSON.stringify(this.#lists.get(sql))],
-    }));
+    const statements: Stmt[] = wanted.map((sql) => {
+      const list = JSON.stringify(this.#lists.get(sql));
+      const bounded = sql === HOT_STATEMENTS.sinceBase;
+      return { sql, params: bounded ? [list, ctx.deps.limits.conflictBytes] : [list] };
+    });
     const results = await ctx.deps.db.batch(statements);
     return <T>(sql: string) => (results[wanted.indexOf(sql)]?.rows ?? []) as T[];
   }
@@ -196,6 +197,7 @@ export function capsOf({ env, limits }: Ctx['deps'], kind: Session['kind']): Pla
     seats: MAX_GROUP_SEATS,
     currencies: MAX_GROUP_CURRENCIES,
     guestSeatMargin: limits.guestSeatMargin,
+    conflictBytes: limits.conflictBytes,
   };
 }
 

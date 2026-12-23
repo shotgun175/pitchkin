@@ -138,10 +138,21 @@ FROM groups g WHERE g.id IN (SELECT value FROM json_each(?1))`,
    * A pull page over [{g, lo, hi}]: each group's ops above lo and up to hi, at most ?2 in all. The
    * list is the outer loop, so groups come in its order and seqs ascending; an ORDER BY would read
    * every match before the limit.
+   *
+   * This page and the three after it also end by the bytes of state, patch and delta: the op that
+   * passes the limit, here ?3, is the last one, so nobody can make a page too large to be read, and a
+   * reader still sees that there are more.
    */
-  pull: `SELECT o.* FROM json_each(?1) AS c CROSS JOIN ops AS o
-  ON o.group_id = c.value->>'g' AND o.seq > c.value->>'lo' AND o.seq <= c.value->>'hi'
-LIMIT ?2`,
+  pull: `SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
+  actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
+FROM (
+  SELECT *, sum(octet_length(state) + coalesce(octet_length(patch), 0)
+    + coalesce(octet_length(delta), 0)) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS before
+  FROM (
+    SELECT o.* FROM json_each(?1) AS c CROSS JOIN ops AS o
+      ON o.group_id = c.value->>'g' AND o.seq > c.value->>'lo' AND o.seq <= c.value->>'hi'
+    LIMIT ?2))
+WHERE coalesce(before, 0) <= ?3`,
   /** The entities a write names, [{g, e}], each with its current op and the op id that created it. */
   writeEntities: `SELECT e.group_id, e.id, e.kind, e.rev, e.last_seq, e.last_op_id, e.created_seq, e.deleted, e.effect,
   e.file_ids, e.parent_id, o.kind AS op_kind, o.state, o.patch, o.delta, o.prev_seq, o.undoes_seq, o.actor_seat_id,
@@ -161,17 +172,25 @@ CROSS JOIN ops o ON o.group_id = c.value->>'g' AND o.seq = c.value->>'s' AND o.e
 CROSS JOIN ops o ON o.group_id = c.value->>'g' AND o.seq = c.value->>'s'`,
   /**
    * The ops of some entities since a revision, [{g, s, b}]: the prev_seq chain from seq s down to
-   * revision b + 1, at most 400 rows in all, the entities taking turns.
+   * revision b + 1, at most 400 rows and about ?2 bytes in all, the entities taking turns. The op at s
+   * always comes; the oldest are the first to be left out.
    */
-  sinceBase: `WITH RECURSIVE chain (g, seq, b) AS (
-  SELECT c.value->>'g', c.value->>'s', c.value->>'b' FROM json_each(?1) AS c
+  sinceBase: `WITH RECURSIVE chain (g, seq, b, own) AS (
+  SELECT c.value->>'g', c.value->>'s', c.value->>'b', 1 FROM json_each(?1) AS c
   UNION ALL
-  SELECT chain.g, o.prev_seq, chain.b FROM chain
+  SELECT chain.g, o.prev_seq, chain.b, 0 FROM chain
   CROSS JOIN ops o ON o.group_id = chain.g AND o.seq = chain.seq
   WHERE o.prev_seq IS NOT NULL AND o.rev > chain.b + 1
   LIMIT 400)
-SELECT o.* FROM chain CROSS JOIN ops o ON o.group_id = chain.g AND o.seq = chain.seq
-WHERE o.rev > chain.b`,
+SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
+  actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
+FROM (
+  SELECT *, sum(octet_length(state) + coalesce(octet_length(patch), 0)
+    + coalesce(octet_length(delta), 0)) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS before
+  FROM (
+    SELECT o.*, chain.own FROM chain CROSS JOIN ops o ON o.group_id = chain.g AND o.seq = chain.seq
+    WHERE o.rev > chain.b))
+WHERE own = 1 OR coalesce(before, 0) <= ?2`,
   /**
    * The four guards insert a 0, which the table's CHECK refuses, only when what the write was planned
    * on is no longer true; the batch then rolls back whole. They never leave a row. Heads are
@@ -328,15 +347,31 @@ ON CONFLICT (device_id, group_id) DO UPDATE SET
   /** Several counters, [{b, w}]. */
   countersRead: `SELECT n.bucket, n.window_start, n.n, n.expires_at FROM json_each(?1) AS c
 CROSS JOIN counters n ON n.bucket = c.value->>'b' AND n.window_start = c.value->>'w'`,
-  /** A bootstrap page: the current op of each entity after an id, in id order, tombstones included. */
-  bootstrapPage: `SELECT o.* FROM entities e JOIN ops o ON o.group_id = e.group_id AND o.seq = e.last_seq
-WHERE e.group_id = ?1 AND e.id > ?2 ORDER BY e.id LIMIT ?3`,
   /**
-   * A group's latest ?2 ops, and its op at seq ?3, the current one of its settings, which comes twice
-   * when it is one of the latest.
+   * A bootstrap page: the current op of each entity after an id, in id order, tombstones included, at
+   * most ?3 and about ?4 bytes.
+   */
+  bootstrapPage: `SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
+  actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
+FROM (
+  SELECT *, sum(octet_length(state) + coalesce(octet_length(patch), 0)
+    + coalesce(octet_length(delta), 0)) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS before
+  FROM (
+    SELECT o.* FROM entities e JOIN ops o ON o.group_id = e.group_id AND o.seq = e.last_seq
+    WHERE e.group_id = ?1 AND e.id > ?2 ORDER BY e.id LIMIT ?3))
+WHERE coalesce(before, 0) <= ?4`,
+  /**
+   * A group's latest ops, at most ?2 and about ?4 bytes, and as the last row its op at seq ?3, the
+   * current one of its settings, which comes twice when it is one of the latest.
    */
   recentOps: `WITH latest AS (SELECT * FROM ops WHERE group_id = ?1 ORDER BY seq DESC LIMIT ?2)
-SELECT * FROM latest
+SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
+  actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
+FROM (
+  SELECT *, sum(octet_length(state) + coalesce(octet_length(patch), 0)
+    + coalesce(octet_length(delta), 0)) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS before
+  FROM latest)
+WHERE coalesce(before, 0) <= ?4
 UNION ALL
 SELECT * FROM ops WHERE group_id = ?1 AND seq = ?3`,
   /**
@@ -352,8 +387,14 @@ SELECT 'file', json_object('id', id, 'status', status, 'purpose', purpose, 'enti
   'scan_status', scan_status, 'created_by_seat', created_by_seat, 'created_by_device', created_by_device,
   'created_at', created_at, 'detached_at', detached_at, 'purged_at', purged_at)
 FROM files WHERE owner_id = ?1`,
-  /** A group's ops before a seq, newest first. */
-  historyPage: 'SELECT * FROM ops WHERE group_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3',
+  /** A group's ops before a seq, newest first, at most ?3 and about ?4 bytes. */
+  historyPage: `SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
+  actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
+FROM (
+  SELECT *, sum(octet_length(state) + coalesce(octet_length(patch), 0)
+    + coalesce(octet_length(delta), 0)) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS before
+  FROM (SELECT * FROM ops WHERE group_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3))
+WHERE coalesce(before, 0) <= ?4`,
   /** An account's events after a seq, in order. */
   accountEvents:
     'SELECT seq, kind, payload, created_at FROM account_events WHERE account_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3',

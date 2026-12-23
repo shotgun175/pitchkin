@@ -36,12 +36,13 @@ function namesOf(sql: string): { lists: Set<string>; ctes: Set<string> } {
 /**
  * The scans of a plan that read a table. SQLite prints an alias in place of its table, so the check
  * lists what a scan may be, not what it may not: a list, which SQLite calls a virtual table, a CTE of
- * the statement, or a constant row.
+ * the statement, a constant row, or a subquery, whose own reads have lines of their own.
  */
 function tableScans(sql: string, details: string[]): string[] {
   const { lists, ctes } = namesOf(sql);
   return details.filter((detail) => {
     if (!detail.startsWith('SCAN ') || detail === 'SCAN CONSTANT ROW') return false;
+    if (/^SCAN \(subquery-\d+\)$/.test(detail)) return false;
     const [, name = '', ...rest] = detail.split(' ');
     return rest.join(' ').startsWith('VIRTUAL TABLE') ? !lists.has(name) : !ctes.has(name);
   });
@@ -94,6 +95,7 @@ describe('hot statements (spec 7.1, 12.4)', () => {
       'SELECT g.id FROM json_each(?1) AS c JOIN groups g ON g.name = c.value',
       'WITH one (n) AS (SELECT 1) SELECT g.id FROM one JOIN groups g ON g.rev = one.n',
       'SELECT name FROM groups',
+      'SELECT name FROM (SELECT name, row_number() OVER () AS n FROM groups LIMIT 5) WHERE n > 1',
     ])
       expect(tableScans(sql, await plan(sql)), sql).toHaveLength(1);
   });
@@ -118,7 +120,8 @@ describe('hot statements (spec 7.1, 12.4)', () => {
 
   it('pulls along the list of cursors and sorts nothing', async () => {
     const details = await plan(HOT_STATEMENTS.pull);
-    expect(details[0]).toMatch(/^SCAN c /);
+    const reads = details.filter((detail) => /^(?:SCAN|SEARCH) [^(]/.test(detail));
+    expect(reads.map((detail) => detail.split(' ', 2).join(' '))).toEqual(['SCAN c', 'SEARCH o']);
     expect(details.join()).not.toContain('TEMP B-TREE');
   });
 

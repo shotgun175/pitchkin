@@ -92,22 +92,14 @@ export class Working {
   #accepted = 0;
   /** The bytes that the ops of this request store. */
   #bytes = 0;
+  /** The bytes left for the ops that conflicts show, and whether one has shown any yet. */
+  #room: number;
+  #hasShown = false;
 
   /** Starts from what was read. */
   constructor(input: PlanInput) {
     this.input = input;
-    for (const [g, { row, seatId, via }] of input.members) {
-      this.#groups.set(g, {
-        g,
-        seatId,
-        via,
-        row: this.#quota(omit(row, 'seat_id', 'via', 'balances')),
-        seats: new Map((input.seats.get(g) ?? []).map((seat) => [seat.id, seat])),
-        balances: JSON.parse(row.balances) as Effect,
-        counts: null,
-        start: { head: row.head_seq, deleted: row.deleted_at !== null },
-      });
-    }
+    this.#room = input.caps.conflictBytes;
   }
 
   /** The columns of a group with the day its ops are counted in moved to today. */
@@ -119,9 +111,27 @@ export class Working {
     return { ...row, quota_day, quota_base_seq: row.head_seq, ...none };
   }
 
-  /** A group of the caller, or one that this request made. */
+  /**
+   * A group of the caller, or one that this request made. What is stored of a group is taken apart only
+   * once an op asks for it.
+   */
   group(g: string): GroupWork | undefined {
-    return this.#groups.get(g);
+    const known = this.#groups.get(g);
+    const member = this.input.members.get(g);
+    if (known !== undefined || member === undefined) return known;
+    const { row, seatId, via } = member;
+    const group: GroupWork = {
+      g,
+      seatId,
+      via,
+      row: this.#quota(omit(row, 'seat_id', 'via', 'balances')),
+      seats: new Map((this.input.seats.get(g) ?? []).map((seat) => [seat.id, seat])),
+      balances: JSON.parse(row.balances) as Effect,
+      counts: null,
+      start: { head: row.head_seq, deleted: row.deleted_at !== null },
+    };
+    this.#groups.set(g, group);
+    return group;
   }
 
   /** Adds a group. It exists from here on, so nothing may refuse its first ops any more. */
@@ -180,6 +190,26 @@ export class Working {
   /** The op of a group at a seq, as far as it was read or made here. */
   opAt(g: string, seq: number): OpRecord | undefined {
     return this.#ops.get(keyOf(g, seq)) ?? this.input.targets.get(keyOf(g, seq));
+  }
+
+  /** Takes the room of an op that a conflict shows, or says that there is none left. */
+  showOp(op: OpRecord): boolean {
+    const size = utf8Length(JSON.stringify(op));
+    if (size > this.#room) return false;
+    this.#room -= size;
+    return true;
+  }
+
+  /** The same for the current op of a thing, which the first conflict shows whatever it weighs. */
+  showHead(head: OpRecord | undefined): boolean {
+    if (head === undefined || this.showOp(head)) {
+      this.#hasShown ||= head !== undefined;
+      return true;
+    }
+    if (this.#hasShown) return false;
+    this.#hasShown = true;
+    this.#room = 0;
+    return true;
   }
 
   /** Counts an op of the phone that landed. */

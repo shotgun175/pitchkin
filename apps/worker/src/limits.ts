@@ -71,6 +71,9 @@ export const DAILY = {
   rowsRead: 50_000,
 };
 
+/** The ops on a page of a device that has read all of them: it goes on, but slowly. */
+export const SLOW_PAGE_ROWS = 50;
+
 /** The counter of a cap for some ids; the caps everyone shares take none. */
 export function bucketName(cap: CapName, ...ids: string[]): string {
   return cap.endsWith('_all') ? `${cap.slice(0, -4)}:*` : [cap, ...ids].join(':');
@@ -133,11 +136,34 @@ export async function requireLeft(ctx: Ctx, cap: RefusingCap, ...ids: string[]):
   fail(CAPS[cap].code, { retryAfter: secondsTo(end, ctx.now) });
 }
 
+/** Says whether a device has read all the rows it may read today. */
+export function hasReadAll({ session, deps }: Ctx): boolean {
+  return (session?.rowsToday ?? 0) >= DAILY.rowsRead * deps.env.capScale;
+}
+
+/** The whole seconds until the daily limits start again. */
+export const secondsToNextDay = ({ now }: Ctx): number => secondsTo(nextUtcDay(now), now);
+
 /** Ends the request when its device has read all the rows it may read today. */
 export function requireRowBudget(ctx: Ctx): void {
-  const { session, deps, now } = ctx;
-  if ((session?.rowsToday ?? 0) < DAILY.rowsRead * deps.env.capScale) return;
-  fail('daily_cap', { retryAfter: secondsTo(nextUtcDay(now), now) });
+  if (hasReadAll(ctx)) fail('daily_cap', { retryAfter: secondsToNextDay(ctx) });
+}
+
+/**
+ * How many rows of tables are in what D1 counts for a page that ends by its bytes. It steps through
+ * each of its ops two times more to add those up, which must not use up a device's day.
+ *
+ * @param perOp - The rows of tables that the page reads for each of its ops.
+ */
+export const tableRows = (rowsRead: number, perOp = 1): number =>
+  Math.round((rowsRead * perOp) / (perOp + 2));
+
+/** The rows a sync may read uncounted: 100 new ops, its own few, and the caller's place in each group. */
+const FREE_ROWS = { sync: 110, perGroup: 3 };
+
+/** Counts what a sync read beyond what one that keeps up reads. */
+export function addSyncRows(ctx: Ctx, rows: number, groups: number): void {
+  addRowsRead(ctx, Math.max(0, rows - FREE_ROWS.sync - FREE_ROWS.perGroup * groups));
 }
 
 /** Counts rows a device read, once its answer is on its way. */

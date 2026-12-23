@@ -33,6 +33,7 @@ export const CAPS: PlanInput['caps'] = {
   groupBytes: 16_777_216,
   guestResets: 10,
   accountResets: 20,
+  conflictBytes: 262_144,
 };
 
 /** Who sends a request: a device, its account, and the names it holds as a guest by group. */

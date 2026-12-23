@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import { newEntityId, type PhoneOp, type SyncReply } from '@pitchkin/engine';
 import { seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -6,10 +7,20 @@ import { overrideDeps } from '../../src/deps';
 import { Usage } from '../../src/mw/usage';
 import { person, stored, visitor, type Who } from '../helpers/apply';
 import { dumpAll } from '../helpers/db';
-import { adds, bill, creates, op, puts, seatNo } from '../helpers/plan';
+import {
+  adds,
+  ana as owner,
+  bill,
+  creates,
+  H as OTHER,
+  op,
+  puts,
+  seatNo,
+  startedGroup,
+} from '../helpers/plan';
 import { call, problemOf } from '../helpers/request';
 import { fill, given, log, post, rowIn, sync } from '../helpers/sync';
-import { tagOf } from '../helpers/world';
+import { makeGrant, makeGroup, makeSeat, tagOf } from '../helpers/world';
 
 const rng = seededRng(10);
 const clock = testClock(TEST_EPOCH);
@@ -167,6 +178,109 @@ describe('whose ops they are', () => {
     }
     const reply = await sync(ana, { ops: [adds(seatNo(2), 'Cy', { g })], cursors });
     expect(reply.results).toMatchObject([{ status: 200 }]);
+  });
+});
+
+describe('what a sync reads', () => {
+  /** What the row of a device counts for today. */
+  const rowsOf = async (who: Who): Promise<unknown> =>
+    env.LEDGER.prepare('SELECT rows_n FROM devices WHERE id = ?1').bind(who.device).first('rows_n');
+
+  it('is not counted for a phone that keeps up, in 40 groups and with 100 new ops at a time', async () => {
+    for (const who of [await person(), await visitor()]) {
+      const cursors: Record<string, number> = {};
+      for (let i = 0; i < 40; i += 1) {
+        const g = await makeGroup();
+        const seat = await makeSeat(g, who.account === null ? {} : { account: who.account });
+        if (who.account === null) await makeGrant(who.device, g, seat);
+        await fill(g, 3);
+        cursors[g] = 3;
+      }
+      const [g = ''] = Object.keys(cursors);
+      for (let i = 0; i < 5; i += 1) {
+        await sync(who, { cursors });
+        expect(log.requests.at(-1)).toMatchObject({ rw: 0 });
+        await fill(g, 103 + 100 * i);
+        expect((await sync(who, { cursors })).ops).toHaveLength(100);
+        cursors[g] = 103 + 100 * i;
+      }
+      expect(await rowsOf(who)).toBe(0);
+    }
+  });
+
+  it('is counted beyond that, once for each row, whether it is pulled or read for an op', async () => {
+    const { g, e, ana, cursors } = await started();
+    await fill(g, 305);
+    await sync(ana, { cursors });
+    // 300 ops, 110 of them free, and 3 more for the group they are in.
+    const first = (await rowsOf(ana)) as number;
+    expect(first).toBeGreaterThanOrEqual(300 - 110 - 3);
+    expect(first).toBeLessThanOrEqual(300 - 110 - 3 + 12);
+    const edits = Array.from({ length: 50 }, () => newId()).map((id) =>
+      op('expense.put', { g, e: id, b: 3, s: bill(id, [S0]) }),
+    );
+    await sync(ana, { cursors: { [g]: 305 }, ops: edits });
+    expect(await rowsOf(ana)).toBe(first);
+    const chain = { g, e, b: 1 };
+    await env.LEDGER.batch([
+      env.LEDGER.prepare(
+        "UPDATE ops SET entity_kind = 'expense', kind = 'expense.put', entity_id = ?2, rev = seq - 4, prev_seq = seq - 1 WHERE group_id = ?1 AND seq > 5",
+      ).bind(g, e),
+      env.LEDGER.prepare(
+        'UPDATE entities SET rev = 301, last_seq = 305 WHERE group_id = ?1 AND id = ?2',
+      ).bind(g, e),
+    ]);
+    await sync(ana, { cursors: { [g]: 305 }, ops: [op('expense.delete', chain)] });
+    expect(await rowsOf(ana)).toBeGreaterThan(first + 300);
+  });
+
+  it('is little past 50,000 rows: 50 ops a page, and none of its own is taken', async () => {
+    const { g, e, ana } = await started();
+    await fill(g, 200);
+    const day = ['2026-10-15', 50_000] as const;
+    await env.LEDGER.prepare('UPDATE devices SET rows_day = ?2, rows_n = ?3 WHERE id = ?1')
+      .bind(ana.device, ...day)
+      .run();
+    const before = await dumpAll();
+    const H = newId();
+    const ops = [
+      puts(e, 1, bill(e, [S0]), { g }),
+      { ...creates(H), id: newId() },
+      op('undo', { g }),
+    ];
+    const reply = await sync(ana, { cursors: { [g]: 100, [H]: 0 }, ops });
+    expect(reply.ops.map(({ seq }) => seq)).toEqual(Array.from({ length: 50 }, (_, i) => 101 + i));
+    expect(reply.more).toBe(true);
+    expect(reply.results).toEqual(
+      ops.map(({ id }) => ({ id, status: 429, code: 'daily_cap', retry_after: 86_400 })),
+    );
+    expect(await dumpAll()).toEqual(before);
+    given({}, TEST_EPOCH + 86_400_000);
+    const next = await sync(ana, { cursors: { [g]: 100 }, ops: ops.slice(0, 1) });
+    expect([next.results[0]?.status, next.ops.length]).toEqual([200, 101]);
+  });
+});
+
+describe('the balances of a group', () => {
+  it('go out as they are stored, unread unless an op of the request is about the group', async () => {
+    const { g, ana } = await started();
+    const other = newId();
+    await sync(ana, { ops: [{ ...creates(other), id: newId() }] });
+    const odd = `{"USD" : {"${S0}":5.0e2, "${S1}":-500}}`;
+    await env.LEDGER.prepare('UPDATE groups SET balances = ?2 WHERE id = ?1').bind(g, odd).run();
+    const idle = await (await post(ana, { ops: [adds(S1, 'Di', { g: other })] })).text();
+    expect(idle).toContain(`"balances":${odd}`);
+    const busy = await (await post(ana, { ops: [adds(seatNo(2), 'Di', { g })] })).text();
+    expect(busy).toContain(`"balances":{"USD":{"${S0}":500,"${S1}":-500}}`);
+  });
+
+  it('that cannot be read stop only the ops of that group', () => {
+    const tables = startedGroup();
+    tables.send(owner, [creates(OTHER)]);
+    tables.changeGroup({ balances: 'no text of balances' });
+    const { results } = tables.send(owner, [adds(S1, 'Di', { g: OTHER })]);
+    expect(results).toMatchObject([{ status: 200 }]);
+    expect(() => tables.send(owner, [adds(seatNo(9), 'Di')])).toThrow(SyntaxError);
   });
 });
 

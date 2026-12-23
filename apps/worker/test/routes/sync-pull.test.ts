@@ -121,7 +121,12 @@ describe('a pull', () => {
 
   it('reads nothing when nothing is wanted', async () => {
     const ctx = ctxOf(await person());
-    expect(await pullPage(ctx, [])).toEqual({ text: '[]', rows: 0, more: false });
+    expect(await pullPage(ctx, [])).toEqual({
+      text: '[]',
+      rows: 0,
+      rowsRead: 0,
+      more: false,
+    });
     expect(ctx.deps.db.usage.queries).toBe(0);
   });
 

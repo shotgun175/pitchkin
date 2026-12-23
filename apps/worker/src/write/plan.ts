@@ -153,7 +153,8 @@ function decide(work: Working, op: PhoneOp): Answer {
   // Whatever revision it is made on: nobody renames somebody who has an account.
   if (op.k === 'seat.set' && Object.hasOwn(op.p, 'name') && isClaimed(group, e)) return FORBIDDEN;
   // The copy the phone read was replaced by a restored one, so its revisions mean nothing here.
-  if (base !== null && op.ep !== group.row.epoch) return conflictAt(work.headOf(group, kind, e));
+  if (base !== null && op.ep !== group.row.epoch)
+    return conflictAt(work, work.headOf(group, kind, e));
   return planOne(work, group, op);
 }
 
