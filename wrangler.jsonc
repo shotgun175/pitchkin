@@ -3,6 +3,8 @@
   // repeat each key that wrangler does not pass down. Account, database and project ids are not
   // secrets. Secrets are named here and set apart, never written here.
   "$schema": "./node_modules/wrangler/config-schema.json",
+  // Wrangler sends no usage data from the computer of whoever works on this.
+  "send_metrics": false,
   "name": "app",
   "main": "apps/worker/src/index.ts",
   "compatibility_date": "2026-10-01",

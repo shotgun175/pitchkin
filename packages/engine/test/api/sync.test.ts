@@ -41,6 +41,9 @@ const EVERY_KIND = [
   { ...head(14), g: uuid(0xa6), k: 'link.reset', link: { from: SECRET, to: OTHER_SECRET } },
 ];
 
+/** An op of a kind that this Worker does not take from a phone, as a later phone might send it. */
+const later = { ...head(20), k: 'payment.put', e: uuid(20), ep: 'x', b: 0, s: { a: 1 }, extra: 1 };
+
 const REQUEST = {
   tag: 'Zk3_aB-9xQ2mN7pL',
   cursors: { [G]: 41, [uuid(1)]: 0 },
@@ -105,6 +108,24 @@ describe('SyncRequestSchema', () => {
     expect(issuesOf({ ops: creates(51) })).toEqual([{ path: 'ops', code: 'too_long' }]);
   });
 
+  it.each(['payment.put', 'seat.claim', 'unsupported', 'constructor', 'k', 'k'.repeat(40)])(
+    'takes an op of the kind %s for its own answer, and keeps nothing of it but its envelope',
+    (k) => {
+      const [bill] = creates(1);
+      expect(parsed({ ops: [{ ...later, k }, bill] }).ops).toEqual([
+        { ...head(20), k: 'unsupported' },
+        bill,
+      ]);
+    },
+  );
+
+  it('leaves an op of an unknown kind out of the rule of one op for each entity', () => {
+    const [bill] = creates(1) as { e: string }[];
+    const same = { ...later, e: bill?.e };
+    const set = { ...EVERY_KIND[1], g: G };
+    expect(issuesOf({ ops: [same, bill, { ...later, id: uuid(21) }, set] })).toEqual([]);
+  });
+
   it('refuses a second op on one entity, a group and its link being one', () => {
     const [bill, other] = creates(2) as { e: string }[];
     const again = { ...EVERY_KIND[7], e: bill?.e };
@@ -122,7 +143,18 @@ describe('SyncRequestSchema', () => {
   it.each<[string, Record<string, unknown>, string, string]>([
     ['an unknown key', { extra: 1 }, '', 'unknown_key'],
     ['an unknown key in an op', { ops: [{ ...EVERY_KIND[2], acct: 1 }] }, 'ops.0', 'unknown_key'],
-    ['a kind no phone sends', { ops: [{ ...head(1), k: 'seat.claim', e: S1 }] }, 'ops.0.k', 'kind'],
+    ['an op without a kind', { ops: [{ ...head(1), e: S1 }] }, 'ops.0.k', 'kind'],
+    ['a kind that is no text', { ops: [{ ...head(1), k: 7 }] }, 'ops.0.k', 'kind'],
+    ['an empty kind', { ops: [{ ...head(1), k: '' }] }, 'ops.0.k', 'kind'],
+    ['a kind of 41 characters', { ops: [{ ...head(1), k: 'k'.repeat(41) }] }, 'ops.0.k', 'kind'],
+    ['an op of a later kind with a bad id', { ops: [{ ...later, id: 'x' }] }, 'ops.0.id', 'id'],
+    ['an op of a later kind with a bad group', { ops: [{ ...later, g: 1 }] }, 'ops.0.g', 'type'],
+    [
+      'an op of a later kind made at no time',
+      { ops: [{ ...later, at: -1 }] },
+      'ops.0.at',
+      'amount',
+    ],
     ['a missing field', { cursors: undefined }, 'cursors', 'type'],
     ['a negative cursor', { cursors: { [G]: -1 } }, 'cursors', 'amount'],
     ['a cursor that is no number', { cursors: { [G]: '4' } }, 'cursors', 'amount'],
@@ -166,6 +198,11 @@ describe('SyncRequestSchema', () => {
     expect(issuesOf({ cursors: of(501) })).toEqual([{ path: 'cursors', code: 'too_long' }]);
   });
 
+  it('counts the directives a browser reports for scripts and styles', () => {
+    const dirs = { 'script-src-elem': 1, 'script-src-attr': 2, 'style-src-elem': 3 };
+    expect(parsed({ diag: { csp: 6, dirs } }).diag).toEqual({ csp: 6, dirs });
+  });
+
   it('drops a directive it does not know, whatever its value', () => {
     const dirs = JSON.parse('{"img-src": 3, "future-src": "x", "__proto__": 9}') as unknown;
     expect(parsed({ diag: { csp: 1_000, dirs } }).diag).toEqual({
@@ -204,7 +241,8 @@ describe('SyncRequestSchema', () => {
       expect(text).not.toContain(G);
       if (text !== '[]') refused += 1;
     }
-    // A state is only checked op by op, so a sentinel in one of the four passes here.
-    expect(refused).toBe(changes.length - 4);
+    // A state is only checked op by op, so a sentinel in one of the four passes here; one in place of
+    // a kind is a kind this Worker does not take, which that op alone is refused for.
+    expect(refused).toBe(changes.length - 4 - EVERY_KIND.length);
   });
 });

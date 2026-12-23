@@ -47,13 +47,17 @@ export const SECURITY_ALERT_KINDS = [
 ] as const satisfies readonly AccountEventKind[];
 
 /**
- * The directives of Pitchkin's Content Security Policies. A phone reports how often each was
+ * The directives of Pitchkin's Content Security Policies, and the narrower names under which a browser
+ * reports a script or a style. A phone reports how often each was
  * violated; the Worker counts these names only, because a metric's name must come from a fixed list.
  */
 export const CSP_DIRECTIVES = [
   'default-src',
   'script-src',
+  'script-src-elem',
+  'script-src-attr',
   'style-src',
+  'style-src-elem',
   'style-src-attr',
   'img-src',
   'font-src',

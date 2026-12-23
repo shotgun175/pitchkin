@@ -19,7 +19,7 @@ type Environment = {
   d1_databases: Database[];
   vars: Record<string, string>;
 };
-type Config = Environment & { env: Record<string, Environment> };
+type Config = Environment & { send_metrics?: boolean; env: Record<string, Environment> };
 
 const TEXT = readFileSync('wrangler.jsonc', 'utf8');
 const parsed = ts.parseConfigFileTextToJson('wrangler.jsonc', TEXT);
@@ -50,6 +50,10 @@ describe('wrangler.jsonc', () => {
     expect(production.secrets?.required).toEqual(secrets);
     expect(env['staging']?.secrets?.required).toEqual(secrets);
     for (const name of LOCAL) expect(env[name]?.secrets, name).toBeUndefined();
+  });
+
+  it('sends no usage data from the computer of whoever runs wrangler here', () => {
+    expect(production.send_metrics).toBe(false);
   });
 
   it('never passes logs or preview addresses on to another environment with a weaker value', () => {

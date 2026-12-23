@@ -73,6 +73,8 @@ export type PhoneOp = { id: string; g: string; at: number; ep?: number } & (
       u: number;
     }
   | { k: 'link.set' | 'link.reset'; link: LinkChange }
+  /** Any other kind, from a newer phone: it is refused on its own, so nothing else of it is kept. */
+  | { k: 'unsupported' }
 );
 
 /** The body of a sync. */
@@ -109,8 +111,8 @@ const base = wholeNumber(0, MAX, 'amount');
 /** The link before and after a change. */
 const link = v.strictObject({ from: v.nullable(linkSecret), to: v.nullable(linkSecret) }, 'type');
 
-/** One op of a sync, by kind; its state is checked op by op, so one bad bill holds back nothing else. */
-const PhoneOpSchema = v.variant(
+/** One op of a kind a phone may send; its state is checked op by op, so one bad bill holds back nothing else. */
+const KnownOpSchema = v.variant(
   'k',
   [
     v.strictObject(
@@ -181,18 +183,50 @@ const PhoneOpSchema = v.variant(
   'kind',
 );
 
+/** The longest name of a kind that this Worker does not know, in characters. */
+const MAX_KIND = 40;
+
+/**
+ * An op of any other kind: only its envelope counts, and only that is kept. Without this, one op of a
+ * newer phone would refuse the whole sync, and the changes queued behind it would never arrive.
+ */
+const OtherOpSchema = v.pipe(
+  v.object(
+    {
+      id: envelope.id,
+      g: envelope.g,
+      at: envelope.at,
+      k: v.pipe(v.string('kind'), v.minLength(1, 'kind'), v.maxLength(MAX_KIND, 'kind')),
+    },
+    'type',
+  ),
+  v.transform(({ id, g, at }) => ({ id, g, at, k: 'unsupported' as const })),
+);
+
+/** Says whether an op names a kind, and one that a phone may not send. */
+function isOtherKind(op: unknown): boolean {
+  return isObject(op) && typeof op['k'] === 'string' && !PHONE_KINDS.has(op['k'] as OpKind);
+}
+
+/** One op of a sync. */
+const PhoneOpSchema = v.lazy((op) => (isOtherKind(op) ? OtherOpSchema : KnownOpSchema));
+
 /** The entity an op changes, as one text; a group's own ops and its link ops change the group. */
 function entityOf(op: PhoneOp): string {
   return `${op.g}/${'e' in op ? op.e : op.g}`;
 }
 
-/** The ops of one request, each entity at most once: a second change would need the first one's result. */
+/**
+ * The ops of one request, each entity at most once: a second change would need the first one's result.
+ * An op of an unsupported kind changes nothing, so it does not count.
+ */
 const ops = v.pipe(
   cappedList(PhoneOpSchema, SYNC_LIMITS.ops),
   v.rawCheck(({ dataset, addIssue }) => {
     if (!dataset.typed) return;
     const seen = new Set<string>();
     dataset.value.forEach((op, index) => {
+      if (op.k === 'unsupported') return;
       const entity = entityOf(op);
       if (seen.has(entity)) {
         addIssue({
