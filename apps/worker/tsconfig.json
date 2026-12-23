@@ -4,7 +4,9 @@
     "composite": true,
     "emitDeclarationOnly": true,
     "rootDir": ".",
-    "outDir": "dist"
+    "outDir": "dist",
+    "types": ["@cloudflare/workers-types"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "package.json"]
+  "include": ["src/**/*.ts", "worker-configuration.d.ts"],
+  "references": [{ "path": "../../packages/engine" }, { "path": "../../packages/db" }]
 }

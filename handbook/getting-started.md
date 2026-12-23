@@ -37,26 +37,26 @@ GitHub shows your noreply address under Settings, Emails, when "Keep my email ad
 npx --no-install playwright install chromium firefox webkit
 ```
 
-| Command                      | What it runs                                                                                                                                      |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm test`                   | Every Vitest project: `scripts`, `engine-node`, `worker`, `app-node`, `engine-workerd`, `engine-webkit`, `db`. Install the browsers first (above) |
-| `npm run typecheck`          | TypeScript project references, then the scripts' JSDoc types                                                                                      |
-| `npm run lint`               | ESLint, with the rules of the project's testing design                                                                                            |
-| `npm run format:check`       | Prettier (`npm run format` fixes)                                                                                                                 |
-| `npm run check:dashes`       | No em or en dashes in any file                                                                                                                    |
-| `npm run check:repo`         | Line endings, encodings, paths, private folders, secret-shaped files, sizes, the hook's mode, the ignore rules                                    |
-| `npm run check:lockfile`     | Registry sources, integrity hashes, workspace links, the Svelte floor                                                                             |
-| `npm run check:licenses`     | The production and development license tiers                                                                                                      |
-| `npm run check:fixtures`     | Test data uses example.com emails and no phone numbers                                                                                            |
-| `npm run check:security-txt` | `security.txt` fields and its Expires date                                                                                                        |
-| `npm run check:workflows`    | Workflow pins, installs, step outputs and token rules                                                                                             |
-| `npm run check:audit`        | `npm audit` of shipped packages, with the dated allowlist                                                                                         |
-| `npm run check:migrations`   | The migration lint, the schema snapshot, and against the last `v*` tag and `main` the expand-only and frozen-migration checks                     |
-| `npm run check:append-only`  | Golden and upcaster fixtures against their index files and the last `v*` tag                                                                      |
-| `npm run test:engine`        | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                                                   |
-| `npm run test:db`            | The ledger schema on local D1: columns, keys, indexes, query plans, running a migration twice, the snapshot                                       |
-| `npm run db:snapshot`        | Rewrites `packages/db/schema.snapshot.sql` from the migrations; commit it with every new migration                                                |
-| `npm run test:windows`       | The Windows job's tests: `scripts`, `engine-node`, `app-node`                                                                                     |
+| Command                      | What it runs                                                                                                                                             |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`                   | Every Vitest project: `scripts`, `engine-node`, `worker`, `app-node`, `engine-workerd`, `engine-webkit`, `db`. Install the browsers first (above)        |
+| `npm run typecheck`          | The types of the Worker's bindings, written from `wrangler.jsonc` to a file git ignores; then TypeScript project references and the scripts' JSDoc types |
+| `npm run lint`               | ESLint, with the rules of the project's testing design                                                                                                   |
+| `npm run format:check`       | Prettier (`npm run format` fixes)                                                                                                                        |
+| `npm run check:dashes`       | No em or en dashes in any file                                                                                                                           |
+| `npm run check:repo`         | Line endings, encodings, paths, private folders, secret-shaped files, sizes, the hook's mode, the ignore rules                                           |
+| `npm run check:lockfile`     | Registry sources, integrity hashes, workspace links, the Svelte floor                                                                                    |
+| `npm run check:licenses`     | The production and development license tiers                                                                                                             |
+| `npm run check:fixtures`     | Test data uses example.com emails and no phone numbers                                                                                                   |
+| `npm run check:security-txt` | `security.txt` fields and its Expires date                                                                                                               |
+| `npm run check:workflows`    | Workflow pins, installs, step outputs and token rules                                                                                                    |
+| `npm run check:audit`        | `npm audit` of shipped packages, with the dated allowlist                                                                                                |
+| `npm run check:migrations`   | The migration lint, the schema snapshot, and against the last `v*` tag and `main` the expand-only and frozen-migration checks                            |
+| `npm run check:append-only`  | Golden and upcaster fixtures against their index files and the last `v*` tag                                                                             |
+| `npm run test:engine`        | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                                                          |
+| `npm run test:db`            | The ledger schema on local D1: columns, keys, indexes, query plans, running a migration twice, the snapshot                                              |
+| `npm run db:snapshot`        | Rewrites `packages/db/schema.snapshot.sql` from the migrations; commit it with every new migration                                                       |
+| `npm run test:windows`       | The Windows job's tests: `scripts`, `engine-node`, `app-node`                                                                                            |
 
 The two release checks need the whole history; in a shallow clone they stop and say so. [testing.md](testing.md) explains the engine and database tests.
 

@@ -4,5 +4,16 @@
   "private": true,
   "description": "The one Cloudflare Worker: the /api routes and the dispatcher.",
   "license": "MIT",
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0",
+    "@hono/standard-validator": "0.4.0",
+    "@pitchkin/db": "0.0.0",
+    "@pitchkin/engine": "0.0.0",
+    "@simplewebauthn/server": "14.0.3",
+    "hono": "4.13.26",
+    "jose": "6.2.12",
+    "uuid": "14.0.3",
+    "valibot": "1.5.0"
+  }
 }

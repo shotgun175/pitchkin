@@ -7,6 +7,7 @@
     { "path": "./packages/db" },
     { "path": "./packages/db/test" },
     { "path": "./apps/worker" },
+    { "path": "./apps/worker/test" },
     { "path": "./apps/web" },
     { "path": "./e2e" }
   ]

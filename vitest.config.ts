@@ -1,3 +1,4 @@
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,9 +41,11 @@ const ENGINE_EVERYWHERE = ['golden', 'upcast', 'regressions', 'vectors', 'runtim
   (folder) => `packages/engine/test/${folder}/**/*.test.ts`,
 );
 
-/** The ledger migrations for the db project's test-only binding; none until the folder exists. */
-async function ledgerMigrations(): Promise<Awaited<ReturnType<typeof readD1Migrations>>> {
-  const folder = join(ROOT, 'packages', 'db', 'migrations', 'ledger');
+/** One migration set for a test-only binding; none until its folder exists. */
+async function migrations(
+  set: 'ledger' | 'receipts',
+): Promise<Awaited<ReturnType<typeof readD1Migrations>>> {
+  const folder = join(ROOT, 'packages', 'db', 'migrations', set);
   return existsSync(folder) ? readD1Migrations(folder) : [];
 }
 
@@ -53,8 +56,24 @@ function ledgerSnapshot(): string {
 }
 
 /**
- * The Vitest projects (spec 12.2). New projects go after these, which are never renamed; `worker`
- * moves into workerd with cloudflareTest() once the Worker has code. Coverage is a root setting in
+ * The Worker's secrets for its tests, new on every start and never stored: a server key, and a VAPID
+ * pair as the private key in JWK form and the public key as an uncompressed point.
+ */
+function testKeys(): { SERVER_KEY: string; VAPID_PRIVATE_KEY: string; VAPID_PUBLIC_KEY: string } {
+  const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+    format: 'jwk',
+  });
+  const point = [jwk.x ?? '', jwk.y ?? ''].map((part) => Buffer.from(part, 'base64url'));
+  return {
+    SERVER_KEY: randomBytes(32).toString('base64url'),
+    VAPID_PRIVATE_KEY: JSON.stringify(jwk),
+    VAPID_PUBLIC_KEY: Buffer.concat([Buffer.of(4), ...point]).toString('base64url'),
+  };
+}
+
+/**
+ * The Vitest projects (spec 12.2). New projects go after these, which are never renamed. The Worker's
+ * tests run at the bindings and the compatibility date of wrangler.jsonc. Coverage is a root setting in
  * Vitest 4, so npm run test:engine runs engine-node alone with --coverage.
  */
 export default defineConfig({
@@ -118,7 +137,23 @@ export default defineConfig({
       },
       {
         extends: true,
-        test: { name: 'worker', include: ['apps/worker/test/**/*.test.ts'], environment: 'node' },
+        plugins: [
+          cloudflareTest(async () => ({
+            wrangler: { configPath: './wrangler.jsonc', environment: 'test' },
+            miniflare: {
+              bindings: {
+                LEDGER_MIGRATIONS: await migrations('ledger'),
+                RECEIPTS_MIGRATIONS: await migrations('receipts'),
+                ...testKeys(),
+              },
+            },
+          })),
+        ],
+        test: {
+          name: 'worker',
+          include: ['apps/worker/test/**/*.test.ts'],
+          setupFiles: ['apps/worker/test/net-guard.ts', 'apps/worker/test/setup.ts'],
+        },
       },
       {
         extends: true,
@@ -160,7 +195,7 @@ export default defineConfig({
               compatibilityDate: COMPATIBILITY_DATE,
               d1Databases: ['LEDGER'],
               bindings: {
-                LEDGER_MIGRATIONS: await ledgerMigrations(),
+                LEDGER_MIGRATIONS: await migrations('ledger'),
                 LEDGER_SNAPSHOT: ledgerSnapshot(),
               },
             },

@@ -4,14 +4,15 @@ The engine (`packages/engine`) turns bills into what each person owes. The phone
 
 ## What runs where
 
-| Vitest project          | Runs in                             | What it runs                                                                                                                                                                                       |
-| ----------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `engine-node`           | Node                                | Every engine and test kit test: unit tests, the oracle, properties at 1,000 runs, golden cases, upcasters (the code that reads data written by older versions) and vectors, with the coverage gate |
-| `engine-workerd`        | workerd, the Worker's runtime       | Golden cases, upcasters, vectors and properties at 100 runs                                                                                                                                        |
-| `engine-webkit`         | WebKit, the iPhone's browser engine | Golden cases, upcasters and vectors                                                                                                                                                                |
-| `db`                    | workerd with local D1               | The ledger schema, its hot statements and their query plans                                                                                                                                        |
-| `worker` and `app-node` | Node                                | The Worker's and the web app's own tests                                                                                                                                                           |
-| `scripts`               | Node                                | The repository checks, the migration lint and the release comparisons                                                                                                                              |
+| Vitest project   | Runs in                             | What it runs                                                                                                                                                                                       |
+| ---------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `engine-node`    | Node                                | Every engine and test kit test: unit tests, the oracle, properties at 1,000 runs, golden cases, upcasters (the code that reads data written by older versions) and vectors, with the coverage gate |
+| `engine-workerd` | workerd, the Worker's runtime       | Golden cases, upcasters, vectors and properties at 100 runs                                                                                                                                        |
+| `engine-webkit`  | WebKit, the iPhone's browser engine | Golden cases, upcasters and vectors                                                                                                                                                                |
+| `db`             | workerd with local D1               | The ledger schema, its hot statements and their query plans                                                                                                                                        |
+| `worker`         | workerd with local D1               | The Worker's own tests, with the bindings of the `test` environment in `wrangler.jsonc`                                                                                                            |
+| `app-node`       | Node                                | The web app's own tests                                                                                                                                                                            |
+| `scripts`        | Node                                | The repository checks, the migration lint and the release comparisons                                                                                                                              |
 
 `npm run test:engine` runs `engine-node` with coverage, then `engine-workerd` and `engine-webkit` in a second run, because coverage is measured in Node only. Before the first run of it or of `npm test`, install WebKit once with `npx --no-install playwright install webkit`. `npm run test:db` runs the `db` project and `npm run test:scripts` the `scripts` project.
 
@@ -21,6 +22,7 @@ The engine (`packages/engine`) turns bills into what each person owes. The phone
 - CI runs with `TZ=UTC`, and a `.only` left in a test fails the run.
 - Money is compared with the oracle, an invariant or a value worked out by hand, never with a value the test saved from an earlier run.
 - People in tests have invented names, such as those in `@pitchkin/testkit`. Emails use only example.com, example.org or example.net, and there are no phone numbers.
+- No test reaches the network. In the `worker` project `fetch` refuses every call, and a test fails when a call was made that it did not take from `blockedFetches()` itself.
 - Shipped code never imports `@pitchkin/testkit`, by its name, by a path or with `import()`; a lint enforces it.
 - Every SQL statement in `packages` and `apps/worker` is one whole literal: nothing is added to it or put into it, not even a second literal. Bind values, and bind a list as one JSON array read with `json_each`. A lint catches the usual ways to break it.
 

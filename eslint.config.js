@@ -195,6 +195,7 @@ export default defineConfig([
     'blob-report/',
     '.wrangler/',
     'docs/',
+    'scratch/',
     '.claude/',
     '.superpowers/',
   ]),
