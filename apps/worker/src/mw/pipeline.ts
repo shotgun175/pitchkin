@@ -270,7 +270,7 @@ export async function handle(
       q: queries,
       rr: rowsRead,
       rw: rowsWritten,
-      ext: 0,
+      ext: deps.calls.n,
       kind: ctx.session?.kind ?? 'none',
       dev: ctx.session === null ? null : await logName(ctx.session.deviceId),
       cold: wasCold,

@@ -108,6 +108,15 @@ describe('signing in with a recovery code', () => {
     expect((await post('/api/auth/signout', undefined, other.cookie)).status).toBe(200);
   });
 
+  it('tells them also when it is used on a device that is signed in already', async () => {
+    const known = await makeDevice({ account, authAt: TEST_EPOCH });
+    await makeDevice({ account, endpoint: 'https://push.example.com/1' });
+    await recover(CODE, known.cookie);
+    expect(await jobsNow()).toMatchObject([
+      { id: `alert:${account}:1`, payload: { e: 'code.used', subs: [{ keys: { auth: 'auth' } }] } },
+    ]);
+  });
+
   it('keeps a known device, and uses no code on a phone of another account', async () => {
     const known = await makeDevice({ account });
     expect((cookieOf(await recover(CODE, known.cookie)) ?? '').split('.')[0]).toBe(known.id);
@@ -164,17 +173,35 @@ describe('the limits of recovery', () => {
     const refused = await recover('AAAABBBBCCCCDDDD', guest.cookie);
     expect(refused.headers.get('retry-after')).not.toBeNull();
     expect(await problemOf(refused)).toEqual([429, 'rate_limited']);
-    // What a phone without a cookie does is held by the limit of everyone.
+    // A phone without a cookie is held by the limit of its address alone.
     expect(await problemOf(await recover('AAAABBBBCCCCDDDD'))).toEqual(MISS);
+    // A good code still works on the phone that failed so often.
+    expect((await recover(CODE, guest.cookie)).status).toBe(200);
   });
 
-  it('stop everyone at the 61st attempt of an hour', async () => {
-    for (let i = 0; i < 60; i += 1) await recover('AAAABBBBCCCCDDDD');
-    const refused = await recover(CODE);
-    expect(refused.headers.get('retry-after')).not.toBeNull();
-    expect(await problemOf(refused)).toEqual([429, 'rate_limited']);
-    given({ clock: testClock(TEST_EPOCH + 3_600_000) });
+  it('let nobody keep the others out: after 200 junk attempts a good code works', async () => {
+    const add = vi.fn();
+    given({ usage: { add, flushDue: () => false } as never });
+    for (let i = 0; i < 200; i += 1)
+      expect(await problemOf(await recover('AAAABBBBCCCCDDDD'))).toEqual(MISS);
+    expect(await rowsOf('counters')).toEqual([]);
+    // The owner still hears of so many failures.
+    expect(add.mock.calls.filter(([metric]) => metric === 'recovery_fail')).toHaveLength(200);
     expect((await recover(CODE)).status).toBe(200);
+  });
+
+  it('are not touched by a text that cannot be a code, and nothing is read for it', async () => {
+    const guest = await makeDevice();
+    // The first request of an isolate also checks its settings.
+    await recover(CODE);
+    log.requests.length = 0;
+    for (let i = 0; i < 11; i += 1)
+      expect(await problemOf(await recover('01AB-23CD', guest.cookie))).toEqual(MISS);
+    expect(await problemOf(await recover('----'))).toEqual(MISS);
+    expect(await rowsOf('counters')).toEqual([]);
+    // The session of the phone is the one thing asked for.
+    expect(new Set(log.requests.map(({ q }) => q))).toEqual(new Set([1, 0]));
+    expect(log.requests.at(-1)?.q).toBe(0);
   });
 
   it('hold the budget, and no code gets into the log', async () => {

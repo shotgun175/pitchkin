@@ -177,10 +177,11 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH d USING INDEX devices_account (account_id=?)',
   ],
   insertAccountDevice: [],
+  deviceByOldSecret: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   adoptDevice: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   bumpAccountEpoch: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
   fillPasswordTime: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
-  clearAccountPush: ['SEARCH devices USING INDEX devices_account (account_id=?)'],
+  clearOtherDevices: ['SEARCH devices USING INDEX devices_account (account_id=?)'],
   pushKeys: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   storePush: [
     'SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)',
@@ -199,8 +200,6 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   ],
   insertPasskey: [],
   usePasskey: ['SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (credential_id=?)'],
-  guardChallenge: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
-  setChallenge: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   useChallenge: [],
   guardInvite: [
     'SEARCH i USING INDEX sqlite_autoindex_invites_1 (id=?)',
@@ -254,7 +253,7 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   ],
   dropGroup: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id=?)'],
   dropRefoldCursor: ['SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)'],
-  clearExpiredPush: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  clearExpired: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   dropDevices: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   dropEvents: [
     'SEARCH account_events USING INDEX sqlite_autoindex_account_events_1 (account_id=? AND seq=?)',

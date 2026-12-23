@@ -1,4 +1,4 @@
-import { HOT_STATEMENTS } from '@pitchkin/db';
+import { HOT_STATEMENTS, type DeviceRow } from '@pitchkin/db';
 import type { AccountEventKind, SessionReply } from '@pitchkin/engine';
 import { checkLevel, loadSession } from '../mw/level';
 import { fail, reply } from '../mw/problem';
@@ -8,7 +8,7 @@ import type { AuthLevel, Ctx } from '../route';
 import { commitWrites } from '../write/commit';
 import { InternalError } from '../write/internal';
 import { emptyWriteSet, type WriteSet } from '../write/types';
-import { SESSION_SECONDS, sessionCookie } from './cookies';
+import { readSessionCookie, SESSION_SECONDS, sessionCookie } from './cookies';
 import { sha256 } from './keys';
 import { newDevice, newSecret } from './mint';
 import type { Session } from './session';
@@ -66,6 +66,39 @@ export function requireSignedOut({ session }: Ctx): void {
   if (session?.kind === 'account') fail('already_signed_in');
 }
 
+/** How long a phone may still sign in with the secret that its last sign-in replaced, in milliseconds. */
+const UNANSWERED_MS = 600_000;
+
+/** A device that a sign-in goes on with: the hashes of its secret and of the one the phone came with. */
+type KnownDevice = { id: string; stored: Param; sent: Param; epoch: number | null };
+
+/**
+ * The device that a sign-in goes on with, or null for a new one. It is the device of the session, or the
+ * one whose last sign-in the phone never heard of: a phone without a live session that still sends the
+ * secret which that sign-in replaced, and that has just proven the same account again, keeps its place in
+ * every group. The old secret is good for nothing else, and nothing else looks at it.
+ */
+async function knownDevice(ctx: Ctx, m: Mint): Promise<KnownDevice | null> {
+  const { deps, now, session, req } = ctx;
+  if (session !== null) {
+    const [, secret = ''] = session.cookieValue.split('.');
+    const hash = await sha256(secret);
+    const epoch = session.kind === 'account' ? m.epoch : null;
+    return { id: session.deviceId, stored: hash, sent: hash, epoch };
+  }
+  const cookie = readSessionCookie(deps.env, req);
+  if (cookie === null || cookie === 'malformed') return null;
+  const { id, secret } = cookie;
+  const sent = await sha256(secret);
+  const values = [id, sent, m.accountId, m.epoch, now - UNANSWERED_MS];
+  const row = await deps.db.first<Pick<DeviceRow, 'secret_hash'>>(
+    HOT_STATEMENTS.deviceByOldSecret,
+    ...values,
+  );
+  // D1 gives a blob as an array of numbers.
+  return row && { id, stored: new Uint8Array(row.secret_hash), sent, epoch: m.epoch };
+}
+
 /** The event that the other devices are told of, by its place in the write: the gravest one. */
 function alarming(m: Mint, events: WriteSet['events']): number {
   if (m.bumpEpoch !== undefined) return events.findIndex(({ kind }) => kind === 'password.changed');
@@ -95,18 +128,18 @@ export function queueAlert(
 
 /**
  * Signs the device of a request in to an account, in one batch, and gives it a new cookie. A phone
- * without a live session becomes a new device; a guest's becomes one of the account and keeps its
- * places; one of the same account stays the same device. The old secret is dead in every case. 'stale'
- * when the account or the device changed since the caller read them; then nothing was written.
+ * without a live session becomes a new device, unless it never heard of its last sign-in; a guest's
+ * becomes one of the account and keeps its places; one of the same account stays the same device. The old
+ * secret opens nothing in any case. 'stale' when the account or the device changed since the caller read
+ * them; then nothing was written.
  */
 export async function mintAccountSession(ctx: Ctx, m: Mint): Promise<'ok' | 'stale'> {
   const { deps, now, session } = ctx;
   requireNoOther(ctx, m.accountId);
   const H = HOT_STATEMENTS;
-  const known = session !== null;
-  const made = known
-    ? { id: session.deviceId, ...(await newSecret(deps.rng)) }
-    : await newDevice(deps.rng);
+  const known = await knownDevice(ctx, m);
+  const made =
+    known === null ? await newDevice(deps.rng) : { id: known.id, ...(await newSecret(deps.rng)) };
   const { accountId, bumpEpoch, label } = m;
   const signin = {
     m: m.how,
@@ -120,7 +153,8 @@ export async function mintAccountSession(ctx: Ctx, m: Mint): Promise<'ok' | 'sta
     event('device.signin', signin),
   ].map((each, i) => ({ ...each, device_id: each.device_id ?? made.id, a: accountId, k: i + 1 }));
 
-  // A device that is signed in already and proves the same person again alarms nobody.
+  // A device that is signed in already and proves the same person again alarms nobody. One that comes
+  // without its session does, whatever the reason.
   const again = session?.accountId === accountId && !bumpEpoch && m.how !== 'code';
   const at = alarming(m, events);
   const alert = {
@@ -140,17 +174,13 @@ export async function mintAccountSession(ctx: Ctx, m: Mint): Promise<'ok' | 'sta
     now,
     expires: now + SESSION_SECONDS * 1_000,
   });
-  const guard = known
-    ? await guardSession(session, session.kind === 'account' ? m.epoch : null)
-    : null;
-  const old = guard?.params[1] ?? null;
 
   const committed = await commitWrites(deps.db, now, {
     ...emptyWriteSet(),
     events: [...events, ...(m.others ?? [])],
     first: [
       stmt(H.guardEventSeq, accountId, m.eventSeq),
-      ...(guard ? [guard] : []),
+      ...(known ? [stmt(H.guardDevice, known.id, known.stored, known.epoch)] : []),
       ...(m.first ?? []),
       // Before the epoch moves on: the notice looks for the devices of the old one.
       ...(again ? [] : [queueAlert(ctx, alert, bumpEpoch !== undefined || m.how === 'code')]),
@@ -159,11 +189,11 @@ export async function mintAccountSession(ctx: Ctx, m: Mint): Promise<'ok' | 'sta
       ...(bumpEpoch
         ? [
             stmt(H.bumpAccountEpoch, accountId, bumpEpoch.pwUpdatedAt, now),
-            stmt(H.clearAccountPush, accountId, made.id),
+            stmt(H.clearOtherDevices, accountId, made.id),
           ]
         : []),
       known
-        ? stmt(H.adoptDevice, row, made.hash, old)
+        ? stmt(H.adoptDevice, row, made.hash, known.stored, known.sent)
         : stmt(H.insertAccountDevice, row, made.hash),
       ...(m.last ?? []),
     ],
@@ -182,16 +212,20 @@ export const sessionReply = (id: string, name: string): SessionReply => ({
 /**
  * Plans something on an account and stores it. When somebody else was faster, it reads the session and
  * plans once more; after that the phone is asked to try again. The level is checked again too, since
- * the session it was checked on may be over.
+ * the session it was checked on may be over. A session that the request came with and that is gone puts the
+ * phone off too: most likely another request of the same phone signed in a moment ago, and going on
+ * without one would make a second device of it.
  */
 export async function planTwice<T>(
   ctx: Ctx,
   level: AuthLevel,
   attempt: () => Promise<{ done: T } | 'stale'>,
 ): Promise<T> {
+  const came = ctx.session;
   const first = await attempt();
   if (first !== 'stale') return first.done;
   await loadSession(ctx, level);
+  if (came !== null && ctx.session === null) fail('busy');
   checkLevel(ctx, level);
   const second = await attempt();
   if (second !== 'stale') return second.done;

@@ -4,11 +4,12 @@ import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { overrideDeps, type Deps } from '../../src/deps';
 import { parseConfig } from '../../src/env';
-import { identityToolkit } from '../../src/ports/password-provider';
+import { identityToolkit, type PasswordProvider } from '../../src/ports/password-provider';
 import { memoryLogger } from '../helpers/fakes';
 import { problemOf } from '../helpers/request';
 import {
   beforeBatch,
+  beforeRead,
   cookieOf,
   deviceRow,
   emptyLedger,
@@ -17,12 +18,14 @@ import {
   jobsNow,
   post,
   rowsOf,
+  setCounter,
   withDb,
   withoutCounters,
 } from '../helpers/signin';
 import {
   emulatorToken,
   fakePasswords,
+  JWKS,
   makeLink,
   makeToken,
   setPasswordTime,
@@ -95,6 +98,7 @@ describe('signing in with a password', () => {
       ops_bytes: 0,
       rows_day: null,
       rows_n: 0,
+      old_secret_hash: null,
     });
     expect(secret_hash).toHaveLength(32);
     expect(await eventsOf(account)).toEqual([
@@ -126,6 +130,12 @@ describe('signing in with a password', () => {
       locale: 'es',
       last_seen_at: TEST_EPOCH,
       expires_at: TEST_EPOCH + NINETY_DAYS,
+      // Whoever used this browser before may have put a subscription of their own there.
+      push_endpoint: null,
+      push_p256dh: null,
+      push_auth: null,
+      // For a phone that never hears of this sign-in.
+      old_secret_hash: before['secret_hash'],
     });
     expect(await rowsOf('guest_grants')).toMatchObject([
       { device_id: guest.id, seat_id: seat, revoked_at: null },
@@ -133,6 +143,29 @@ describe('signing in with a password', () => {
     expect(await rowsOf('seats')).toMatchObject([{ id: seat, account_id: null }]);
     expect(await lives(guest.cookie)).toEqual([401, 'signed_out']);
     expect(await lives(cookie)).toEqual([200, null]);
+  });
+
+  it('drops the subscription of a device whose account changes, and of no other', async () => {
+    const endpoint = 'https://push.example.com/1';
+    const next = await makeAccount();
+    for (const [to, kept] of [
+      [account, endpoint],
+      [next, null],
+    ] as const) {
+      const device = await makeDevice({ account, endpoint });
+      const { secret_hash } = await deviceRow(device.id);
+      const old = new Uint8Array(secret_hash as number[]);
+      const row = { id: device.id, account: to, epoch: 1, now: TEST_EPOCH, expires: TEST_EPOCH };
+      await env.LEDGER.prepare(HOT_STATEMENTS.adoptDevice)
+        .bind(JSON.stringify(row), new Uint8Array(32), old, old)
+        .run();
+      expect(await deviceRow(device.id)).toMatchObject({
+        account_id: to,
+        push_endpoint: kept,
+        push_p256dh: kept && 'key',
+        push_auth: kept && 'auth',
+      });
+    }
   });
 
   it('on a device of the same account keeps the device and replaces its secret', async () => {
@@ -188,6 +221,14 @@ describe('signing in with a password', () => {
     });
   });
 
+  it('tells them of a phone that was a guest until now: anybody can begin as one', async () => {
+    await makeDevice({ account, endpoint: 'https://push.example.com/1' });
+    expect((await signIn((await makeDevice()).cookie)).status).toBe(200);
+    expect(await jobsNow()).toEqual([
+      { id: `alert:${account}:1`, payload: { e: 'device.signin', l: HERE } },
+    ]);
+  });
+
   it('tells nobody when every other device is signed out', async () => {
     await makeDevice({ account, revokedAt: TEST_EPOCH - 1 });
     await makeDevice({ account, expiresAt: TEST_EPOCH });
@@ -222,13 +263,51 @@ describe('signing in with a password', () => {
     expect((await rowsOf('counters')).map((row) => row['bucket'])).toEqual([`signin:${SUBJECT}`]);
   });
 
-  it('takes a guest that signed in elsewhere in between for what it is now', async () => {
+  it('is counted before the ledger is asked about the login, whoever it belongs to', async () => {
+    const asked: string[] = [];
+    given(withDb(beforeRead(HOT_STATEMENTS.authLink, () => Promise.resolve(asked.push('link')))));
+    await setCounter(`signin:login-none`, 20);
+    const response = await signIn(undefined, await makeToken({ sub: 'login-none' }));
+    expect(await problemOf(response)).toEqual([429, 'rate_limited']);
+    expect(asked).toEqual([]);
+    expect(await problemOf(await signIn(undefined, 'a.b.c'))).toEqual([401, 'token_invalid']);
+    expect(await rowsOf('counters')).toHaveLength(1);
+  });
+
+  it('asks Google again when the account changed in between, and counts once', async () => {
+    const times = [PW, 'refused' as const];
+    const answers: PasswordProvider = {
+      ...passwords,
+      passwordUpdatedAt: (token) => {
+        passwords.asked.push(token);
+        const at = times.shift() ?? PW;
+        return Promise.resolve(at === 'refused' ? at : { at: at as number });
+      },
+    };
+    // A reset, and the sign-in of the person who made it.
+    const reset = (): Promise<unknown> =>
+      env.LEDGER.prepare(
+        'UPDATE accounts SET event_seq = event_seq + 1, session_epoch = session_epoch + 1',
+      ).run();
+    given({ ...withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, reset)), passwords: answers });
+    expect(await problemOf(await signIn())).toEqual([401, 'token_invalid']);
+    expect(passwords.asked).toHaveLength(2);
+    expect(await rowsOf('devices')).toEqual([]);
+    expect(await rowsOf('counters')).toMatchObject([{ bucket: `signin:${SUBJECT}`, n: 1 }]);
+  });
+
+  it('of a phone whose session ends in between is put off, and works at the next try', async () => {
     const guest = await makeDevice();
     const stolen = async (): Promise<unknown> =>
       env.LEDGER.prepare('UPDATE devices SET revoked_at = ?2 WHERE id = ?1')
         .bind(guest.id, TEST_EPOCH)
         .run();
     given(withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, stolen)));
+    const response = await signIn(guest.cookie);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(await problemOf(response)).toEqual([409, 'busy']);
+    expect(await rowsOf('devices')).toHaveLength(1);
+    given();
     const cookie = cookieOf(await signIn(guest.cookie)) as string;
     expect(cookie.split('.')[0]).not.toBe(guest.id);
     expect(await deviceRow(guest.id)).toMatchObject({ kind: 'guest', revoked_at: TEST_EPOCH });
@@ -261,6 +340,23 @@ describe('two sign-ins in one moment', () => {
       `alert:${account}:2`,
     ]);
     expect(await eventsOf(account)).toHaveLength(2);
+  });
+
+  it.each(['a guest', 'the account'])('on one phone of %s make one device', async (whose) => {
+    const phone = await makeDevice(whose === 'a guest' ? {} : { account });
+    let inner: string | undefined;
+    const second = async (): Promise<unknown> => {
+      given();
+      return (inner = cookieOf(await signIn(phone.cookie)));
+    };
+    given(withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, second)));
+    const outer = await signIn(phone.cookie);
+    // The cookie of the first one stays: this answer sets none.
+    expect(outer.headers.getSetCookie()).toEqual([]);
+    expect(await problemOf(outer)).toEqual([409, 'busy']);
+    expect(await rowsOf('devices')).toMatchObject([{ id: phone.id, account_id: account }]);
+    expect(await eventsOf(account)).toHaveLength(1);
+    expect(await lives(inner)).toEqual([200, null]);
   });
 
   it('that both see one reset raise the epoch once and leave both phones signed in', async () => {
@@ -491,6 +587,35 @@ describe('the lookup of a password', () => {
       'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:lookup?key=local',
       'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=',
     ]);
+  });
+});
+
+describe('the calls to other services', () => {
+  it('are in the line of the request that made them, also those after its answer', async () => {
+    const hosts: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      hosts.push(url.host);
+      if (url.host === 'www.googleapis.com') return Promise.resolve(Response.json(JWKS));
+      if (url.host === 'api.pwnedpasswords.com') return Promise.reject(new Error('down'));
+      return Promise.resolve(Response.json({ users: [{ passwordUpdatedAt: PW }] }));
+    };
+    // The parts of the Worker itself, down to the runtime's fetch.
+    overrideDeps({ log, clock: testClock(TEST_EPOCH) });
+    try {
+      expect((await signIn()).status).toBe(200);
+      expect((await signIn()).status).toBe(200);
+      await post('/api/auth/reset', { email: 'ana@example.com', locale: 'en' });
+      await post('/api/auth/pwned-range', { prefix: 'A1B2C' });
+      await signIn(undefined, 'a.b.c');
+    } finally {
+      globalThis.fetch = real;
+    }
+    const google = '127.0.0.1:9099';
+    // The keys of the tokens are kept for the sign-ins that follow.
+    expect(hosts).toEqual(['www.googleapis.com', google, google, google, 'api.pwnedpasswords.com']);
+    expect(log.requests.map(({ ext }) => ext)).toEqual([2, 1, 1, 1, 0]);
   });
 });
 

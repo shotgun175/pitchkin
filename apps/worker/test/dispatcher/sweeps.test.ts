@@ -83,6 +83,7 @@ describe('the sweep of the devices', () => {
     const revoked = await phone({ revokedAt: month, endpoint: null });
     const { g } = await shared();
     const seat = await makeSeat(g);
+    await run("UPDATE devices SET old_secret_hash = x'01'");
     await makeGrant(oldest, g, seat);
     await makeGrant(live, g, seat);
     await sweep('devices');
@@ -95,6 +96,11 @@ describe('the sweep of the devices', () => {
       null,
       null,
     ]);
+    const replaced = (await rowsOf('devices')).filter((row) => row['old_secret_hash'] !== null);
+    expect(
+      replaced.map(({ id }) => id).filter((id) => [expired, newest].includes(String(id))),
+    ).toEqual([]);
+    expect(replaced.map(({ id }) => id)).toContain(live);
     expect((await rowsOf('guest_grants')).map((row) => row['device_id'])).toEqual([live]);
   });
 

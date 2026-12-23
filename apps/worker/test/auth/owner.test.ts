@@ -103,6 +103,26 @@ describe('the first account', () => {
     expect(await dumpAll()).toEqual(before);
   });
 
+  it('is over when its hour is, also for a sign-up that began in time', async () => {
+    const at = await begun();
+    given({ clock: testClock(TEST_EPOCH + 1) });
+    const none = [404, 'invite_invalid'];
+    expect(await problemOf(await begin())).toEqual(none);
+    expect(await problemOf(await post('/api/invites/check', owner))).toEqual(none);
+    expect(await problemOf(await finish(await Authenticator.create(), at))).toEqual(none);
+    expect(await rowsOf('accounts')).toEqual([]);
+  });
+
+  it('does not work without a time at which it ends', async () => {
+    await emptyLedger();
+    owner = await makeOwnerInvite(null);
+    expect(await problemOf(await begin())).toEqual([404, 'invite_invalid']);
+    await env.LEDGER.prepare(
+      "INSERT INTO meta (key, value) VALUES ('owner_invite_until', 'soon')",
+    ).run();
+    expect(await problemOf(await begin())).toEqual([404, 'invite_invalid']);
+  });
+
   it('needs the whole secret', async () => {
     for (const secret of ['A'.repeat(43), `${owner.secret.slice(0, 42)}-`])
       expect(await problemOf(await begin({ ...owner, secret }))).toEqual([404, 'invite_invalid']);

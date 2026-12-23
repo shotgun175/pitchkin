@@ -80,9 +80,9 @@ async function refuseCounter(
     first: [
       stmt(HOT_STATEMENTS.guardEventSeq, a, seq),
       ...(session === null ? [] : [await guardSession(session)]),
-      ...(await useUp(ceremony, now)),
+      await useUp(ceremony, now),
     ],
-    events: [{ ...refused, a, k: 1 }],
+    events: [{ ...refused, device_id: session?.deviceId ?? null, a, k: 1 }],
   });
   if (committed !== 'ok') return 'stale';
   ctx.count('wa_counter_regression');
@@ -120,7 +120,7 @@ function assertPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Pro
       passkeyCreatedAt: row.created_at,
       label: labelOf(ctx),
       locale: fresh ? (ctx.session?.locale ?? locale) : locale,
-      first: await useUp(ceremony, now),
+      first: [await useUp(ceremony, now)],
       last: [stmt(HOT_STATEMENTS.usePasskey, id, result.newCount, now)],
     });
     return outcome === 'ok' ? reply(ctx, sessionReply(accountId, name)) : outcome;
@@ -153,7 +153,7 @@ async function addPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): 
         first: [
           stmt(HOT_STATEMENTS.guardEventSeq, accountId, seq),
           await guardSession(session, epoch),
-          ...(await useUp(ceremony, now)),
+          await useUp(ceremony, now),
           queueAlert(ctx, alert),
         ],
         events: [{ ...added, a: accountId, k: 1 }],
@@ -191,7 +191,7 @@ async function signUp(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Prom
       passkey,
       passkeyLabel: label,
       label: labelOf(ctx),
-      first: await useUp(ceremony, now),
+      first: [await useUp(ceremony, now)],
     });
     return made === 'stale' ? made : reply(ctx, made);
   });

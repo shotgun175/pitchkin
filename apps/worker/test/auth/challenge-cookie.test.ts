@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { TEST_EPOCH } from '@pitchkin/testkit';
-import { SignJWT } from 'jose';
+import { jwtVerify, SignJWT } from 'jose';
 import { describe, expect, it } from 'vitest';
 import { openChallenge, sealChallenge, type Challenge } from '../../src/auth/challenge-cookie';
 import { clearChallengeCookie, readChallengeCookie } from '../../src/auth/cookies';
@@ -18,8 +18,8 @@ const valueOf = (line: string): string => line.slice(line.indexOf('=') + 1).spli
 const sealed = valueOf(await sealChallenge(config, CHALLENGE, TEST_EPOCH));
 
 /** A cookie signed with the right key and other contents. */
-async function signed(claims: Record<string, unknown>, exp = true): Promise<string> {
-  const jwt = new SignJWT(claims).setProtectedHeader({ alg: 'HS256' });
+async function signed(claims: Record<string, unknown>, exp = true, alg = 'HS256'): Promise<string> {
+  const jwt = new SignJWT(claims).setProtectedHeader({ alg });
   if (exp) jwt.setExpirationTime(Math.floor(TEST_EPOCH / 1_000) + 300);
   return jwt.sign(await serverSubkey(config.serverKey, 'challenge'));
 }
@@ -81,6 +81,16 @@ describe('the challenge cookie', () => {
       .setExpirationTime('5m')
       .sign(await serverSubkey(config.serverKey, 'email'));
     expect(await open(email)).toBeNull();
+  });
+
+  it('is refused with any other algorithm, also when its signature is good', async () => {
+    for (const alg of ['HS384', 'HS512']) {
+      const value = await signed({ ...CHALLENGE }, true, alg);
+      const key = await serverSubkey(config.serverKey, 'challenge');
+      const rules = { algorithms: [alg], currentDate: new Date(TEST_EPOCH) };
+      expect((await jwtVerify(value, key, rules)).payload).toMatchObject(CHALLENGE);
+      expect(await openChallenge(config, value, TEST_EPOCH), alg).toBeNull();
+    }
   });
 
   it('is refused when what it holds is not a challenge that ends', async () => {

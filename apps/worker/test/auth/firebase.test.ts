@@ -1,7 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
+import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { firebaseTokens } from '../../src/auth/firebase';
+import { firebaseTokens, googleKeys } from '../../src/auth/firebase';
 import { overrideDeps } from '../../src/deps';
 import { parseConfig, type Config } from '../../src/env';
 import { pinEnvironment } from '../../src/mw/envpin';
@@ -125,8 +126,13 @@ describe('an ID token', () => {
   });
 
   it('is refused by its size and its parts before any key is looked up', async () => {
-    const config = parseConfig(env);
-    const verifier = firebaseTokens(config, localKeys);
+    // A verifier that works, so that nothing but the rule itself refuses.
+    const verifier = firebaseTokens(await pinned({}), localKeys);
+    expect(await verifier.verify(await makeToken(), TEST_EPOCH)).not.toBeNull();
+    const short = await makeToken({ note: 'x'.repeat(2_000) });
+    expect(await verifier.verify(short, TEST_EPOCH)).not.toBeNull();
+    expect(keyLookups.n).toBe(2);
+    keyLookups.n = 0;
     const long = await makeToken({ note: 'x'.repeat(4_096) });
     expect(long.length).toBeGreaterThan(4_096);
     // Few characters, many bytes.
@@ -138,6 +144,26 @@ describe('an ID token', () => {
     expect(await signIn(wide)).toEqual(REFUSED);
     // The schema stops a longer text before anything reads it.
     expect((await signIn(long)).slice(0, 2)).toEqual([400, 'invalid']);
+  });
+
+  it('is refused with any other algorithm, also when its signature is good', async () => {
+    const asked: unknown[] = [];
+    // Google's keys name their algorithm; without a name, only the verifier's own rule is left.
+    const nameless = { ...JWKS.keys[0], alg: undefined };
+    const keys = createLocalJWKSet({ keys: [nameless] } as unknown as JSONWebKeySet);
+    const verifier = firebaseTokens(await pinned({}), (header, token) => {
+      asked.push(header?.alg);
+      return keys(header, token);
+    });
+    expect(await verifier.verify(await makeToken(), TEST_EPOCH)).not.toBeNull();
+    for (const alg of ['RS384', 'RS512', 'PS256']) {
+      const token = await makeToken({}, { alg });
+      // The signature is good: the same token passes where its algorithm is allowed.
+      const rules = { algorithms: [alg], currentDate: new Date(TEST_EPOCH) };
+      expect((await jwtVerify(token, keys, rules)).protectedHeader.alg).toBe(alg);
+      expect(await verifier.verify(token, TEST_EPOCH), alg).toBeNull();
+    }
+    expect(asked).toEqual(['RS256']);
   });
 
   it('counts each refusal and never reaches the log', async () => {
@@ -249,13 +275,17 @@ describe("Google's keys", () => {
   it('are asked for once, and an unknown key asks again at most every 30 seconds', async () => {
     const asked: string[] = [];
     vi.useFakeTimers({ toFake: ['Date'], now: TEST_EPOCH });
-    const real = globalThis.fetch;
-    globalThis.fetch = (input) => {
-      asked.push(input instanceof Request ? input.url : String(input));
+    const send = (url: string): Promise<Response> => {
+      asked.push(url);
       return Promise.resolve(Response.json(JWKS));
     };
     try {
-      const verifier = firebaseTokens(await pinned({}));
+      const settings = await pinned({});
+      // Each request makes a verifier of its own; the keys are those of the isolate.
+      const verifier = {
+        verify: (token: string, now: number) =>
+          firebaseTokens(settings, googleKeys(send)).verify(token, now),
+      };
       const good = await makeToken();
       const unknown = await makeToken({}, { kid: 'key-2' });
       expect(await verifier.verify(good, TEST_EPOCH)).not.toBeNull();
@@ -278,7 +308,6 @@ describe("Google's keys", () => {
       expect(await verifier.verify(good, TEST_EPOCH)).not.toBeNull();
       expect(asked).toHaveLength(3);
     } finally {
-      globalThis.fetch = real;
       vi.useRealTimers();
     }
   });

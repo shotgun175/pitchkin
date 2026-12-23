@@ -7,8 +7,9 @@ import { sameBytes, sha256 } from './keys';
 
 /** The id in the link that starts an environment. */
 export const OWNER = 'owner';
-/** The meta rows about the owner: the hash of the link's secret, and the account it made. */
+/** The meta rows about the owner: the hash of the link's secret, when it ends, and the account it made. */
 const OWNER_HASH = 'owner_invite_hash';
+const OWNER_UNTIL = 'owner_invite_until';
 export const OWNER_DONE = 'owner_setup_done';
 
 /** What an invite is worth to whoever holds its secret; the owner's has no row. */
@@ -33,13 +34,15 @@ function stateOf(row: InviteCheckRow, now: number): GoodInvite['state'] {
   return row.expires_at <= now ? 'expired' : 'valid';
 }
 
-/** The hash of the owner's link, until the owner exists. */
-async function ownerHash({ deps }: Ctx): Promise<Uint8Array | null> {
-  const keys = JSON.stringify([OWNER_HASH, OWNER_DONE]);
+/** The hash of the owner's link, until its hour is over or the owner exists. */
+async function ownerHash({ deps, now }: Ctx): Promise<Uint8Array | null> {
+  const keys = JSON.stringify([OWNER_HASH, OWNER_UNTIL, OWNER_DONE]);
   const rows = await deps.db.all<{ key: string; value: string }>(HOT_STATEMENTS.metaRead, keys);
   const meta = new Map(rows.map(({ key, value }) => [key, value]));
   const hash = meta.get(OWNER_HASH);
-  return hash === undefined || meta.has(OWNER_DONE) ? null : fromB64url(hash);
+  // Without a time, or with one that is no number, it is over.
+  const live = now < Number(meta.get(OWNER_UNTIL) ?? 0);
+  return hash === undefined || !live || meta.has(OWNER_DONE) ? null : fromB64url(hash);
 }
 
 /** Finds out what an invite is worth. An unknown id and a wrong secret look the same. */

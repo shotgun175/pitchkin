@@ -90,24 +90,23 @@ async function rowsOf(bucket: string): Promise<unknown[]> {
   return results;
 }
 
-/** Every cap: what it is taken for, its bucket, its limit, its window and what a refusal says. */
-const TABLE: [CapName, string[], string, number, 'hour' | 'day', string | null][] = [
-  ['join', ['g1', '1'], 'join:g1:1', 30, 'day', 'rate_limited'],
-  ['rejoin', ['d1', 'g1'], 'rejoin:d1:g1', 10, 'day', 'rate_limited'],
-  ['join_fail', ['d1'], 'join_fail:d1', 10, 'day', 'rate_limited'],
-  ['invite_fail', ['d1'], 'invite_fail:d1', 10, 'day', 'rate_limited'],
-  ['signin', ['s1'], 'signin:s1', 20, 'day', 'rate_limited'],
-  ['fresh', ['d1'], 'fresh:d1', 30, 'day', 'rate_limited'],
-  ['push_sub', ['d1'], 'push_sub:d1', 20, 'day', 'rate_limited'],
-  ['reset', ['h1'], 'reset:h1', 3, 'day', null],
-  ['reset_all', [], 'reset:*', 50, 'day', 'reset_busy'],
-  ['recovery_fail', ['d1'], 'recovery_fail:d1', 10, 'day', 'rate_limited'],
-  ['recovery_all', [], 'recovery:*', 60, 'hour', 'rate_limited'],
-  ['pwned', ['d1'], 'pwned:d1', 10, 'day', 'rate_limited'],
-  ['pwned_all', [], 'pwned:*', 300, 'day', 'rate_limited'],
-  ['bootstrap', ['d1', 'g1'], 'bootstrap:d1:g1', 3, 'day', 'daily_cap'],
-  ['history', ['d1'], 'history:d1', 300, 'day', 'daily_cap'],
-  ['forget', ['d1'], 'forget:d1', 3, 'day', 'daily_cap'],
+/** Every cap: what it is taken for, its bucket, its limit in a UTC day and what a refusal says. */
+const TABLE: [CapName, string[], string, number, string | null][] = [
+  ['join', ['g1', '1'], 'join:g1:1', 30, 'rate_limited'],
+  ['rejoin', ['d1', 'g1'], 'rejoin:d1:g1', 10, 'rate_limited'],
+  ['join_fail', ['d1'], 'join_fail:d1', 10, 'rate_limited'],
+  ['invite_fail', ['d1'], 'invite_fail:d1', 10, 'rate_limited'],
+  ['signin', ['s1'], 'signin:s1', 20, 'rate_limited'],
+  ['fresh', ['d1'], 'fresh:d1', 30, 'rate_limited'],
+  ['push_sub', ['d1'], 'push_sub:d1', 20, 'rate_limited'],
+  ['reset', ['h1'], 'reset:h1', 3, null],
+  ['reset_all', [], 'reset:*', 50, 'reset_busy'],
+  ['recovery_fail', ['d1'], 'recovery_fail:d1', 10, 'rate_limited'],
+  ['pwned', ['d1'], 'pwned:d1', 10, 'rate_limited'],
+  ['pwned_all', [], 'pwned:*', 300, 'rate_limited'],
+  ['bootstrap', ['d1', 'g1'], 'bootstrap:d1:g1', 3, 'daily_cap'],
+  ['history', ['d1'], 'history:d1', 300, 'daily_cap'],
+  ['forget', ['d1'], 'forget:d1', 3, 'daily_cap'],
 ];
 
 describe('the caps', () => {
@@ -115,10 +114,9 @@ describe('the caps', () => {
     expect(TABLE.map(([cap]) => cap).sort()).toEqual(Object.keys(CAPS).sort());
   });
 
-  it.each(TABLE)('%s of %j counts in %s and stops at %i a %s', async (...row) => {
-    const [cap, ids, bucket, limit, window, code] = row;
-    const length = window === 'hour' ? HOUR : DAY;
-    const start = window === 'hour' ? TEST_EPOCH + 5 * HOUR : TEST_EPOCH;
+  it.each(TABLE)('%s of %j counts in %s and stops at %i a day', async (...row) => {
+    const [cap, ids, bucket, limit, code] = row;
+    const start = TEST_EPOCH;
     expect(bucketName(cap, ...ids)).toBe(bucket);
     await setCounter(bucket, start, limit - 1);
 
@@ -131,22 +129,22 @@ describe('the caps', () => {
     if (code === null) {
       expect([refused.status, await refused.json()]).toEqual([200, { took: false }]);
     } else {
-      const seconds = Math.ceil((start + length - NOW) / 1_000);
+      const seconds = Math.ceil((start + DAY - NOW) / 1_000);
       expect(seconds).toBeGreaterThanOrEqual(1);
       expect(refused.headers.get('retry-after')).toBe(String(seconds));
       expect(await problemOf(refused)).toEqual([429, code]);
     }
 
     // A millisecond before the window ends it is still refused, and at its end it starts again.
-    moveTo(start + length - 1);
+    moveTo(start + DAY - 1);
     const last = await take(cap, ids);
     if (code !== null) expect([last.status, last.headers.get('retry-after')]).toEqual([429, '1']);
-    moveTo(start + length);
+    moveTo(start + DAY);
     expect(await (await take(cap, ids)).json()).toEqual({ took: true });
     expect((await rowsOf(bucket))[1]).toEqual({
-      window_start: start + length,
+      window_start: start + DAY,
       n: 1,
-      expires_at: start + 2 * length,
+      expires_at: start + 2 * DAY,
     });
   });
 

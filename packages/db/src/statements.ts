@@ -72,7 +72,7 @@ WHERE i.id = ?1`,
   /** The meta facts the Worker checks at start. */
   metaRead: 'SELECT key, value FROM meta WHERE key IN (SELECT value FROM json_each(?1))',
   /** The device a cookie names, with what the session check needs of its account. */
-  sessionRead: `SELECT d.id, d.secret_hash, d.kind, d.account_id, d.session_epoch, d.auth_at, d.challenge_hash, d.label,
+  sessionRead: `SELECT d.id, d.secret_hash, d.kind, d.account_id, d.session_epoch, d.auth_at, d.label,
   d.locale, d.last_seen_at, d.expires_at, d.revoked_at, d.push_endpoint, d.ops_day, d.ops_n,
   d.ops_bytes, d.rows_day, d.rows_n, a.status, a.role, a.display_name, a.session_epoch AS account_epoch, a.rev AS account_rev,
   a.event_seq
@@ -520,13 +520,26 @@ ON CONFLICT (id) DO NOTHING`,
 VALUES (?1->>'id', ?2, 'account', ?1->>'account', ?1->>'epoch', ?1->>'auth', ?1->>'label', ?1->>'locale',
   ?1->>'now', ?1->>'now', ?1->>'expires')`,
   /**
-   * Signs a device that is there in to an account, with a new secret; its grants, its counts and its push
-   * subscription stay. ?3 is the hash it was planned on, so a device signed out or signed in anew since
-   * keeps what it has.
+   * The hash of the secret of device ?1 that a phone gets back when it did not hear of its last sign-in:
+   * it still sends the secret whose hash is ?2, which that sign-in replaced at ?5 or later, and it has just
+   * proven account ?3, of epoch ?4, again. Only a sign-in sets auth_at; a session that is used moves every
+   * other time of the row.
+   */
+  deviceByOldSecret: `SELECT secret_hash FROM devices WHERE id = ?1 AND old_secret_hash = ?2 AND account_id = ?3
+  AND kind = 'account' AND session_epoch = ?4 AND auth_at >= ?5 AND revoked_at IS NULL`,
+  /**
+   * Signs a device that is there in to an account, with a new secret; its grants and its counts stay. Its
+   * push subscription stays only on a device of the same account: another may be of whoever used the
+   * browser before. ?3 is the hash it was planned on, so a device signed out or signed in anew since keeps
+   * what it has. ?4 is the hash of the secret that the phone came with, for when the answer gets lost.
    */
   adoptDevice: `UPDATE devices SET kind = 'account', account_id = ?1->>'account', session_epoch = ?1->>'epoch',
   auth_at = ?1->>'auth', secret_hash = ?2, label = ?1->>'label', locale = ?1->>'locale',
-  last_seen_at = ?1->>'now', expires_at = ?1->>'expires'
+  last_seen_at = ?1->>'now', expires_at = ?1->>'expires',
+  push_endpoint = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_endpoint END,
+  push_p256dh = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_p256dh END,
+  push_auth = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_auth END,
+  old_secret_hash = ?4
 WHERE id = ?1->>'id' AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Ends every session of account ?1 for a password last changed at ?2; that time never moves back. */
   bumpAccountEpoch: `UPDATE accounts SET session_epoch = session_epoch + 1,
@@ -534,9 +547,10 @@ WHERE id = ?1->>'id' AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Learns when the password of an account last changed, when it was not known. */
   fillPasswordTime:
     'UPDATE accounts SET pw_updated_at = ?2 WHERE id = ?1 AND pw_updated_at IS NULL',
-  /** Drops the push subscriptions of an account's devices, all but device ?2. */
-  clearAccountPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
-WHERE account_id = ?1 AND id <> ?2 AND push_endpoint IS NOT NULL`,
+  /** Drops the push subscriptions and the replaced secrets of an account's devices, all but device ?2. */
+  clearOtherDevices: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL,
+  old_secret_hash = NULL
+WHERE account_id = ?1 AND id <> ?2 AND (push_endpoint IS NOT NULL OR old_secret_hash IS NOT NULL)`,
   /** The keys of a device's push subscription. */
   pushKeys: 'SELECT push_p256dh, push_auth FROM devices WHERE id = ?1',
   /** Stores a push subscription of device ?1, while its secret has the hash ?2 and its session lives. */
@@ -570,7 +584,8 @@ WHERE a.id = ?1 AND a.status = 'active' AND d.kind = 'account' AND d.revoked_at 
   AND d.id IS NOT (SELECT e.device_id FROM account_events e WHERE e.account_id = ?1 AND e.seq = ?2)
 ORDER BY d.last_seen_at DESC, d.id`,
   /** Signs a device out at ?2, while its secret is the one whose hash is ?3. */
-  revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+  revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL,
+  old_secret_hash = NULL
 WHERE id = ?1 AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Notes when a login was last used. */
   touchAuthLink: 'UPDATE auth_links SET last_used_at = ?3 WHERE issuer = ?1 AND subject = ?2',
@@ -584,12 +599,7 @@ VALUES (?1->>'id', ?1->>'account', ?2, ?1->>'alg', ?1->>'count', ?1->>'transport
   ?1->>'backed_up', ?1->>'label', ?1->>'now')`,
   /** Notes that a passkey signed in and what its counter says now. */
   usePasskey: 'UPDATE passkeys SET sign_count = ?2, last_used_at = ?3 WHERE credential_id = ?1',
-  /** Refuses a write whose challenge ?2 is the last one that device ?1 used. */
-  guardChallenge:
-    'INSERT INTO batch_guard (ok) SELECT 0 FROM devices WHERE id = ?1 AND challenge_hash IS ?2',
-  /** Notes the challenge a device used. */
-  setChallenge: 'UPDATE devices SET challenge_hash = ?2 WHERE id = ?1',
-  /** Notes the challenge ?1 that a phone without a device used, until ?2; a second time it fails. */
+  /** Notes the challenge ?1 that a phone used, until ?2; a second time it fails. */
   useChallenge: 'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, 0, 1, ?2)',
 
   // New accounts and recovery codes.
@@ -679,9 +689,11 @@ SELECT (SELECT count(*) FROM some_grants) AS guest_grants, (SELECT count(*) FROM
 
   // Sweeping what is old. The keys come from a page of the table; what changed since then stays.
 
-  /** Takes the push subscriptions of the devices of a page that expired by ?2. */
-  clearExpiredPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
-WHERE id IN (SELECT value FROM json_each(?1)) AND push_endpoint IS NOT NULL AND expires_at <= ?2`,
+  /** Takes the push subscriptions and the replaced secrets of the devices of a page that expired by ?2. */
+  clearExpired: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL,
+  old_secret_hash = NULL
+WHERE id IN (SELECT value FROM json_each(?1)) AND expires_at <= ?2
+  AND (push_endpoint IS NOT NULL OR old_secret_hash IS NOT NULL)`,
   /** Deletes the devices of a page whose session ended before ?2, their grants with them. */
   dropDevices: `DELETE FROM devices
 WHERE id IN (SELECT value FROM json_each(?1)) AND min(expires_at, coalesce(revoked_at, expires_at)) < ?2`,
@@ -849,7 +861,6 @@ export type SessionRow = Pick<
   | 'account_id'
   | 'session_epoch'
   | 'auth_at'
-  | 'challenge_hash'
   | 'label'
   | 'locale'
   | 'last_seen_at'

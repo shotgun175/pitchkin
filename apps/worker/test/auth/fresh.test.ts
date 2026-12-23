@@ -36,7 +36,7 @@ const HOUR = 3_600_000;
 const LABEL = 'Browser';
 
 let account = '';
-let passwords = fakePasswords(PW + 60_000);
+let passwords = fakePasswords(PW);
 
 /** Replaces some parts beside the fixed time and Google. */
 function given(partial: Partial<Deps> = {}): void {
@@ -44,7 +44,7 @@ function given(partial: Partial<Deps> = {}): void {
 }
 beforeEach(async () => {
   await emptyLedger();
-  passwords = fakePasswords(PW + 60_000);
+  passwords = fakePasswords(PW);
   account = await makeAccount();
   await makeLink(account);
   await setPasswordTime(account, PW);
@@ -73,6 +73,7 @@ const meanwhile = (sql: string, ...values: (string | number)[]): Partial<Deps> =
 describe('a fresh sign-in', () => {
   it('sets when the person last proved who they are and replaces the secret', async () => {
     const device = await makeDevice({ account, authAt: TEST_EPOCH - HOUR });
+    await env.LEDGER.prepare("UPDATE devices SET locale = 'es'").run();
     await makeDevice({ account, endpoint: 'https://push.example.com/1' });
     const response = await prove(device.cookie);
     expect(await response.clone().json()).toEqual({
@@ -85,14 +86,14 @@ describe('a fresh sign-in', () => {
       auth_at: TEST_EPOCH,
       last_seen_at: TEST_EPOCH,
       session_epoch: 1,
-      locale: 'en',
+      locale: 'es',
     });
     expect(await eventsOf(account)).toEqual([
       ['device.signin', device.id, { m: 'password', f: 1, l: LABEL }],
     ]);
     // It is the same device, so nobody is alarmed.
     expect(await jobsNow()).toEqual([]);
-    expect(passwords.asked).toEqual([]);
+    expect((await rowsOf('accounts'))[0]).toMatchObject({ session_epoch: 1, pw_updated_at: PW });
     expect(await lives(device.cookie)).toEqual([401, 'signed_out']);
     expect(await lives(cookie)).toEqual([200, null]);
   });
@@ -166,6 +167,84 @@ describe('a fresh sign-in', () => {
   });
 });
 
+describe('a password that was reset, at a fresh sign-in', () => {
+  it('signs out every other device and tells them, as at a sign-in', async () => {
+    passwords = fakePasswords(PW + 1_001);
+    given();
+    const device = await makeDevice({ account, authAt: TEST_EPOCH - HOUR });
+    const other = await makeDevice({ account, endpoint: 'https://push.example.com/1' });
+    const cookie = cookieOf(await prove(device.cookie));
+    expect((await rowsOf('accounts'))[0]).toMatchObject({
+      session_epoch: 2,
+      pw_updated_at: PW + 1_001,
+    });
+    expect(await eventsOf(account)).toEqual([
+      ['password.changed', device.id, { how: 'reset' }],
+      ['device.signin', device.id, { m: 'password', f: 1, l: LABEL }],
+    ]);
+    expect(await jobsNow()).toEqual([
+      {
+        id: `alert:${account}:1`,
+        payload: {
+          e: 'password.changed',
+          l: LABEL,
+          subs: [{ endpoint: 'https://push.example.com/1', keys: { p256dh: 'key', auth: 'auth' } }],
+        },
+      },
+    ]);
+    expect((await deviceRow(other.id))['push_endpoint']).toBeNull();
+    expect(await lives(other.cookie)).toEqual([401, 'signed_out']);
+    expect(await lives(cookie)).toEqual([200, null]);
+  });
+
+  it('cannot pass for a change in the app afterwards', async () => {
+    passwords = fakePasswords(PW + 86_400_000);
+    given();
+    const device = await makeDevice({ account });
+    const cookie = cookieOf(await prove(device.cookie));
+    expect((await prove(cookie, CHANGED)).status).toBe(200);
+    expect((await eventsOf(account)).filter(([kind]) => kind === 'password.changed')).toEqual([
+      ['password.changed', device.id, { how: 'reset' }],
+    ]);
+    expect((await rowsOf('accounts'))[0]).toMatchObject({ session_epoch: 2 });
+  });
+
+  it('is not one within a second, nor when the ledger knew no time, which it learns', async () => {
+    passwords = fakePasswords(PW + 1_000);
+    given();
+    const { cookie } = await makeDevice({ account });
+    const next = cookieOf(await prove(cookie));
+    expect((await rowsOf('accounts'))[0]).toMatchObject({ session_epoch: 1, pw_updated_at: PW });
+    await setPasswordTime(account, null);
+    expect((await prove(next)).status).toBe(200);
+    expect((await rowsOf('accounts'))[0]).toMatchObject({
+      session_epoch: 1,
+      pw_updated_at: PW + 1_000,
+    });
+  });
+
+  it('is asked for again when the account changed in between, and counted once', async () => {
+    const device = await makeDevice({ account });
+    given(meanwhile('UPDATE accounts SET event_seq = event_seq + 1 WHERE id = ?1', account));
+    expect((await prove(device.cookie)).status).toBe(200);
+    expect(passwords.asked).toHaveLength(2);
+    expect(await rowsOf('counters')).toMatchObject([{ bucket: `fresh:${device.id}`, n: 1 }]);
+  });
+
+  it('is asked for, and without an answer nothing is written', async () => {
+    const device = await makeDevice({ account });
+    const before = await withoutCounters();
+    given({ passwords: fakePasswords('refused') });
+    expect(await problemOf(await prove(device.cookie))).toEqual([401, 'token_invalid']);
+    given({ passwords: fakePasswords('unavailable') });
+    const later = await prove(device.cookie);
+    expect(later.headers.get('retry-after')).toBe('5');
+    expect(later.headers.getSetCookie()).toEqual([]);
+    expect(await problemOf(later)).toEqual([503, 'upstream_unavailable']);
+    expect(await withoutCounters()).toEqual(before);
+  });
+});
+
 describe('a session that ends while its request is read', () => {
   it('is not brought back: the account is of a newer epoch than the device', async () => {
     const device = await makeDevice({ account, authAt: TEST_EPOCH });
@@ -185,6 +264,11 @@ describe('a session that ends while its request is read', () => {
 });
 
 describe('a changed password', () => {
+  beforeEach(() => {
+    passwords = fakePasswords(PW + 60_000);
+    given();
+  });
+
   it('signs out every other device, tells them, and keeps this one', async () => {
     const device = await makeDevice({ account, authAt: TEST_EPOCH });
     const other = await makeDevice({ account, endpoint: 'https://push.example.com/1' });
@@ -212,12 +296,33 @@ describe('a changed password', () => {
     expect(await lives(cookie)).toEqual([200, null]);
   });
 
-  it('never moves the known time of the password back', async () => {
-    passwords = fakePasswords(PW - 5_000);
+  it.each([
+    ['the one that is known', 0],
+    ['older', -5_000],
+  ])('whose time is %s was not changed: a fresh sign-in, and no more', async (_, later) => {
+    passwords = fakePasswords(PW + later);
     given();
+    const device = await makeDevice({ account, authAt: TEST_EPOCH - HOUR / 60 });
+    const other = await makeDevice({ account, endpoint: 'https://push.example.com/1' });
+    const cookie = cookieOf(await prove(device.cookie, CHANGED));
+    expect((await rowsOf('accounts'))[0]).toMatchObject({ session_epoch: 1, pw_updated_at: PW });
+    expect(await eventsOf(account)).toEqual([
+      ['device.signin', device.id, { m: 'password', f: 1, l: LABEL }],
+    ]);
+    expect(await jobsNow()).toEqual([]);
+    expect((await deviceRow(device.id))['auth_at']).toBe(TEST_EPOCH);
+    expect(await lives(other.cookie)).toEqual([200, null]);
+    expect(await lives(cookie)).toEqual([200, null]);
+  });
+
+  it('is one when the ledger knew no time', async () => {
+    await setPasswordTime(account, null);
     const device = await makeDevice({ account, authAt: TEST_EPOCH });
     expect((await prove(device.cookie, CHANGED)).status).toBe(200);
-    expect((await rowsOf('accounts'))[0]).toMatchObject({ session_epoch: 2, pw_updated_at: PW });
+    expect((await rowsOf('accounts'))[0]).toMatchObject({
+      session_epoch: 2,
+      pw_updated_at: PW + 60_000,
+    });
   });
 
   it('needs a sign-in of the last 10 minutes', async () => {
@@ -253,6 +358,7 @@ describe('the budget', () => {
     };
     await again(FRESH);
     await expectBudget('POST /api/auth/fresh#password', given, () => again(FRESH));
+    passwords = fakePasswords(PW + 60_000);
     await expectBudget('POST /api/auth/password-changed#changed', given, () => again(CHANGED));
   });
 });

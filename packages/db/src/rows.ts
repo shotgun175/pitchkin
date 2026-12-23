@@ -135,6 +135,7 @@ export const LEDGER_TABLES = {
     ops_bytes: req('INTEGER', { default: '0' }),
     rows_day: opt('TEXT'),
     rows_n: req('INTEGER', { default: '0' }),
+    old_secret_hash: opt('BLOB'),
   },
   groups: {
     id: req('TEXT', { pk: 1 }),

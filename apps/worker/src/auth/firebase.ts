@@ -1,7 +1,16 @@
-import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import {
+  createRemoteJWKSet,
+  customFetch,
+  jwksCache,
+  jwtVerify,
+  type JWKSCacheInput,
+  type JWTPayload,
+  type JWTVerifyGetKey,
+} from 'jose';
 import type { Config } from '../env';
 import { isPinned } from '../mw/envpin';
 import type { IdToken, IdTokenVerifier } from '../ports/id-token';
+import type { Send } from '../ports/upstream';
 import { unsignedClaims, usesEmulator } from './emulator';
 
 declare const __DEV_AUTH_EMULATOR__: boolean;
@@ -13,13 +22,26 @@ const AHEAD_SECONDS = 60;
 /** The longest id of a login, in characters. */
 const MAX_SUBJECT = 128;
 
-/** The public keys of Google's tokens, kept by each isolate for 6 hours. */
-const googleKeys = createRemoteJWKSet(
-  new URL(
-    'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com',
-  ),
-  { cacheMaxAge: 21_600_000, cooldownDuration: 30_000 },
-);
+/** Where Google publishes the keys of its tokens. */
+const KEYS_URL =
+  'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+/** The keys as they were last fetched, for every request of this isolate. */
+const fetchedKeys: JWKSCacheInput = {};
+
+/** The public keys of Google's tokens, kept by each isolate for 6 hours and fetched with send. */
+export function googleKeys(send: Send): JWTVerifyGetKey {
+  let keys: JWTVerifyGetKey | null = null;
+  // Built when a token is there to check, which most requests have not.
+  return (header, token) => {
+    keys ??= createRemoteJWKSet(new URL(KEYS_URL), {
+      cacheMaxAge: 21_600_000,
+      cooldownDuration: 30_000,
+      [jwksCache]: fetchedKeys,
+      [customFetch]: send,
+    });
+    return keys(header, token);
+  };
+}
 
 /** The claims of a token whose signature is good, or of an unsigned one where the emulator makes them. */
 async function claimsOf(
@@ -60,10 +82,7 @@ function readClaims(claims: JWTPayload, config: Config, now: number): IdToken | 
  * an answer never tells which check failed. It works only once the ledger was found to belong to these
  * settings, which pins the issuer a second time.
  */
-export function firebaseTokens(
-  config: Config,
-  keys: JWTVerifyGetKey = googleKeys,
-): IdTokenVerifier {
+export function firebaseTokens(config: Config, keys: JWTVerifyGetKey): IdTokenVerifier {
   return {
     verify: async (token, now) => {
       if (!isPinned(config) || token.length > MAX_BYTES || token.split('.').length !== 3)

@@ -58,13 +58,13 @@ export async function openCeremony(ctx: Ctx, input: PasskeyVerify): Promise<Chal
   return challenge;
 }
 
-/** The statements that use a challenge up, and refuse the write when it was used before. */
-export async function useUp({ c, d }: Challenge, now: number): Promise<Stmt[]> {
-  const H = HOT_STATEMENTS;
-  const hash = await sha256(c);
-  return d === null
-    ? [stmt(H.useChallenge, `wa:${toB64url(hash)}`, now + REMEMBER_MS)]
-    : [stmt(H.guardChallenge, d, hash), stmt(H.setChallenge, d, hash)];
+/**
+ * The statement that uses a challenge up, and refuses the write when it was used before, on whatever
+ * device and however many others were used since.
+ */
+export async function useUp({ c }: Challenge, now: number): Promise<Stmt> {
+  const bucket = `wa:${toB64url(await sha256(c))}`;
+  return stmt(HOT_STATEMENTS.useChallenge, bucket, now + REMEMBER_MS);
 }
 
 /**
