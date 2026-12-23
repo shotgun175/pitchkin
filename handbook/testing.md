@@ -1,0 +1,90 @@
+# Testing the engine and the database
+
+The engine (`packages/engine`) turns bills into what each person owes. The phone and the Worker run the same engine, so it is tested in three runtimes, and its rounding is checked against a second implementation and against cases worked out by hand. The database package (`packages/db`) holds the ledger's schema and is tested on a local copy of Cloudflare D1. This page says what runs where and the rules for changing either.
+
+## What runs where
+
+| Vitest project          | Runs in                             | What it runs                                                                                                                                                                                       |
+| ----------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `engine-node`           | Node                                | Every engine and test kit test: unit tests, the oracle, properties at 1,000 runs, golden cases, upcasters (the code that reads data written by older versions) and vectors, with the coverage gate |
+| `engine-workerd`        | workerd, the Worker's runtime       | Golden cases, upcasters, vectors and properties at 100 runs                                                                                                                                        |
+| `engine-webkit`         | WebKit, the iPhone's browser engine | Golden cases, upcasters and vectors                                                                                                                                                                |
+| `db`                    | workerd with local D1               | The ledger schema, its hot statements and their query plans                                                                                                                                        |
+| `worker` and `app-node` | Node                                | The Worker's and the web app's own tests                                                                                                                                                           |
+| `scripts`               | Node                                | The repository checks, the migration lint and the release comparisons                                                                                                                              |
+
+`npm run test:engine` runs `engine-node` with coverage, then `engine-workerd` and `engine-webkit` in a second run, because coverage is measured in Node only. Install WebKit once with `npx --no-install playwright install webkit`. `npm run test:db` runs the `db` project and `npm run test:scripts` the `scripts` project.
+
+## Rules for every test
+
+- No test reads the clock or `Math.random`; a lint refuses both. Use `seededRng` and `testClock` from `@pitchkin/testkit`.
+- CI runs with `TZ=UTC`, and a `.only` left in a test fails the run.
+- Money is compared with the oracle, an invariant or a value worked out by hand, never with a value the test saved from an earlier run.
+- People in tests have invented names, such as those in `@pitchkin/testkit`. Emails use only example.com, example.org or example.net, and there are no phone numbers.
+- Shipped code never imports `@pitchkin/testkit`; a lint enforces it.
+
+## The rounding rule
+
+Amounts are whole minor units (cents for USD, yen for JPY, thousandths for KWD), and every amount carries its currency. When a bill is split:
+
+1. Each person's exact share is a fraction of the total: equal parts, or the total times their shares over the sum of all shares.
+2. Everyone first gets their exact share rounded down.
+3. The units left over go one each to the people with the largest remainders.
+4. When remainders tie, a rotation decides. Sort everyone the split lists by seat id, people with zero shares included. Start at the FNV-1a 32-bit hash of the bill's id (its 16 bytes) modulo the number of people, and walk forward, wrapping around; tied people get a unit in the order the walk meets them.
+
+Example: 10.01 USD over shares 2, 1, 1. The exact shares are 500.5, 250.25 and 250.25 cents. Rounded down they are 500, 250 and 250, which leaves 1 cent. It goes to the first person, whose remainder of 0.5 is the largest: 501, 250 and 250. No remainders tied, so the rotation never ran.
+
+## The oracle and the properties
+
+`packages/engine/test/oracle` is a second implementation written only from the rule's text: slow on purpose, sharing no code with the engine. The property tests in `packages/engine/test/properties` generate bills, splits and whole change logs with fast-check and require the engine's owed amounts to equal the oracle's and every invariant to hold: each bill's owed amounts add up to its total, each group's balances add up to zero in every currency, and folding gives the same result when sync pages overlap, repeat or arrive late.
+
+Runs use the seed 20261016. To repeat a failure, put the seed it printed in place of 20261016; to run deeper, raise the number of runs:
+
+```bash
+PITCHKIN_FC_SEED=20261016 PITCHKIN_FC_RUNS=10000 npx --no-install vitest run --project engine-node packages/engine/test/properties
+```
+
+When a property finds a real bug, add its smallest failing input as a permanent test in `packages/engine/test/regressions/` (the first one creates the folder). All three engine projects run that folder.
+
+## Golden cases and frozen fixtures
+
+Golden cases under `packages/engine/test/golden/cases/` are worked out by hand, with the arithmetic in each case's `why`; CONTRIBUTING.md says how to add one. If the engine and a golden case disagree, find which one breaks the rule before changing either, and never paste the engine's answer into a case.
+
+`packages/engine/test/upcast/v1/` holds version 1 ops (the saved changes a group is built from) and `packages/engine/test/upcast/eng/1/` engine version 1 states. They are frozen when first committed, because data an old version wrote must stay readable forever: a new version gets new files beside them, each listed in `packages/engine/test/upcast/fixtures.ts`.
+
+Once a release contains them, both are append-only. `npm run check:append-only` compares them with the last `v*` tag: a released fixture may never disappear, a released upcaster fixture may never change, and a released golden case changes only with an entry in `packages/engine/test/golden/amendments.json` that names the file, the tag and the corrected arithmetic.
+
+## Vectors across runtimes
+
+`packages/engine/test/vectors/vectors.test.ts` runs the same text normalization, grapheme counts, hashes, amounts, splits and weights in Node, workerd and WebKit. If one runtime answers differently, do not edit the vector: it means the phone and the Worker would disagree. Record the vector, the runtime and both answers in your pull request and ask the maintainer.
+
+## Coverage
+
+`engine-node` requires 100% of lines, branches, functions and statements in `packages/engine/src/money`, `packages/engine/src/splits` and `packages/engine/src/fold`, and 95% of each across `packages/engine/src` as a whole. The report is written to `coverage/engine/`, which git ignores.
+
+## The database schema
+
+Migrations live in `packages/db/migrations/ledger/`, numbered `0001`, `0002` and so on with no gap. The rules:
+
+- Expand only: add tables, columns and indexes, and never rename anything. A table, column or index is dropped only by name in a contract migration (`*_contract.sql`) of a later release, once no released code uses it. A released migration is frozen; change the schema with a new file.
+- Key columns are declared `NOT NULL`. A new column on an existing table is nullable or has a plain value as its `DEFAULT`, and it carries no `CHECK`, because anything else can fail once the table has rows.
+- Every migration ends by writing its own number to `meta.schema_version`.
+- No transactions and no triggers, and nothing else the lint cannot read.
+- Until `packages/db/d1-facts.json` says `"migrationApply": "atomic"`, every statement must be safe to run twice (`IF NOT EXISTS`, or an insert whose `ON CONFLICT` does nothing or only sets `x = excluded.x`), so a file that stopped part way can simply run again. For now that also rules out `ALTER TABLE`, `UPDATE` and `DELETE`.
+- A statement that can write a row for every row of a busy table (`ops`, `entities`, `files`, `blobs`, `seats`, `devices`) needs a dated comment in the same file, `-- write-plan: YYYY-MM-DD <how the day's write headroom was checked>`. That covers a new index (unless the same file first creates the table), an `UPDATE` or `DELETE` without a `WHERE` that names a column, any `UPDATE` with a `FROM` clause, an `INSERT` that copies rows into or out of the table, and dropping the table or one of its columns. Deleting every account, or dropping `accounts`, needs one too, because it deletes people's devices and signs them out.
+- The lint cannot tell how many rows a `WHERE` matches: whoever writes a backfill states the number in the write plan, and the reviewer checks it.
+- Allowed values and ranges are checked by the engine and the Worker, not by `CHECK` constraints, which could never be relaxed without rebuilding the table.
+
+After adding a migration, describe its tables and columns in `packages/db/src/rows.ts`, update what the tests in `packages/db/test/` expect, then run:
+
+```bash
+npm run db:snapshot
+npm run check:migrations
+npm run test:db
+```
+
+Commit `packages/db/schema.snapshot.sql` in the same commit as the migration; never edit it by hand. `npm run test:db` checks the schema on local D1: column types and nullability, foreign keys, indexes, the query plans of the hot statements, and that every migration runs a second time without an error or a change.
+
+## The release checks
+
+`npm run check:migrations` and `npm run check:append-only` compare the repository with the last `v*` tag: the schema only grows (apart from what a new contract migration drops), released migrations and fixtures stay as they were, and a released golden case changes only with an amendment. Before the first release they pass and say "no v* tag yet". In a shallow clone they refuse to run, because there a missing tag cannot be told from no release: run `git fetch --unshallow --tags` and try again. Once `scripts/first-release.json` records the first release, a clone without any `v*` tag is refused in the same way: run `git fetch --tags`. CI checks out the whole history for them.

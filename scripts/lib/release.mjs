@@ -3,12 +3,23 @@
 // history, because a shallow clone cannot tell "no release yet" from "no tags fetched".
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { lastReleaseTag } from '../last-release-tag.mjs';
 import { compareVersions } from '../lockfile-lint.mjs';
 import { git } from './git.mjs';
 
 /** The tracked record of the first release's version, null until there is one. */
 export const FIRST_RELEASE_PATH = 'scripts/first-release.json';
+
+/**
+ * Returns the highest release tag.
+ *
+ * @param {string[]} tags Tag names.
+ * @returns {string | null} The highest vX.Y.Z, or null when there is none.
+ */
+export function lastReleaseTag(tags) {
+  const releases = tags.map((tag) => tag.trim()).filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag));
+  releases.sort((a, b) => compareVersions(b.slice(1), a.slice(1)));
+  return releases[0] ?? null;
+}
 
 /**
  * Says whether a clone is shallow.
