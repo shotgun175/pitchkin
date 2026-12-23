@@ -482,6 +482,21 @@ describe('signing in with a passkey', () => {
     expect(await rowsOf('devices')).toHaveLength(1);
   });
 
+  it('makes one device when a phone finishes two ceremonies at once', async () => {
+    const guest = await makeDevice();
+    let inner = 0;
+    const twin = async (): Promise<void> => {
+      given();
+      inner = (await signIn(guest)).status;
+    };
+    given(withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, twin)));
+    const outer = await signIn(guest);
+    expect(inner).toBe(200);
+    expect(outer.headers.getSetCookie()).toEqual([CLEARED]);
+    expect(await problemOf(outer)).toEqual([401, 'challenge_invalid']);
+    expect(await rowsOf('devices')).toMatchObject([{ id: guest.id }]);
+  });
+
   it('gives up with busy when the account changes twice', async () => {
     const change = (): Promise<unknown> =>
       env.LEDGER.prepare('UPDATE accounts SET event_seq = event_seq + 1').run();

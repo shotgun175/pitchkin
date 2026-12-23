@@ -182,16 +182,20 @@ export const sessionReply = (id: string, name: string): SessionReply => ({
 /**
  * Plans something on an account and stores it. When somebody else was faster, it reads the session and
  * plans once more; after that the phone is asked to try again. The level is checked again too, since
- * the session it was checked on may be over.
+ * the session it was checked on may be over. A session that the request came with and that is gone puts the
+ * phone off too: most likely another request of the same phone signed in a moment ago, and going on
+ * without one would make a second device of it.
  */
 export async function planTwice<T>(
   ctx: Ctx,
   level: AuthLevel,
   attempt: () => Promise<{ done: T } | 'stale'>,
 ): Promise<T> {
+  const came = ctx.session;
   const first = await attempt();
   if (first !== 'stale') return first.done;
   await loadSession(ctx, level);
+  if (came !== null && ctx.session === null) fail('busy');
   checkLevel(ctx, level);
   const second = await attempt();
   if (second !== 'stale') return second.done;

@@ -284,13 +284,18 @@ describe('signing in with a password', () => {
     expect(await rowsOf('counters')).toMatchObject([{ bucket: `signin:${SUBJECT}`, n: 1 }]);
   });
 
-  it('takes a guest that signed in elsewhere in between for what it is now', async () => {
+  it('of a phone whose session ends in between is put off, and works at the next try', async () => {
     const guest = await makeDevice();
     const stolen = async (): Promise<unknown> =>
       env.LEDGER.prepare('UPDATE devices SET revoked_at = ?2 WHERE id = ?1')
         .bind(guest.id, TEST_EPOCH)
         .run();
     given(withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, stolen)));
+    const response = await signIn(guest.cookie);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(await problemOf(response)).toEqual([409, 'busy']);
+    expect(await rowsOf('devices')).toHaveLength(1);
+    given();
     const cookie = cookieOf(await signIn(guest.cookie)) as string;
     expect(cookie.split('.')[0]).not.toBe(guest.id);
     expect(await deviceRow(guest.id)).toMatchObject({ kind: 'guest', revoked_at: TEST_EPOCH });
@@ -323,6 +328,23 @@ describe('two sign-ins in one moment', () => {
       `alert:${account}:2`,
     ]);
     expect(await eventsOf(account)).toHaveLength(2);
+  });
+
+  it.each(['a guest', 'the account'])('on one phone of %s make one device', async (whose) => {
+    const phone = await makeDevice(whose === 'a guest' ? {} : { account });
+    let inner: string | undefined;
+    const second = async (): Promise<unknown> => {
+      given();
+      return (inner = cookieOf(await signIn(phone.cookie)));
+    };
+    given(withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, second)));
+    const outer = await signIn(phone.cookie);
+    // The cookie of the first one stays: this answer sets none.
+    expect(outer.headers.getSetCookie()).toEqual([]);
+    expect(await problemOf(outer)).toEqual([409, 'busy']);
+    expect(await rowsOf('devices')).toMatchObject([{ id: phone.id, account_id: account }]);
+    expect(await eventsOf(account)).toHaveLength(1);
+    expect(await lives(inner)).toEqual([200, null]);
   });
 
   it('that both see one reset raise the epoch once and leave both phones signed in', async () => {
