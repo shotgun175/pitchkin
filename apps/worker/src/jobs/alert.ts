@@ -19,8 +19,6 @@ type Alert = {
   /** The event and the label of the device behind it. */
   e: AccountEventKind;
   l: string;
-  /** Set when the device behind it is told as well: somebody else may have taken it over. */
-  own?: 1;
   /** The subscriptions that were copied before the devices lost them, as a browser writes them. */
   subs?: { endpoint: string; keys: { p256dh: string; auth: string } }[];
   left?: Left[];
@@ -32,20 +30,20 @@ function read(text: string | null): Alert | null {
   return typeof alert?.e === 'string' && typeof alert.l === 'string' ? (alert as Alert) : null;
 }
 
-/** The live devices of the account of an alert, but for the one that did what it is about, unless it is told too. */
-async function live(run: Run, job: LeasedJob, own?: 1): Promise<Target[]> {
+/** The live devices of the account of an alert, but for the one that did what it is about. */
+async function live(run: Run, job: LeasedJob): Promise<Target[]> {
   const seq = Number(job.id.split(':')[2]);
-  const event = Number.isSafeInteger(seq) && own === undefined ? seq : null;
+  const event = Number.isSafeInteger(seq) ? seq : null;
   return (await liveDevices(run, job.ref_id ?? '', event)).map(targetOf);
 }
 
 /** Whom an alert has to reach now. */
-async function targetsOf(run: Run, job: LeasedJob, { subs, left, own }: Alert): Promise<Later[]> {
+async function targetsOf(run: Run, job: LeasedJob, { subs, left }: Alert): Promise<Later[]> {
   if (left === undefined && subs !== undefined)
     return subs.map(({ endpoint, keys }) => ({
       target: { deviceId: null, sub: { endpoint, ...keys } },
     }));
-  if (left === undefined) return (await live(run, job, own)).map((target) => ({ target }));
+  if (left === undefined) return (await live(run, job)).map((target) => ({ target }));
   const later = ({ tries, runs, at }: Left, target: Target): Later => ({
     target: {
       ...target,
@@ -60,7 +58,7 @@ async function targetsOf(run: Run, job: LeasedJob, { subs, left, own }: Alert): 
   const named = new Map(left.flatMap((each) => ('d' in each ? [[each.d, each]] : [])));
   if (named.size === 0) return copied;
   // A device that was signed out since is not among them.
-  const devices = (await live(run, job, own)).flatMap((target) => {
+  const devices = (await live(run, job)).flatMap((target) => {
     const mine = named.get(target.deviceId ?? '');
     return mine === undefined ? [] : [later(mine, target)];
   });
@@ -85,15 +83,15 @@ function keep({ target: { deviceId, sub, tries, runs }, at }: Later): Left {
 export const alert: JobDef = {
   kind: 'alert',
   heavy: false,
-  // Two reads, one message and what came of it. More are sent only as far as they fit.
-  worst: { queries: 4, written: 40 },
+  // Two reads, what came of the sends, and the sends of a usual run; more go only as far as they fit.
+  worst: { queries: 8, written: 40 },
   pausable: false,
   sends: true,
   run: async (job, run) => {
     const about = read(job.payload);
     if (about === null) return { result: { r: 'final', code: 'job_payload' }, writes: [] };
     const { now } = run;
-    const { e, l, own } = about;
+    const { e, l } = about;
     const targets = await targetsOf(run, job, about);
     const later = targets.filter(({ at }) => at !== undefined && at > now);
     const due = targets.filter((each) => !later.includes(each)).map(({ target }) => target);
@@ -116,7 +114,6 @@ export const alert: JobDef = {
     const payload = JSON.stringify({
       e,
       l,
-      ...(own === undefined ? {} : { own }),
       left: left.map(keep),
     } satisfies Alert);
     return { result: { r: 'again', dueAt, payload }, writes };
