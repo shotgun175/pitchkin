@@ -1,0 +1,42 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "link.reset",
+      "as": "op",
+      "writes": {
+        "guest_grants.notify": "the places of the guests end, and with them what they want to be told",
+        "devices.push_endpoint": "the phone of a guest who has no other place gets no more messages",
+        "devices.push_p256dh": "the phone of a guest who has no other place gets no more messages",
+        "devices.push_auth": "the phone of a guest who has no other place gets no more messages"
+      },
+      "why": "The reset ends the places of all guests, also of the one who asked for it: that phone knows the new link and joins again.",
+      "gone": {
+        "own": {
+          "guestOther": "unknown",
+          "accountOther": "unknown",
+          "ownerStale": "unknown",
+          "ownerFresh": "unknown",
+          "guestRevoked": "signed_out",
+          "guestOldLink": "link_reset",
+          "guestClaimed": "claimed",
+          "accountRemoved": "removed",
+          "guest": "link_reset"
+        },
+        "other": {
+          "guest": "unknown",
+          "guestRevoked": "unknown",
+          "guestOldLink": "unknown",
+          "guestClaimed": "unknown",
+          "account": "unknown",
+          "accountFresh": "unknown",
+          "accountResetFresh": "unknown",
+          "accountCodeFresh": "unknown",
+          "ownerStale": "unknown",
+          "ownerFresh": "unknown",
+          "guestOther": "link_reset"
+        }
+      }
+    }
+  ]
+}

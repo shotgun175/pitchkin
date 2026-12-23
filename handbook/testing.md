@@ -79,7 +79,20 @@ Golden cases under `packages/engine/test/golden/cases/` are worked out by hand, 
 
 The tests read the lists in that file and in `packages/engine/test/golden/cases/index.ts`, not the folders. So `npm run check:append-only` always fails when a `.json` file is not both imported and listed there, and when an import names a file that is gone.
 
-Once a release contains them, both are append-only. `npm run check:append-only` compares them with the last `v*` tag: a released fixture may never disappear, a released upcaster fixture may never change, and a released golden case changes only with an entry in `packages/engine/test/golden/amendments.json` that names the file, the tag and the corrected arithmetic.
+Once a release contains them, both are append-only, and so are the rows of the authorization matrix below. `npm run check:append-only` compares them with the last `v*` tag: a released fixture may never disappear, a released upcaster fixture may never change, and a released golden case or file of rows changes only with an entry in `packages/engine/test/golden/amendments.json` that names the file, the tag and the corrected arithmetic or the changed rule.
+
+## The authorization matrix
+
+`apps/worker/test/authz` is the proof that nobody sees or changes a group that is not theirs. It sends every request of the API as each of 18 kinds of people (nobody, guests in five states, accounts in ten, and the owner with an old and a new sign-in), about their own group and about a group of others, on a small world that `world.ts` builds.
+
+For each of them it checks the exact answer, the cookies, that the answer holds no name, text or id of a group or person the caller may not see, that a refusal writes nothing but counts, that a granted write touches only what the request is about and carries the caller's own name, and that everything out of reach gets one and the same refusal.
+
+- Every route has a plain row, made from its level in `apps/worker/src/routes.ts` by the table in `matrix.ts`. Where a route answers otherwise, and for every further case, `rows/` holds a JSON file that says which level to start from (`as`), who gets something else (`own`, `other`), and in words (`writes`) what the request changes beyond the usual.
+- Write a row from the rule it stands for, before running it. When a row and the Worker disagree, find out which of them breaks the rule, and never copy the Worker's answer into the row.
+- A new route or kind of op needs a request in `requests.ts` and rows in a new file under `rows/`. `completeness.test.ts` fails until every route, every kind of op a phone sends and every daily limit is covered.
+- A released file of rows changes only with an entry in the amendments file, as a golden case does.
+
+Run it alone with `npm run test:worker -- apps/worker/test/authz`; it takes about a minute.
 
 ## Vectors across runtimes
 
@@ -118,6 +131,6 @@ Commit `packages/db/schema.snapshot.sql` in the same commit as the migration; ne
 
 ## The release checks
 
-`npm run check:migrations` and `npm run check:append-only` compare the repository with the last `v*` tag: the schema only grows (apart from what a new contract migration drops), released migrations and fixtures stay as they were, and a released golden case changes only with an amendment. Before the first release they pass and say "no v* tag yet". In a shallow clone they refuse to run, because there a missing tag cannot be told from no release: run `git fetch --unshallow --tags` and try again. Once `scripts/first-release.json` records the first release, a clone without any `v*` tag is refused in the same way: run `git fetch --tags`. While that file still says null, every commit after the first release is refused too, and the message names the version to put in; the released commit itself passes. CI checks out the whole history for them.
+`npm run check:migrations` and `npm run check:append-only` compare the repository with the last `v*` tag: the schema only grows (apart from what a new contract migration drops), released migrations and fixtures stay as they were, and a released golden case or file of matrix rows changes only with an amendment. Before the first release they pass and say "no v* tag yet". In a shallow clone they refuse to run, because there a missing tag cannot be told from no release: run `git fetch --unshallow --tags` and try again. Once `scripts/first-release.json` records the first release, a clone without any `v*` tag is refused in the same way: run `git fetch --tags`. While that file still says null, every commit after the first release is refused too, and the message names the version to put in; the released commit itself passes. CI checks out the whole history for them.
 
 `npm run check:migrations` also compares the migrations with those of `main`, once `stagingApplied` in `packages/db/d1-facts.json` is true: it takes the commit where your branch left `origin/main` (on `main` itself, the commit before) and refuses a migration file that changed or is gone since, and a `stagingApplied` that went back to false. The maintainer sets it to true when the staging database first applies the migrations; until then the check prints one line saying so. It needs `origin/main`: if your clone has none, run `git fetch origin main:refs/remotes/origin/main`.

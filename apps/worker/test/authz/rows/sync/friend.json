@@ -1,0 +1,77 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "group.set in a friend link",
+      "as": "device",
+      "on": {
+        "own": "friend"
+      },
+      "own": {
+        "ok": "result 404 not_found",
+        "account": "ok",
+        "accountOther": "ok"
+      }
+    },
+    {
+      "case": "seat.add in a friend link",
+      "as": "device",
+      "on": {
+        "own": "friend"
+      },
+      "own": {
+        "ok": "result 404 not_found",
+        "account": "ok",
+        "accountOther": "ok"
+      }
+    },
+    {
+      "case": "expense.put in a friend link",
+      "as": "device",
+      "on": {
+        "own": "friend"
+      },
+      "own": {
+        "ok": "result 404 not_found",
+        "account": "ok",
+        "accountOther": "ok"
+      }
+    },
+    {
+      "case": "comment.add in a friend link",
+      "as": "device",
+      "on": {
+        "own": "friend"
+      },
+      "own": {
+        "ok": "result 404 not_found",
+        "account": "ok",
+        "accountOther": "ok"
+      }
+    },
+    {
+      "case": "undo in a friend link",
+      "as": "device",
+      "on": {
+        "own": "friend"
+      },
+      "own": {
+        "ok": "result 404 not_found",
+        "account": "ok",
+        "accountOther": "ok"
+      }
+    },
+    {
+      "case": "link.reset in a friend link",
+      "as": "device",
+      "on": {
+        "own": "friend"
+      },
+      "own": {
+        "ok": "result 404 not_found",
+        "account": "ok",
+        "accountOther": "ok"
+      }
+    }
+  ]
+}

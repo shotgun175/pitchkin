@@ -1,0 +1,21 @@
+{
+  "route": "POST /api/auth/fresh",
+  "rows": [
+    {
+      "case": "base",
+      "as": "account",
+      "why": "The owner has passkeys only, so a password proves nothing there.",
+      "own": {
+        "ownerStale": "401 token_invalid",
+        "ownerFresh": "401 token_invalid"
+      }
+    },
+    {
+      "case": "the login of somebody else",
+      "as": "account",
+      "own": {
+        "ok": "403 forbidden"
+      }
+    }
+  ]
+}

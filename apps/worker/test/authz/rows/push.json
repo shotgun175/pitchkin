@@ -1,0 +1,10 @@
+{
+  "route": "PUT /api/push/subscription",
+  "rows": [
+    {
+      "case": "the address of somebody else",
+      "as": "device",
+      "why": "Two people may use one browser. The other device keeps what it has: only devices of one account share an address by mistake."
+    }
+  ]
+}

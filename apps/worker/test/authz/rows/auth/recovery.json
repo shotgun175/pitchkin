@@ -1,0 +1,27 @@
+{
+  "route": "POST /api/auth/recovery",
+  "rows": [
+    {
+      "case": "base",
+      "as": "none",
+      "own": {
+        "accounts": "409 already_signed_in",
+        "account": "ok"
+      }
+    },
+    {
+      "case": "a code that nobody has",
+      "as": "none",
+      "own": {
+        "ok": "401 code_invalid"
+      }
+    },
+    {
+      "case": "the code of a deactivated account",
+      "as": "none",
+      "own": {
+        "ok": "401 code_invalid"
+      }
+    }
+  ]
+}

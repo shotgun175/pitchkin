@@ -1,0 +1,24 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "group.restore",
+      "as": "op",
+      "on": {
+        "own": "deleted",
+        "other": "otherDeleted"
+      }
+    },
+    {
+      "case": "group.restore of a group that is there",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "group_not_deleted"
+    }
+  ]
+}
