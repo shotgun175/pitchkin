@@ -95,9 +95,16 @@ describe('errorLine', () => {
     expect(errorLine('', 'SENTINEL')).toEqual({ rid: '', name: 'unknown', code: 'none' });
     expect(errorLine('', null)).toEqual({ rid: '', name: 'unknown', code: 'none' });
     const odd = Object.assign(new Error('x'), { name: 'a SENTINEL b', code: 'c/SENTINEL' });
-    expect(errorLine('', odd)).toEqual({ rid: '', name: 'unknown', code: 'none' });
-    // An id has hyphens, so none passes as a code.
-    const id = Object.assign(new Error('x'), { code: '0199f2a0-0000-7000-8000-000000000001' });
-    expect(errorLine('', id).code).toBe('none');
+    expect(errorLine('', odd)).toEqual({ rid: '', name: 'unknown', code: 'unknown' });
+  });
+
+  it('gives a code only when it is one of the known ones', () => {
+    const codeOf = (code: unknown): string =>
+      errorLine('', Object.assign(new Error('x'), { code })).code;
+    for (const code of ['invalid', 'quota_exhausted', 'db_guard', 'query_budget', 'cap_not_listed'])
+      expect(codeOf(code)).toBe(code);
+    // The id of a seat is one plain word, and a DOMException's code is a number.
+    for (const code of ['h6b0kx115w', '0199f2a0-0000-7000-8000-000000000001', 'toString', 11, null])
+      expect(codeOf(code)).toBe('unknown');
   });
 });

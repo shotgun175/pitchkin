@@ -1,5 +1,5 @@
 import { HOT_STATEMENTS } from '@pitchkin/db';
-import { parseWith, type Issue } from '@pitchkin/engine';
+import { parseWith, type ErrorCode, type Issue } from '@pitchkin/engine';
 import { DAY_MS } from '../day';
 import { hostOf } from '../env';
 import { makeDeps, rememberWork, type Deps } from '../deps';
@@ -273,7 +273,7 @@ export async function handle(
   };
 
   let response: Response;
-  let code: string | null = null;
+  let code: ErrorCode | null = null;
   try {
     const route = match(routes, req.method);
     ctx.limits = route.limits;

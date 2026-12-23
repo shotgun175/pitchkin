@@ -2,6 +2,7 @@ import { HOT_STATEMENTS } from '@pitchkin/db';
 import { DAY_MS, HOUR_MS, nextUtcDay, utcDay } from './day';
 import type { Config } from './env';
 import { fail } from './mw/problem';
+import type { InternalCode } from './ports/logger';
 import type { Ctx } from './route';
 
 export { nextUtcDay, utcDay };
@@ -81,7 +82,7 @@ const secondsTo = (end: number, now: number): number => Math.ceil((end - now) / 
 
 /** A route that takes a cap it does not declare. */
 class CapNotListedError extends Error {
-  readonly code = 'cap_not_listed';
+  readonly code: InternalCode = 'cap_not_listed';
 }
 
 /**
