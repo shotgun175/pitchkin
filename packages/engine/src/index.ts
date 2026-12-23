@@ -33,3 +33,12 @@ export {
   shownCategory,
 } from './schemas/categories';
 export { DEVICE_ALIAS, isDay, SHORT_ID, UUID } from './schemas/common';
+export {
+  ExpenseStateSchema,
+  ItemLineSchema,
+  SplitSchema,
+  TombstoneSchema,
+  type ExpenseState,
+  type ItemLine,
+  type Split,
+} from './schemas/expense';
