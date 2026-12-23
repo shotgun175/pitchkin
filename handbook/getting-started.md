@@ -1,0 +1,81 @@
+# Getting started
+
+This page takes you from a fresh clone to green checks on Windows, macOS or Linux. On Windows, run every command in Git Bash.
+
+## What you need
+
+- Node.js 24, the version in `.nvmrc` (it brings npm 11). `npm ci` refuses Node older than 22.17.
+- Git 2.30 or later. On Windows, Git for Windows. A folder path with spaces is fine.
+
+## Get the code
+
+```bash
+git clone "https://github.com/shotgun175/pitchkin.git" pitchkin
+cd pitchkin
+npm ci
+npm run setup
+```
+
+`.npmrc` turns off install scripts (`ignore-scripts=true`), saves exact versions and refuses an unsupported Node. Because install scripts are off, npm also skips any `pre` or `post` script; this repository has none and calls every script by name. `npm run setup` sets `core.hooksPath` to `.githooks`, so the `prepare-commit-msg` hook adds your `Signed-off-by` line to every commit, and it tells you when your Node version or your repository email needs attention.
+
+## Your commit identity
+
+```bash
+git config user.name "Your Name"
+git config user.email "ID+username@users.noreply.github.com"
+```
+
+GitHub shows your noreply address under Settings, Emails, when "Keep my email addresses private" is on. Commit from a message file with `git commit -s -F <file>`; CONTRIBUTING.md has the rules.
+
+## Run the checks
+
+| Command                      | What it runs                                                                                                   |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `npm test`                   | Every Vitest project: `scripts`, `engine-node`, `worker`, `app-node`                                           |
+| `npm run typecheck`          | TypeScript project references, then the scripts' JSDoc types                                                   |
+| `npm run lint`               | ESLint, with the rules of the project's testing design                                                         |
+| `npm run format:check`       | Prettier (`npm run format` fixes)                                                                              |
+| `npm run check:dashes`       | No em or en dashes in any file                                                                                 |
+| `npm run check:repo`         | Line endings, encodings, paths, private folders, secret-shaped files, sizes, the hook's mode, the ignore rules |
+| `npm run check:lockfile`     | Registry sources, integrity hashes, workspace links, the Svelte floor                                          |
+| `npm run check:licenses`     | The production and development license tiers                                                                   |
+| `npm run check:fixtures`     | Test data uses example.com emails and no phone numbers                                                         |
+| `npm run check:security-txt` | `security.txt` fields and its Expires date                                                                     |
+| `npm run check:workflows`    | Workflow pins and token rules                                                                                  |
+| `npm run check:audit`        | `npm audit` of shipped packages, with the dated allowlist                                                      |
+| `npm run test:windows`       | The Windows job's tests: `scripts`, `engine-node`, `app-node`                                                  |
+
+## End-to-end tests
+
+```bash
+npx --no-install playwright install chromium firefox webkit
+npm run test:e2e
+npm run test:e2e -- --project=iphone-webkit
+```
+
+| Project             | Profile                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| `iphone-webkit`     | 390 by 664, scale 3, mobile, touch, WebKit: the phone profile every UI change is checked on |
+| `iphone-standalone` | The same at 390 by 797, behaving as the installed Home Screen app                           |
+| `iphone-chromium`   | The phone profile in Chromium, for service workers, offline routing, push and passkeys      |
+| `android-chromium`  | Pixel 7, 412 by 839, scale 2.625                                                            |
+| `reflow-320`        | Chromium at 320 CSS px wide                                                                 |
+| `desktop-keyboard`  | Desktop Chromium, 1280 by 800, keyboard only                                                |
+| `firefox-policy`    | Desktop Firefox, for the content security policy and header checks                          |
+
+Every end-to-end test fails if the page makes a request that leaves this machine.
+
+## Line endings and encodings on Windows
+
+`.gitattributes` keeps every text file LF in the index and in your working tree, even with `core.autocrlf=true`. Save files as UTF-8 without a byte order mark. Windows PowerShell 5.1 writes UTF-16 or UTF-8 with a byte order mark by default; `npm run check:repo` rejects both, so write files from Git Bash or your editor.
+
+## When something fails
+
+- `npm ci` says the engine is unsupported: install Node 24 (`.nvmrc`).
+- A commit has no `Signed-off-by` line: run `npm run setup`, or commit with `git commit -s`.
+- `check:repo` reports CRLF: save the file with LF line endings, then `git add` it again.
+- `check:repo` reports the hook's mode: run `git update-index --chmod=+x ".githooks/prepare-commit-msg"`.
+
+## Next
+
+[CONTRIBUTING.md](../CONTRIBUTING.md) has the branch, commit and pull request rules.
