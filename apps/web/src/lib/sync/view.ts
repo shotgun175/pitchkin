@@ -63,7 +63,10 @@ function shownItems({ items, me }: Queue, g: string, local: LocalGroup | null): 
   const seats = new Map(local === null ? [] : [[g, local.member.seat]]);
   return items.filter((item) => {
     if (item.g !== g || item.reason === 'identity') return false;
-    return me === null ? item.by.tag === null : ownerOf(item, me, seats) !== 'other';
+    if (me === null) return item.by.tag === null;
+    const owner = ownerOf(item, me, seats);
+    // Nobody can say whose it is, but on another device it was somebody else's.
+    return owner === 'mine' || (owner === 'unknown' && item.by.tag === me.tag);
   });
 }
 

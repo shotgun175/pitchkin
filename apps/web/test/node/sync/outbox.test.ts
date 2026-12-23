@@ -9,6 +9,7 @@ import {
   nextBatch,
   outboxStatus,
   ownerOf,
+  reviewList,
   utf8Bytes,
 } from '../../../src/lib/sync/outbox';
 import type { Identity, OutboxItem } from '../../../src/lib/sync/types';
@@ -406,5 +407,54 @@ describe('the seat of an account in the queue', () => {
     const own = local(G, { member: member(G, { seat: seat(7) }) });
     await store.commit({ groups: [own], meta: { identity: ANA } });
     expect((await enqueue(store, addBill(1), 1)).by.seat).toBe(seat(7));
+  });
+});
+
+describe('the list of what was refused', () => {
+  const guest = { tag: TAG, account: null, seat: seat(1) };
+  const nobody = { tag: null, account: null, seat: null };
+
+  /** The list of a store with these items, for whoever is here. */
+  async function listed(me: Identity | null, items: OutboxItem[]): ReturnType<typeof reviewList> {
+    const store = new MemoryStore();
+    await store.commit({
+      meta: { identity: me },
+      groups: [local(G, { member: member(G, { seat: seat(1) }) })],
+      outboxPut: items,
+    });
+    return reviewList(store);
+  }
+
+  it('holds only what the person who is here made', async () => {
+    const other = { tag: OTHER_TAG, account: uuid('account', 2), seat: seat(2) };
+    const items = [
+      queued(addBill(1), 1, { reason: 'seat_cap' }),
+      queued(addBill(2), 2),
+      queued(addBill(3), 3, { by: other, reason: 'seat_cap' }),
+      queued(addBill(4, undefined, { g: G2 }), 4, { by: guest, reason: 'claimed' }),
+      queued(addBill(5), 5, { by: { ...guest, seat: seat(2) }, reason: 'removed' }),
+    ];
+    const { mine } = await listed(ANA, items);
+    expect(places(mine)).toEqual([1, 2]);
+    expect(mine[0]).toEqual(items[0]);
+  });
+
+  it('says of what nobody can be asked about how much it is and since when, and no word of it', async () => {
+    const lost = { by: nobody, reason: 'identity' } as const;
+    const items = [
+      queued(addBill(1, undefined, { d: 'SENTINEL' }), 1, { ...lost, queuedAt: 9 * HOUR }),
+      queued(addBill(2, undefined, { d: 'SENTINEL' }), 2, { ...lost, queuedAt: 7 * HOUR }),
+    ];
+    const list = await listed(ANA, items);
+    expect(list).toEqual({
+      mine: [],
+      nobodys: { count: 2, oldest: 7 * HOUR, ids: [uuid('op', 1), uuid('op', 2)] },
+    });
+    expect((await listed(ANA, [])).nobodys).toEqual({ count: 0, oldest: null, ids: [] });
+  });
+
+  it('has only what nobody was asked about yet when nobody is signed in', async () => {
+    const items = [queued(addBill(1), 1), queued(addBill(2), 2, { by: nobody })];
+    expect(places((await listed(null, items)).mine)).toEqual([2]);
   });
 });

@@ -1,5 +1,5 @@
 import type { GoneReason, OpRecord, OpResult } from '@pitchkin/engine';
-import { entityOf, isWaitingFor } from './outbox';
+import { entityOf, isWaitingFor, ownerOf } from './outbox';
 import type { Identity, OutboxItem, OutboxReason } from './types';
 
 /** An answer that somebody else changed the same thing. */
@@ -61,8 +61,8 @@ export type Answer = {
 export type Settled = {
   put: OutboxItem[];
   del: string[];
-  /** The items the server took, each with where its op is. */
-  landed: { item: OutboxItem; seq: number; rev: number }[];
+  /** The items the server took, each with where its op is, and whether it had it already. */
+  landed: { item: OutboxItem; seq: number; rev: number; isReplay: boolean }[];
   /** The groups with an item the server was too busy for. */
   busy: Set<string>;
   /** How many seconds nothing is to be sent, or nothing of a group. */
@@ -94,7 +94,8 @@ export function settle(items: readonly OutboxItem[], answer: Answer): Settled {
   const left = items.filter((item) => {
     const result = results.get(item.id);
     if (result?.status === 200) {
-      settled.landed.push({ item, seq: result.seq, rev: result.rev });
+      const { seq, rev, replay } = result;
+      settled.landed.push({ item, seq, rev, isReplay: replay !== undefined });
       return false;
     }
     if (rows.some((row) => isOwnRow(item, row))) return false;
@@ -113,13 +114,16 @@ export function settle(items: readonly OutboxItem[], answer: Answer): Settled {
     const result = results.get(item.id);
     if (item.by.tag === null && item.reason !== 'identity')
       next.by = { ...me, seat: seats.get(item.g) ?? item.by.seat };
-    if (back.has(item.g) && OVER_WHEN_BACK.has(item.reason)) next.reason = null;
+    // Who claimed the name is the one who made it, but only with that name.
+    const isOver =
+      OVER_WHEN_BACK.has(item.reason) ||
+      (item.reason === 'claimed' && ownerOf(next, me, seats) === 'mine');
+    if (back.has(item.g) && isOver) next.reason = null;
     if (sent.has(item.id)) next.tries += 1;
     if (why !== undefined) {
       if (item.reason === null || LEFT.has(item.reason)) next.reason = why;
     } else if (result !== undefined) {
       next.reason = reasonOf(result, isWaitingFor(item, left), seats.has(item.g));
-      if (result.status === 422 && result.issues !== undefined) next.issues = result.issues;
       if (result.status === 409 && result.code === 'busy') settled.busy.add(item.g);
       if (result.status === 429)
         settled.pause.push({
@@ -127,6 +131,9 @@ export function settle(items: readonly OutboxItem[], answer: Answer): Settled {
           seconds: result.retry_after,
         });
     }
+    if (next.reason !== item.reason) delete next.issues;
+    if (result?.status === 422 && result.issues !== undefined && next.reason !== null)
+      next.issues = result.issues;
     if (JSON.stringify(next) !== JSON.stringify(item)) settled.put.push(next);
   }
   return settled;

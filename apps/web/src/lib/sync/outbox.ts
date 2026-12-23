@@ -184,6 +184,43 @@ export async function dropQueued(store: LocalStore, id: string): Promise<number>
   return gone.size;
 }
 
+/**
+ * How many changes were given up since this was last asked, for the app to say so once. Whoever calls
+ * this holds the lock of the outbox.
+ */
+export async function takeDiscarded(store: LocalStore): Promise<number> {
+  const { discarded } = await store.meta();
+  if (discarded > 0) await store.commit({ meta: { discarded: 0 } });
+  return discarded;
+}
+
+/** What the app may show of the queue. */
+export type ReviewList = {
+  /** The items of the person who is here, those that wait and those that were refused, by `n`. */
+  mine: OutboxItem[];
+  /**
+   * What was made before the phone knew who was using it, and can never be sent: how much, when the
+   * oldest was made, and the ids to take it out by. It says nothing of what they hold, because nobody
+   * can say whose they are.
+   */
+  nobodys: { count: number; oldest: number | null; ids: string[] };
+};
+
+/** The queue as the app may show it to whoever is here now: nothing of anybody else. */
+export async function reviewList(store: LocalStore): Promise<ReviewList> {
+  const items = await store.outbox();
+  const { identity } = await store.meta();
+  const seats = new Map((await store.groups()).map(({ id, member }) => [id, member.seat]));
+  const nobodys = items.filter(({ reason }) => reason === 'identity');
+  const mine = items.filter((item) => {
+    if (item.reason === 'identity') return false;
+    return identity === null ? item.by.tag === null : ownerOf(item, identity, seats) === 'mine';
+  });
+  const times = nobodys.map(({ queuedAt }) => queuedAt);
+  const oldest = times.length === 0 ? null : Math.min(...times);
+  return { mine, nobodys: { count: nobodys.length, oldest, ids: nobodys.map(({ id }) => id) } };
+}
+
 /** What the app says about the queue: how much waits and since when, and how much was refused. */
 export function outboxStatus(
   items: OutboxItem[],

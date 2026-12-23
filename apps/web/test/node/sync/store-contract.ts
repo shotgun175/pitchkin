@@ -51,6 +51,7 @@ const META: SyncMeta = {
   nextAt: TEST_EPOCH,
   backoff: 3,
   refresh: true,
+  discarded: 2,
 };
 
 /** The seqs of ops. */

@@ -15,6 +15,7 @@ export type FetchFn = (
     method: string;
     credentials: 'same-origin';
     cache: 'no-store';
+    redirect: 'error';
     headers: Record<string, string>;
     body?: string;
   },
@@ -76,6 +77,8 @@ export function httpTransport(fetchFn: FetchFn, base: string): Transport {
           method,
           credentials: 'same-origin',
           cache: 'no-store',
+          // Nothing of ours moves, so whoever sends the phone elsewhere does not get what it sends.
+          redirect: 'error',
           headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
           ...json,
         }),

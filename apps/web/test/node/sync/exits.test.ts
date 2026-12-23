@@ -1,9 +1,12 @@
-import type { PhoneOp } from '@pitchkin/engine';
+import type { PhoneOp, SyncRequest } from '@pitchkin/engine';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../../../src/lib/sync/memory-store';
+import { takeDiscarded } from '../../../src/lib/sync/outbox';
 import type { Reply } from '../../../src/lib/sync/ports';
+import { viewGroups } from '../../../src/lib/sync/view';
 import { addBill, addSeat, bill, createGroup, G, G2, queued, seat, uuid } from './helpers/make';
 import {
+  addShared,
   ANA,
   answers,
   BRUNO,
@@ -266,6 +269,199 @@ describe('a guest whose phone somebody else signs in on', () => {
     expect(sentBy(phone)).toEqual([]);
     expect(server.groups.has(G2)).toBe(false);
     expect(await phone.memory.outbox()).toHaveLength(1);
+  });
+});
+
+describe('what is given up', () => {
+  /** Ana's phone with a bill of hers in the queue, which Bruno signed in on. */
+  async function handedOver(): Promise<{ server: LedgerServer; phone: Phone }> {
+    const { server, phone } = world();
+    await phone.client.sync();
+    await type(phone, addBill(1));
+    phone.session = BRUNO;
+    phone.signIns += 1;
+    return { server, phone };
+  }
+
+  it('is told once, wherever the app was stopped on the way', async () => {
+    const whole = (await handedOver()).phone;
+    await whole.client.sync();
+    expect(whole.commits).toBeGreaterThan(4);
+    for (let kept = 0; kept < whole.commits; kept += 1) {
+      const { phone } = await handedOver();
+      phone.commitsLeft = kept;
+      await phone.client.sync().catch(() => undefined);
+      phone.start();
+      await phone.client.sync();
+      expect(await phone.memory.outbox()).toEqual([]);
+      expect(await takeDiscarded(phone.memory)).toBe(1);
+      expect(await takeDiscarded(phone.memory)).toBe(0);
+    }
+  });
+
+  it('adds up until the app takes it, through every wipe', async () => {
+    const { phone } = await handedOver();
+    expect((await phone.client.sync()).discarded).toBe(1);
+    await type(phone, addBill(2), addBill(3));
+    phone.session = ANA;
+    phone.signIns += 1;
+    expect((await phone.client.sync()).discarded).toBe(2);
+    phone.session = null;
+    expect((await phone.client.sync()).status).toBe('signed_out');
+    phone.before = answers(problem(401, 'device_revoked'));
+    expect((await phone.client.sync()).status).toBe('device_revoked');
+    expect((await phone.memory.meta()).identity).toBeNull();
+    expect(await takeDiscarded(phone.memory)).toBe(3);
+  });
+
+  it('is not told of again by a round that gives nothing up', async () => {
+    const { phone } = await handedOver();
+    await phone.client.sync();
+    expect((await phone.client.sync()).discarded).toBe(0);
+    expect((await phone.memory.meta()).discarded).toBe(1);
+  });
+});
+
+describe('what a phone remembers of the last person', () => {
+  /** Refuses every op for the day, as at Ana's limit. */
+  function atLimit(server: LedgerServer, phone: Phone): void {
+    phone.before = (r) => {
+      if (!hasOps(r)) return null;
+      const { ops, ...rest } = r.body as SyncRequest;
+      const reply = server.handle(phone.session, { ...r, body: { ...rest, ops: [] } });
+      return edited(reply, (body) => {
+        const limit = { status: 429, code: 'daily_cap', retry_after: 40_000 } as const;
+        body.results = ops.map(({ id }) => ({ id, ...limit }));
+      });
+    };
+  }
+
+  it.each([false, true])('does not hold the next one back (in another tab: %s)', async (other) => {
+    const { server, phone } = world();
+    await phone.client.sync();
+    await type(phone, addBill(1));
+    atLimit(server, phone);
+    await phone.client.sync();
+    phone.before = () => null;
+    const first = phone.client;
+    const second = other ? phone.start() : first;
+    phone.session = BRUNO;
+    phone.signIns += 1;
+    await second.sync();
+    await type(phone, addBill(2));
+    await first.sync();
+    expect(server.landed.get(uuid('op', 2))).toMatchObject(BRUNO);
+    expect(await phone.memory.outbox()).toEqual([]);
+  });
+
+  it('is kept for the person themselves', async () => {
+    const { server, phone } = world();
+    await phone.client.sync();
+    await type(phone, addBill(1));
+    atLimit(server, phone);
+    await phone.client.sync();
+    phone.before = () => null;
+    await phone.client.sync();
+    expect(server.landed.size).toBe(0);
+  });
+
+  it('is not in what the next person hears', async () => {
+    const { server, phone } = world();
+    server.addGroup(G2, { [seat(1)]: 'Ana' }, { [`a:${ANA.account}`]: seat(1) });
+    await phone.client.sync();
+    server.leave(G2, `a:${ANA.account}`, 'removed');
+    server.limits.rows = 1;
+    for (const n of [8, 9])
+      server.putBill(G, uuid('thing', n), bill(uuid('thing', n), [seat(1), seat(2)]));
+    // Bruno signs in between two pages of Ana's.
+    phone.after = (_r, reply) => {
+      phone.after = (_r2, later) => later;
+      phone.session = BRUNO;
+      return reply;
+    };
+    expect((await phone.client.sync()).gone).toEqual([]);
+    expect((await phone.memory.meta()).identity).toEqual(BRUNO);
+  });
+});
+
+describe('a guest after another guest', () => {
+  it('has a phone that was emptied first', async () => {
+    const { server } = world();
+    addShared(server, G2);
+    const next = { tag: BRUNO.tag, account: null };
+    server.enter(G, `d:${GUEST.tag}`, seat(1));
+    server.enter(G2, `d:${next.tag}`, seat(2));
+    const phone = new Phone(server, GUEST);
+    await phone.client.sync();
+    await type(phone, createGroup(1, uuid('group', 3)));
+    phone.session = next;
+    phone.signIns += 1;
+    const held: string[][] = [];
+    const { commit } = phone.store;
+    phone.store.commit = async (c) => {
+      await commit(c);
+      const { identity } = await phone.memory.meta();
+      if (identity?.tag === next.tag) held.push((await phone.memory.groups()).map(({ id }) => id));
+    };
+    await phone.client.sync();
+    expect(held.length).toBeGreaterThan(0);
+    for (const ids of held) expect(ids).toEqual([G2]);
+    // Nor does it show what the first one only typed.
+    expect((await viewGroups(phone.memory)).map(({ id }) => id)).toEqual([G2]);
+    expect(await phone.memory.outbox()).toHaveLength(1);
+  });
+
+  it('is the same one when the name is, on another device too', async () => {
+    const { server } = world();
+    server.enter(G, `d:${GUEST.tag}`, seat(1));
+    const phone = new Phone(server, GUEST);
+    // Typed before the phone knew who was using it, and not sent for want of a connection.
+    await type(phone, addBill(1));
+    phone.before = (r) => (hasOps(r) ? { kind: 'offline' } : null);
+    await phone.client.sync();
+    const by = { ...GUEST, seat: seat(1) };
+    expect((await phone.memory.outbox()).map((item) => item.by)).toEqual([by]);
+    const again = { tag: BRUNO.tag, account: null };
+    server.enter(G, `d:${again.tag}`, seat(1));
+    phone.session = again;
+    phone.signIns += 1;
+    phone.before = () => null;
+    expect((await phone.client.sync()).discarded).toBe(0);
+    expect(server.landed.get(uuid('op', 1))).toMatchObject({ ...again, seat: seat(1) });
+  });
+
+  it('who claimed the name elsewhere and signs in here has the bill sent after all', async () => {
+    const { server } = world();
+    server.addName(G, seat(3), 'Mom');
+    server.enter(G, `d:${GUEST.tag}`, seat(3));
+    const phone = new Phone(server, GUEST);
+    await phone.client.sync();
+    await type(phone, addBill(1));
+    const account = uuid('account', 7);
+    server.leave(G, `d:${GUEST.tag}`, 'claimed');
+    server.enter(G, `a:${account}`, seat(3));
+    await phone.client.sync();
+    expect((await phone.memory.outbox()).map(({ reason }) => reason)).toEqual(['claimed']);
+    phone.session = { ...GUEST, account };
+    phone.signIns += 1;
+    await phone.client.sync();
+    expect(await phone.memory.outbox()).toEqual([]);
+    expect(server.landed.get(uuid('op', 1))).toMatchObject({ account, seat: seat(3) });
+  });
+
+  it('does not have a claimed bill sent for somebody else who gets the group', async () => {
+    const { server } = world();
+    server.addName(G, seat(3), 'Mom');
+    server.enter(G, `d:${GUEST.tag}`, seat(3));
+    const phone = new Phone(server, GUEST);
+    await phone.client.sync();
+    await type(phone, addBill(1));
+    server.leave(G, `d:${GUEST.tag}`, 'claimed');
+    await phone.client.sync();
+    phone.session = ANA;
+    phone.signIns += 1;
+    expect((await phone.client.sync()).discarded).toBe(1);
+    expect(server.landed.size).toBe(0);
   });
 });
 

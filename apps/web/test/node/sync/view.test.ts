@@ -12,6 +12,7 @@ import {
   OTHER_TAG,
   queued,
   seat,
+  TAG,
   uuid,
 } from './helpers/make';
 import { ANA, Killed, type Phone, type, world } from './helpers/phone';
@@ -158,6 +159,33 @@ describe('a group that is only in the queue', () => {
     expect(await viewGroup(store, G)).toBeNull();
     expect(await viewGroups(store)).toEqual([]);
     expect(await store.outbox()).toHaveLength(1);
+  });
+
+  it('is not shown to a guest on a phone where another guest typed it', async () => {
+    const store = new MemoryStore();
+    const guest = { tag: TAG, account: null };
+    const by = { ...guest, seat: seat(1) };
+    await store.commit({
+      meta: { identity: { tag: OTHER_TAG, account: null } },
+      outboxPut: [queued(createGroup(1), 1, { by })],
+    });
+    expect(await viewGroups(store)).toEqual([]);
+    expect(await viewGroup(store, G)).toBeNull();
+    await store.commit({ meta: { identity: guest } });
+    expect(await viewGroups(store)).toHaveLength(1);
+    // Who signs in on that phone may be the same person, and it is still there.
+    await store.commit({ meta: { identity: ANA } });
+    expect(await viewGroups(store)).toHaveLength(1);
+  });
+
+  it('is not shown to anybody once nobody is signed in', async () => {
+    const { phone } = world();
+    await phone.client.sync();
+    await type(phone, createGroup(1, G2));
+    phone.session = null;
+    await phone.client.sync();
+    expect(await phone.memory.outbox()).toHaveLength(1);
+    expect(await viewGroups(phone.memory)).toEqual([]);
   });
 
   it('shows why it was refused', async () => {

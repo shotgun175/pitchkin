@@ -281,11 +281,52 @@ describe('a load after a restore', () => {
     server.redact(G, uuid('thing', 2), { d: '' });
     await phone.client.sync();
     const { redactions } = (await phone.memory.group(G)) as { redactions: unknown[] };
-    server.limits.recent = 0;
+    // The event itself is no longer among the latest ops of the page.
+    server.limits.recent = 1;
+    server.rename(G, seat(2), 'Bo');
     await reload(phone);
     await phone.client.sync();
     expect(redactions).toHaveLength(1);
     expect((await phone.memory.group(G))?.redactions).toEqual(redactions);
+  });
+
+  it('cleans the cached ops of what was redacted since', async () => {
+    const { server, phone } = await synced(1);
+    server.putBill(
+      G,
+      uuid('thing', 2),
+      bill(uuid('thing', 2), [seat(1), seat(2)], 900, 'SENTINEL'),
+    );
+    await phone.client.sync();
+    expect(phone.memory.dump()).toContain('SENTINEL');
+    server.redact(G, uuid('thing', 2), { d: '' });
+    server.limits.recent = 1;
+    await reload(phone);
+    await phone.client.sync();
+    expect(await phone.memory.opsOf(G, uuid('thing', 2))).toHaveLength(1);
+    expect(phone.memory.dump()).not.toContain('SENTINEL');
+  });
+
+  it('forgets the files that were deleted since', async () => {
+    const { server, phone } = await synced(1);
+    const dropped: string[] = [];
+    const { commit } = phone.store;
+    phone.store.commit = async (c) => {
+      dropped.push(...(c.dropFiles ?? []));
+      await commit(c);
+    };
+    const purge = (n: number): void => {
+      const state = { id: uuid('thing', n) };
+      const at = { entityKind: 'event', entityId: G } as const;
+      server.write(G, { id: uuid('op', n), kind: 'file.purge', ...at, state });
+    };
+    purge(700);
+    await phone.client.sync();
+    expect(dropped).toEqual([uuid('thing', 700)]);
+    purge(701);
+    await reload(phone);
+    await phone.client.sync();
+    expect(dropped).toContain(uuid('thing', 701));
   });
 
   it('drops cached ops that a gap leaves without the redactions in it', async () => {

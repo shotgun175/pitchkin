@@ -78,6 +78,7 @@ export async function loadPage(
     entities,
     dropEntities: [covered],
     dropOps: [{ g, below }],
+    dropFiles: [...fold.purgedFiles],
     ops: [...cache, ...recent.map((row) => cleaned(fold, row))],
   };
 }

@@ -1,9 +1,18 @@
 import type { BootstrapReply, OpRecord, SyncReply } from '@pitchkin/engine';
 import { describe, expect, it } from 'vitest';
 import { findOwnOp } from '../../../src/lib/sync/settle';
-import { bill, G, G2, seat, uuid } from './helpers/make';
-import { addShared, copyOf, edited, type Phone, truthOf, world } from './helpers/phone';
-import type { LedgerServer } from './helpers/server';
+import { addBill, bill, G, G2, seat, uuid } from './helpers/make';
+import {
+  addShared,
+  copyOf,
+  edited,
+  hasOps,
+  type Phone,
+  truthOf,
+  type,
+  world,
+} from './helpers/phone';
+import { problem, type LedgerServer } from './helpers/server';
 
 /** A word that must not be anywhere once it was redacted. */
 const SENTINEL = 'Quillfeather';
@@ -164,6 +173,41 @@ describe('a redaction', () => {
     await phone.client.sync();
     expect(phone.memory.dump()).not.toContain(SENTINEL);
     expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
+  });
+
+  it('cleans a bill whose ops the phone does not hold', async () => {
+    const { server, phone } = world();
+    server.limits.recent = 1;
+    server.putBill(G, BILL, shared(BILL, 900, SENTINEL));
+    server.rename(G, seat(2), 'Bo');
+    await phone.client.sync();
+    expect(await phone.memory.opsOf(G, BILL)).toEqual([]);
+    expect(phone.memory.dump()).toContain(SENTINEL);
+    server.redact(G, BILL, { d: '' });
+    await phone.client.sync();
+    expect(phone.memory.dump()).not.toContain(SENTINEL);
+    expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
+  });
+
+  it('is not undone by the answer to a bill that landed long ago', async () => {
+    const { server, phone } = await synced();
+    await type(phone, addBill(1, [seat(1), seat(2)], { d: SENTINEL }));
+    phone.after = (r, reply) => (hasOps(r) ? { kind: 'offline' } : reply);
+    phone.before = (r) => (hasOps(r) ? null : { kind: 'offline' });
+    await phone.client.sync();
+    expect(server.landed.size).toBe(1);
+    server.redact(G, uuid('thing', 1), { d: '' });
+    // The group is to be loaded, and may not be before tomorrow.
+    const group = await phone.memory.group(G);
+    await phone.memory.commit({
+      groups: [{ ...(group as NonNullable<typeof group>), loading: '' }],
+    });
+    phone.after = (_r, reply) => reply;
+    phone.before = (r) =>
+      r.path === '/api/sync' ? null : problem(429, 'daily_cap', { retryAfter: 40_000 });
+    await phone.client.sync();
+    expect(await phone.memory.outbox()).toEqual([]);
+    expect(phone.memory.dump()).not.toContain(SENTINEL);
   });
 
   /** Puts the text back into every row of the bill in an answer, as a late copy would have it. */

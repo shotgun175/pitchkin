@@ -173,6 +173,8 @@ export class SyncClient {
   private readonly paused = new Map<string, number>();
   /** The head of each group whose balances were compared, so each is compared once. */
   private readonly compared = new Map<string, string>();
+  /** Whose groups and items the memory above is of. */
+  private rememberedFor: Identity | null = null;
   /** What the page reported and no answer has acknowledged yet. */
   private diag: SyncRequest['diag'] = null;
 
@@ -189,6 +191,7 @@ export class SyncClient {
     const work = async (): Promise<SyncOutcome> => {
       const round = this.newRound(null);
       try {
+        await this.recall();
         const end = await this.run(round);
         await this.close(end);
         return { status: end.status, ...round.outcome };
@@ -381,10 +384,12 @@ export class SyncClient {
     const { identity } = await this.p.store.meta();
     if (identity === null) return;
     const seats = await this.ownSeats();
-    await this.withQueue((items) => {
+    await this.withQueue(async (items) => {
       const { discard } = nextBatch(items, identity, seats, BATCH_LIMITS);
+      if (discard.length === 0) return null;
       round.outcome.discarded += discard.length;
-      return discard.length === 0 ? null : { outboxDel: discard.map(({ id }) => id) };
+      const discarded = (await this.p.store.meta()).discarded + discard.length;
+      return { outboxDel: discard.map(({ id }) => id), meta: { discarded } };
     });
   }
 
@@ -485,24 +490,36 @@ export class SyncClient {
   private async exit(reply: Reply): Promise<End | null> {
     if (reply.kind !== 'problem' || reply.status !== 401) return null;
     if (reply.code === 'device_revoked') {
-      await this.withQueue(() => ({ wipe: 'all' }));
-      this.forget();
+      await this.wipe('all');
       return { status: 'device_revoked', wait: 'none' };
     }
     if (reply.code !== 'signed_out') return null;
-    await this.wipe();
+    await this.wipe('keepOutbox');
     return { status: 'signed_out', wait: 'none' };
   }
 
-  /** Empties the store but for the queue. */
-  private async wipe(): Promise<void> {
-    await this.withQueue((items) => ({ wipe: 'keepOutbox', outboxPut: unowned(items) }));
+  /** Empties the store, but for the queue if it is to stay, and for the count of what was given up. */
+  private async wipe(wipe: 'all' | 'keepOutbox'): Promise<void> {
+    await this.withQueue(async (items) => {
+      const { discarded } = await this.p.store.meta();
+      const outboxPut = wipe === 'all' ? [] : unowned(items);
+      return { wipe, outboxPut, meta: { discarded } };
+    });
     this.forget();
+  }
+
+  /** Forgets what is of somebody who is no longer here, also when another tab found that out. */
+  private async recall(): Promise<void> {
+    const { identity } = await this.p.store.meta();
+    const last = this.rememberedFor;
+    if (identity?.tag !== last?.tag || identity?.account !== last?.account) this.forget();
+    this.rememberedFor = identity;
   }
 
   /** Forgets what was remembered of the last person's groups and items. */
   private forget(): void {
     for (const memory of [this.aside, this.rests, this.paused, this.compared]) memory.clear();
+    this.rememberedFor = null;
     this.failedPulls = 0;
     this.failedBatches = 0;
     this.mostOps = BATCH_LIMITS.ops;
@@ -514,7 +531,7 @@ export class SyncClient {
     const { identity } = meta;
     const { me, config } = reply;
     if (identity !== null && !isSamePerson(identity, me)) {
-      await this.wipe();
+      await this.wipe('keepOutbox');
       round.outcome = { discarded: 0, newOps: 0, gone: [] };
       this.startOver(round);
       return null;
@@ -552,6 +569,7 @@ export class SyncClient {
       me: { tag: me.tag, account: me.account },
     };
     const settled = await this.store(commit, answer, groups);
+    this.rememberedFor = answer.me;
 
     for (const [g, key] of compared) this.compared.set(g, key);
     round.outcome.newOps += newOps;
@@ -649,9 +667,11 @@ export class SyncClient {
     groups: ReadonlyMap<string, LocalGroup>,
   ): Promise<void> {
     const { store } = this.p;
-    for (const { item, seq, rev } of landed) {
+    for (const { item, seq, rev, isReplay } of landed) {
       const group = groups.get(item.g);
       if (group === undefined || (seq <= group.cursor && group.loading !== '')) continue;
+      // It landed some time ago, and what was erased from it since is known once the load is over.
+      if (isReplay && group.loading !== null) continue;
       const entity = typedEntity(item.op, rev, seq - 1);
       const isThere =
         entity !== null &&
@@ -947,6 +967,7 @@ export class SyncClient {
     signIns: number,
   ): Promise<SendAnswer> {
     const round = this.newRound(op.g);
+    await this.recall();
     let by = before;
     let tries = 0;
     while (round.requests < MOST_REQUESTS) {

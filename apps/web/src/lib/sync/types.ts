@@ -95,6 +95,11 @@ export type SyncMeta = {
   backoff: number;
   /** Says that the app has to be updated before it can read what the server has. */
   refresh: boolean;
+  /**
+   * How many queued changes were given up as somebody else's since the app last said so. It counts in the
+   * commit that gives them up and outlasts every wipe, so that the warning is not lost with the app.
+   */
+  discarded: number;
 };
 
 /** The settings of a phone that has not synced yet, and of one that was wiped. */
@@ -107,6 +112,7 @@ export const EMPTY_META: Readonly<SyncMeta> = Object.freeze({
   nextAt: 0,
   backoff: 0,
   refresh: false,
+  discarded: 0,
 });
 
 /**

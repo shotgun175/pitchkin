@@ -1,5 +1,14 @@
 export { SyncClient, type SyncOutcome, type SyncPorts } from './client';
-export { dropQueued, enqueue, outboxStatus, QueueError } from './outbox';
+export {
+  dropQueued,
+  enqueue,
+  outboxStatus,
+  ownerOf,
+  QueueError,
+  reviewList,
+  takeDiscarded,
+  type ReviewList,
+} from './outbox';
 export { OUTBOX_LOCK, SYNC_LOCK, type Lock, type Reply, type Transport } from './ports';
 export { dueAt, type Trigger } from './schedule';
 export { findOwnOp, unowned } from './settle';

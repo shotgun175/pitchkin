@@ -43,6 +43,7 @@ describe('the transport over fetch', () => {
           method: 'POST',
           credentials: 'same-origin',
           cache: 'no-store',
+          redirect: 'error',
           headers: { 'Content-Type': 'application/json' },
           body: '{"tag":null}',
         },
@@ -57,6 +58,7 @@ describe('the transport over fetch', () => {
       method: 'GET',
       credentials: 'same-origin',
       cache: 'no-store',
+      redirect: 'error',
       headers: {},
     });
   });

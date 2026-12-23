@@ -240,6 +240,23 @@ describe('what an answer does to an item', () => {
     expect(second).toMatchObject({ reason: 'seat_unknown', tries: 1 });
   });
 
+  it('says no longer what was wrong once that is over', async () => {
+    const { server, phone } = world();
+    await phone.client.sync();
+    const issues = [{ path: 's.d', code: 'too_long' as const }];
+    await phone.memory.commit({
+      outboxPut: [queued(addBill(1), 1, { reason: 'unknown', issues })],
+    });
+    server.leave(G, `a:${ANA.account}`, 'unknown');
+    await phone.client.sync();
+    server.enter(G, `a:${ANA.account}`, seat(1));
+    phone.before = (r) => (hasOps(r) ? { kind: 'offline' } : null);
+    await phone.client.sync();
+    const [item] = await phone.memory.outbox();
+    expect(item?.reason).toBeNull();
+    expect(item).not.toHaveProperty('issues');
+  });
+
   it('shows a bill that landed on a later page, and one that landed while pages wait', async () => {
     const { server, phone } = world();
     await phone.client.sync();
