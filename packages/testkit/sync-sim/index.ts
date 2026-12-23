@@ -13,6 +13,7 @@ export {
   type Story,
   type Together,
 } from './commands';
+export { checkInvariants, checkQuiescent, sessionOf } from './invariants';
 export { Book, Broken, makeWorld, must, World, type Server, type WorldOptions } from './model';
 export {
   claim,
@@ -24,3 +25,4 @@ export {
   travel,
   unclaim,
 } from './server-events';
+export { comeToRest, opening, shorten, storyArb, tell } from './story';

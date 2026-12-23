@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomInt } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,9 @@ declare module 'vitest' {
     runtime: 'node' | 'workerd' | 'webkit';
     fcRuns: number;
     fcSeed: number;
+    simRuns: number;
+    simPhones: number;
+    simSeed: number;
   }
 }
 
@@ -35,6 +38,9 @@ function fromEnvironment(name: string, fallback: number, least: number): number 
 
 /** The fast-check seed: fixed at pull request depth so a failure replays exactly. */
 const SEED = fromEnvironment('PITCHKIN_FC_SEED', 20_261_016, 0);
+
+/** Whether this is the long run of the simulator, which npm starts by its script's name in any shell. */
+const IS_LONG_SIM = process.env['npm_lifecycle_event'] === 'test:sim:nightly';
 
 /** The engine tests every runtime runs (spec 12.2): golden cases, upcasters, regressions, vectors, the runtime probe. */
 const ENGINE_EVERYWHERE = ['golden', 'upcast', 'regressions', 'vectors', 'runtime'].map(
@@ -155,7 +161,14 @@ export default defineConfig({
           setupFiles: ['apps/worker/test/net-guard.ts', 'apps/worker/test/setup.ts'],
           // On a busy machine all tests stand still for seconds now and then.
           testTimeout: 30_000,
-          provide: { runtime: 'workerd', fcRuns: 100, fcSeed: SEED },
+          provide: {
+            runtime: 'workerd',
+            fcRuns: 100,
+            fcSeed: SEED,
+            simRuns: fromEnvironment('SIM_RUNS', IS_LONG_SIM ? 20_000 : 100, 1),
+            simPhones: fromEnvironment('SIM_PHONES', IS_LONG_SIM ? 12 : 6, 3),
+            simSeed: fromEnvironment('SIM_SEED', randomInt(2 ** 31 - 1), 0),
+          },
         },
       },
       {

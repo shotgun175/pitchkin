@@ -1,0 +1,608 @@
+import { viewGroup } from '../../../apps/web/src/lib/sync/view';
+import { sha256 } from '../../../apps/worker/src/auth/keys';
+import type { Snapshot } from './ledger';
+import {
+  Book,
+  flat,
+  isGone,
+  must,
+  type Json,
+  type LogOp,
+  type RoundSeen,
+  type Since,
+  type Typed,
+  type World,
+} from './model';
+import type { SimPhone } from './phone';
+
+/** The most queries of one request. */
+const MOST_QUERIES = 45;
+/** The most requests of one round where nothing stands in its way but what the story put there. */
+const MOST_REQUESTS = 15;
+/** The gap after a round that went well, and the longest wait after any round. */
+const [GAP, LONGEST] = [2_000, 87_000_000];
+/** After so many rounds with a fault that stays, everything it does not touch has to be up to date. */
+const USED_TO_IT = 4;
+
+/** What a request that lost a race twice leaves in the log. Nothing else may go wrong. */
+const EXPECTED_ERRORS: ReadonlySet<string> = new Set([
+  'stale_guard',
+  'stale_unique',
+  'stale_account',
+]);
+
+/** The state after a patch: a null takes a key away. */
+const patched = (before: Json, patch: Json): Json =>
+  Object.fromEntries(Object.entries({ ...before, ...patch }).filter(([, value]) => value !== null));
+
+/** The words of groups in a text. */
+const wordsIn = (text: string): Set<string> => new Set(text.match(/zq\d+qz/g) ?? []);
+
+/** The groups that a session opens, by the rows alone, each with the name it is there. */
+function placesOf(
+  { groups, seats, grants }: Snapshot,
+  device: { id: string; account_id: string | null },
+): Map<string, string> {
+  const places = new Map<string, string>();
+  for (const { id: g, purging_at, link_epoch } of groups) {
+    if (purging_at !== null) continue;
+    const own = seats.filter(({ group_id, status }) => group_id === g && status === 'active');
+    const claimed = own.find(
+      ({ account_id }) => account_id !== null && account_id === device.account_id,
+    );
+    const grant = grants.find(
+      (each) =>
+        each.group_id === g &&
+        each.device_id === device.id &&
+        each.revoked_at === null &&
+        each.link_epoch === link_epoch,
+    );
+    const guest = own.find((seat) => seat.id === grant?.seat_id && seat.account_id === null);
+    const seat = claimed ?? guest;
+    if (seat !== undefined) places.set(g, seat.id);
+  }
+  return places;
+}
+
+const hex = (bytes: Uint8Array): string =>
+  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** Who a phone's cookie lets in by the rows alone: the account and the groups; null for nobody. */
+export async function sessionOf(
+  w: World,
+  phone: SimPhone,
+  ledger: Snapshot = w.ledger,
+): Promise<{ account: string | null; places: Map<string, string> } | null> {
+  const [id = '', secret = ''] = (phone.jar.cookie ?? '').split('.');
+  const device = ledger.devices.find((row) => row.id === id);
+  if (device === undefined || device.revoked_at !== null) return null;
+  if (device.expires_at <= w.clock.now() || device.secret !== hex(await sha256(secret)))
+    return null;
+  return { account: device.account_id, places: placesOf(ledger, device) };
+}
+
+/** The accounts of the phones that sent an op since the last look, undefined for a guest's. */
+function carriersOf(w: World, op: string): Set<string | undefined> {
+  const senders = w.net.exchanges.filter(({ request }) => request.body?.includes(op) === true);
+  const ids = senders.map(({ request }) => request.cookie?.split('.')[0]);
+  const devices = w.ledger.devices.filter(({ id }) => ids.includes(id));
+  return new Set(devices.map(({ account_id }) => account_id ?? undefined));
+}
+
+/** Checks one op of a log against the person who typed it: it is theirs, and it is what they typed. */
+function checkLanded(w: World, book: Book, op: LogOp, typed: Typed): void {
+  const { op: sent, login, seat } = typed;
+  must(!w.neverSent.has(op.op_id), 'what was taken back unsent stays away', () => op.kind);
+  must(sent.g === op.group_id && sent.k === op.kind, 'an op lands as itself', () => op.kind);
+  const entity = 'e' in sent ? sent.e : sent.g;
+  must(entity === op.entity_id, 'an op lands on its own thing', () => op.kind);
+  const story = { kind: op.kind, how: typed.how, phone: typed.phone };
+  if (login !== null) {
+    const account = w.accounts.get(login);
+    must(carriersOf(w, op.op_id).has(account), 'sent by whoever typed it', () => story);
+    // In a group where they claimed a name they are that one, and else the name they joined as.
+    const isClaimed = op.actor_kind === 'account';
+    const claimer = book.last(op.actor_seat_id ?? '')?.state['acct'];
+    must(!isClaimed || claimer === account, 'in the name of who typed it', () => story);
+  } else {
+    must(op.actor_seat_id === seat, 'as the name that typed it', () => story);
+  }
+  must(op.device_id !== null, 'an op has a phone', () => story);
+
+  const chain = book.things.get(op.entity_id) ?? [];
+  const before = op.entity_kind === 'event' ? undefined : chain.at(-1);
+  const revs = { ...story, rev: op.rev, base: 'b' in sent ? sent.b : null };
+  if (sent.k === 'expense.put' || sent.k === 'comment.add') {
+    must(flat(op.state) === flat(sent.s), 'what lands is what was typed, whole', () => story);
+  }
+  if ('b' in sent && sent.k !== 'group.set' && sent.k !== 'seat.set')
+    must(op.rev === sent.b + 1, 'a change lands on what the person saw', () => revs);
+  if ((sent.k === 'group.set' || sent.k === 'seat.set') && before !== undefined) {
+    must(op.rev > sent.b, 'a patch lands after what the person saw', () => revs);
+    must(
+      flat(op.state) === flat(patched(before.state, sent.p)),
+      'a patch is no blend',
+      () => story,
+    );
+    const since = chain.filter(({ rev }) => rev > sent.b);
+    const keys = Object.keys(sent.p);
+    const isOverwritten = since.some(
+      ({ patch }) => patch === null || keys.some((key) => Object.hasOwn(patch, key)),
+    );
+    must(!isOverwritten, 'no patch over what the person did not see', () => revs);
+  }
+  if ((sent.k === 'undo' || sent.k === 'version.restore') && sent.ek === 'expense') {
+    const target = sent.k === 'undo' ? before?.prev_seq : sent.u;
+    const wanted = target === null ? { del: 1 } : chain.find(({ seq }) => seq === target)?.state;
+    must(flat(op.state) === flat(wanted), 'what comes back is an old version, whole', () => story);
+  }
+}
+
+/** Adds the new ops to the books, checking each. */
+function readOps(w: World, isOldLedger: boolean): void {
+  for (const row of w.ledger.ops) {
+    const op: LogOp = {
+      ...row,
+      state: JSON.parse(row.state) as Json,
+      patch: row.patch === null ? null : (JSON.parse(row.patch) as Json),
+    };
+    const g = row.group_id;
+    let book = w.books.get(g);
+    if (book === undefined) w.books.set(g, (book = new Book(g)));
+    const typed = w.typed.get(row.op_id);
+    // The op that starts a group brings its first name, by which the account behind it is known.
+    if (typed !== undefined && op.kind === 'group.create')
+      must(typed.login !== null, 'a guest starts no group', () => typed.phone);
+    // What an older ledger holds was checked when it came there.
+    else if (typed !== undefined && !(isOldLedger && w.landed.has(row.op_id)))
+      checkLanded(w, book, op, typed);
+    book.add(op);
+    if (typed === undefined) continue;
+    const place = w.landed.get(row.op_id);
+    must(
+      place === undefined || (place.g === g && (place.seq === row.seq || w.undone.has(row.op_id))),
+      'every op lands once',
+      () => op.kind,
+    );
+    w.landed.set(row.op_id, { g, seq: row.seq });
+    w.undone.delete(row.op_id);
+  }
+}
+
+/** Checks that the rows of every group are what its log adds up to. */
+function checkRows(w: World): void {
+  const { groups, seats, entities, counts } = w.ledger;
+  for (const [g, head] of w.erased) {
+    const row = groups.find(({ id }) => id === g);
+    const isUntouched = row === undefined || (row.head_seq === head && row.deleted_at !== null);
+    must(isUntouched, 'nothing lands in a group that is being erased', () => [head, row?.head_seq]);
+  }
+  for (const group of groups) {
+    if (group.purging_at !== null) continue;
+    const { id: g, head_seq } = group;
+    const book = w.books.get(g);
+    const count = counts.find(({ group_id }) => group_id === g);
+    must(book !== undefined, 'a group has a log', () => head_seq);
+    if (book === undefined) continue;
+    const numbers = [book.ops.length, head_seq, count?.n, count?.last];
+    must(new Set(numbers).size === 1, 'the head is the last op', () => numbers);
+    must(
+      flat(JSON.parse(group.balances)) === flat(book.balances()),
+      'the balances are what the log adds up to',
+      () => [group.balances, book.balances()],
+    );
+    const { settings } = book;
+    must(settings['name'] === group.name, 'the name is that of the log', () => head_seq);
+    must((settings['del'] === 1) === (group.deleted_at !== null), 'deleted is deleted', () => g);
+
+    const rows = [
+      ...entities.filter(({ group_id }) => group_id === g),
+      ...seats.filter(({ group_id }) => group_id === g).map((row) => ({ ...row, kind: 'seat' })),
+      { ...group, kind: 'group' },
+    ];
+    must(rows.length === book.things.size, 'every thing of the log has its row', () => [
+      rows.length,
+      book.things.size,
+    ]);
+    for (const { id, kind, rev, last_seq } of rows) {
+      const last = book.last(id);
+      must(
+        last?.entity_kind === kind && last.rev === rev && last.seq === last_seq,
+        'a row is where its last op left it',
+        () => [kind, rev, last_seq, last?.entity_kind, last?.rev, last?.seq],
+      );
+    }
+    for (const seat of seats.filter(({ group_id }) => group_id === g)) {
+      const state = book.last(seat.id)?.state ?? {};
+      const now = [seat.name, seat.household, seat.account_id, seat.status, seat.merged_into];
+      const then = [state['name'], state['hh'], state['acct'], state['st'], state['into']];
+      must(
+        flat(now) === flat(then.map((v) => v ?? null)),
+        'a name is what its last op says',
+        () => [now, then],
+      );
+    }
+  }
+}
+
+/** Checks that nothing left the ledger but what belongs to a group that was due to be erased. */
+function checkNothingLost(w: World, before: Snapshot, since: Since): void {
+  const { groups, seats, entities, grants } = w.ledger;
+  const isErased = (g: string): boolean =>
+    since.due.has(g) || before.groups.some(({ id, purging_at }) => id === g && purging_at !== null);
+  const left = {
+    group: new Set(groups.map(({ id }) => id)),
+    name: new Set(seats.map(({ group_id, id }) => `${group_id}/${id}`)),
+    thing: new Set(entities.map(({ group_id, id }) => `${group_id}/${id}`)),
+    place: new Set(grants.map(({ group_id, device_id }) => `${group_id}/${device_id}`)),
+  };
+  const had: [keyof typeof left, string, string][] = [
+    ...before.groups.map(({ id }) => ['group', id, id] as [keyof typeof left, string, string]),
+    ...before.seats.map(
+      ({ group_id: g, id }) => ['name', g, `${g}/${id}`] as [keyof typeof left, string, string],
+    ),
+    ...before.entities.map(
+      ({ group_id: g, id }) => ['thing', g, `${g}/${id}`] as [keyof typeof left, string, string],
+    ),
+    ...before.grants.map(
+      ({ group_id: g, device_id }) =>
+        ['place', g, `${g}/${device_id}`] as [keyof typeof left, string, string],
+    ),
+  ];
+  for (const [what, g, key] of had)
+    must(
+      left[what].has(key) || isErased(g),
+      'nothing is lost to the end of another group',
+      () => what,
+    );
+  for (const seat of before.seats) {
+    const now = seats.find(({ group_id, id }) => group_id === seat.group_id && id === seat.id);
+    if (now === undefined || since.seats.has(`${seat.group_id}/${seat.id}`)) continue;
+    must(
+      now.account_id === seat.account_id &&
+        now.status === seat.status &&
+        now.merged_into === seat.merged_into,
+      'who a name belongs to changes by a claim and its like alone',
+      () => [seat.status, now.status],
+    );
+  }
+}
+
+/** Checks what every request cost and what its answer showed. */
+function checkExchanges(
+  w: World,
+  before: Snapshot,
+  open: ReadonlyMap<string, ReadonlySet<string>>,
+): void {
+  const erased = before.groups.filter(({ purging_at }) => purging_at !== null);
+  const shut = new Set(erased.map(({ id }) => w.words.get(id)));
+  for (const { phone, request, answer } of w.net.exchanges) {
+    if (answer === null) continue;
+    w.peak.queries = Math.max(w.peak.queries, answer.queries ?? 0);
+    const { path } = request;
+    must((answer.queries ?? 0) <= MOST_QUERIES, 'a request asks 45 things at most', () => [
+      path.split('/').at(-1),
+      answer.queries,
+    ]);
+    must(answer.status < 500, 'the server never fails', () => [
+      path.split('/').at(-1),
+      w.server.errors,
+    ]);
+    const joined =
+      path === '/api/join' ? (JSON.parse(request.body ?? '') as { group: string }) : null;
+    for (const word of wordsIn(answer.text)) {
+      must(!shut.has(word), 'nothing of a group that is being erased is served', () => path);
+      const g = [...w.words].find(([, each]) => each === word)?.[0] ?? '';
+      must(
+        open.get(phone)?.has(g) === true || joined?.group === g,
+        'an answer shows no group that the phone is not in',
+        () => [phone, path.split('/').at(-1), word],
+      );
+    }
+  }
+  for (const { code } of w.server.errors.splice(0))
+    must(EXPECTED_ERRORS.has(code), 'nothing goes wrong on the server', () => code);
+}
+
+/** The op ids whose items a phone may have let go of: they landed, or the person was not the one here. */
+async function checkLeft(w: World, phone: SimPhone, since: Since): Promise<void> {
+  for (const { item, me, seats } of phone.left.splice(0)) {
+    if (w.landed.has(item.id)) continue;
+    w.letGo.add(item.id);
+    if (since.gaveUp.has(phone.name)) continue;
+    const typed = w.typed.get(item.id);
+    const isOther =
+      typed?.login != null
+        ? w.accounts.get(typed.login) !== me?.account
+        : seats.get(item.g) !== typed?.seat;
+    must(isOther, 'nobody loses what they typed', () => [
+      phone.name,
+      item.op.k,
+      item.reason,
+      item.tries,
+    ]);
+  }
+}
+
+/** What a phone holds of a group against what its log says. */
+async function checkCopy(w: World, phone: SimPhone, g: string, seat: string): Promise<void> {
+  const [local, book] = [await phone.memory.group(g), w.books.get(g)];
+  const row = w.ledger.groups.find(({ id }) => id === g);
+  must(local !== null, 'a phone has every group it is in', () => phone.name);
+  if (local === null || book === undefined || row === undefined) return;
+  const rule = 'a phone that is up to date holds what the server holds';
+  const say = (what: string) => (): unknown => [phone.name, what, local.cursor, row.head_seq];
+  must(local.loading === null, rule, say('loading'));
+  must(local.cursor === row.head_seq, rule, say('cursor'));
+  must(local.epoch === row.epoch, rule, say('epoch'));
+  must(local.member.seat === seat, rule, say('seat'));
+  must(flat(local.group) === flat(book.settings), rule, say('settings'));
+
+  const ledger = w.ledger.seats
+    .filter(({ group_id }) => group_id === g)
+    .map((each) => [each.id, each.name, each.household, each.status, each.rev, each.last_seq]);
+  const seats = (await phone.memory.seats(g))
+    .map((each) => [each.id, each.name, each.hh, each.st, each.rev, each.last_seq])
+    .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
+  must(flat(seats) === flat(ledger), rule, say('names'));
+
+  const things = [...book.things.values()]
+    .flatMap((ops) => ops.slice(-1))
+    .filter(({ entity_kind }) => entity_kind === 'expense' || entity_kind === 'comment')
+    .map(({ entity_id, rev, seq, state }) => [entity_id, rev, seq, state] as const);
+  const held = new Map((await phone.memory.entities(g)).map((each) => [each.id, each]));
+  for (const [id, rev, seq, state] of things) {
+    const each = held.get(id);
+    // What was deleted before a phone loaded the group is not sent.
+    if (each === undefined && isGone(state)) continue;
+    const mine = [
+      each?.rev,
+      each?.lastSeq,
+      each?.deleted,
+      each?.deleted === true ? 0 : each?.state,
+    ];
+    const real = [rev, seq, isGone(state), isGone(state) ? 0 : state];
+    must(flat(mine) === flat(real), rule, say(`thing ${flat(mine)} for ${flat(real)}`));
+    held.delete(id);
+  }
+  must(held.size === 0, rule, say('something the server never had'));
+  for (const op of await phone.memory.ops(g, { limit: 1_000 })) {
+    const real = book.ops[op.seq - 1];
+    must(real?.op_id === op.op_id && flat(real.state) === flat(op.state), rule, say('an old op'));
+  }
+  // While a phone is lied to about the balances, all else that it holds must still be right.
+  const trouble = w.trouble.get(phone.name);
+  if (trouble?.kind === 'balances' && trouble.g === g) return;
+  const waiting = (await phone.memory.outbox()).some((item) => item.g === g);
+  const view = await viewGroup(phone.memory, g);
+  must(flat(local.member.balances) === flat(book.balances()), rule, say('the server balances'));
+  if (!waiting) must(flat(view?.balances) === flat(book.balances()), rule, say('its balances'));
+}
+
+/** Checks a phone whose round said that it is up to date, against a server that stood still since. */
+async function checkUpToDate(w: World, phone: SimPhone, except: string | null): Promise<void> {
+  const session = await sessionOf(w, phone);
+  must(session !== null, 'only who is let in is up to date', () => phone.name);
+  if (session === null) return;
+  const { identity } = await phone.memory.meta();
+  must(identity?.account === session.account, 'the phone knows who is here', () => phone.name);
+  for (const [g, seat] of session.places) if (g !== except) await checkCopy(w, phone, g, seat);
+  const groups = await phone.memory.groups();
+  for (const { id } of groups)
+    must(
+      session.places.has(id) || id === except,
+      'a group that was left is gone',
+      () => phone.name,
+    );
+}
+
+/** Checks a round that nothing else happened beside. */
+async function checkRound(w: World, round: RoundSeen, hasMishap: boolean): Promise<void> {
+  const { phone, outcome, requests, at } = round;
+  const { status } = outcome;
+  const trouble = w.trouble.get(phone.name);
+  const { nextAt } = await phone.memory.meta();
+  w.peak.requests = Math.max(w.peak.requests, requests);
+  must(requests <= MOST_REQUESTS, 'a round asks a few things and ends', () => [requests, status]);
+  const waits = nextAt - at;
+  must(waits <= LONGEST, 'no wait is longer than to the next day', () => waits);
+  if (status === 'done') must(waits === GAP, 'after a good round comes the gap', () => waits);
+  if (status === 'waiting' || status === 'offline')
+    must(waits >= GAP, 'a phone never asks again at once', () => [status, waits]);
+  if (status === 'done' && trouble === undefined) await checkUpToDate(w, phone, null);
+  // One thing that cannot be done keeps nothing else from the phone.
+  if (trouble === undefined || trouble.rounds < USED_TO_IT || hasMishap) return;
+  if (w.net.isOffline(phone.name)) return;
+  if ((await sessionOf(w, phone)) === null) return;
+  await checkUpToDate(w, phone, trouble.kind === 'group' ? trouble.g : null);
+}
+
+/** Checks what a person was told about a change that was sent at once. */
+function checkAnswers(w: World, since: Since): void {
+  for (const { phone, op, answer } of since.answers) {
+    if (!('result' in answer)) continue;
+    const { result } = answer;
+    const place = w.landed.get(op.id);
+    const isLinked = op.k === 'link.set' || op.k === 'link.reset';
+    if (result.status === 200 && isLinked && result.replay === 1) {
+      // The link was that way already, by this change or by another one.
+      const row = w.ledger.groups.find(({ id }) => id === op.g);
+      const isSo = since.isShared || row?.link_secret === op.link.to;
+      must(isSo, 'the link is as a person is told', () => op.k);
+      continue;
+    }
+    if (result.status === 200) {
+      must(place !== undefined, 'what a person is told has landed is there', () => op.k);
+      if (!since.isShared)
+        must(place?.seq === result.seq, 'it is where they are told it is', () => [op.k, place]);
+      continue;
+    }
+    const isCut = result.status === 409 && result.code === 'conflict' && result.more === 1;
+    must(place === undefined || isCut, 'what a person is told was refused is not there', () => [
+      phone.name,
+      op.k,
+      result,
+    ]);
+    // Who is told that somebody else was faster can see it: the thing moved on, or an older ledger came.
+    if (result.status === 409 && result.code === 'conflict' && 'b' in op && !since.isShared) {
+      const last = w.books.get(op.g)?.last('e' in op ? op.e : op.g);
+      const epoch = w.ledger.groups.find(({ id }) => id === op.g)?.epoch;
+      must(last?.rev !== op.b || epoch !== op.ep, 'a conflict is a real one', () => op.k);
+    }
+    if (result.status === 409 && result.code === 'busy')
+      must(since.isShared, 'nobody is told to come back when nobody was in the way', () => op.k);
+  }
+}
+
+/** Checks that no phone went back in a group, but for a new epoch. */
+async function checkCursors(w: World): Promise<void> {
+  for (const phone of w.phones) {
+    const now = new Map<string, [number, number]>();
+    for (const { id, cursor, epoch } of await phone.memory.groups()) now.set(id, [cursor, epoch]);
+    for (const [g, [cursor, epoch]] of w.cursors.get(phone.name) ?? []) {
+      const next = now.get(g);
+      must(
+        next === undefined ||
+          next[1] !== epoch ||
+          next[0] >= cursor ||
+          (next[0] === 0 && w.misled.has(`${phone.name}/${g}`)),
+        'a phone never goes back',
+        () => [phone.name, cursor, next],
+      );
+    }
+    w.cursors.set(phone.name, now);
+  }
+}
+
+/** Checks that no phone holds a word of a group that it was never in. */
+function checkWords(w: World): void {
+  for (const phone of w.phones)
+    for (const word of wordsIn(phone.memory.dump())) {
+      const g = [...w.words].find(([, each]) => each === word)?.[0] ?? '';
+      const isOwn = [...w.typed.values()].some(
+        ({ op, phone: name }) => name === phone.name && op.g === g && op.k === 'group.create',
+      );
+      must(
+        isOwn || w.everIn.get(phone.name)?.has(g) === true,
+        'no phone holds a word of a group it never joined',
+        () => [phone.name, word],
+      );
+    }
+}
+
+/**
+ * Checks after every command what must be true at any moment: the ledger against its log, what each answer
+ * cost and showed, and what each phone did with it.
+ */
+export async function checkInvariants(w: World): Promise<void> {
+  const open = new Map<string, Set<string>>();
+  const note = async (): Promise<void> => {
+    for (const phone of w.phones) {
+      const places = (await sessionOf(w, phone))?.places ?? new Map<string, string>();
+      const list = open.get(phone.name) ?? new Set();
+      for (const g of places.keys()) list.add(g);
+      open.set(phone.name, list);
+    }
+  };
+  for (const [name, places] of w.places) open.set(name, new Set(places));
+  const isForgotten = w.isForgotten;
+  const { before, since } = await w.lookAgain();
+  if (isForgotten) for (const id of w.landed.keys()) w.undone.add(id);
+  w.isForgotten = false;
+  readOps(w, isForgotten);
+  checkRows(w);
+  if (!isForgotten) checkNothingLost(w, before, since);
+  await note();
+  w.places.clear();
+  for (const phone of w.phones) {
+    const places = [...((await sessionOf(w, phone))?.places.keys() ?? [])];
+    w.places.set(phone.name, places);
+    // Somebody may have been let in and out again within one step.
+    const joins = w.net.exchanges.filter(
+      ({ phone: name, request }) => name === phone.name && request.path === '/api/join',
+    );
+    const joined = joins.map(
+      ({ request }) => (JSON.parse(request.body ?? '') as { group: string }).group,
+    );
+    const ever = w.everIn.get(phone.name) ?? new Set<string>();
+    for (const g of [...(open.get(phone.name) ?? []), ...joined]) ever.add(g);
+    w.everIn.set(phone.name, ever);
+    if (since.isShared) open.set(phone.name, new Set([...(open.get(phone.name) ?? []), ...joined]));
+  }
+  // Somebody who signs out while their new group lands was in it for a moment.
+  for (const { op_id, kind } of w.ledger.ops)
+    if (kind === 'group.create') {
+      const typed = w.typed.get(op_id);
+      if (typed !== undefined) open.get(typed.phone)?.add(typed.op.g);
+    }
+  checkExchanges(w, before, open);
+  checkAnswers(w, since);
+  for (const phone of w.phones) await checkLeft(w, phone, since);
+  await checkCursors(w);
+  checkWords(w);
+  const [round] = since.rounds;
+  if (!since.isShared && since.rounds.length === 1 && round !== undefined)
+    await checkRound(w, round, since.hasMishap);
+  w.net.exchanges.length = 0;
+}
+
+/** Says why an item may still be in a queue when everything is quiet, or null when it may not. */
+async function reasonToStay(w: World, phone: SimPhone, id: string): Promise<string | null> {
+  const items = await phone.memory.outbox();
+  const item = items.find((each) => each.id === id);
+  if (item === undefined) return null;
+  if (item.reason !== null) return item.reason;
+  // Nobody is here to send it, or nobody can say whether it is theirs.
+  const session = await sessionOf(w, phone);
+  if (session === null) return 'nobody is here';
+  if (!session.places.has(item.g) && item.op.k !== 'group.create') return 'not in the group';
+  const text = JSON.stringify(item.op);
+  const needed = items.find(
+    (other) =>
+      other.reason !== null &&
+      other.g === item.g &&
+      (other.op.k === 'group.create' || ('e' in other.op && text.includes(other.op.e))),
+  );
+  return needed === undefined ? null : 'what it needs was refused';
+}
+
+/** Checks what must be true once every phone is connected and has nothing left to do. */
+export async function checkQuiescent(w: World): Promise<void> {
+  const waiting = new Set<string>();
+  for (const phone of w.phones) for (const { id } of await phone.memory.outbox()) waiting.add(id);
+  for (const [id, { how, op, phone }] of w.typed)
+    must(
+      how === 'now' || w.landed.has(id) || waiting.has(id) || w.letGo.has(id),
+      'everything that was typed is in the log or still in its queue',
+      () => [phone, op.k],
+    );
+  for (const phone of w.phones) {
+    const session = await sessionOf(w, phone);
+    if (session === null) {
+      must(
+        (await phone.memory.groups()).length === 0,
+        'who is not let in holds no group',
+        () => phone.name,
+      );
+    } else await checkUpToDate(w, phone, null);
+    // What somebody typed stays theirs to read; of all else a phone keeps only the groups it is in.
+    const queue = JSON.stringify(await phone.memory.outbox());
+    const known = new Set([...(session?.places.keys() ?? [])].map((g) => w.words.get(g)));
+    for (const word of wordsIn(phone.memory.dump()))
+      must(known.has(word) || queue.includes(word), 'who left a group holds nothing of it', () => [
+        phone.name,
+        word,
+      ]);
+    for (const { id, g, op, reason, tries } of await phone.memory.outbox()) {
+      // Who lost the answer and then the group hears no more of it: they read why it waits, and that it
+      // was sent.
+      const isOut = session?.places.has(g) !== true && reason !== null && tries > 0;
+      const hasLanded = w.landed.has(id) && !w.undone.has(id);
+      must(!hasLanded || isOut, 'what landed is in no queue', () => [phone.name, op.k, reason]);
+      must((await reasonToStay(w, phone, id)) !== null, 'what waits has a reason to', () => [
+        phone.name,
+        op.k,
+      ]);
+    }
+  }
+}
