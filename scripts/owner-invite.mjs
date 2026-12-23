@@ -6,14 +6,11 @@
 // and add a passkey within one hour. Running it again replaces a link that was not used yet and starts the
 // hour again. Once the owner exists, it refuses. For staging and production only the owner runs it.
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { isMain } from './lib/cli.mjs';
-import { d1Execute } from './lib/wrangler.mjs';
+import { d1Execute, runSql } from './lib/wrangler.mjs';
 
 /** @typedef {import('./lib/wrangler.mjs').D1Target} D1Target */
-/** @typedef {(target: D1Target, database: string, sqlFile: string) => Promise<unknown>} Execute */
+/** @typedef {import('./lib/wrangler.mjs').Execute} Execute */
 
 const USAGE = 'Usage: node scripts/owner-invite.mjs --env <local|staging|production>';
 const EXISTS = 'The owner account already exists.';
@@ -49,36 +46,16 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value;
 `;
 
 /**
- * Reads the meta rows out of what the last statement answered.
- *
- * @param {unknown} answer What wrangler printed.
- * @returns {Map<string, string>} The values by key; empty when the answer is something else.
- */
-function metaOf(answer) {
-  const last = /** @type {{ results?: unknown } | undefined} */ (
-    Array.isArray(answer) ? answer.at(-1) : undefined
-  );
-  const rows = Array.isArray(last?.results) ? last.results : [];
-  return new Map(rows.map((row) => [String(row?.key), String(row?.value)]));
-}
-
-/**
- * Runs SQL from a file that is gone afterwards.
+ * Runs SQL whose last statement reads the meta rows.
  *
  * @param {Execute} execute Runs a file.
  * @param {D1Target} target Which copy of the database.
- * @param {string} sql The statements; the last one reads the meta rows.
- * @returns {Promise<Map<string, string>>} The meta rows.
+ * @param {string} sql The statements.
+ * @returns {Promise<Map<string, string>>} The values by key; empty when the answer is something else.
  */
-async function runSql(execute, target, sql) {
-  const folder = mkdtempSync(join(tmpdir(), 'pitchkin-owner-'));
-  try {
-    const file = join(folder, 'owner-invite.sql');
-    writeFileSync(file, sql);
-    return metaOf(await execute(target, DATABASE, file));
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
+async function runMeta(execute, target, sql) {
+  const rows = await runSql(sql, (file) => execute(target, DATABASE, file));
+  return new Map(rows.map((row) => [String(row?.['key']), String(row?.['value'])]));
 }
 
 /**
@@ -108,7 +85,7 @@ export async function main(args, parts = {}) {
   }
   const { target, environment } = chosen;
   try {
-    const meta = await runSql(execute, target, READ);
+    const meta = await runMeta(execute, target, READ);
     const origin = meta.get('app_origin') ?? '';
     if (meta.get('environment') !== environment || !ORIGIN.test(origin)) {
       print(`The database of ${name} is not set up, or it belongs to another environment.`);
@@ -121,7 +98,7 @@ export async function main(args, parts = {}) {
     const secret = random(32).toString('base64url');
     const hash = createHash('sha256').update(secret).digest('base64url');
     if (!HASH.test(hash)) throw new Error('the hash is not one');
-    const after = await runSql(execute, target, STORE.replace('<hash>', hash) + READ);
+    const after = await runMeta(execute, target, STORE.replace('<hash>', hash) + READ);
     if (after.has('owner_setup_done')) {
       print(EXISTS);
       return 1;

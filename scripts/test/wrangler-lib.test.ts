@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { d1Execute, type D1Target } from '../lib/wrangler.mjs';
+import { d1Execute, d1Migrate, type D1Target } from '../lib/wrangler.mjs';
 
 /** A wrangler that answers with how it was called, or fails as the file it is given says. */
 const FAKE = `
@@ -98,7 +98,7 @@ describe('running SQL through wrangler', () => {
     const script = sql(
       'caller.mjs',
       [
-        `import { d1Execute } from ${JSON.stringify(lib)};`,
+        `import { d1Execute, d1Migrate } from ${JSON.stringify(lib)};`,
         `const entry = ${JSON.stringify(entry)};`,
         ...call,
         `console.log('done');`,
@@ -120,4 +120,13 @@ describe('running SQL through wrangler', () => {
       expect(JSON.stringify([message, stack, error])).not.toContain('SENTINEL');
     },
   );
+});
+
+describe('applying migrations', () => {
+  it('never does it to a database that is not on this computer', async () => {
+    for (const target of ['staging', 'production'] as unknown as 'local'[])
+      await expect(d1Migrate(target, 'any', { entry: 'no-such-file' })).rejects.toThrow(
+        'on this computer only',
+      );
+  });
 });
