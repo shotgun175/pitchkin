@@ -47,7 +47,8 @@ export type Change = {
   prevSeq: number | null;
   undoesSeq?: number;
   patch?: Record<string, unknown>;
-  clientAt: number;
+  /** The time on the phone's clock; null for an op that the Worker makes itself. */
+  clientAt: number | null;
 };
 
 /** Why a change that is right in itself does not land. */

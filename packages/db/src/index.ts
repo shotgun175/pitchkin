@@ -35,6 +35,7 @@ export {
 export {
   HOT_STATEMENTS,
   type GoneRow,
+  type GroupLinkRow,
   type HotStatement,
   type MembershipRowDb,
   type SessionRow,

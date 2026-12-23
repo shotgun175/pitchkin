@@ -18,7 +18,7 @@ import type {
 export const HOT_STATEMENTS = {
   /** A group's head for the write guard and the sync response. */
   groupHead:
-    'SELECT id, kind, name, head_seq, rev, last_seq, balances, link_secret, link_epoch, epoch, deleted_at, purging_at, bulk_job, receipt_bytes FROM groups WHERE id = ?1',
+    'SELECT id, kind, name, head_seq, rev, last_seq, balances, link_secret, link_epoch, epoch, deleted_at, purge_after, purging_at, quota_day, quota_base_seq, bulk_job, receipt_bytes FROM groups WHERE id = ?1',
   /** A group's seats, for membership and the removal guard. */
   seatsOfGroup:
     'SELECT id, name, account_id, household, status, merged_into, rev, last_seq FROM seats WHERE group_id = ?1',
@@ -282,8 +282,24 @@ ON CONFLICT (bucket, window_start) DO UPDATE SET n = n + 1 WHERE counters.n < ?4
   startCounters: `INSERT INTO counters (bucket, window_start, n, expires_at)
 SELECT value, 0, 1, ?2 FROM json_each(?1) WHERE true
 ON CONFLICT (bucket, window_start) DO UPDATE SET expires_at = excluded.expires_at`,
+  /** The place of a device in a group, also one that is over. */
+  grantOf: 'SELECT * FROM guest_grants WHERE device_id = ?1 AND group_id = ?2',
+  /** A new device of a guest: ?1 id, ?2 hash of its secret, ?3 label, ?4 locale, ?5 now, ?6 its expiry. */
+  insertDevice: `INSERT INTO devices (id, secret_hash, kind, label, locale, created_at, last_seen_at, expires_at)
+VALUES (?1, ?2, 'guest', ?3, ?4, ?5, ?5, ?6)`,
+  /**
+   * Gives a device a place in a group: ?1 device, ?2 group, ?3 seat, ?4 link epoch, ?5 now. Back at the
+   * name it had, it keeps its start date and settings, so nobody gets an older date by joining again;
+   * any other name starts anew.
+   */
+  upsertGrant: `INSERT INTO guest_grants (device_id, group_id, seat_id, link_epoch, notify, created_at, revoked_at)
+VALUES (?1, ?2, ?3, ?4, NULL, ?5, NULL)
+ON CONFLICT (device_id, group_id) DO UPDATE SET
+  created_at = CASE WHEN guest_grants.seat_id = excluded.seat_id THEN guest_grants.created_at ELSE excluded.created_at END,
+  notify = CASE WHEN guest_grants.seat_id = excluded.seat_id THEN guest_grants.notify ELSE NULL END,
+  seat_id = excluded.seat_id, link_epoch = excluded.link_epoch, revoked_at = NULL`,
   /** Several counters, [{b, w}]. */
-  countersRead: `SELECT n.bucket, n.window_start, n.n FROM json_each(?1) AS c
+  countersRead: `SELECT n.bucket, n.window_start, n.n, n.expires_at FROM json_each(?1) AS c
 CROSS JOIN counters n ON n.bucket = c.value->>'b' AND n.window_start = c.value->>'w'`,
   /** A bootstrap page: the current op of each entity after an id, in id order, tombstones included. */
   bootstrapPage: `SELECT o.* FROM entities e JOIN ops o ON o.group_id = e.group_id AND o.seq = e.last_seq
@@ -424,6 +440,10 @@ export type MembershipRowDb = Pick<
   | 'quota_base_seq'
   | 'bulk_job'
 > & { seat_id: SeatRow['id']; via: 'account' | 'guest' };
+
+/** A row of groupHead: a group as whoever holds its link finds it. */
+export type GroupLinkRow = Omit<MembershipRowDb, 'seat_id' | 'via'> &
+  Pick<GroupRow, 'purging_at' | 'receipt_bytes'>;
 
 /** A row of goneReasons; a part that does not exist is null. */
 export type GoneRow = {

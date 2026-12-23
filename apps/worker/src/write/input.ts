@@ -3,6 +3,9 @@ import type { Effect, EntityKind, OpRecord, PhoneOp } from '@pitchkin/engine';
 import type { Membership } from '../mw/member';
 import type { Actor } from './actor';
 
+/** A phone's op, or one like it that the Worker makes itself and that has no time of the phone's clock. */
+export type Timed<T extends { at: number }> = Omit<T, 'at'> & { at: number | null };
+
 /** A bill or a comment as it is now. */
 export type EntityHead = {
   kind: EntityKind;

@@ -1,0 +1,273 @@
+import {
+  HOT_STATEMENTS,
+  type CounterRow,
+  type GroupLinkRow,
+  type GuestGrantRow,
+  type OpRow,
+  type SeatRow,
+} from '@pitchkin/db';
+import {
+  newEntityId,
+  newShortId,
+  type Join,
+  type JoinPeek,
+  type JoinPeekReply,
+  type JoinReply,
+  type OpenSeat,
+  type OpRecord,
+} from '@pitchkin/engine';
+import { deviceAlias } from '../auth/alias';
+import { newGuest, type NewGuest } from '../auth/guest';
+import { sameBytes, sha256 } from '../auth/keys';
+import { DAY_MS } from '../day';
+import { nextUtcDay, refuseCap, requireCap, takeCap } from '../limits';
+import type { Membership } from '../mw/member';
+import { fail, reply } from '../mw/problem';
+import type { Stmt } from '../ports/db';
+import type { Ctx } from '../route';
+import type { Answer } from '../write/answers';
+import { commitWrites } from '../write/commit';
+import { InternalError } from '../write/internal';
+import { planJoin } from '../write/join';
+import { capsOf, toOpRecord } from '../write/read';
+import type { WriteSet } from '../write/types';
+
+const H = HOT_STATEMENTS;
+
+/** Stands in for the secret of a group that has none. No link can hold it: a dot is not in the alphabet. */
+const NO_SECRET = '.'.repeat(22);
+/** How many phones that were never in a group may join it in a day of the week after a reset. */
+const QUIET_JOINS = 5;
+
+/** A group whose link was right: its row, the op of its settings, and whether it was put away. */
+type Opened = { row: GroupLinkRow; settings: OpRecord; dormant: boolean };
+
+/**
+ * Opens a group by its link; null when it does not open, whatever the reason. Up to there every request
+ * takes the same steps and the same statements, so neither the answer nor its cost tells a stranger
+ * whether there is such a group. A group that was deleted opens only when it was put away for being
+ * unused, and only until it is to be erased.
+ */
+async function openLink(ctx: Ctx, { group: g, secret }: JoinPeek): Promise<Opened | null> {
+  const { deps, now } = ctx;
+  const row = await deps.db.first<GroupLinkRow>(H.groupHead, g);
+  const wanted = JSON.stringify([{ g, s: row?.last_seq ?? 0 }]);
+  const op = await deps.db.first<OpRow>(H.writeGroups, wanted);
+  const given = await sha256(secret);
+  const right = sameBytes(given, await sha256(row?.link_secret ?? NO_SECRET));
+  if (!right || row === null || op === null) return null;
+  if (row.link_secret === null || row.purging_at !== null) return null;
+  const settings = toOpRecord(op);
+  if (row.deleted_at === null) return { row, settings, dormant: false };
+  const dormant = settings.state['why'] === 'dormant';
+  return dormant && now < (row.purge_after ?? 0) ? { row, settings, dormant } : null;
+}
+
+/** Says whether a guest may be a name: it is in use, and no account claimed it. */
+const isOpen = ({ status, account_id }: SeatRow): boolean =>
+  status === 'active' && account_id === null;
+
+/** The names a guest may pick, in the order a list of people has. */
+function openSeats(seats: readonly SeatRow[]): OpenSeat[] {
+  const { compare } = new Intl.Collator('en');
+  return seats
+    .filter(isOpen)
+    .map(({ id, name }) => ({ id, name }))
+    .sort((a, b) => compare(a.name, b.name) || (a.id < b.id ? -1 : 1));
+}
+
+/** Shows whoever has the link of a group its name and who they could be in it. It writes nothing. */
+export async function peek(ctx: Ctx, link: JoinPeek): Promise<Response> {
+  const opened = await openLink(ctx, link);
+  if (opened === null) fail('not_found');
+  const { row, dormant } = opened;
+  const seats = await ctx.deps.db.all<SeatRow>(H.writeSeats, JSON.stringify([row.id]));
+  const shown = { name: row.name, seats: openSeats(seats) };
+  const body: JoinPeekReply = dormant
+    ? { deleted: true, restorable_until: row.purge_after ?? 0, ...shown }
+    : shown;
+  return reply(ctx, body);
+}
+
+/** Ends a join whose link does not open. A phone with a session may fail 10 times a day. */
+async function refuseLink(ctx: Ctx): Promise<never> {
+  ctx.count('join_fail');
+  if (ctx.session !== null) await requireCap(ctx, 'join_fail', ctx.session.deviceId);
+  return fail('not_found');
+}
+
+/** Refuses a name for a reason. */
+const refuseSeat = (reason: 'seat_inactive' | 'seat_taken'): never =>
+  fail('rejected', { details: { reason } });
+
+/** What a join is decided on, read after the head of the group, which guards the write. */
+type Found = Opened & {
+  seats: SeatRow[];
+  /** The place this phone has or had. */
+  grant: GuestGrantRow | null;
+  /** How many phones that are new here joined today; null when the link was not reset lately. */
+  newJoins: number | null;
+};
+
+/** The day of the counter of new phones. */
+const dayOf = (now: number): { start: number; end: number } => {
+  const end = nextUtcDay(now);
+  return { start: end - DAY_MS, end };
+};
+
+/** Opens the group and reads what a join needs of it. */
+async function find(ctx: Ctx, input: Join): Promise<Found> {
+  const { deps, now, session } = ctx;
+  const opened = (await openLink(ctx, input)) ?? (await refuseLink(ctx));
+  const g = opened.row.id;
+  const [watch, fresh] = [`reset_watch:${g}`, `newjoin:${g}`];
+  const counters = [
+    { b: watch, w: 0 },
+    { b: fresh, w: dayOf(now).start },
+  ];
+  const statements: Stmt[] = [
+    { sql: H.writeSeats, params: [JSON.stringify([g])] },
+    { sql: H.countersRead, params: [JSON.stringify(counters)] },
+  ];
+  if (session !== null) statements.push({ sql: H.grantOf, params: [session.deviceId, g] });
+  const [seats, counts, grants] = await deps.db.batch(statements);
+  const rows = (counts?.rows ?? []) as CounterRow[];
+  // The sweep deletes a watch that is over some time later.
+  const watched = rows.some(({ bucket, expires_at }) => bucket === watch && expires_at > now);
+  return {
+    ...opened,
+    seats: (seats?.rows ?? []) as SeatRow[],
+    grant: (grants?.rows[0] as GuestGrantRow | undefined) ?? null,
+    newJoins: watched ? (rows.find(({ bucket }) => bucket === fresh)?.n ?? 0) : null,
+  };
+}
+
+/**
+ * The name the caller holds already, for which nothing is to be done, or null: the one its account
+ * claimed, whatever it picked, or the one its phone is a guest as, picked again. A new name that is just
+ * that one was sent twice, and must not become a second one.
+ */
+function heldSeat(
+  { session }: Ctx,
+  { row, seats, grant, dormant }: Found,
+  { seat, newSeatName }: Join,
+): string | null {
+  const accountId = session?.accountId ?? null;
+  const own = seats.find(
+    ({ status, account_id }) =>
+      status === 'active' && accountId !== null && account_id === accountId,
+  );
+  if (own !== undefined) return own.id;
+  if (dormant || grant === null || grant.revoked_at !== null) return null;
+  if (grant.link_epoch !== row.link_epoch) return null;
+  const held = seats.find(({ id }) => id === grant.seat_id);
+  if (held === undefined || !isOpen(held)) return null;
+  return held.id === seat || held.name === newSeatName ? held.id : null;
+}
+
+/** Checks that a phone may be the name it picked. */
+function requireOpen(seats: readonly SeatRow[], picked: string): string {
+  const seat = seats.find(({ id }) => id === picked);
+  if (seat?.status !== 'active') return refuseSeat('seat_inactive');
+  return isOpen(seat) ? seat.id : refuseSeat('seat_taken');
+}
+
+/** Ends the request with the refusal of a new name. */
+function refuseName(refused: Answer): never {
+  if (refused.status !== 422) throw new InternalError('state_misfit');
+  return fail(refused.code, { details: { reason: refused.reason } });
+}
+
+/** Everything a join writes: the phone when it is new, the ops, its place, and a count to watch. */
+async function writesOf(
+  ctx: Ctx,
+  input: Join,
+  { row, settings, dormant, seats, grant, newJoins }: Found,
+  guest: NewGuest | null,
+): Promise<{ seat: string; writes: WriteSet }> {
+  const { deps, now, session } = ctx;
+  const { id: g } = row;
+  const { seat: picked, newSeatName = null } = input;
+  const seatId = picked === undefined ? newShortId(deps.rng) : requireOpen(seats, picked);
+  const deviceId = session?.deviceId ?? guest?.id ?? '';
+  const deviceKind = session?.kind ?? 'guest';
+  const member: Membership = {
+    g,
+    seatId,
+    via: 'guest',
+    row: { ...row, seat_id: seatId, via: 'guest' },
+  };
+  const plan = planJoin({
+    now,
+    actor: {
+      deviceKind,
+      accountId: session?.accountId ?? null,
+      deviceId,
+      opsToday: session?.opsToday ?? 0,
+    },
+    caps: capsOf(deps, deviceKind),
+    member,
+    alias: await deviceAlias(g, deviceId),
+    seats,
+    settings,
+    newName: newSeatName,
+    restore: dormant,
+    opId: newEntityId(deps.clock, deps.rng),
+  });
+  if ('refused' in plan) return refuseName(plan.refused);
+  const { writes } = plan;
+  if (guest !== null) writes.first.push(guest.insert);
+  writes.last.push({ sql: H.upsertGrant, params: [deviceId, g, seatId, row.link_epoch, now] });
+  if (newJoins !== null && grant === null) {
+    const { start, end } = dayOf(now);
+    writes.last.push({
+      sql: H.counterTake,
+      params: [`newjoin:${g}`, start, end, Number.MAX_SAFE_INTEGER],
+    });
+  }
+  return { seat: seatId, writes };
+}
+
+/** Takes one of the joins a group may have in a day. */
+async function requireJoin(ctx: Ctx, g: string): Promise<void> {
+  if (await takeCap(ctx, 'join', g)) return;
+  ctx.count('join_cap');
+  refuseCap(ctx, 'join');
+}
+
+/**
+ * Joins a group by its link, as one of its names or as a new one, and gives a phone without a session
+ * one of its own. The session, the name and everything about the place come from what was read here, and
+ * the write lands only on the group as it was read: when somebody else changed it, all of it is read and
+ * checked once more.
+ */
+export async function join(ctx: Ctx, input: Join): Promise<Response> {
+  const { deps, now, session } = ctx;
+  const { group: g } = input;
+  let guest: NewGuest | null = null;
+  let stale: 'guard' | 'unique' | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const found = await find(ctx, input);
+    const held = heldSeat(ctx, found, input);
+    if (held !== null) return reply(ctx, { group: g, seat: held } satisfies JoinReply);
+    if (found.dormant && input.restore !== true) fail('conflict');
+    if (session === null) guest ??= await newGuest(ctx, input.locale);
+    const { seat, writes } = await writesOf(ctx, input, found, guest);
+    // Whatever refuses a join has been checked by now, so only one that is to land takes from the cap.
+    if (stale === null) await requireJoin(ctx, g);
+    const committed = await commitWrites(deps.db, now, writes);
+    if (committed !== 'ok') {
+      stale = committed;
+      continue;
+    }
+    if (guest !== null) ctx.setCookies.push(guest.cookie);
+    ctx.count('join');
+    ctx.count('ops', writes.ops.length);
+    const { newJoins, grant } = found;
+    if (newJoins !== null && grant === null && newJoins >= QUIET_JOINS)
+      ctx.count('join_after_reset');
+    return reply(ctx, { group: g, seat } satisfies JoinReply);
+  }
+  ctx.wait(Promise.reject(new InternalError(`stale_${stale ?? 'guard'}`)));
+  return fail('busy');
+}

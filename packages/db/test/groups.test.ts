@@ -7,6 +7,7 @@ import {
   addGroups,
   addOps,
   addSeat,
+  NOW,
   read,
   run,
   sql,
@@ -192,6 +193,28 @@ describe('the reads of groups and their callers', () => {
     const rows = await read('grantCounts', ['home', 'old', 'signed-out', 'trip', 'nowhere']);
     const counts = Object.fromEntries(rows.map((row) => [row['group_id'], row['n']]));
     expect(counts).toEqual({ home: 2, old: 1, 'signed-out': 0, trip: 0 });
+  });
+
+  it('gives a new guest a place, whose date moves only with the name', async () => {
+    await addGroups('door');
+    await run('insertDevice', 'newcomer', 'hash', 'Safari on iPhone', 'en', NOW, NOW + 90);
+    const place = async (seat: string, epoch: number, now: number): Promise<unknown> => {
+      await run('upsertGrant', 'newcomer', 'door', seat, epoch, now);
+      return (await read('grantOf', 'newcomer', 'door'))[0];
+    };
+    const grant = { device_id: 'newcomer', group_id: 'door', notify: null, revoked_at: null };
+    const first = { ...grant, seat_id: 's1', link_epoch: 1, created_at: 10 };
+    expect(await place('s1', 1, 10)).toEqual(first);
+    await sql("UPDATE guest_grants SET notify = '{}', revoked_at = 15 WHERE group_id = 'door'");
+    expect(await place('s1', 2, 20)).toEqual({ ...first, link_epoch: 2, notify: '{}' });
+    expect(await place('s2', 2, 30)).toEqual({
+      ...grant,
+      seat_id: 's2',
+      link_epoch: 2,
+      created_at: 30,
+    });
+    await sql("DELETE FROM guest_grants WHERE group_id = 'door'");
+    await sql("DELETE FROM devices WHERE id = 'newcomer'");
   });
 
   it('ends the notices of a link reset, and the push of guests left without a group', async () => {

@@ -1,0 +1,567 @@
+import { TEST_EPOCH } from '@pitchkin/testkit';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { deviceAlias } from '../../src/auth/alias';
+import { sha256 } from '../../src/auth/keys';
+import { BUDGETS } from '../../src/budgets';
+import { CountingDb } from '../../src/db/counting';
+import { overrideDeps } from '../../src/deps';
+import { Usage } from '../../src/mw/usage';
+import { apply, interrupted, person, stored, visitor, type Who } from '../helpers/apply';
+import { dumpAll, ledger } from '../helpers/db';
+import { recordingDb } from '../helpers/fakes';
+import {
+  ANA,
+  askJoin,
+  BO,
+  bystander,
+  cookieOf,
+  CY,
+  DAY,
+  DI,
+  grantOf,
+  join,
+  newId,
+  opsFrom,
+  run,
+  shared,
+  shutLinks,
+  WRONG,
+} from '../helpers/join';
+import { adds, op, renames, restores, seatNo, SECRET } from '../helpers/plan';
+import { call, problemOf } from '../helpers/request';
+import { checkRows } from '../helpers/story';
+import { given, log, rowIn, sync } from '../helpers/sync';
+import { makeDevice } from '../helpers/world';
+
+beforeEach(() => given());
+afterEach(() => overrideDeps(null));
+
+/** The status, the code and the reason of a refusal. */
+const refusal = async (response: Response): Promise<unknown[]> => {
+  expect(cookieOf(response)).toBeNull();
+  return problemOf(response);
+};
+
+/** The refusal of one name. */
+const no = (reason: string): unknown[] => [422, 'rejected', { reason }];
+
+/** The number of a counter, of all its days together. */
+async function counter(bucket: string): Promise<number> {
+  const { counters } = await dumpAll();
+  const rows = counters.filter((row) => row['bucket'] === bucket);
+  return rows.reduce((sum, { n }) => sum + (n as number), 0);
+}
+
+/** Sets the counter of a day that starts at the tests' time. */
+const setCounter = (bucket: string, n: number, start = TEST_EPOCH): Promise<unknown> =>
+  run(
+    `INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, ?2, ?3, ?4)
+    ON CONFLICT (bucket, window_start) DO UPDATE SET n = excluded.n`,
+    bucket,
+    start,
+    n,
+    start + DAY,
+  );
+
+describe('a phone that joins for the first time', () => {
+  it('becomes a guest with a name, a place and a cookie', async () => {
+    const { g } = await shared();
+    const response = await askJoin(g, { seat: BO });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ group: g, seat: BO });
+    const cookie = cookieOf(response) ?? '';
+    expect(cookie).toMatch(/^[\w-]{22}\.[\w-]{43}$/);
+    expect(response.headers.get('set-cookie')).toMatch(
+      /; Max-Age=7776000; HttpOnly; SameSite=Strict$/,
+    );
+
+    const [device = '', secret = ''] = cookie.split('.');
+    const { devices } = await dumpAll();
+    const row = devices.find(({ id }) => id === device);
+    expect(row).toMatchObject({
+      kind: 'guest',
+      account_id: null,
+      session_epoch: null,
+      auth_at: null,
+      label: 'Safari on iPhone',
+      locale: 'en-US',
+      created_at: TEST_EPOCH,
+      last_seen_at: TEST_EPOCH,
+      expires_at: TEST_EPOCH + 90 * DAY,
+      revoked_at: null,
+      push_endpoint: null,
+      ops_n: 0,
+    });
+    expect(row?.['secret_hash']).toEqual([...(await sha256(secret))]);
+    const phone: Who = { device, account: null, cookie };
+    expect(await grantOf(phone, g)).toEqual({
+      device_id: device,
+      group_id: g,
+      seat_id: BO,
+      link_epoch: 1,
+      notify: null,
+      created_at: TEST_EPOCH,
+      revoked_at: null,
+    });
+    expect(await opsFrom(g, 7)).toMatchObject([
+      {
+        seq: 7,
+        kind: 'device.join',
+        entity_kind: 'event',
+        entity_id: g,
+        rev: 0,
+        prev_seq: null,
+        actor_seat_id: BO,
+        actor_kind: 'guest',
+        device_id: await deviceAlias(g, device),
+        state: `{"s":"${BO}","n":0}`,
+        client_at: null,
+        created_at: TEST_EPOCH,
+      },
+    ]);
+    checkRows(await stored(g));
+    const reply = await sync(phone, { cursors: { [g]: 6 } });
+    expect(rowIn(reply, g)).toMatchObject({ seat: BO, via: 'guest', head_seq: 7 });
+    expect(reply.ops.map(({ kind }) => kind)).toEqual(['device.join']);
+  });
+
+  it('can bring a name of its own, which two ops tell', async () => {
+    const { g } = await shared();
+    const { seat, phone } = await join(g, { newSeatName: '  Zoe\u{308}   Lee ' });
+    expect(seat).toMatch(/^[0-9a-hjkmnp-tv-z]{10}$/);
+    expect(await opsFrom(g, 7)).toMatchObject([
+      {
+        kind: 'seat.add',
+        entity_id: seat,
+        rev: 1,
+        actor_seat_id: seat,
+        actor_kind: 'guest',
+        state: '{"name":"Zo\u{EB} Lee","st":"active"}',
+      },
+      { kind: 'device.join', actor_seat_id: seat, state: `{"s":"${seat}","n":1}` },
+    ]);
+    checkRows(await stored(g));
+    expect(await grantOf(phone, g)).toMatchObject({ seat_id: seat });
+    expect((await stored(g)).seats.find(({ id }) => id === seat)).toMatchObject({
+      name: 'Zo\u{EB} Lee',
+      account_id: null,
+      status: 'active',
+    });
+  });
+
+  it('gets a phone of its own when its old session is over', async () => {
+    const { g } = await shared();
+    const revoked = await makeDevice({ revokedAt: 5 });
+    const expired = await makeDevice({ expiresAt: TEST_EPOCH });
+    for (const { id, cookie } of [revoked, expired]) {
+      const response = await askJoin(g, { seat: BO }, cookie);
+      expect(response.status).toBe(200);
+      const [device] = (cookieOf(response) ?? '').split('.');
+      expect(device).toHaveLength(22);
+      expect(device).not.toBe(id);
+      expect(await grantOf({ device: id, account: null, cookie }, g)).toBeUndefined();
+    }
+  });
+
+  it('shares a name with another phone', async () => {
+    const { g } = await shared();
+    const first = await join(g, { seat: BO });
+    const second = await join(g, { seat: BO });
+    expect(second.phone.device).not.toBe(first.phone.device);
+    for (const { phone } of [first, second])
+      expect(rowIn(await sync(phone), g)).toMatchObject({ seat: BO });
+  });
+});
+
+describe('a name that cannot be picked', () => {
+  it('is one that an account claimed, that left or that never was', async () => {
+    const { g } = await shared();
+    await run("UPDATE seats SET status = 'removed' WHERE group_id = ?1 AND id = ?2", g, CY);
+    await run(
+      "UPDATE seats SET status = 'merged', merged_into = ?3 WHERE group_id = ?1 AND id = ?2",
+      g,
+      DI,
+      BO,
+    );
+    const before = await dumpAll();
+    for (const [seat, reason] of [
+      [ANA, 'seat_taken'],
+      [CY, 'seat_inactive'],
+      [DI, 'seat_inactive'],
+      [seatNo(9), 'seat_inactive'],
+    ] as const)
+      expect(await refusal(await askJoin(g, { seat })), seat).toEqual(no(reason));
+    expect(await dumpAll()).toEqual(before);
+  });
+
+  it('stays taken after a guest tried to bring back what it was before the claim', async () => {
+    const { g } = await shared();
+    const { phone } = await join(g, { seat: BO });
+    await run(
+      `UPDATE ops SET state = '{"name":"Anna","st":"active"}' WHERE group_id = ?1 AND seq = 2`,
+      g,
+    );
+    const { results } = await sync(phone, { ops: [{ ...restores('seat', ANA, 2, 2), g }] });
+    expect(results).toMatchObject([{ status: 403 }]);
+    for (const cookie of [undefined, phone.cookie])
+      expect(await refusal(await askJoin(g, { seat: ANA }, cookie))).toEqual(no('seat_taken'));
+  });
+
+  it.each([
+    [{ newSeatName: ' \u{200B} ' }, 422, 'name_invalid'],
+    [{ newSeatName: 'x'.repeat(41) }, 422, 'name_invalid'],
+    [{ newSeatName: 7 }, 422, 'name_invalid'],
+    [{}, 400, 'invalid'],
+    [{ seat: BO, newSeatName: 'Bo' }, 400, 'invalid'],
+    [{ seat: 'nobody' }, 400, 'invalid'],
+    [{ seat: BO, actor_kind: 'account' }, 400, 'invalid'],
+    [{ seat: BO, locale: 'x' }, 400, 'invalid'],
+  ])('is not in %j', async (body, status, code) => {
+    const { g } = await shared();
+    expect((await refusal(await askJoin(g, body))).slice(0, 2)).toEqual([status, code]);
+  });
+
+  it('is a new one where 150 count, for a guest; the listed ones stay open', async () => {
+    const { g, ana } = await shared();
+    const more = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) => adds(seatNo(from + i), `P${from + i}`, { g }));
+    for (const [from, to] of [
+      [4, 54],
+      [54, 104],
+      [104, 149],
+    ] as const)
+      await apply(ana, more(from, to));
+    const guest = await visitor(g, BO);
+    await join(g, { newSeatName: 'Last' });
+    const before = await dumpAll();
+    for (const cookie of [undefined, guest.cookie])
+      expect(await refusal(await askJoin(g, { newSeatName: 'Eve' }, cookie))).toEqual(
+        no('seat_cap'),
+      );
+    expect(await dumpAll()).toEqual(before);
+    await join(g, { seat: CY });
+    // The phone of an account may use the last 50.
+    const friend = await person('Fay');
+    await join(g, { newSeatName: 'Fay' }, friend);
+  });
+});
+
+describe('a phone that joins again', () => {
+  it('writes nothing for the name it holds, by its id or by its name', async () => {
+    const { g } = await shared();
+    const { phone } = await join(g, { seat: BO });
+    const own = await join(g, { newSeatName: 'Eve' });
+    const before = await dumpAll();
+    expect((await join(g, { seat: BO }, phone)).seat).toBe(BO);
+    expect((await join(g, { newSeatName: ' Eve ' }, own.phone)).seat).toBe(own.seat);
+    expect(await dumpAll()).toEqual(before);
+    expect(log.requests.slice(-2).map(({ rw }) => rw)).toEqual([0, 0]);
+  });
+
+  it('gets the claimed name of its account, whatever it picks, and nothing is written', async () => {
+    const { g, ana } = await shared();
+    const before = await dumpAll();
+    for (const body of [{ seat: ANA }, { seat: BO }, { newSeatName: 'Ana' }])
+      expect((await join(g, body, ana)).seat).toBe(ANA);
+    expect(await dumpAll()).toEqual(before);
+  });
+
+  it('keeps its session and only gains a place, as a guest also with an account', async () => {
+    const { g } = await shared();
+    const [guest, friend] = [await bystander(), await person('Fay')];
+    const { devices } = await dumpAll();
+    await join(g, { seat: BO }, guest);
+    await join(g, { seat: CY }, friend);
+    expect((await dumpAll()).devices).toEqual(devices);
+    expect(await opsFrom(g, 7)).toMatchObject([
+      { kind: 'device.join', actor_seat_id: BO, actor_kind: 'guest' },
+      { kind: 'device.join', actor_seat_id: CY, actor_kind: 'guest' },
+    ]);
+    // No name of the group became the account's.
+    expect((await stored(g)).seats.map(({ account_id }) => account_id === null)).toEqual([
+      false,
+      true,
+      true,
+      true,
+    ]);
+    expect(rowIn(await sync(friend), g)).toMatchObject({ seat: CY, via: 'guest' });
+  });
+
+  it('keeps its date and its settings with the same name, and starts anew with another', async () => {
+    const { g } = await shared();
+    const { phone } = await join(g, { seat: BO });
+    const settings = `UPDATE guest_grants SET notify = '{"n":1}' WHERE device_id = ?1`;
+    await run(settings, phone.device);
+    await run('UPDATE guest_grants SET revoked_at = 9 WHERE device_id = ?1', phone.device);
+    given({}, TEST_EPOCH + DAY);
+    await join(g, { seat: BO }, phone);
+    expect(await grantOf(phone, g)).toMatchObject({
+      seat_id: BO,
+      created_at: TEST_EPOCH,
+      notify: '{"n":1}',
+      revoked_at: null,
+    });
+    given({}, TEST_EPOCH + 2 * DAY);
+    await join(g, { seat: CY }, phone);
+    const moved = { seat_id: CY, created_at: TEST_EPOCH + 2 * DAY, notify: null };
+    expect(await grantOf(phone, g)).toMatchObject(moved);
+    // Back at the first name it is as new there as anyone.
+    given({}, TEST_EPOCH + 3 * DAY);
+    await join(g, { seat: BO }, phone);
+    expect(await grantOf(phone, g)).toMatchObject({ created_at: TEST_EPOCH + 3 * DAY });
+    const { guest_grants } = await dumpAll();
+    expect(guest_grants.filter(({ device_id }) => device_id === phone.device)).toHaveLength(1);
+  });
+
+  it('comes back after the link was reset, by the new link only', async () => {
+    const { g, ana } = await shared();
+    const { phone } = await join(g, { seat: BO });
+    const next = 'B'.repeat(22);
+    await apply(ana, [op('link.reset', { g, link: { from: SECRET, to: next } })]);
+    expect((await refusal(await askJoin(g, { seat: BO }, phone.cookie)))[0]).toBe(404);
+    expect((await sync(phone)).groups).toEqual([]);
+    await join(g, { seat: BO, secret: next }, phone);
+    expect(await grantOf(phone, g)).toMatchObject({ link_epoch: 2, created_at: TEST_EPOCH });
+    expect((await sync(phone)).groups).toHaveLength(1);
+  });
+});
+
+describe('a link that does not open', () => {
+  it('has one answer and one cost for a join too, with a session and without', async () => {
+    const links = await shutLinks();
+    await askJoin(newId(), { seat: BO });
+    const { cookie } = await bystander();
+    for (const from of [undefined, cookie]) {
+      const all: unknown[] = [];
+      for (const { g, secret, why } of links)
+        for (const body of why === 'wrong secret'
+          ? [{ seat: BO }, { seat: ANA }]
+          : [{ seat: BO }]) {
+          await run('DELETE FROM counters');
+          const db = recordingDb(ledger());
+          given({ db: new CountingDb(db) });
+          const response = await askJoin(g, { ...body, secret, restore: true }, from);
+          const answer = [response.status, [...response.headers], await response.text()];
+          all.push([answer, db.calls.map((stmts) => stmts.map(({ sql }) => sql))]);
+        }
+      expect(all[0]).toMatchObject([{ 0: 404 }, { length: from === undefined ? 2 : 4 }]);
+      for (const each of all) expect(each).toEqual(all[0]);
+    }
+  });
+
+  it('is refused 10 times a day for a phone, then as too many; a good link still works', async () => {
+    const { g } = await shared();
+    const phone = await bystander();
+    const usage = new Usage();
+    given({ usage });
+    for (let i = 0; i < 10; i += 1)
+      expect(await refusal(await askJoin(g, { seat: BO, secret: WRONG }, phone.cookie))).toEqual([
+        404,
+        'not_found',
+      ]);
+    const late = await askJoin(newId(), { seat: BO }, phone.cookie);
+    expect(late.headers.get('retry-after')).toBe('86400');
+    expect(await refusal(late)).toEqual([429, 'rate_limited']);
+    expect(usage.take()['join_fail']).toBe(11);
+    expect(await counter(`join_fail:${phone.device}`)).toBe(10);
+    // Without a session there is nothing to count it by.
+    const { counters } = await dumpAll();
+    expect(await refusal(await askJoin(g, { seat: BO, secret: WRONG }))).toEqual([
+      404,
+      'not_found',
+    ]);
+    expect(usage.take()['join_fail']).toBe(1);
+    expect((await dumpAll()).counters).toEqual(counters);
+    await join(g, { seat: BO }, phone);
+    expect(await counter(`join_fail:${phone.device}`)).toBe(10);
+  });
+
+  it('is counted for a wrong link only', async () => {
+    const { g } = await shared();
+    const phone = await bystander();
+    const usage = new Usage();
+    given({ usage });
+    await askJoin(g, { seat: ANA }, phone.cookie);
+    expect(usage.take()).not.toHaveProperty('join_fail');
+    expect(await counter(`join_fail:${phone.device}`)).toBe(0);
+  });
+});
+
+describe('how many may join', () => {
+  it('is 30 a day for a group; whoever is in already does not count', async () => {
+    const { g, ana } = await shared();
+    const usage = new Usage();
+    given({ usage });
+    const { phone } = await join(g, { seat: BO });
+    expect(await counter(`join:${g}`)).toBe(1);
+    await setCounter(`join:${g}`, 29);
+    await join(g, { seat: BO });
+    expect(usage.take()).toMatchObject({ join: 2, ops: 2 });
+    const before = await dumpAll();
+    const late = await askJoin(g, { seat: BO });
+    expect(late.headers.get('retry-after')).toBe('86400');
+    expect(await refusal(late)).toEqual([429, 'rate_limited']);
+    expect(usage.take()).toMatchObject({ join_cap: 1 });
+    await join(g, { seat: BO }, phone);
+    await join(g, { seat: BO }, ana);
+    expect(usage.take()).not.toHaveProperty('join');
+    expect(await dumpAll()).toEqual(before);
+    given({}, TEST_EPOCH + DAY);
+    await join(g, { seat: BO });
+  });
+
+  it('does not take one of the 30 for a join that is refused', async () => {
+    const { g } = await shared();
+    await askJoin(g, { seat: ANA });
+    await askJoin(g, { seat: BO, secret: WRONG });
+    expect(await counter(`join:${g}`)).toBe(0);
+  });
+});
+
+describe('a join while others write', () => {
+  /** Uses a ledger in which something happens right before each batch that writes. */
+  const meanwhile = (before: () => Promise<unknown>, times = 1): void =>
+    given({ db: new CountingDb(interrupted(before, times)) });
+
+  it('lands together with another one', async () => {
+    const { g } = await shared();
+    const [first, second] = await Promise.all([
+      askJoin(g, { seat: BO }),
+      askJoin(g, { newSeatName: 'Eve' }),
+    ]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    const { ops, seats } = await stored(g);
+    expect(ops.slice(6).filter(({ kind }) => kind === 'device.join')).toHaveLength(2);
+    expect(seats).toHaveLength(5);
+    checkRows(await stored(g));
+  });
+
+  it('is planned once more after a change of the group, and takes one of the 30', async () => {
+    const { g, ana } = await shared();
+    meanwhile(() => apply(ana, [renames(CY, 1, { name: 'Cyn' }, { g })]));
+    const { phone } = await join(g, { newSeatName: 'Eve' });
+    expect((await opsFrom(g, 7)).map(({ kind }) => kind)).toEqual([
+      'seat.set',
+      'seat.add',
+      'device.join',
+    ]);
+    expect(await counter(`join:${g}`)).toBe(1);
+    const { devices } = await dumpAll();
+    expect(devices.filter(({ id }) => id === phone.device)).toHaveLength(1);
+  });
+
+  it('is refused when what it was planned on is no longer so', async () => {
+    const claimed = await shared();
+    meanwhile(async () => {
+      await run(
+        'UPDATE seats SET account_id = ?3 WHERE group_id = ?1 AND id = ?2',
+        claimed.g,
+        BO,
+        claimed.ana.account,
+      );
+      await run('UPDATE groups SET head_seq = head_seq + 1 WHERE id = ?1', claimed.g);
+    });
+    expect(await refusal(await askJoin(claimed.g, { seat: BO }))).toEqual(no('seat_taken'));
+
+    const changed = await shared();
+    const link = { from: SECRET, to: 'B'.repeat(22) };
+    meanwhile(() => apply(changed.ana, [op('link.set', { g: changed.g, link })]));
+    expect(await refusal(await askJoin(changed.g, { seat: BO }))).toEqual([404, 'not_found']);
+
+    const deleted = await shared();
+    meanwhile(() => apply(deleted.ana, [op('group.delete', { g: deleted.g, b: 1 })]));
+    expect(await refusal(await askJoin(deleted.g, { seat: BO }))).toEqual([404, 'not_found']);
+
+    const erased = await shared();
+    meanwhile(() => run('UPDATE groups SET purging_at = 5 WHERE id = ?1', erased.g));
+    expect(await refusal(await askJoin(erased.g, { seat: BO }))).toEqual([404, 'not_found']);
+
+    const { guest_grants } = await dumpAll();
+    for (const { g } of [claimed, changed, deleted, erased])
+      expect(guest_grants.filter(({ group_id }) => group_id === g)).toEqual([]);
+  });
+
+  it('is told to come back after two changes, without a phone or a cookie', async () => {
+    const { g, ana } = await shared();
+    let n = 10;
+    const usage = new Usage();
+    const { devices, guest_grants } = await dumpAll();
+    given({
+      usage,
+      db: new CountingDb(interrupted(() => apply(ana, [adds(seatNo((n += 1)), 'Eve', { g })]), 2)),
+    });
+    expect(await refusal(await askJoin(g, { seat: BO }))).toEqual([409, 'busy']);
+    expect(log.errors).toEqual([{ rid: '', name: 'InternalError', code: 'stale_guard' }]);
+    const after = await dumpAll();
+    expect(after.devices.map(({ id }) => id)).toEqual(devices.map(({ id }) => id));
+    expect(after.guest_grants).toEqual(guest_grants);
+    expect(usage.take()).not.toHaveProperty('join');
+  });
+});
+
+describe('the week after a reset', () => {
+  const next = 'B'.repeat(22);
+  /** A group whose link was just reset, and a phone that had a place before. */
+  async function reset(): Promise<{ g: string; phone: Who }> {
+    const { g, ana } = await shared();
+    const { phone } = await join(g, { seat: BO });
+    await apply(ana, [op('link.reset', { g, link: { from: SECRET, to: next } })]);
+    return { g, phone };
+  }
+
+  it('counts the phones that were never there, and tells of more than 5 a day', async () => {
+    const { g, phone } = await reset();
+    const usage = new Usage();
+    given({ usage });
+    await join(g, { seat: BO, secret: next }, phone);
+    expect(await counter(`newjoin:${g}`)).toBe(0);
+    for (let i = 0; i < 4; i += 1) await join(g, { seat: BO, secret: next });
+    await join(g, { seat: BO, secret: next }, await bystander());
+    expect(await counter(`newjoin:${g}`)).toBe(5);
+    expect(usage.take()).not.toHaveProperty('join_after_reset');
+    for (let i = 0; i < 2; i += 1) await join(g, { seat: BO, secret: next });
+    expect(usage.take()['join_after_reset']).toBe(2);
+    given({ usage }, TEST_EPOCH + DAY);
+    await join(g, { seat: BO, secret: next });
+    expect(usage.take()).not.toHaveProperty('join_after_reset');
+  });
+
+  it('ends after 7 days, also when the watch was not swept yet', async () => {
+    const { g } = await reset();
+    given({}, TEST_EPOCH + 7 * DAY - 1);
+    await join(g, { seat: BO, secret: next });
+    expect(await counter(`newjoin:${g}`)).toBe(1);
+    given({}, TEST_EPOCH + 7 * DAY);
+    await join(g, { seat: BO, secret: next });
+    expect(await counter(`newjoin:${g}`)).toBe(1);
+  });
+
+  it('counts nothing in a group whose link was not reset', async () => {
+    const { g } = await shared();
+    await join(g, { seat: BO });
+    expect(await counter(`newjoin:${g}`)).toBe(0);
+  });
+});
+
+describe('what a join costs', () => {
+  it('stays in its budget, new and again', async () => {
+    const { g } = await shared();
+    await call('/api/health');
+    const { phone } = await join(g, { seat: BO });
+    const within = (scenario: string): void => {
+      const budget = BUDGETS[`POST /api/join#${scenario}`];
+      const { q, rr = 999, rw } = log.requests.at(-1) ?? {};
+      expect([scenario, q, rw]).toEqual([scenario, budget?.queries, budget?.written]);
+      expect(rr, scenario).toBeLessThanOrEqual(budget?.read ?? 0);
+      expect(rr * 1.3, scenario).toBeGreaterThan(budget?.read ?? 0);
+    };
+    within('new');
+    await join(g, { seat: BO }, phone);
+    within('again');
+    await join(g, { newSeatName: 'Eve' });
+    within('new-name');
+    expect(JSON.stringify([log.requests, log.errors])).not.toMatch(
+      new RegExp([g, SECRET, phone.device, 'Eve'].join('|')),
+    );
+  });
+});

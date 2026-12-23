@@ -1,6 +1,7 @@
 import { deriveId, type PhoneOp, type SeatState } from '@pitchkin/engine';
 import { FORBIDDEN, rejected, replayed, type Answer } from './answers';
 import { checkState, landChecked } from './checks';
+import type { Timed } from './input';
 import { InternalError } from './internal';
 import { capAnswer } from './quota';
 import { seatsIn } from './seats-in';
@@ -104,7 +105,7 @@ function validClaim(seat: string, state: SeatState, before: unknown): unknown {
 export function createThing(
   work: Working,
   group: GroupWork,
-  op: Op<'seat.add' | 'expense.put' | 'comment.add'>,
+  op: Timed<Op<'seat.add' | 'expense.put' | 'comment.add'>>,
 ): Answer {
   const entityKind =
     op.k === 'seat.add' ? 'seat' : op.k === 'comment.add' ? 'comment' : ('expense' as const);

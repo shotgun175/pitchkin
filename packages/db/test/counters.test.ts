@@ -18,8 +18,8 @@ describe('the counters', () => {
       { b: 'join:other', w: 100 },
     ];
     expect(await read('countersRead', wanted)).toEqual([
-      { bucket: 'join:g', window_start: 100, n: 3 },
-      { bucket: 'join:g', window_start: 200, n: 1 },
+      { bucket: 'join:g', window_start: 100, n: 3, expires_at: 200 },
+      { bucket: 'join:g', window_start: 200, n: 1, expires_at: 300 },
     ]);
   });
 

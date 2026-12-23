@@ -2,6 +2,7 @@ import { TOMBSTONE, type PhoneOp } from '@pitchkin/engine';
 import { DAY_MS } from '../day';
 import { conflictSince, rejected, type Answer } from './answers';
 import { checkState, landChecked } from './checks';
+import type { Timed } from './input';
 import { InternalError } from './internal';
 import { omit } from './omit';
 import type { GroupWork, Working } from './working';
@@ -39,7 +40,7 @@ export function changeThing(
 export function moveGroup(
   work: Working,
   group: GroupWork,
-  op: Op<'group.delete' | 'group.restore'>,
+  op: Timed<Op<'group.delete' | 'group.restore'>>,
 ): Answer {
   const { row, g } = group;
   if (op.b !== row.rev) return conflictSince(work, group, 'group', g, op.b);

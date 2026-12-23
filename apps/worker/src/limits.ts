@@ -100,10 +100,14 @@ export async function takeCap(ctx: Ctx, cap: CapName, ...ids: string[]): Promise
   return (await deps.db.first(HOT_STATEMENTS.counterTake, bucket, start, end, limit)) !== null;
 }
 
-/** Takes one of a cap, or ends the request with its code and the time its window ends. */
+/** Ends the request with the code of a cap and the time its window ends. */
+export function refuseCap({ now }: Ctx, cap: RefusingCap): never {
+  return fail(CAPS[cap].code, { retryAfter: secondsTo(windowOf(cap, now).end, now) });
+}
+
+/** Takes one of a cap, or ends the request with its refusal. */
 export async function requireCap(ctx: Ctx, cap: RefusingCap, ...ids: string[]): Promise<void> {
-  if (await takeCap(ctx, cap, ...ids)) return;
-  fail(CAPS[cap].code, { retryAfter: secondsTo(windowOf(cap, ctx.now).end, ctx.now) });
+  if (!(await takeCap(ctx, cap, ...ids))) refuseCap(ctx, cap);
 }
 
 /** Ends the request when its device has read all the rows it may read today. */

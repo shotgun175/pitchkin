@@ -206,6 +206,17 @@ function laterReads(
   return { wanted, adding };
 }
 
+/** What a device of a kind and a group may do, with the settings of this environment. */
+export function capsOf({ env, limits }: Ctx['deps'], kind: Session['kind']): PlanInput['caps'] {
+  return {
+    deviceOps: (kind === 'account' ? DAILY.accountOps : DAILY.guestOps) * env.capScale,
+    groupOps: DAILY.groupOps * env.capScale,
+    seats: MAX_GROUP_SEATS,
+    currencies: MAX_GROUP_CURRENCIES,
+    guestSeatMargin: limits.guestSeatMargin,
+  };
+}
+
 /**
  * Reads what planning some ops needs. The memberships must have been read before: their heads guard
  * the write, so whatever changes after them is noticed.
@@ -273,8 +284,6 @@ export async function readInput(
   const aliases = await Promise.all(
     groups.map(async (g) => [g, await deviceAlias(g, session.deviceId)] as const),
   );
-  const { capScale } = deps.env;
-  const ofDevice = session.kind === 'account' ? DAILY.accountOps : DAILY.guestOps;
   return {
     now,
     actor: {
@@ -298,13 +307,7 @@ export async function readInput(
       rowsOf<{ group_id: string; n: number }>(H.grantCounts).map((row) => [row.group_id, row.n]),
     ),
     targets,
-    caps: {
-      deviceOps: ofDevice * capScale,
-      groupOps: DAILY.groupOps * capScale,
-      seats: MAX_GROUP_SEATS,
-      currencies: MAX_GROUP_CURRENCIES,
-      guestSeatMargin: deps.limits.guestSeatMargin,
-    },
+    caps: capsOf(deps, session.kind),
     ops,
   };
 }

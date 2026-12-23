@@ -1,7 +1,8 @@
-import { SYNC_LIMITS } from '@pitchkin/engine';
+import { JoinPeekSchema, JoinSchema, SYNC_LIMITS } from '@pitchkin/engine';
 import { bootstrap, BootstrapQuery } from './handlers/bootstrap';
 import { health } from './handlers/health';
 import { history, HistoryQuery } from './handlers/history';
+import { join, peek } from './handlers/join';
 import { sync } from './handlers/sync';
 import { defineRoute, type RouteDef } from './route';
 
@@ -45,5 +46,27 @@ export const ROUTES: readonly RouteDef[] = [
     limits: ['history'],
     schema: () => HistoryQuery,
     handler: history,
+  }),
+
+  // Joining a group by its link, the one way in for people without an account.
+  defineRoute({
+    method: 'POST',
+    path: '/api/join/peek',
+    auth: 'none',
+    body: { cap: 16_384, type: 'json' },
+    prefilter: 'join',
+    limits: [],
+    schema: () => JoinPeekSchema,
+    handler: peek,
+  }),
+  defineRoute({
+    method: 'POST',
+    path: '/api/join',
+    auth: 'none',
+    body: { cap: 16_384, type: 'json' },
+    prefilter: 'join',
+    limits: ['join', 'join_fail'],
+    schema: () => JoinSchema,
+    handler: join,
   }),
 ];
