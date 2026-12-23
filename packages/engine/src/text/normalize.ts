@@ -1,0 +1,119 @@
+/** Grapheme limits of spec 7.11, shared by the phone and the Worker. */
+export const LIMITS = {
+  groupName: 60,
+  seatName: 40,
+  displayName: 40,
+  contactName: 40,
+  household: 30,
+  description: 120,
+  item: 80,
+  note: 2000,
+  comment: 1000,
+  passkeyLabel: 40,
+  merchant: 80,
+} as const;
+
+/** At most this many lines from one scan (spec 7.11). */
+export const MAX_SCANNED_LINES = 100;
+
+/** Notes and comments keep at most this many line feeds; later ones become spaces (spec 7.11). */
+export const MAX_LINE_FEEDS = 50;
+
+/** One line of text (names, descriptions, items) or several (notes, comments). */
+export type TextKind = 'line' | 'multiline';
+
+/** Bidi controls (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C) and U+200B, U+2060, U+FEFF, U+180E. */
+const STRIPPED =
+  /[\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200E}\u{200F}\u{61C}\u{200B}\u{2060}\u{FEFF}\u{180E}]/gu;
+
+/** A combining mark; at most three may follow one another. */
+const MARK = /^\p{M}$/u;
+
+/** Runs of spaces of any width, for one-line text. */
+const SPACES = /\p{Zs}+/gu;
+
+/** The waving black flag that opens an emoji tag sequence, the tag range, and the cancel tag that closes it. */
+const BLACK_FLAG = 0x1f3f4;
+const TAG_FIRST = 0xe0020;
+const TAG_LAST = 0xe007e;
+const CANCEL_TAG = 0xe007f;
+
+/** Says whether a code point is a C0 or C1 control or DEL, other than the line feed. */
+function isControl(code: number): boolean {
+  return (code <= 0x1f && code !== 0x0a) || (code >= 0x7f && code <= 0x9f);
+}
+
+/** Says whether a character is a tag character other than the cancel tag. */
+function isTag(char: string): boolean {
+  const code = char.codePointAt(0) as number;
+  return code >= TAG_FIRST && code <= TAG_LAST;
+}
+
+/**
+ * Removes unpaired surrogates, controls and tag characters outside flag sequences, one code point
+ * at a time. A flag sequence is the black flag, one or more tags, then the cancel tag.
+ */
+function stripCodePoints(text: string): string {
+  const chars = [...text];
+  let out = '';
+  for (let index = 0; index < chars.length; index += 1) {
+    const char = chars[index] as string;
+    const code = char.codePointAt(0) as number;
+    if ((code >= 0xd800 && code <= 0xdfff) || isControl(code)) continue;
+    if (code >= TAG_FIRST && code <= CANCEL_TAG) continue;
+    out += char;
+    if (code !== BLACK_FLAG) continue;
+    let end = index + 1;
+    while (end < chars.length && isTag(chars[end] as string)) end += 1;
+    if (end > index + 1 && chars[end] === String.fromCodePoint(CANCEL_TAG)) {
+      out += chars.slice(index + 1, end + 1).join('');
+      index = end;
+    }
+  }
+  return out;
+}
+
+/** Keeps at most three combining marks in a row. */
+function limitMarks(text: string): string {
+  let out = '';
+  let run = 0;
+  for (const char of text) {
+    run = MARK.test(char) ? run + 1 : 0;
+    if (run <= 3) out += char;
+  }
+  return out;
+}
+
+/** Keeps the first MAX_LINE_FEEDS line feeds and turns later ones into spaces. */
+function limitLineFeeds(text: string): string {
+  let seen = 0;
+  return text.replace(/\n/g, () => {
+    seen += 1;
+    return seen <= MAX_LINE_FEEDS ? '\n' : ' ';
+  });
+}
+
+/**
+ * Normalizes typed text the same way on the phone and in the Worker (spec 7.11, M22). Line breaks
+ * become spaces in one-line text and line feeds in notes and comments; tab, vertical tab and form
+ * feed become spaces; other C0 and C1 controls, DEL, unpaired surrogates, bidi controls, U+200B,
+ * U+2060, U+FEFF, U+180E and tag characters outside flag sequences are removed (U+200C and U+200D
+ * stay); then NFC; then at most three combining marks in a row. One-line text then has its runs of
+ * spaces collapsed and is trimmed; multi-line text is trimmed and keeps at most 50 line feeds.
+ * Running it twice gives the same result. An empty result means the text is not valid.
+ */
+export function normalizeText(input: string, kind: TextKind): string {
+  const breaks = kind === 'line' ? ' ' : '\n';
+  let text = input.replace(/\r\n|[\r\n\u{2028}\u{2029}]/gu, breaks).replace(/[\t\v\f]/gu, ' ');
+  text = stripCodePoints(text.replace(STRIPPED, ''));
+  text = limitMarks(text.normalize('NFC'));
+  return kind === 'line' ? text.replace(SPACES, ' ').trim() : limitLineFeeds(text.trim());
+}
+
+let segmenter: Intl.Segmenter | null = null;
+
+/** Counts graphemes with Intl.Segmenter, as every length limit does (spec 7.11). */
+export function graphemeCount(text: string): number {
+  segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  return Array.from(segmenter.segment(text)).length;
+}

@@ -6,3 +6,11 @@ export { EngineError, type EngineErrorCode } from './errors';
 export { addRational, compareRational, floorOf, ratio, type Rational } from './money/rational';
 export { fnv1a32, rotationStart, uuidBytes } from './money/rotation';
 export { allocate, bySeatId } from './money/round';
+export {
+  graphemeCount,
+  LIMITS,
+  MAX_LINE_FEEDS,
+  MAX_SCANNED_LINES,
+  normalizeText,
+  type TextKind,
+} from './text/normalize';
