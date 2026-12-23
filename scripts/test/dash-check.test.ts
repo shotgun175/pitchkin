@@ -21,3 +21,17 @@ describe('dashProblems', () => {
     }
   });
 });
+
+describe('dashProblems on text that is not UTF-8', () => {
+  it('reports it, since a Windows-1252 dash is not found by decoding it as UTF-8', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pitchkin dash '));
+    try {
+      writeFileSync(join(dir, 'old.md'), Buffer.from([0x61, 0x97, 0x62]));
+      expect(dashProblems(dir, ['old.md'])).toEqual([
+        'old.md: not valid UTF-8, so dashes cannot be checked; save it as UTF-8',
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -1,16 +1,24 @@
 // Command-line helpers shared by the repository scripts.
-import { resolve } from 'node:path';
+import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 /**
- * Says whether a module is the script Node was started with.
+ * Says whether a module is the script Node was started with. The path is resolved through
+ * junctions and symlinks, as Node does for import.meta.url; otherwise a check run through a
+ * link would do nothing and exit 0.
  *
  * @param {string} moduleUrl The caller's import.meta.url.
  * @returns {boolean} True when the module runs as a command.
  */
 export function isMain(moduleUrl) {
   const entry = process.argv[1];
-  return entry !== undefined && pathToFileURL(resolve(entry)).href === moduleUrl;
+  if (entry === undefined) return false;
+  try {
+    return pathToFileURL(realpathSync(entry)).href === moduleUrl;
+  } catch {
+    // The first argument is not a file, so no script was started.
+    return false;
+  }
 }
 
 /**

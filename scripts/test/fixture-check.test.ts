@@ -36,3 +36,26 @@ describe('fixtureProblems (spec 12.11)', () => {
     expect(fixtureProblems('scripts/test/a.test.ts', text)).toEqual([]);
   });
 });
+
+describe('numbers without separators, and more test files', () => {
+  // Built at run time so this file passes the check it tests.
+  const e164 = `+${'1415555'}${'0100'}`;
+  const bare = `${'415555'}${'0100'}`;
+
+  it('fails them', () => {
+    expect(fixtureProblems('a.test.ts', `'${e164}'`)).toHaveLength(1);
+    expect(fixtureProblems('a.test.ts', `phone: ${bare}.`)).toHaveLength(1);
+  });
+
+  it('leaves timestamps, ids and hashes alone', () => {
+    const text = `1700000000000 1700000000 id-${bare} v${bare} 0.${bare} ${bare}ab 1_000_001 +05:30`;
+    expect(fixtureProblems('a.test.ts', text)).toEqual([]);
+  });
+
+  it('covers __tests__ folders and .tsx or .jsx test files', () => {
+    expect(isFixturePath('apps/web/src/__tests__/a.ts')).toBe(true);
+    expect(isFixturePath('apps/web/src/Bill.test.tsx')).toBe(true);
+    expect(isFixturePath('apps/web/src/Bill.spec.jsx')).toBe(true);
+    expect(isFixturePath('apps/web/src/Bill.tsx')).toBe(false);
+  });
+});

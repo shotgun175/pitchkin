@@ -122,3 +122,19 @@ export function isText(path, bytes) {
   if (BINARY_EXTENSIONS.has(extname(path).toLowerCase())) return false;
   return !bytes.subarray(0, 8000).includes(0);
 }
+
+/**
+ * Says whether bytes are valid UTF-8. A Windows-1252 dash is not, and would otherwise be
+ * decoded to a replacement character that no dash rule sees.
+ *
+ * @param {Uint8Array} bytes The file's content.
+ * @returns {boolean} True for valid UTF-8.
+ */
+export function isUtf8Text(bytes) {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}

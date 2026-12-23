@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { repoRoot } from '../lib/git.mjs';
 import {
@@ -10,9 +11,11 @@ import {
   npmrcProblems,
   parseEol,
   pathLengthProblems,
+  repoProblems,
   secretContentProblems,
   sizeProblems,
 } from '../repo-lint.mjs';
+import { makeTempRepo } from './helpers/temp-repo';
 
 const DASHES = '-'.repeat(5);
 
@@ -151,5 +154,127 @@ describe('hook mode', () => {
 describe('ignore rules', () => {
   it('ignores what spec 13.8 lists and nothing it keeps', () => {
     expect(ignoreProblems(repoRoot())).toEqual([]);
+  });
+});
+
+const NPMRC = 'ignore-scripts=true\nsave-exact=true\nengine-strict=true\nfund=false\n';
+
+/** The .gitignore groups whose names must never be tracked either. */
+const PRIVATE_GROUPS = [
+  '# Private and tool folders',
+  '# Secrets and local config',
+  '# Wrangler and local state',
+  '# Local script output',
+];
+
+/** The rules of one .gitignore group: from its comment to the next blank line. */
+function groupRules(text: string, heading: string): string[] {
+  const block = text.split('\n\n').find((part) => part.startsWith(heading)) ?? '';
+  return block.split('\n').filter((line) => line !== '' && !line.startsWith('#'));
+}
+
+/** Paths a .gitignore rule covers: one at the root, and one deeper when the rule is not anchored. */
+function samples(rule: string): string[] {
+  const anchored = rule.slice(0, -1).includes('/');
+  const bare = rule.replace(/^\//, '').replace(/\*/g, 'x');
+  const path = bare.endsWith('/') ? `${bare}file.txt` : bare;
+  return anchored ? [path] : [path, `apps/web/${path}`];
+}
+
+describe('forbidden paths keep in step with .gitignore', () => {
+  const text = readFileSync('.gitignore', 'utf8');
+
+  it.each(PRIVATE_GROUPS)('%s', (heading) => {
+    const rules = groupRules(text, heading);
+    expect(rules.length).toBeGreaterThan(0);
+    const kept = rules.filter((rule) => rule.startsWith('!')).map((rule) => rule.slice(1));
+    expect(forbiddenPathProblems(kept)).toEqual([]);
+    const tracked = rules.filter((rule) => !rule.startsWith('!')).flatMap(samples);
+    const missed = tracked.filter((path) => forbiddenPathProblems([path]).length === 0);
+    expect(missed).toEqual([]);
+  });
+
+  it('ignores case', () => {
+    const paths = ['server.PEM', 'Docs/notes.md', '.Claude/a.md', 'KEY.TXT', 'Ledger.SQL.GZ'];
+    expect(forbiddenPathProblems(paths)).toHaveLength(paths.length);
+  });
+});
+
+describe('more secrets', () => {
+  it('fails a PGP private key block', () => {
+    const block = `${DASHES}BEGIN PGP PRIVATE KEY BLOCK${DASHES}\nabc\n`;
+    expect(secretContentProblems('key.asc', block)).toHaveLength(1);
+  });
+
+  it('allows one .npmrc, at the root, with exactly its four lines', () => {
+    expect(npmrcProblems('.npmrc', NPMRC)).toEqual([]);
+    expect(npmrcProblems('.npmrc', `${NPMRC}offline=true\n`)[0]).toMatch(/exactly/);
+    expect(npmrcProblems('.npmrc', NPMRC.replace('ignore-scripts=true\n', ''))).toHaveLength(1);
+    expect(npmrcProblems('apps/web/.npmrc', NPMRC)[0]).toMatch(/only the root/);
+    expect(npmrcProblems('apps/web/.NPMRC', NPMRC)).toHaveLength(1);
+  });
+
+  it('requires the root .npmrc to exist', () => {
+    const repo = makeTempRepo();
+    try {
+      repo.write('a.md', 'a\n');
+      expect(repoProblems(repo.root)).toContainEqual(expect.stringMatching(/^\.npmrc: missing/));
+    } finally {
+      repo.remove();
+    }
+  });
+});
+
+describe('invalid UTF-8', () => {
+  it('fails a Windows-1252 dash', () => {
+    expect(encodingProblems('notes.md', new Uint8Array([0x61, 0x97, 0x62]))[0]).toMatch(
+      /not valid UTF-8/,
+    );
+  });
+});
+
+describe('ignore rules come from the root .gitignore alone', () => {
+  it('is not masked by .git/info/exclude or a nested .gitignore', () => {
+    const rules = readFileSync('.gitignore', 'utf8')
+      .split('\n')
+      .filter((line) => line !== '.claude/' && line !== '.superpowers/')
+      .join('\n');
+    const repo = makeTempRepo();
+    try {
+      repo.write('.gitignore', rules);
+      repo.write('.git/info/exclude', '.claude/\n');
+      repo.write('.superpowers/.gitignore', '*\n');
+      expect(ignoreProblems(repo.root)).toEqual([
+        '.gitignore: .claude/settings.local.json must be ignored (spec 13.8)',
+        '.gitignore: apps/web/.claude/notes.md must be ignored (spec 13.8)',
+        '.gitignore: .superpowers/notes.md must be ignored (spec 13.8)',
+      ]);
+    } finally {
+      repo.remove();
+    }
+  });
+
+  it('accepts the real rules when a nested .gitignore repeats one', () => {
+    const repo = makeTempRepo();
+    try {
+      repo.write('.gitignore', readFileSync('.gitignore', 'utf8'));
+      repo.write('.superpowers/.gitignore', '*\n');
+      expect(ignoreProblems(repo.root)).toEqual([]);
+    } finally {
+      repo.remove();
+    }
+  });
+
+  it('still fails a nested .gitignore that hides a kept file', () => {
+    const repo = makeTempRepo();
+    try {
+      repo.write('.gitignore', readFileSync('.gitignore', 'utf8'));
+      repo.write('handbook/.gitignore', '*.md\n');
+      expect(ignoreProblems(repo.root)).toEqual([
+        '.gitignore: handbook/getting-started.md must not be ignored (spec 13.8)',
+      ]);
+    } finally {
+      repo.remove();
+    }
   });
 });

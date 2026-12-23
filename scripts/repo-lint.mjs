@@ -4,29 +4,58 @@ import { readFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { isMain, report } from './lib/cli.mjs';
 import { git, listFiles, repoRoot } from './lib/git.mjs';
-import { BINARY_EXTENSIONS, isText } from './lib/text.mjs';
+import { BINARY_EXTENSIONS, isText, isUtf8Text } from './lib/text.mjs';
 
 /** Largest file allowed outside packages/testkit/files/, in bytes (spec 12.11). */
 const MAX_BYTES = 1_000_000;
 const FIXTURE_FOLDER = /^packages\/testkit\/files\//;
 const BOM_FIXTURE = /^packages\/testkit\/files\/.+\.bom\.csv$/;
 const AGE_SECRET = ['AGE', 'SECRET', 'KEY', ''].join('-');
-const PRIVATE_KEY = new RegExp(`${'-'.repeat(5)}BEGIN (?:[A-Z]+ )*PRIVATE KEY${'-'.repeat(5)}`);
+const PRIVATE_KEY = new RegExp(
+  `${'-'.repeat(5)}BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?${'-'.repeat(5)}`,
+);
 const NPM_TOKEN = /(_authToken|_auth\s*=|_password|\bNPM_TOKEN\b|npm_[A-Za-z0-9]{36})/;
 
-/** Paths that must never be tracked, with the reason. */
+/** The only .npmrc allowed: any other setting could switch off a safety net. */
+const NPMRC = 'ignore-scripts=true\nsave-exact=true\nengine-strict=true\nfund=false\n';
+
+/**
+ * Paths that must never be tracked, with the reason. Every name in the private, secrets and
+ * local state groups of .gitignore has a rule here; repo-lint.test.ts keeps them in step.
+ * Case is ignored, as Windows and macOS ignore it.
+ */
 const FORBIDDEN_PATHS = [
-  { pattern: /^docs\//, why: 'the private design folder never enters the repository' },
-  { pattern: /(^|\/)\.claude\//, why: 'agent files stay private' },
-  { pattern: /(^|\/)\.wrangler\//, why: "Wrangler's local state and logs may hold request bodies" },
-  { pattern: /(^|\/)\.dev\.vars(\.[^/]*)?$/, why: 'local secrets stay local' },
-  { pattern: /\.(pem|key|age)$/, why: 'key material and encrypted backups stay out' },
+  { pattern: /^docs\//i, why: 'the private design folder never enters the repository' },
   {
-    pattern: /(^|\/)\.env(\.[^/]+)?$/,
-    why: 'local environment files stay out',
-    except: /(^|\/)\.env\.example$/,
+    pattern: /(^|\/)\.(claude|cursor|copilot|superpowers|playwright-mcp)\//i,
+    why: 'agent and tool folders stay private',
   },
-  { pattern: /(^|\/)age-identity[^/]*$/, why: 'the age identity stays with the owner' },
+  {
+    pattern: /(^|\/)\.wrangler\//i,
+    why: "Wrangler's local state and logs may hold request bodies",
+  },
+  {
+    pattern: /(^|\/)worker-configuration\.d\.ts$/i,
+    why: 'Wrangler generates it from local config',
+  },
+  { pattern: /(^|\/)\.dev\.vars(\.[^/]*)?(\/|$)/i, why: 'local secrets stay local' },
+  { pattern: /\.(pem|key|age)(\/|$)/i, why: 'key material and encrypted backups stay out' },
+  {
+    pattern: /(^|\/)\.env(\.[^/]+)?(\/|$)/i,
+    why: 'local environment files stay out',
+    except: /(^|\/)\.env\.example$/i,
+  },
+  { pattern: /(^|\/)age-identity[^/]*(\/|$)/i, why: 'the age identity stays with the owner' },
+  { pattern: /(^|\/)key\.txt(\/|$)/i, why: 'a key file stays with the owner' },
+  { pattern: /^\.local\//i, why: 'local script output stays local' },
+  { pattern: /(^|\/)backups\//i, why: 'backups hold ledger data' },
+  {
+    pattern: /^backup\//i,
+    why: 'backups hold ledger data',
+    except: /^backup\/recipients\.txt$/i,
+  },
+  { pattern: /\.sql\.(zst|gz)$/i, why: 'database dumps hold ledger data' },
+  { pattern: /(^|\/)export[^/]*\.sql$/i, why: 'database dumps hold ledger data' },
 ];
 
 /** Paths that .gitignore must ignore; Task 2's probe used the same list (spec 13.8). */
@@ -240,6 +269,7 @@ export function encodingProblems(path, bytes) {
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf && !BOM_FIXTURE.test(path)) {
     return [`${path}: UTF-8 byte order mark; save it without one`];
   }
+  if (!isUtf8Text(bytes)) return [`${path}: not valid UTF-8; save it as UTF-8`];
   return [];
 }
 
@@ -261,16 +291,20 @@ export function secretContentProblems(path, text) {
 }
 
 /**
- * Fails an .npmrc that holds a token.
+ * Fails an .npmrc that holds a token, sits anywhere but the root, or says more or less than
+ * the four settings the repository relies on.
  *
  * @param {string} path The file's path.
  * @param {string} text The file's text.
  * @returns {string[]} Problems.
  */
 export function npmrcProblems(path, text) {
-  return basename(path) === '.npmrc' && NPM_TOKEN.test(text)
-    ? [`${path}: holds a registry token; .npmrc never carries one`]
-    : [];
+  if (basename(path).toLowerCase() !== '.npmrc') return [];
+  if (NPM_TOKEN.test(text)) return [`${path}: holds a registry token; .npmrc never carries one`];
+  if (path !== '.npmrc') return [`${path}: only the root .npmrc is tracked`];
+  return text === NPMRC
+    ? []
+    : [`${path}: must be exactly these lines: ${NPMRC.trim().split('\n').join(', ')}`];
 }
 
 /**
@@ -293,29 +327,37 @@ export function hookModeProblems(stageOutput) {
 }
 
 /**
- * Returns which of the given paths the repository's ignore rules ignore, judged by the rules alone;
- * the person's global excludes file is left out, so it cannot hide drift in .gitignore.
+ * Returns which of the given paths a rule from an accepted file ignores. git names the file
+ * behind each match, so .git/info/exclude or a nested .gitignore cannot stand in for a rule
+ * that the root .gitignore lost. The person's global excludes file is left out altogether.
  *
  * @param {string} root The repository root.
  * @param {string[]} paths Paths to probe.
+ * @param {(source: string) => boolean} accepts Says whether a rule's file counts.
  * @returns {Set<string>} The ignored ones.
  */
-function ignoredAmong(root, paths) {
+function ignoredAmong(root, paths, accepts) {
+  let output = '';
   try {
-    const output = git(
-      ['-c', 'core.excludesFile=', 'check-ignore', '--no-index', '-z', '--stdin'],
+    output = git(
+      ['-c', 'core.excludesFile=', 'check-ignore', '--no-index', '-v', '-z', '--stdin'],
       root,
-      {
-        input: `${paths.join('\0')}\0`,
-      },
+      { input: `${paths.join('\0')}\0` },
     );
-    return new Set(output.split('\0').filter((path) => path !== ''));
   } catch (error) {
-    // git check-ignore exits 1 when none of the paths is ignored.
-    if (typeof error === 'object' && error !== null && 'status' in error && error.status === 1)
-      return new Set();
-    throw error;
+    // git check-ignore exits 1 when no rule matches any path.
+    if (!(typeof error === 'object' && error !== null && 'status' in error && error.status === 1))
+      throw error;
   }
+  // Each match is four fields: the rule's file, its line, the pattern and the path.
+  const fields = output.split('\0');
+  /** @type {Set<string>} */
+  const ignored = new Set();
+  for (let i = 0; i + 3 < fields.length; i += 4) {
+    const [source = '', , pattern = '', path = ''] = fields.slice(i, i + 4);
+    if (!pattern.startsWith('!') && accepts(source)) ignored.add(path);
+  }
+  return ignored;
 }
 
 /**
@@ -325,8 +367,9 @@ function ignoredAmong(root, paths) {
  * @returns {string[]} Problems.
  */
 export function ignoreProblems(root) {
-  const ignored = ignoredAmong(root, MUST_IGNORE);
-  const kept = ignoredAmong(root, MUST_NOT_IGNORE);
+  const ignored = ignoredAmong(root, MUST_IGNORE, (source) => source === '.gitignore');
+  // Any .gitignore in the tree can wrongly hide a file that must be tracked.
+  const kept = ignoredAmong(root, MUST_NOT_IGNORE, (source) => basename(source) === '.gitignore');
   return [
     ...MUST_IGNORE.filter((path) => !ignored.has(path)).map(
       (path) => `.gitignore: ${path} must be ignored (spec 13.8)`,
@@ -354,6 +397,8 @@ export function repoProblems(root) {
     ...hookModeProblems(git(['ls-files', '-s', '-z', '--', '.githooks'], root)),
     ...ignoreProblems(root),
   ];
+  if (!paths.includes('.npmrc'))
+    problems.push('.npmrc: missing at the root; it turns install scripts off');
   for (const path of paths) {
     const bytes = readFileSync(join(root, path));
     problems.push(

@@ -5,7 +5,7 @@ import { isMain, report } from './lib/cli.mjs';
 import { listFiles, repoRoot } from './lib/git.mjs';
 import { isText } from './lib/text.mjs';
 
-const FIXTURE_PATH = /(^|\/)(test|tests|testkit|e2e)\/|\.(test|spec)\.[cm]?[jt]s$/;
+const FIXTURE_PATH = /(^|\/)(test|tests|__tests__|testkit|e2e)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 const ALLOWED_DOMAIN = /(^|\.)example\.(com|org|net)$/i;
 const NOREPLY = /@users\.noreply\.github\.com$/i;
@@ -17,6 +17,11 @@ const SERVICE_ADDRESSES = new Set([
   'noreply@anthropic.com',
 ]);
 const PHONES = [
+  // With a country code and no separators.
+  /\+\d{8,15}\b/g,
+  // Ten North American digits on their own: not part of an id, a decimal or a longer number.
+  /(?<![\w.+-])[2-9]\d{2}[2-9]\d{6}(?![\w-]|\.\d)/g,
+  // With separators.
   /\(?\b[2-9]\d{2}\)?[ .-]\d{3}[ .-]\d{4}\b/g,
   /\+\d{1,3}[ .-]\d{1,4}(?:[ .-]\d{2,5}){1,4}\b/g,
 ];
