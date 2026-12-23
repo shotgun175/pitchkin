@@ -1,4 +1,4 @@
 {
-  "$comment": "Explained changes to golden cases a release already contains (spec 12.3). Add an entry, never edit or remove one: date (YYYY-MM-DD), file (the case's path from the repository root), tag (the release npm run check:append-only compared with) and why (the corrected hand arithmetic, at least 40 characters). One entry covers one change against one release. Upcaster fixtures are never amended: freeze a new one instead.",
+  "$comment": "Explained changes to golden cases and to rows of the authorization matrix (apps/worker/test/authz/rows) that a release already contains (spec 12.3). Add an entry, never edit or remove one: date (YYYY-MM-DD), file (its path from the repository root), tag (the release npm run check:append-only compared with) and why (the corrected hand arithmetic or the rule that changed, at least 40 characters). One entry covers one change against one release. New rows of the matrix go in a new file and need no entry. Upcaster fixtures are never amended: freeze a new one instead.",
   "amendments": []
 }

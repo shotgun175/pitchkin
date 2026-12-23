@@ -1,0 +1,155 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "group.set in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "group.delete in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "group.restore in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "seat.add in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "seat.set in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "expense.put in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "expense.put, a change in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "expense.delete in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "comment.add in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "comment.delete in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "undo in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "version.restore in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "link.set in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "link.set, off in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    },
+    {
+      "case": "link.reset in a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "result 404 not_found"
+      }
+    }
+  ]
+}

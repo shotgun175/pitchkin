@@ -1,0 +1,41 @@
+{
+  "route": "POST /api/auth/signup",
+  "rows": [
+    {
+      "case": "base",
+      "as": "none",
+      "own": {
+        "accounts": "409 already_signed_in"
+      },
+      "writes": {
+        "invites.used_at": "the invite is used up",
+        "invites.used_by": "by the new account",
+        "accounts.event_seq": "whoever made the invite is told",
+        "account_events": "whoever made the invite is told"
+      }
+    },
+    {
+      "case": "an invite for a name",
+      "as": "none",
+      "why": "Taking over the name comes with a later part of the app.",
+      "own": {
+        "ok": "422 rejected"
+      },
+      "reason": "kind_not_supported"
+    },
+    {
+      "case": "a login that has an account",
+      "as": "none",
+      "own": {
+        "ok": "409 conflict"
+      }
+    },
+    {
+      "case": "a wrong secret",
+      "as": "none",
+      "own": {
+        "ok": "404 invite_invalid"
+      }
+    }
+  ]
+}

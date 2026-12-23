@@ -1,0 +1,21 @@
+{
+  "route": "POST /api/invites/check",
+  "rows": [
+    {
+      "case": "an invite for a name",
+      "as": "none",
+      "why": "Whoever holds it learns the name and the group it is for.",
+      "other": {}
+    },
+    {
+      "case": "a wrong secret",
+      "as": "none",
+      "own": {
+        "ok": "404 invite_invalid"
+      },
+      "other": {
+        "ok": "404 invite_invalid"
+      }
+    }
+  ]
+}

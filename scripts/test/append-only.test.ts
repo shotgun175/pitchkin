@@ -20,6 +20,9 @@ const INDEX = 'packages/engine/test/golden/cases/index.ts';
 const OP = 'packages/engine/test/upcast/v1/group.create.json';
 const STATE = 'packages/engine/test/upcast/eng/1/expense.equal.json';
 const FIXTURES = 'packages/engine/test/upcast/fixtures.ts';
+/** Rows of the authorization matrix, which its tests read themselves. */
+const ROWS = 'apps/worker/test/authz/rows/sync/undo.json';
+const NEW_ROWS = 'apps/worker/test/authz/rows/sync/redact.json';
 /** The index of the golden cases: each case imported and listed. */
 const INDEX_TEXT = [
   "import equalThreeWays from './equal-three-ways.json';",
@@ -45,6 +48,9 @@ const FIXTURES_TEXT = [
   '};',
   '',
 ].join('\n');
+/** Why the answer of a row changed, for its amendment. */
+const RULE =
+  'A guest may no longer undo what an account did, since the rule on guests was changed.';
 const WHY =
   'The hand arithmetic gave the leftover cent to seat 1, but the rotation starts at seat 2.';
 
@@ -53,9 +59,9 @@ function amendmentsText(entries: unknown[]): string {
   return `${JSON.stringify({ amendments: entries }, null, 2)}\n`;
 }
 
-/** The problem for a golden case that changed with no amendment naming it and the tag. */
-function changedCase(tag: string): string {
-  return `${CASE} changed since ${tag} and ${AMENDMENTS_PATH} has no entry for it with tag ${tag}; a released golden value changes only with a dated, explained amendment (spec 12.3)`;
+/** The problem for a golden case or a row that changed with no amendment naming it and the tag. */
+function changedCase(tag: string, file = CASE): string {
+  return `${file} changed since ${tag} and ${AMENDMENTS_PATH} has no entry for it with tag ${tag}; a released golden value or matrix row changes only with a dated, explained amendment (spec 12.3)`;
 }
 
 /** The files of a release: one golden case, one frozen op, one frozen state, their indexes, no amendments. */
@@ -101,6 +107,11 @@ describe('parseAmendments (spec 12.3)', () => {
     expect(parseAmendments(amendmentsText([entry]))).toEqual({ amendments: [entry], problems: [] });
   });
 
+  it('reads an entry for a row of the authorization matrix', () => {
+    const entry = { date: '2027-02-01', file: ROWS, tag: 'v0.1.0', why: RULE };
+    expect(parseAmendments(amendmentsText([entry]))).toEqual({ amendments: [entry], problems: [] });
+  });
+
   it('refuses broken JSON, a missing list and malformed entries', () => {
     expect(parseAmendments('{').problems).toEqual([`${AMENDMENTS_PATH} is not valid JSON`]);
     expect(parseAmendments('{}').problems).toEqual([
@@ -116,9 +127,9 @@ describe('parseAmendments (spec 12.3)', () => {
       problems: [
         `${AMENDMENTS_PATH} entry 1 has the keys date, file, note, tag, why; it needs exactly date, file, tag and why`,
         `${AMENDMENTS_PATH} entry 2: date is the day of the change, YYYY-MM-DD`,
-        `${AMENDMENTS_PATH} entry 2: file is a golden case, a path under packages/engine/test/golden/cases/ ending in .json`,
+        `${AMENDMENTS_PATH} entry 2: file is a golden case or a matrix row file, a path under packages/engine/test/golden/cases/ or apps/worker/test/authz/rows/ ending in .json`,
         `${AMENDMENTS_PATH} entry 2: tag is the release the change was compared with, vX.Y.Z`,
-        `${AMENDMENTS_PATH} entry 2: why explains the new hand arithmetic in at least 40 characters (spec 12.3)`,
+        `${AMENDMENTS_PATH} entry 2: why explains the new hand arithmetic or the changed rule in at least 40 characters (spec 12.3)`,
         `${AMENDMENTS_PATH} entry 3 is not an object`,
       ],
     });
@@ -309,6 +320,21 @@ describe('releasedFixtureProblems (spec 12.11)', () => {
       amendmentsText([{ date: '2026-11-02', file: CASE, tag: 'v0.0.1', why: WHY }]),
     );
     expect(releasedFixtureProblems(made.root)).toEqual([]);
+  });
+
+  it('compares the rows of the authorization matrix: new files pass, a changed one needs an amendment', () => {
+    const made = history({ ...RELEASED, [ROWS]: '{ "own": { "guest": "ok" } }\n' }, 'v0.1.0');
+    made.write(NEW_ROWS, '{ "own": {} }\n');
+    expect(releasedFixtureProblems(made.root)).toEqual([]);
+    made.write(ROWS, '{ "own": { "guest": "403 forbidden" } }\n');
+    expect(releasedFixtureProblems(made.root)).toEqual([changedCase('v0.1.0', ROWS)]);
+    const entry = { date: '2027-02-01', file: ROWS, tag: 'v0.1.0', why: RULE };
+    made.write(AMENDMENTS_PATH, amendmentsText([entry]));
+    expect(releasedFixtureProblems(made.root)).toEqual([]);
+    made.run(['rm', '-q', '-f', ROWS]);
+    expect(releasedFixtureProblems(made.root)).toEqual([
+      `${ROWS} was released in v0.1.0 and is gone; released fixtures are append-only (spec 12.11)`,
+    ]);
   });
 
   it('fails a deleted golden case and an edited or deleted upcaster fixture', () => {

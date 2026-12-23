@@ -52,7 +52,7 @@ npx --no-install playwright install chromium firefox webkit
 | `npm run check:workflows`    | Workflow pins, installs, step outputs and token rules                                                                                                    |
 | `npm run check:audit`        | `npm audit` of shipped packages, with the dated allowlist                                                                                                |
 | `npm run check:migrations`   | The migration lint, the schema snapshot, and against the last `v*` tag and `main` the expand-only and frozen-migration checks                            |
-| `npm run check:append-only`  | Golden and upcaster fixtures against their index files and the last `v*` tag                                                                             |
+| `npm run check:append-only`  | Golden and upcaster fixtures against their index files, and these and the authorization rows against the last `v*` tag                                   |
 | `npm run test:engine`        | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                                                          |
 | `npm run test:db`            | The ledger schema on local D1: columns, keys, indexes, query plans, running a migration twice, the snapshot                                              |
 | `npm run db:snapshot`        | Rewrites `packages/db/schema.snapshot.sql` from the migrations; commit it with every new migration                                                       |
@@ -97,7 +97,7 @@ End-to-end tests reach `localhost` only. A proxy setting that leads nowhere bloc
 - `check:migrations` or `check:append-only` says the clone is shallow: run `git fetch --unshallow --tags`, then run it again.
 - `check:migrations` or `check:append-only` says the clone has no `v*` tag: run `git fetch --tags`, then run it again. In a fork, fetch them from this repository: `git fetch https://github.com/shotgun175/pitchkin.git --tags`.
 - `check:migrations` says the clone has no `origin/main`: run `git fetch origin main:refs/remotes/origin/main`, then run it again.
-- `check:append-only` names a golden case: read "Adding a golden case" in CONTRIBUTING.md.
+- `check:append-only` names a golden case: read "Adding a golden case" in CONTRIBUTING.md. When it names a file under `apps/worker/test/authz/rows`, read "The authorization matrix" in `handbook/testing.md`.
 - `engine-webkit` cannot start a browser: run `npx --no-install playwright install webkit`.
 
 ## Next

@@ -1,0 +1,126 @@
+{
+  "route": "POST /api/join",
+  "rows": [
+    {
+      "case": "base",
+      "as": "none",
+      "why": "The link lets everybody in.",
+      "other": {}
+    },
+    {
+      "case": "a wrong secret",
+      "as": "none",
+      "own": {
+        "ok": "404 not_found"
+      },
+      "other": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "the link before the reset",
+      "as": "none",
+      "own": {
+        "ok": "404 not_found"
+      },
+      "other": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "a deleted group",
+      "as": "none",
+      "why": "A group that its people deleted never opens by its link.",
+      "on": {
+        "own": "deleted",
+        "other": "otherDeleted"
+      },
+      "own": {
+        "ok": "404 not_found"
+      },
+      "other": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "a group that is being erased",
+      "as": "none",
+      "on": {
+        "own": "purging"
+      },
+      "own": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "a group that was put away",
+      "as": "none",
+      "on": {
+        "own": "away"
+      },
+      "own": {
+        "ok": "409 conflict"
+      }
+    },
+    {
+      "case": "a group that was put away, to bring it back",
+      "as": "none",
+      "on": {
+        "own": "away"
+      }
+    },
+    {
+      "case": "a friend link",
+      "as": "none",
+      "on": {
+        "own": "friend"
+      }
+    },
+    {
+      "case": "the name that a guest had",
+      "as": "none",
+      "why": "Whoever was signed out or came by a link that was reset gets the place anew, with the link of today.",
+      "other": {}
+    },
+    {
+      "case": "a name somebody claimed",
+      "as": "none",
+      "why": "An account that has a name there gets its own, whatever it picks.",
+      "own": {
+        "ok": "422 rejected",
+        "account": "ok",
+        "accountFresh": "ok",
+        "accountResetFresh": "ok",
+        "accountCodeFresh": "ok"
+      },
+      "other": {
+        "ok": "422 rejected",
+        "accountOther": "ok",
+        "accountRemoved": "ok"
+      },
+      "reason": "seat_taken"
+    },
+    {
+      "case": "a name that was removed",
+      "as": "none",
+      "own": {
+        "ok": "422 rejected",
+        "account": "ok",
+        "accountFresh": "ok",
+        "accountResetFresh": "ok",
+        "accountCodeFresh": "ok"
+      },
+      "reason": "seat_inactive"
+    },
+    {
+      "case": "a group that never was",
+      "as": "none",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "404 not_found"
+      }
+    }
+  ]
+}
