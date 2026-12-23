@@ -2,7 +2,7 @@ import { HOT_STATEMENTS, type OpRow } from '@pitchkin/db';
 import { UUID } from '@pitchkin/engine';
 import * as v from 'valibot';
 import type { Session } from '../auth/session';
-import { addRowsRead, requireCap, requireRowBudget, tableRows } from '../limits';
+import { addRowsRead, requireCap, requireRowBudget } from '../limits';
 import type { Membership } from '../mw/member';
 import { fail } from '../mw/problem';
 import type { Stmt } from '../ports/db';
@@ -68,9 +68,7 @@ export async function bootstrap(
     { sql: HOT_STATEMENTS.seatsAndFiles, params: [g] },
   ];
   const results = await db.batch(after === undefined ? [page, ...rest] : [page]);
-  const [paged = 0, recent = 0, parted = 0] = results.map(({ rowsRead }) => rowsRead);
-  // Each thing on the page is a row of its own beside its op.
-  addRowsRead(ctx, tableRows(paged, 2) + tableRows(recent) + parted);
+  addRowsRead(ctx, db.usage.rowsRead);
   const [things = [], latest = [], parts = []] = results.map((result) => result.rows);
 
   const rows = things as OpRow[];

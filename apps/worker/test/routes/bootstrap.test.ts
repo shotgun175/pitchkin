@@ -289,9 +289,9 @@ describe('how much a device may load', () => {
     await boot(ana, g);
   });
 
-  it('ends at 50,000 rows on both routes, and its sync goes on', async () => {
+  it('ends with the rows of the day on both routes, and its sync goes on', async () => {
     const { g, ana } = await started();
-    await run('UPDATE devices SET rows_day = ?2, rows_n = 49999 WHERE id = ?1', ana.device, TODAY);
+    await run('UPDATE devices SET rows_day = ?2, rows_n = 99999 WHERE id = ?1', ana.device, TODAY);
     await boot(ana, g);
     const before = await dumpAll();
     for (const ask of [askBoot(ana, g), askBoot(ana, g, newId()), askHistory(ana, g, 3)]) {
@@ -308,11 +308,12 @@ describe('how much a device may load', () => {
     await fillThings(g, 14);
     const before = await dumpAll();
     await boot(ana, g);
-    // 10 things and their ops, 2 names, 14 latest ops and the op of the settings.
+    // All that the request read, as the database counts it, but for the row where the count is.
     const [day, rows, counters] = await counted(ana);
     expect([day, counters]).toEqual([TODAY, [['bootstrap', 1]]]);
-    expect(rows).toBeGreaterThanOrEqual(20 + 2 + 14 + 1);
-    expect(rows).toBeLessThanOrEqual(42);
+    expect(rows).toBe((log.requests.at(-1)?.rr ?? 0) - 1);
+    // 10 things and their ops, 2 names, 14 latest ops and the op of the settings, and more to add them up.
+    expect(rows).toBeGreaterThan(2 * (20 + 14));
     const { after: none, ops } = await boot(ana, g, newId());
     expect([none, ops]).toEqual([null, []]);
     const now = await dumpAll();

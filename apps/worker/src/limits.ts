@@ -73,7 +73,9 @@ export const DAILY = {
   /** Deletions of a group, by the same. A restore has no limit but that something was deleted. */
   guestDeletes: 10,
   accountDeletes: 20,
-  rowsRead: 50_000,
+  /** Rows as the database counts them, which is more than the rows of its tables. */
+  guestRows: 50_000,
+  accountRows: 100_000,
 };
 
 /** The ops on a page of a device that has read all of them: it goes on, but slowly. */
@@ -143,7 +145,9 @@ export async function requireLeft(ctx: Ctx, cap: RefusingCap, ...ids: string[]):
 
 /** Says whether a device has read all the rows it may read today. */
 export function hasReadAll({ session, deps }: Ctx): boolean {
-  return (session?.rowsToday ?? 0) >= DAILY.rowsRead * deps.env.capScale;
+  if (session === null) return false;
+  const most = session.kind === 'account' ? DAILY.accountRows : DAILY.guestRows;
+  return session.rowsToday >= most * deps.env.capScale;
 }
 
 /** The whole seconds until the daily limits start again. */
@@ -155,20 +159,14 @@ export function requireRowBudget(ctx: Ctx): void {
 }
 
 /**
- * How many rows of tables are in what D1 counts for a page that ends by its bytes. It steps through
- * each of its ops two times more to add those up, which must not use up a device's day.
- *
- * @param perOp - The rows of tables that the page reads for each of its ops.
+ * The rows that each sync may read uncounted, as the database counts them. So many requests as fit into
+ * a day of the free plan stay below its rows even when each reads this many.
  */
-export const tableRows = (rowsRead: number, perOp = 1): number =>
-  Math.round((rowsRead * perOp) / (perOp + 2));
+const FREE_ROWS = 40;
 
-/** The rows a sync may read uncounted: 100 new ops, its own few, and the caller's place in each group. */
-const FREE_ROWS = { sync: 110, perGroup: 3 };
-
-/** Counts what a sync read beyond what one that keeps up reads. */
-export function addSyncRows(ctx: Ctx, rows: number, groups: number): void {
-  addRowsRead(ctx, Math.max(0, rows - FREE_ROWS.sync - FREE_ROWS.perGroup * groups));
+/** Counts what a sync has read, whatever it was for, but for the first few rows. */
+export function addSyncRows(ctx: Ctx): void {
+  addRowsRead(ctx, Math.max(0, ctx.deps.db.usage.rowsRead - FREE_ROWS));
 }
 
 /** Counts rows a device read, once its answer is on its way. */
