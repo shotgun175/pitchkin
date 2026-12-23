@@ -694,6 +694,33 @@ describe('the week after a reset', () => {
 });
 
 describe('what a join costs', () => {
+  it('is a few rows and the names of the group when it is refused, which a group has 200 of at most', async () => {
+    const { g } = await shared();
+    await run(
+      `WITH RECURSIVE n (i) AS (SELECT 4 UNION ALL SELECT i + 1 FROM n WHERE i < 199)
+      INSERT INTO seats (group_id, id, name, status, last_seq, created_seq, created_op_id, created_at)
+      SELECT ?1, printf('s%09d', i), 'Name ' || i, 'active', 1, 1, 'made-' || i, 1 FROM n`,
+      g,
+    );
+    const { phone } = await join(g, { seat: BO });
+    const read = (): number => (log.requests.at(-1)?.rr ?? 999) - (log.requests.at(-1)?.rw ?? 0);
+    // No joins are left today, the name is taken, or the phone came back too often.
+    await setCounter(`join:${g}:0`, 30);
+    expect(await refusal(await askJoin(g, { seat: BO }))).toEqual([429, 'rate_limited']);
+    const full = read();
+    expect(await refusal(await askJoin(g, { seat: ANA }))).toEqual(no('seat_taken'));
+    const taken = read();
+    await setCounter(`rejoin:${g}:${phone.device}`, 10);
+    expect(await refusal(await askJoin(g, { seat: CY }, phone.cookie))).toEqual([
+      429,
+      'rate_limited',
+    ]);
+    expect([full, taken, read()].filter((rows) => rows > 200 + 12)).toEqual([]);
+    // A link that does not open costs the same few rows whatever the group.
+    await askJoin(g, { seat: BO, secret: WRONG });
+    expect(read()).toBeLessThanOrEqual(4);
+  });
+
   it('stays in its budget, new and again', async () => {
     const { g } = await shared();
     await call('/api/health');
