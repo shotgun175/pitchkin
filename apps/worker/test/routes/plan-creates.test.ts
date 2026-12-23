@@ -110,6 +110,7 @@ describe('a new group', () => {
         balances: JSON.stringify(tables.balances()),
         link_secret: SECRET,
         link_epoch: 1,
+        join_epoch: 0,
         deleted_at: null,
         purge_after: null,
         last_activity_at: TEST_EPOCH,

@@ -236,7 +236,15 @@ export class Tables {
     for (const { g, kind, name, link_secret, created_by } of writes.groups) {
       const none = { deleted_at: null, purge_after: null, quota_day: null, quota_base_seq: null };
       const spent = { quota_bytes: 0, quota_guest_resets: 0, quota_account_resets: 0 };
-      const counts = { head_seq: 0, rev: 1, last_seq: 0, balances: '{}', link_epoch: 1, epoch: 1 };
+      const counts = {
+        head_seq: 0,
+        rev: 1,
+        last_seq: 0,
+        balances: '{}',
+        link_epoch: 1,
+        join_epoch: 0,
+        epoch: 1,
+      };
       const row = { id: g, kind, name, link_secret, created_by, bulk_job: null };
       this.groups.set(g, { ...row, ...none, ...spent, ...counts });
     }

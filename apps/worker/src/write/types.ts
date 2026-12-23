@@ -35,6 +35,8 @@ export type GroupAfter = {
   balances: string;
   link_secret: string | null;
   link_epoch: number;
+  /** The epoch that the last reset by an account made: from there the phones that join are counted. */
+  join_epoch: number;
   deleted_at: number | null;
   purge_after: number | null;
   last_activity_at: number;

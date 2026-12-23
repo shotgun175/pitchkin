@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS groups (
   balances TEXT NOT NULL DEFAULT '{}',
   link_secret TEXT NULL,
   link_epoch INTEGER NOT NULL DEFAULT 1,
+  join_epoch INTEGER NOT NULL DEFAULT 0,
   epoch INTEGER NOT NULL DEFAULT 1,
   created_by TEXT NULL,
   created_at INTEGER NOT NULL,

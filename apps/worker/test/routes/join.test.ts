@@ -421,10 +421,10 @@ describe('a link that does not open', () => {
 });
 
 describe('how many may join', () => {
-  /** The bucket that counts the new phones of a group's link. */
-  const joins = (g: string, epoch = 1): string => `join:${g}:${epoch}`;
+  /** The bucket that counts the new phones of a group since an account last reset its link. */
+  const joins = (g: string, epoch = 0): string => `join:${g}:${epoch}`;
 
-  it('is 30 new phones a day for a link; whoever has their name already does not count', async () => {
+  it('is 30 new phones a day for a group; whoever has their name already does not count', async () => {
     const { g, ana } = await shared();
     const usage = new Usage();
     given({ usage });
@@ -446,7 +446,7 @@ describe('how many may join', () => {
     await join(g, { seat: BO });
   });
 
-  it('starts anew with a new link, and a phone that was there before never takes one', async () => {
+  it('starts anew when an account resets the link, and a phone that was there before never takes one', async () => {
     const { g, ana } = await shared();
     const { phone } = await join(g, { seat: BO });
     await setCounter(joins(g), 30);
@@ -465,6 +465,51 @@ describe('how many may join', () => {
     await join(g, { seat: BO, secret: next }, phone);
     expect([await counter(joins(g)), await counter(joins(g, 2))]).toEqual([30, 30]);
     expect(await counter(`rejoin:${phone.device}:${g}`)).toBe(2);
+  });
+
+  it('does not start anew when a guest resets the link: a leaked one lets in 30 phones a day', async () => {
+    const { g, ana } = await shared();
+    // Whoever holds the link takes all places, resets it to one of their own, and goes on with that.
+    let [secret, phones, made] = [SECRET, 0, 0];
+    const reset = async (who: Who): Promise<void> => {
+      made += 1;
+      const to = `${'L'.repeat(18)}${made.toString().padStart(4, '0')}`;
+      const { results } = await sync(who, {
+        ops: [op('link.reset', { g, link: { from: secret, to } })],
+      });
+      expect(results).toMatchObject([{ status: 200 }]);
+      secret = to;
+    };
+    const joinAll = async (): Promise<Who | null> => {
+      let last: Who | null = null;
+      for (;;) {
+        const response = await askJoin(g, { seat: BO, secret });
+        if (response.status !== 200) {
+          expect(await refusal(response)).toEqual([429, 'rate_limited']);
+          return last;
+        }
+        const cookie = cookieOf(response) ?? '';
+        last = { device: cookie.split('.')[0] ?? '', account: null, cookie };
+        phones += 1;
+      }
+    };
+    const first = (await joinAll()) as Who;
+    expect(phones).toBe(30);
+    await reset(first);
+    expect(await joinAll()).toBeNull();
+    expect(phones).toBe(30);
+    // Who was there comes back by the new link, and still opens it for nobody else.
+    await join(g, { seat: BO, secret }, first);
+    await reset(first);
+    expect(await joinAll()).toBeNull();
+    await reset(ana);
+    const other = (await joinAll()) as Who;
+    expect(phones).toBe(60);
+    // Nor does a guest's reset go back to an older count.
+    await reset(other);
+    expect(await joinAll()).toBeNull();
+    given({}, TEST_EPOCH + DAY);
+    await join(g, { seat: BO, secret });
   });
 
   it('is 10 a day for a phone that was there before, in each group', async () => {
@@ -531,7 +576,7 @@ describe('a join while others write', () => {
       'seat.add',
       'device.join',
     ]);
-    expect(await counter(`join:${g}:1`)).toBe(1);
+    expect(await counter(`join:${g}:0`)).toBe(1);
     const { devices } = await dumpAll();
     expect(devices.filter(({ id }) => id === phone.device)).toHaveLength(1);
   });
@@ -586,6 +631,8 @@ describe('a join while others write', () => {
 });
 
 describe('the week after a reset', () => {
+  /** The bucket that counts the phones that are new in it. The account's reset made the second link. */
+  const fresh = (g: string, epoch = 2): string => `newjoin:${g}:${epoch}`;
   const next = 'B'.repeat(22);
   /** A group whose link was just reset, and a phone that had a place before. */
   async function reset(): Promise<{ g: string; phone: Who }> {
@@ -600,10 +647,10 @@ describe('the week after a reset', () => {
     const usage = new Usage();
     given({ usage });
     await join(g, { seat: BO, secret: next }, phone);
-    expect(await counter(`newjoin:${g}`)).toBe(0);
+    expect(await counter(fresh(g))).toBe(0);
     for (let i = 0; i < 4; i += 1) await join(g, { seat: BO, secret: next });
     await join(g, { seat: BO, secret: next }, await bystander());
-    expect(await counter(`newjoin:${g}`)).toBe(5);
+    expect(await counter(fresh(g))).toBe(5);
     expect(usage.take()).not.toHaveProperty('join_after_reset');
     for (let i = 0; i < 2; i += 1) await join(g, { seat: BO, secret: next });
     expect(usage.take()['join_after_reset']).toBe(2);
@@ -616,13 +663,13 @@ describe('the week after a reset', () => {
     const { g, phone } = await reset();
     await run('UPDATE guest_grants SET revoked_at = 5 WHERE device_id = ?1', phone.device);
     await join(g, { seat: BO, secret: next }, phone);
-    expect(await counter(`newjoin:${g}`)).toBe(0);
+    expect(await counter(fresh(g))).toBe(0);
     for (const hour of [5, 6]) {
       given({}, TEST_EPOCH + hour * 3_600_000);
       await join(g, { seat: BO, secret: next });
     }
     const { counters } = await dumpAll();
-    expect(counters.filter(({ bucket }) => bucket === `newjoin:${g}`)).toMatchObject([
+    expect(counters.filter(({ bucket }) => bucket === fresh(g))).toMatchObject([
       { window_start: TEST_EPOCH, n: 2, expires_at: TEST_EPOCH + DAY },
     ]);
   });
@@ -631,16 +678,16 @@ describe('the week after a reset', () => {
     const { g } = await reset();
     given({}, TEST_EPOCH + 7 * DAY - 1);
     await join(g, { seat: BO, secret: next });
-    expect(await counter(`newjoin:${g}`)).toBe(1);
+    expect(await counter(fresh(g))).toBe(1);
     given({}, TEST_EPOCH + 7 * DAY);
     await join(g, { seat: BO, secret: next });
-    expect(await counter(`newjoin:${g}`)).toBe(1);
+    expect(await counter(fresh(g))).toBe(1);
   });
 
   it('counts nothing in a group whose link was not reset', async () => {
     const { g } = await shared();
     await join(g, { seat: BO });
-    expect(await counter(`newjoin:${g}`)).toBe(0);
+    expect(await counter(fresh(g, 0))).toBe(0);
   });
 });
 

@@ -85,6 +85,7 @@ function groupAfter(g: string, head: number, change: Partial<GroupAfter> = {}): 
     balances: '{"USD":{}}',
     link_secret: 'abcdefghijklmnopqrstuv',
     link_epoch: 1,
+    join_epoch: 1,
     deleted_at: null,
     purge_after: null,
     last_activity_at: NOW,

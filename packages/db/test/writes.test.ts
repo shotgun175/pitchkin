@@ -134,6 +134,7 @@ describe('the statements of a write', () => {
       balances: '{"USD":{"s1":5}}',
       link_secret: null,
       link_epoch: 2,
+      join_epoch: 14,
       deleted_at: 8,
       purge_after: 9,
       last_activity_at: 10,

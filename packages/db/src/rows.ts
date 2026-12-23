@@ -146,6 +146,7 @@ export const LEDGER_TABLES = {
     balances: req('TEXT', { default: "'{}'" }),
     link_secret: opt('TEXT'),
     link_epoch: req('INTEGER', { default: '1' }),
+    join_epoch: req('INTEGER', { default: '0' }),
     epoch: req('INTEGER', { default: '1' }),
     created_by: opt('TEXT'),
     created_at: req('INTEGER'),

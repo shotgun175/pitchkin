@@ -296,11 +296,15 @@ describe('the resets of a day', () => {
       quota_guest_resets: 10,
       quota_account_resets: 20,
     });
+    // Only an account's reset starts a new count of the phones that join.
+    expect(tables.groups.get(G)).toMatchObject({ link_epoch: 31, join_epoch: 31 });
     // One that is there already is a replay, and turning the link off stays possible.
     expect(refused(tables, links('link.reset', linkNo(1), last))).toMatchObject({ replay: 1 });
     expect(tables.one(guest(), links('link.set', last, null))).toMatchObject({ status: 200 });
     const next = links('link.reset', null, linkNo(99));
     const { writes } = tables.send(guest(), [next], { now: TEST_EPOCH + DAY });
-    expect(writes.groupsAfter).toMatchObject([{ quota_guest_resets: 1, quota_account_resets: 0 }]);
+    expect(writes.groupsAfter).toMatchObject([
+      { quota_guest_resets: 1, quota_account_resets: 0, link_epoch: 32, join_epoch: 31 },
+    ]);
   });
 });
