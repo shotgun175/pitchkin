@@ -33,6 +33,30 @@ describe('the statements of a write', () => {
     await addGroups('g', 'h');
   });
 
+  it('stores a group and a seat as they were given', async () => {
+    const group = { kind: 'friend', name: 'Us', link_secret: 'secret', created_by: 'ana' };
+    await run('insertGroups', [{ g: 'new', ...group, created_at: 5 }]);
+    expect((await sql("SELECT * FROM groups WHERE id = 'new'")).results).toEqual([
+      expect.objectContaining({ id: 'new', ...group, created_at: 5, last_activity_at: 5 }),
+    ]);
+    await addAccount('ana');
+    const seat = {
+      group_id: 'new',
+      id: 's1',
+      name: 'Ana',
+      account_id: 'ana',
+      household: 'Home',
+      status: 'merged',
+      merged_into: 's2',
+      rev: 2,
+      last_seq: 3,
+      claimed_at: 4,
+      created_at: 5,
+    };
+    await run('insertSeats', [seat]);
+    expect(await read('writeSeats', ['new'])).toEqual([seat]);
+  });
+
   it('stores an op as it was given', async () => {
     const full = {
       bundle_id: 'b',
@@ -125,7 +149,7 @@ describe('the statements of a write', () => {
     await addAccount('ana');
     await addAccount('bo');
     await sql("UPDATE accounts SET event_seq = 9 WHERE id = 'bo'");
-    const event = { kind: 'signin', device_id: null, payload: '{"x":1}', created_at: NOW };
+    const event = { kind: 'signin', device_id: 'd', payload: '{"x":1}', created_at: NOW };
     const list = [
       { a: 'ana', k: 1, ...event },
       { a: 'ana', k: 2, ...event },
@@ -141,6 +165,8 @@ describe('the statements of a write', () => {
       { account_id: 'ana', seq: 2 },
       { account_id: 'bo', seq: 10 },
     ]);
+    const stored = await sql("SELECT * FROM account_events WHERE account_id = 'bo'");
+    expect(stored.results).toEqual([{ account_id: 'bo', seq: 10, ...event }]);
     expect((await sql('SELECT id, event_seq FROM accounts ORDER BY id')).results).toEqual([
       { id: 'ana', event_seq: 2 },
       { id: 'bo', event_seq: 10 },
@@ -230,6 +256,29 @@ describe('sinceBase', () => {
     const rows = await read<OpRow>('sinceBase', two);
     expect(rows.map((row) => row.rev).sort((a, b) => a - b)).toEqual([2, 3, 11, 12]);
   });
+
+  it('lets the entities take turns, so that a long chain does not crowd out a short one', async () => {
+    await addGroups('long', 'short');
+    for (const [g, length] of [
+      ['long', 500],
+      ['short', 50],
+    ] as const)
+      await run(
+        'insertOps',
+        Array.from({ length }, (_, i) =>
+          op(g, i + 1, { entity_id: 'e', rev: i + 1, prev_seq: i === 0 ? null : i }),
+        ),
+      );
+    const rows = await read<OpRow>('sinceBase', [
+      { g: 'long', s: 500, b: 0 },
+      { g: 'short', s: 50, b: 0 },
+    ]);
+    const revs = (g: string): number[] =>
+      rows.filter((row) => row.group_id === g).map((row) => row.rev);
+    expect([revs('long').length, revs('short').length]).toEqual([350, 50]);
+    // A chain is whole when its oldest row is the revision after the base; a cut one is not.
+    expect([revs('long').at(-1), revs('short').at(-1)]).toEqual([151, 1]);
+  });
 });
 
 describe('the guards of a write', () => {
@@ -254,6 +303,17 @@ describe('the guards of a write', () => {
       { g: 'deleted', h: 10, del: 0 },
       { g: 'purged', h: 10, del: 1 },
       { g: 'nowhere', h: 10, del: 0 },
+      { g: 'ok', h: 11, del: 0 },
+      // A caller's mistake must stop the batch: a missing field, a NaN (null in JSON) or text.
+      { g: 'ok', del: 0 },
+      { g: 'ok', h: null, del: 0 },
+      { g: 'ok', h: Number.NaN, del: 0 },
+      { g: 'ok', h: 'x', del: 0 },
+      { h: 10, del: 0 },
+      { g: 'deleted', h: 10 },
+      { g: 'deleted', h: 10, del: null },
+      { g: 'deleted', h: 10, del: '0' },
+      { g: 'deleted', h: 10, del: '1' },
     ])
       await expect(run('guardHeads', [good, bad]), JSON.stringify(bad)).rejects.toThrow(/CHECK/);
     for (const name of ['guardRevs', 'guardSeatRevs'] as const) {

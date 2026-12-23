@@ -1,16 +1,19 @@
 import type { HotStatement } from '../src/statements';
 
 /**
- * The SEARCH lines each hot statement's plan must contain, read from SQLite's EXPLAIN QUERY PLAN on
+ * Every SEARCH line of each hot statement's plan, in its order, read from SQLite's EXPLAIN QUERY PLAN on
  * migration 0001 and named by the statement's own aliases. A key search through an automatic index is
  * sqlite_autoindex_<table>_1; the six named indexes are the schema's. An insert that only reads its
- * list has none; those of insertGroups are foreign key checks and stay out.
+ * list has none; the foreign key checks of insertGroups stay out.
  */
 export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   groupHead: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id=?)'],
   seatsOfGroup: ['SEARCH seats USING INDEX sqlite_autoindex_seats_1 (group_id=?)'],
   opsBySeqs: ['SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],
-  editHistory: ['SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],
+  editHistory: [
+    'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+  ],
   entitiesByIds: ['SEARCH entities USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id=?)'],
   filesByIds: ['SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=? AND id=?)'],
   devicesOfAccount: ['SEARCH devices USING INDEX devices_account (account_id=?)'],
@@ -35,10 +38,12 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
     'SEARCH gg USING INDEX sqlite_autoindex_guest_grants_1 (device_id=?)',
     'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)',
+    'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
   ],
   membershipOne: [
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
     'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
+    'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
     'SEARCH gg USING INDEX sqlite_autoindex_guest_grants_1 (device_id=? AND group_id=?)',
     'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)',
   ],
@@ -66,7 +71,10 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   writeSeats: ['SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=?)'],
   writeGroups: ['SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],
   opsAt: ['SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],
-  sinceBase: ['SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],
+  sinceBase: [
+    'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+  ],
   guardHeads: ['SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?) LEFT-JOIN'],
   guardRevs: ['SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id=?) LEFT-JOIN'],
   guardSeatRevs: ['SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?) LEFT-JOIN'],
@@ -117,6 +125,7 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   slide: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   leaseJobs: [
     'SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)',
+    'SEARCH jobs USING INDEX jobs_due (due_at<?)',
     'SEARCH jobs USING INDEX jobs_due (due_at<?)',
   ],
   releaseJobs: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
