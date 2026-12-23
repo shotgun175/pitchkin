@@ -206,7 +206,7 @@ export const ROUTES: readonly RouteDef[] = [
     auth: 'none',
     body: SMALL,
     prefilter: 'recovery',
-    limits: ['recovery_fail', 'recovery_all'],
+    limits: ['recovery_fail'],
     schema: () => RecoverySchema,
     handler: recover,
   }),

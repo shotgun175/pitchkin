@@ -30,7 +30,7 @@ export const BUDGETS: Record<string, Budget> = {
   'POST /api/auth/fresh#password': { queries: 10, read: 38, written: 7 },
   'POST /api/auth/password-changed#changed': { queries: 13, read: 50, written: 14 },
   'POST /api/auth/reset#sent': { queries: 3, read: 19, written: 3 },
-  'POST /api/auth/recovery#good': { queries: 10, read: 42, written: 13 },
+  'POST /api/auth/recovery#good': { queries: 9, read: 39, written: 12 },
   'POST /api/auth/signout#signed-in': { queries: 6, read: 30, written: 4 },
   'POST /api/auth/pwned-range#counted': { queries: 4, read: 19, written: 4 },
   'POST /api/auth/passkey/options#signin': { queries: 1, read: 15, written: 0 },

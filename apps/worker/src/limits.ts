@@ -1,5 +1,5 @@
 import { HOT_STATEMENTS } from '@pitchkin/db';
-import { DAY_MS, HOUR_MS, nextUtcDay, utcDay } from './day';
+import { DAY_MS, nextUtcDay, utcDay } from './day';
 import type { Config } from './env';
 import { fail } from './mw/problem';
 import type { InternalCode } from './ports/logger';
@@ -18,40 +18,37 @@ export type CapName =
   | 'reset'
   | 'reset_all'
   | 'recovery_fail'
-  | 'recovery_all'
   | 'pwned'
   | 'pwned_all'
   | 'bootstrap'
   | 'history'
   | 'forget';
 
-/** A limit: how many in a fixed UTC hour or day, and the code of a refusal. */
+/** A limit: how many in a UTC day, and the code of a refusal. */
 export type Cap = {
   n: number;
-  window: 'hour' | 'day';
   /** Null for the one whose refusal must look like a success. */
   code: 'rate_limited' | 'daily_cap' | 'reset_busy' | null;
 };
 
 /** The limits, before CAP_SCALE. */
 export const CAPS = {
-  join: { n: 30, window: 'day', code: 'rate_limited' },
-  join_fail: { n: 10, window: 'day', code: 'rate_limited' },
-  invite_fail: { n: 10, window: 'day', code: 'rate_limited' },
-  signin: { n: 20, window: 'day', code: 'rate_limited' },
-  fresh: { n: 30, window: 'day', code: 'rate_limited' },
-  push_sub: { n: 20, window: 'day', code: 'rate_limited' },
+  join: { n: 30, code: 'rate_limited' },
+  join_fail: { n: 10, code: 'rate_limited' },
+  invite_fail: { n: 10, code: 'rate_limited' },
+  signin: { n: 20, code: 'rate_limited' },
+  fresh: { n: 30, code: 'rate_limited' },
+  push_sub: { n: 20, code: 'rate_limited' },
   // A refusal here would tell a stranger that an address was asked for before.
-  reset: { n: 3, window: 'day', code: null },
+  reset: { n: 3, code: null },
   // The setting CAP_RESET_DAY takes the place of this number.
-  reset_all: { n: 50, window: 'day', code: 'reset_busy' },
-  recovery_fail: { n: 10, window: 'day', code: 'rate_limited' },
-  recovery_all: { n: 60, window: 'hour', code: 'rate_limited' },
-  pwned: { n: 10, window: 'day', code: 'rate_limited' },
-  pwned_all: { n: 300, window: 'day', code: 'rate_limited' },
-  bootstrap: { n: 3, window: 'day', code: 'daily_cap' },
-  history: { n: 300, window: 'day', code: 'daily_cap' },
-  forget: { n: 3, window: 'day', code: 'daily_cap' },
+  reset_all: { n: 50, code: 'reset_busy' },
+  recovery_fail: { n: 10, code: 'rate_limited' },
+  pwned: { n: 10, code: 'rate_limited' },
+  pwned_all: { n: 300, code: 'rate_limited' },
+  bootstrap: { n: 3, code: 'daily_cap' },
+  history: { n: 300, code: 'daily_cap' },
+  forget: { n: 3, code: 'daily_cap' },
 } as const satisfies Record<CapName, Cap>;
 
 /** The caps that answer with a code; the others are taken with takeCap alone. */
@@ -70,11 +67,10 @@ function limitOf(cap: CapName, config: Config): number {
   return (cap === 'reset_all' ? config.capResetDay : CAPS[cap].n) * config.capScale;
 }
 
-/** The window of a cap a time is in. */
-function windowOf(cap: CapName, now: number): { start: number; end: number } {
-  const length = CAPS[cap].window === 'hour' ? HOUR_MS : DAY_MS;
-  const start = Math.floor(now / length) * length;
-  return { start, end: start + length };
+/** The UTC day a time is in, in which a cap counts. */
+function windowOf(now: number): { start: number; end: number } {
+  const end = nextUtcDay(now);
+  return { start: end - DAY_MS, end };
 }
 
 /** The whole seconds until a time, for Retry-After. */
@@ -95,14 +91,14 @@ export async function takeCap(ctx: Ctx, cap: CapName, ...ids: string[]): Promise
   const limit = limitOf(cap, deps.env);
   // The statement lets the first call of a window through whatever the limit is.
   if (limit < 1) return false;
-  const { start, end } = windowOf(cap, now);
+  const { start, end } = windowOf(now);
   const bucket = bucketName(cap, ...ids);
   return (await deps.db.first(HOT_STATEMENTS.counterTake, bucket, start, end, limit)) !== null;
 }
 
-/** Ends the request with the code of a cap and the time its window ends. */
+/** Ends the request with the code of a cap and the time its day ends. */
 export function refuseCap({ now }: Ctx, cap: RefusingCap): never {
-  return fail(CAPS[cap].code, { retryAfter: secondsTo(windowOf(cap, now).end, now) });
+  return fail(CAPS[cap].code, { retryAfter: secondsTo(windowOf(now).end, now) });
 }
 
 /** Takes one of a cap, or ends the request with its refusal. */
@@ -115,7 +111,7 @@ export async function requireCap(ctx: Ctx, cap: RefusingCap, ...ids: string[]): 
  * uses nothing up and must still answer as one that does.
  */
 export async function requireLeft(ctx: Ctx, cap: RefusingCap, ...ids: string[]): Promise<void> {
-  const { start, end } = windowOf(cap, ctx.now);
+  const { start, end } = windowOf(ctx.now);
   const wanted = JSON.stringify([{ b: bucketName(cap, ...ids), w: start }]);
   const row = await ctx.deps.db.first<{ n: number }>(HOT_STATEMENTS.countersRead, wanted);
   if ((row?.n ?? 0) < limitOf(cap, ctx.deps.env)) return;
