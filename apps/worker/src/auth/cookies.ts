@@ -1,4 +1,5 @@
 import type { Config } from '../env';
+import { trimOws } from '../mw/ows';
 
 /** How long a session lasts after its last use, in seconds. */
 export const SESSION_SECONDS = 90 * 86_400;
@@ -20,10 +21,13 @@ function setCookie(cfg: Config, name: string, value: string, seconds: number): s
   return `${cookieName(cfg, name)}=${value}; Path=/; Max-Age=${seconds};${secure} HttpOnly; SameSite=Strict`;
 }
 
-/** The value of a cookie of the request, or null. */
+/**
+ * The value of a cookie of the request, or null. Its name must be exactly the one asked for: a browser
+ * lets a sibling host set a name that only looks like it, such as one after a wide space.
+ */
 function readCookie(cfg: Config, req: Request, name: string): string | null {
   const start = `${cookieName(cfg, name)}=`;
-  const pairs = (req.headers.get('cookie') ?? '').split(';').map((pair) => pair.trim());
+  const pairs = (req.headers.get('cookie') ?? '').split(';').map(trimOws);
   return pairs.find((pair) => pair.startsWith(start))?.slice(start.length) ?? null;
 }
 

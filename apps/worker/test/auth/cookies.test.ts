@@ -54,6 +54,25 @@ describe('the session cookie', () => {
     expect(readSessionCookie(DEV, new Request('http://localhost:5173/'))).toBeNull();
   });
 
+  it('is read past spaces and tabs, as a browser sends them', () => {
+    const value = { id: ID, secret: SECRET };
+    expect(readSessionCookie(PROD, sent(`a=1; \t __Host-pk_s=${ID}.${SECRET}`))).toEqual(value);
+  });
+
+  // A browser takes such a name for an ordinary one, so a sibling host may set it for this one.
+  it.each(['\u{2000}', '\u{a0}', '\u{3000}', '\u{feff}'])(
+    'is not a cookie whose name starts with the space %j',
+    (space) => {
+      const evil = `${space}__Host-pk_s=${ID.toLowerCase()}.${SECRET}`;
+      const real = `__Host-pk_s=${ID}.${SECRET}`;
+      expect(readSessionCookie(PROD, sent(evil))).toBeNull();
+      expect(readSessionCookie(PROD, sent(`a=1; ${evil}`))).toBeNull();
+      const value = { id: ID, secret: SECRET };
+      expect(readSessionCookie(PROD, sent(`${evil}; ${real}`))).toEqual(value);
+      expect(readSessionCookie(PROD, sent(`${real}; ${evil}`))).toEqual(value);
+    },
+  );
+
   it.each([
     '',
     'x',

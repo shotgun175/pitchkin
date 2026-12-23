@@ -167,6 +167,14 @@ describe('step 3, the origin and the type', () => {
     },
   );
 
+  it.each(['\u{a0}', '\u{2000}', '\u{feff}'])(
+    'refuses a type after the space %j',
+    async (space) => {
+      const options = { ...GOOD, headers: { 'content-type': `${space}application/json` } };
+      expect(await probe(JSON_PATH, options)).toEqual([415, 'bad_type']);
+    },
+  );
+
   it('takes the type a route declares, in any case and with a charset', async () => {
     const json = { ...GOOD, headers: { 'content-type': 'Application/JSON; charset=utf-8' } };
     expect((await callRoutes(PROBES, JSON_PATH, json)).status).toBe(200);
