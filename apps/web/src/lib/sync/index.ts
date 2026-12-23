@@ -1,4 +1,4 @@
-export { SyncClient, type SyncOutcome, type SyncPorts } from './client';
+export { SyncClient, type SyncPorts } from './client';
 export {
   dropQueued,
   type Dropped,
@@ -11,6 +11,7 @@ export {
   type ReviewList,
 } from './outbox';
 export { OUTBOX_LOCK, SYNC_LOCK, type Lock, type Reply, type Transport } from './ports';
+export type { SyncOutcome } from './round';
 export { dueAt, type Trigger } from './schedule';
 export { findOwnOp, unowned } from './settle';
 export { httpTransport, type FetchFn } from './transport';

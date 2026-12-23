@@ -1,6 +1,6 @@
 import type { OpResult, SyncReply, SyncRequest } from '@pitchkin/engine';
 import { describe, expect, it, vi } from 'vitest';
-import type { SyncOutcome } from '../../../src/lib/sync/client';
+import type { SyncOutcome } from '../../../src/lib/sync/round';
 import { dropQueued } from '../../../src/lib/sync/outbox';
 import type { Reply } from '../../../src/lib/sync/ports';
 import { dueAt } from '../../../src/lib/sync/schedule';

@@ -1,7 +1,7 @@
 import { balancesOf, type PhoneOp } from '@pitchkin/engine';
 import fc from 'fast-check';
 import { describe, expect, inject, it } from 'vitest';
-import type { SyncOutcome } from '../../../src/lib/sync/client';
+import type { SyncOutcome } from '../../../src/lib/sync/round';
 import { dropQueued, enqueue, isWaitingFor, ownerOf } from '../../../src/lib/sync/outbox';
 import { OUTBOX_LOCK } from '../../../src/lib/sync/ports';
 import type { OutboxItem } from '../../../src/lib/sync/types';
