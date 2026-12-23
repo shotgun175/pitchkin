@@ -94,7 +94,14 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: 'scripts', include: ['scripts/test/**/*.test.ts'], environment: 'node' },
+        test: {
+          name: 'scripts',
+          include: ['scripts/test/**/*.test.ts'],
+          environment: 'node',
+          // Many of these tests build real git repositories, which takes several times longer while
+          // every project runs at once.
+          testTimeout: 30_000,
+        },
       },
       {
         extends: true,
