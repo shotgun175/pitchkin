@@ -38,6 +38,10 @@ const INTERNAL_CODES = [
   'google_unreachable',
   /** The list of breached passwords could not be had. */
   'pwned_failed',
+  /** The key that signs push messages cannot be used. */
+  'vapid_key',
+  /** A push message is longer than what every one of them is padded to. */
+  'payload_too_large',
 ] as const;
 
 /** A code of the Worker's own. A new one must be added here, or the log shows it as unknown. */

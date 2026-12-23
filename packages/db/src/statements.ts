@@ -451,6 +451,28 @@ WHERE id = ?1->>'id' AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Drops the push subscriptions of an account's devices, all but device ?2. */
   clearAccountPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
 WHERE account_id = ?1 AND id <> ?2 AND push_endpoint IS NOT NULL`,
+  /** The keys of a device's push subscription. */
+  pushKeys: 'SELECT push_p256dh, push_auth FROM devices WHERE id = ?1',
+  /** Stores a push subscription of device ?1, while its secret has the hash ?2 and its session lives. */
+  storePush: `UPDATE devices SET push_endpoint = ?3, push_p256dh = ?4, push_auth = ?5, push_failures = 0
+WHERE id = ?1 AND secret_hash = ?2 AND revoked_at IS NULL AND (account_id IS NULL OR EXISTS (
+  SELECT 1 FROM accounts a
+  WHERE a.id = devices.account_id AND a.status = 'active' AND a.session_epoch = devices.session_epoch))`,
+  /** Drops the push subscription of a device. */
+  clearPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+WHERE id = ?1 AND push_endpoint IS NOT NULL`,
+  /**
+   * Stores what came of sends: ?1 [{d, e, o}], the device, the address that was used and 'done', 'failed'
+   * or 'dead'. A subscription that is over or failed 5 times in a row goes; one that the phone replaced
+   * since is left alone.
+   */
+  pushOutcomes: `UPDATE devices SET
+  push_failures = CASE WHEN x.o = 'failed' AND devices.push_failures < 4 THEN devices.push_failures + 1 ELSE 0 END,
+  push_endpoint = CASE WHEN x.o = 'done' OR (x.o = 'failed' AND devices.push_failures < 4) THEN devices.push_endpoint END,
+  push_p256dh = CASE WHEN x.o = 'done' OR (x.o = 'failed' AND devices.push_failures < 4) THEN devices.push_p256dh END,
+  push_auth = CASE WHEN x.o = 'done' OR (x.o = 'failed' AND devices.push_failures < 4) THEN devices.push_auth END
+FROM (SELECT value->>'d' AS d, value->>'e' AS e, value->>'o' AS o FROM json_each(?1)) x
+WHERE devices.id = x.d AND devices.push_endpoint = x.e AND (x.o <> 'done' OR devices.push_failures > 0)`,
   /** Signs a device out at ?2, while its secret is the one whose hash is ?3. */
   revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
 WHERE id = ?1 AND secret_hash = ?3 AND revoked_at IS NULL`,

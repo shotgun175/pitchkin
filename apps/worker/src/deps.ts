@@ -10,6 +10,7 @@ import { consoleLogger, type Logger } from './ports/logger';
 import { passkeyLibrary, type Passkeys } from './ports/passkeys';
 import { identityToolkit, type PasswordProvider } from './ports/password-provider';
 import { pwnedPasswords, type PwnedRange } from './ports/pwned';
+import { webPush, type PushSender } from './ports/push-sender';
 import { anonLimit, type RateLimit } from './ports/rate-limit';
 import { systemRng } from './ports/rng';
 
@@ -34,6 +35,7 @@ export type Deps = {
   passwords: PasswordProvider;
   pwned: PwnedRange;
   passkeys: Passkeys;
+  push: PushSender;
 };
 
 /** The settings, parsed once: they never change while an isolate lives. */
@@ -74,6 +76,7 @@ export function makeDeps(env: Env): Deps {
     passwords: identityToolkit(config, consoleLogger),
     pwned: pwnedPasswords(consoleLogger),
     passkeys: passkeyLibrary(config),
+    push: webPush(config, systemClock),
   };
   return __TEST_HOOKS__ ? { ...deps, ...overrides } : deps;
 }

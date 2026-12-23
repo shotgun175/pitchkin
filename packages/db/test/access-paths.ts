@@ -167,6 +167,13 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   bumpAccountEpoch: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
   fillPasswordTime: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
   clearAccountPush: ['SEARCH devices USING INDEX devices_account (account_id=?)'],
+  pushKeys: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  storePush: [
+    'SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)',
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+  ],
+  clearPush: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  pushOutcomes: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   revokeDevice: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   touchAuthLink: [
     'SEARCH auth_links USING INDEX sqlite_autoindex_auth_links_1 (issuer=? AND subject=?)',

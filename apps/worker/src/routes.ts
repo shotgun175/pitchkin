@@ -6,6 +6,7 @@ import {
   PasskeyOptionsSchema,
   PasskeyVerifySchema,
   PasswordChangedSchema,
+  PushSubscriptionSchema,
   PwnedRangeSchema,
   RecoverySchema,
   ResetSchema,
@@ -28,6 +29,7 @@ import { history, HistoryQuery } from './handlers/history';
 import { checkInviteLink } from './handlers/invites';
 import { join, peek } from './handlers/join';
 import { passkeyOptions, verifyPasskey } from './handlers/passkeys';
+import { subscribe, unsubscribe } from './handlers/push';
 import { recover } from './handlers/recovery';
 import { sync } from './handlers/sync';
 import { defineRoute, type RouteDef } from './route';
@@ -207,5 +209,25 @@ export const ROUTES: readonly RouteDef[] = [
     limits: ['recovery_fail', 'recovery_all'],
     schema: () => RecoverySchema,
     handler: recover,
+  }),
+
+  // Where a phone takes push messages.
+  defineRoute({
+    method: 'PUT',
+    path: '/api/push/subscription',
+    auth: 'device',
+    body: SMALL,
+    limits: ['push_sub'],
+    schema: () => PushSubscriptionSchema,
+    handler: subscribe,
+  }),
+  defineRoute({
+    method: 'DELETE',
+    path: '/api/push/subscription',
+    auth: 'device',
+    body: null,
+    limits: [],
+    schema: null,
+    handler: unsubscribe,
   }),
 ];
