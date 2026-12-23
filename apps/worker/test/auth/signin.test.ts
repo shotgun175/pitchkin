@@ -25,6 +25,7 @@ import {
 import {
   emulatorToken,
   fakePasswords,
+  JWKS,
   makeLink,
   makeToken,
   setPasswordTime,
@@ -552,6 +553,35 @@ describe('the lookup of a password', () => {
       'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:lookup?key=local',
       'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=',
     ]);
+  });
+});
+
+describe('the calls to other services', () => {
+  it('are in the line of the request that made them, also those after its answer', async () => {
+    const hosts: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      hosts.push(url.host);
+      if (url.host === 'www.googleapis.com') return Promise.resolve(Response.json(JWKS));
+      if (url.host === 'api.pwnedpasswords.com') return Promise.reject(new Error('down'));
+      return Promise.resolve(Response.json({ users: [{ passwordUpdatedAt: PW }] }));
+    };
+    // The parts of the Worker itself, down to the runtime's fetch.
+    overrideDeps({ log, clock: testClock(TEST_EPOCH) });
+    try {
+      expect((await signIn()).status).toBe(200);
+      expect((await signIn()).status).toBe(200);
+      await post('/api/auth/reset', { email: 'ana@example.com', locale: 'en' });
+      await post('/api/auth/pwned-range', { prefix: 'A1B2C' });
+      await signIn(undefined, 'a.b.c');
+    } finally {
+      globalThis.fetch = real;
+    }
+    const google = '127.0.0.1:9099';
+    // The keys of the tokens are kept for the sign-ins that follow.
+    expect(hosts).toEqual(['www.googleapis.com', google, google, google, 'api.pwnedpasswords.com']);
+    expect(log.requests.map(({ ext }) => ext)).toEqual([2, 1, 1, 1, 0]);
   });
 });
 

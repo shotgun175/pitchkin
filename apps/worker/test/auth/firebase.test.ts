@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { firebaseTokens } from '../../src/auth/firebase';
+import { firebaseTokens, googleKeys } from '../../src/auth/firebase';
 import { overrideDeps } from '../../src/deps';
 import { parseConfig, type Config } from '../../src/env';
 import { pinEnvironment } from '../../src/mw/envpin';
@@ -249,13 +249,17 @@ describe("Google's keys", () => {
   it('are asked for once, and an unknown key asks again at most every 30 seconds', async () => {
     const asked: string[] = [];
     vi.useFakeTimers({ toFake: ['Date'], now: TEST_EPOCH });
-    const real = globalThis.fetch;
-    globalThis.fetch = (input) => {
-      asked.push(input instanceof Request ? input.url : String(input));
+    const send = (url: string): Promise<Response> => {
+      asked.push(url);
       return Promise.resolve(Response.json(JWKS));
     };
     try {
-      const verifier = firebaseTokens(await pinned({}));
+      const settings = await pinned({});
+      // Each request makes a verifier of its own; the keys are those of the isolate.
+      const verifier = {
+        verify: (token: string, now: number) =>
+          firebaseTokens(settings, googleKeys(send)).verify(token, now),
+      };
       const good = await makeToken();
       const unknown = await makeToken({}, { kid: 'key-2' });
       expect(await verifier.verify(good, TEST_EPOCH)).not.toBeNull();
@@ -278,7 +282,6 @@ describe("Google's keys", () => {
       expect(await verifier.verify(good, TEST_EPOCH)).not.toBeNull();
       expect(asked).toHaveLength(3);
     } finally {
-      globalThis.fetch = real;
       vi.useRealTimers();
     }
   });
