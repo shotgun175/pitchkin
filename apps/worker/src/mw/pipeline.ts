@@ -3,13 +3,13 @@ import { parseWith, type ErrorCode, type Issue } from '@pitchkin/engine';
 import { DAY_MS } from '../day';
 import { hostOf } from '../env';
 import { makeDeps, rememberWork, type Deps } from '../deps';
-import { clearSessionCookie, SESSION_SECONDS, sessionCookie } from '../auth/cookies';
+import { SESSION_SECONDS, sessionCookie } from '../auth/cookies';
 import { sha256 } from '../auth/keys';
-import { readSession } from '../auth/session';
 import { errorLine } from '../ports/logger';
-import type { AuthLevel, Ctx, RouteDef } from '../route';
+import type { Ctx, RouteDef } from '../route';
 import { checkType, parseJson, takeBody } from './body';
 import { isPinned, pinEnvironment } from './envpin';
+import { checkLevel, loadSession, reads } from './level';
 import { flushUsage } from './usage';
 import { readMemberships } from './member';
 import { finished } from './headers';
@@ -24,9 +24,6 @@ const HEALTH = '/api/health';
 const FROZEN_SECONDS = 300;
 /** The window of the limit on anonymous requests, in seconds. */
 const ANONYMOUS_SECONDS = 60;
-
-/** Says whether a method only reads. */
-const reads = (method: string): boolean => method === 'GET' || method === 'HEAD';
 
 /** Refuses a request for another host, so no preview address reaches these databases. */
 function pinHost({ ctx: { req, deps } }: Run): void {
@@ -77,40 +74,11 @@ async function checkEnvironment({ ctx: { deps } }: Run): Promise<void> {
   if (!(await pinEnvironment(deps))) fail('misconfigured');
 }
 
-/** The levels of a route that needs an account. */
-const ACCOUNT_LEVELS: ReadonlySet<AuthLevel> = new Set(['account', 'fresh', 'owner']);
-/** How long a sign-in counts as fresh, in milliseconds. */
-const FRESH_MS = 600_000;
-
 /** Reads the session. Where the route needs one, a request without one ends here. */
-async function checkSession({ ctx, route }: Run): Promise<void> {
-  const check = await readSession(ctx);
-  if (check.ok) {
-    ctx.session = check.session;
-    return;
-  }
-  if (route.auth === 'none') return;
-  // Without a cookie, or with one that is not known, a sign-in may have finished meanwhile, and the
-  // clearing cookie would delete its new one. A malformed one goes: nothing else would ever remove it.
-  if (check.code !== 'none' && !('unknown' in check))
-    ctx.setCookies.push(clearSessionCookie(ctx.deps.env));
-  // Only the phone that was signed out from elsewhere wipes what it holds.
-  if (check.code === 'device_revoked')
-    fail('device_revoked', { headers: { 'Clear-Site-Data': '"cookies", "storage"' } });
-  fail('signed_out');
-}
+const checkSession = ({ ctx, route }: Run): Promise<void> => loadSession(ctx, route.auth);
 
 /** Checks that the caller may use a route of this level. */
-function checkLevel({ ctx: { session, now, req }, route }: Run): void {
-  if (!ACCOUNT_LEVELS.has(route.auth)) return;
-  const owner = route.auth === 'owner';
-  // An owner route does not admit to anyone else that it exists.
-  if (owner && session?.role !== 'owner') fail('not_found');
-  if (session?.kind !== 'account') fail('forbidden');
-  const fresh = session.authAt !== null && now - session.authAt <= FRESH_MS;
-  if ((route.auth === 'fresh' || (owner && !reads(req.method))) && !fresh)
-    fail('fresh_signin_required');
-}
+const checkRouteLevel = ({ ctx, route }: Run): void => checkLevel(ctx, route.auth);
 
 /** Checks that the caller is in the group of the path. Every reason why not has the same answer. */
 async function checkMember({ ctx, route }: Run): Promise<void> {
@@ -129,7 +97,7 @@ const STEPS: readonly ((run: Run) => void | Promise<void>)[] = [
   preFilter,
   checkEnvironment,
   checkSession,
-  checkLevel,
+  checkRouteLevel,
   checkMember,
 ];
 

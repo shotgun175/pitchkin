@@ -56,6 +56,7 @@ export function ctxOf(
       kind: account === null ? 'guest' : 'account',
       accountId: account,
       role: account === null ? null : 'member',
+      epoch: account === null ? null : 1,
       authAt: null,
       label: null,
       locale: 'en',

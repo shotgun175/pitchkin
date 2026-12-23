@@ -34,11 +34,16 @@ export {
 } from './rows';
 export {
   HOT_STATEMENTS,
+  type AuthLinkAccountRow,
+  type CodeAccountRow,
   type GoneRow,
   type GroupLinkRow,
   type HotStatement,
+  type InviteCheckRow,
   type MembershipRowDb,
+  type PasskeyAccountRow,
   type SessionRow,
+  type SignInRow,
   type WriteEntityRow,
 } from './statements';
 export { epochBump } from './epoch';

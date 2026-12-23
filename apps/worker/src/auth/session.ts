@@ -10,6 +10,8 @@ export type Session = {
   kind: 'account' | 'guest';
   accountId: string | null;
   role: 'member' | 'owner' | null;
+  /** The epoch of the account in which it signed in; null for a guest. */
+  epoch: number | null;
   /** When the person last proved who they are on this device. */
   authAt: number | null;
   label: string | null;
@@ -64,6 +66,7 @@ export async function readSession(ctx: Ctx): Promise<SessionCheck> {
       kind: account ? 'account' : 'guest',
       accountId: account ? row.account_id : null,
       role: account ? (row.role === 'owner' ? 'owner' : 'member') : null,
+      epoch: account ? row.session_epoch : null,
       authAt: row.auth_at,
       label: row.label,
       locale: row.locale,

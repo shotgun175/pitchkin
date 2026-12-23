@@ -1,3 +1,5 @@
+import type { Ctx } from '../route';
+
 /** Browsers by what their user agent has, the ones that also name another browser first. */
 const BROWSERS: readonly (readonly [RegExp, string])[] = [
   [/\bEdg(?:e|A|iOS)?\//, 'Edge'],
@@ -32,3 +34,6 @@ export function deviceLabel(userAgent: string | null): string {
   const system = find(SYSTEMS);
   return system === undefined ? browser : `${browser} on ${system}`;
 }
+
+/** The label that the device of a request gets. */
+export const labelOf = (ctx: Ctx): string => deviceLabel(ctx.req.headers.get('user-agent'));

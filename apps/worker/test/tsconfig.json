@@ -8,7 +8,7 @@
     "lib": ["es2023", "esnext.typedarrays"],
     "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types", "node"]
   },
-  "include": ["**/*.ts", "../worker-configuration.d.ts"],
+  "include": ["**/*.ts", "fixtures/**/*.json", "../worker-configuration.d.ts"],
   "references": [
     { "path": ".." },
     { "path": "../../../packages/engine" },

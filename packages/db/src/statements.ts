@@ -4,7 +4,10 @@ import type {
   EntityRow,
   GroupRow,
   GuestGrantRow,
+  InviteRow,
   OpRow,
+  PasskeyRow,
+  RecoveryCodeRow,
   SeatRow,
 } from './rows';
 
@@ -43,16 +46,26 @@ export const HOT_STATEMENTS = {
   /** An account by id. */
   accountById:
     'SELECT id, display_name, email, role, status, session_epoch, rev, event_seq FROM accounts WHERE id = ?1',
-  /** The account a sign-in names. */
-  authLink: 'SELECT account_id FROM auth_links WHERE issuer = ?1 AND subject = ?2',
-  /** A passkey by credential id. */
-  passkeyById:
-    'SELECT account_id, public_key, alg, sign_count FROM passkeys WHERE credential_id = ?1',
+  /** The account a login of another service belongs to, read with the link in one step. */
+  authLink: `SELECT a.id AS account_id, a.display_name, a.role, a.status, a.session_epoch, a.event_seq, a.pw_updated_at
+FROM auth_links l JOIN accounts a ON a.id = l.account_id
+WHERE l.issuer = ?1 AND l.subject = ?2`,
+  /** A passkey by credential id, and the account it opens, read in one step. */
+  passkeyById: `SELECT a.id AS account_id, a.display_name, a.role, a.status, a.session_epoch, a.event_seq,
+  p.public_key, p.sign_count, p.created_at
+FROM passkeys p JOIN accounts a ON a.id = p.account_id WHERE p.credential_id = ?1`,
   /** An account's passkeys, through passkeys_account. */
   passkeysOfAccount:
     'SELECT credential_id, label, backed_up, last_used_at FROM passkeys WHERE account_id = ?1',
-  /** A recovery code by its hash, naming no account. */
-  recoveryCode: 'SELECT account_id, used_at FROM recovery_codes WHERE code_hash = ?1',
+  /** A recovery code by its hash, and the account it opens, read in one step. */
+  codeByHash: `SELECT a.id AS account_id, a.display_name, a.role, a.status, a.session_epoch, a.event_seq, c.used_at
+FROM recovery_codes c JOIN accounts a ON a.id = c.account_id WHERE c.code_hash = ?1`,
+  /** An invite, whether its creator may still invite, and the names it is bound to. */
+  inviteById: `SELECT i.secret_hash, i.created_by, i.group_id, i.seat_id, i.expires_at, i.used_at, i.revoked_at,
+  a.status AS creator_status, g.name AS group_name, s.name AS seat_name
+FROM invites i JOIN accounts a ON a.id = i.created_by LEFT JOIN groups g ON g.id = i.group_id
+  LEFT JOIN seats s ON s.group_id = i.group_id AND s.id = i.seat_id
+WHERE i.id = ?1`,
   /** An account's invites, through invites_creator. */
   invitesOfCreator:
     'SELECT id, group_id, seat_id, expires_at, used_at, revoked_at FROM invites WHERE created_by = ?1',
@@ -387,6 +400,106 @@ ON CONFLICT (day, metric) DO UPDATE SET value = value + excluded.value`,
   /** Sets the totals of day ?1 to {metric: n}. */
   usageSet: `INSERT INTO usage_daily (day, metric, value) SELECT ?1, c.key, c.value FROM json_each(?2) AS c WHERE true
 ON CONFLICT (day, metric) DO UPDATE SET value = excluded.value`,
+
+  // Signing in and out.
+
+  /**
+   * Refuses a write that was planned on an older history of account ?1 than the one there is. An account
+   * that does not exist yet passes.
+   */
+  guardEventSeq:
+    'INSERT INTO batch_guard (ok) SELECT 0 FROM accounts WHERE id = ?1 AND event_seq <> ?2',
+  /**
+   * Refuses a write that was planned on a device whose secret was replaced since, that was signed out,
+   * or whose session belongs to another epoch than ?3, which is null for a guest.
+   */
+  guardDevice: `INSERT INTO batch_guard (ok) SELECT 0 WHERE NOT EXISTS (
+  SELECT 1 FROM devices WHERE id = ?1 AND secret_hash = ?2 AND revoked_at IS NULL AND session_epoch IS ?3)`,
+  /**
+   * Queues a security alert ?2 of account ?1 at ?5, unless no device but ?4 is signed in to it. With ?6
+   * at 1 the payload ?3 takes a copy of their push subscriptions, for a write that then clears them.
+   */
+  queueAlert: `INSERT INTO jobs (id, kind, due_at, ref_id, payload, created_at)
+SELECT ?2, 'alert', ?5, ?1, CASE WHEN ?6 = 1 THEN json_set(?3, '$.subs', json(json_group_array(
+    json_object('endpoint', d.push_endpoint, 'keys', json_object('p256dh', d.push_p256dh, 'auth', d.push_auth)))
+    FILTER (WHERE d.push_endpoint IS NOT NULL))) ELSE ?3 END, ?5
+FROM accounts a JOIN devices d ON d.account_id = a.id
+WHERE a.id = ?1 AND d.id <> ?4 AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?5
+  AND d.session_epoch = a.session_epoch
+HAVING count(*) > 0
+ON CONFLICT (id) DO NOTHING`,
+  /** A new device of an account: ?1 {id, account, epoch, auth, label, locale, now, expires}, ?2 the hash. */
+  insertAccountDevice: `INSERT INTO devices (id, secret_hash, kind, account_id, session_epoch, auth_at, label, locale,
+  created_at, last_seen_at, expires_at)
+VALUES (?1->>'id', ?2, 'account', ?1->>'account', ?1->>'epoch', ?1->>'auth', ?1->>'label', ?1->>'locale',
+  ?1->>'now', ?1->>'now', ?1->>'expires')`,
+  /**
+   * Signs a device that is there in to an account, with a new secret; its grants, its counts and its push
+   * subscription stay. ?3 is the hash it was planned on, so a device signed out or signed in anew since
+   * keeps what it has.
+   */
+  adoptDevice: `UPDATE devices SET kind = 'account', account_id = ?1->>'account', session_epoch = ?1->>'epoch',
+  auth_at = ?1->>'auth', secret_hash = ?2, label = ?1->>'label', locale = ?1->>'locale',
+  last_seen_at = ?1->>'now', expires_at = ?1->>'expires'
+WHERE id = ?1->>'id' AND secret_hash = ?3 AND revoked_at IS NULL`,
+  /** Ends every session of account ?1 for a password last changed at ?2; that time never moves back. */
+  bumpAccountEpoch: `UPDATE accounts SET session_epoch = session_epoch + 1,
+  pw_updated_at = max(coalesce(pw_updated_at, ?2), ?2), updated_at = ?3 WHERE id = ?1`,
+  /** Learns when the password of an account last changed, when it was not known. */
+  fillPasswordTime:
+    'UPDATE accounts SET pw_updated_at = ?2 WHERE id = ?1 AND pw_updated_at IS NULL',
+  /** Drops the push subscriptions of an account's devices, all but device ?2. */
+  clearAccountPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+WHERE account_id = ?1 AND id <> ?2 AND push_endpoint IS NOT NULL`,
+  /** Signs a device out at ?2, while its secret is the one whose hash is ?3. */
+  revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+WHERE id = ?1 AND secret_hash = ?3 AND revoked_at IS NULL`,
+  /** Notes when a login was last used. */
+  touchAuthLink: 'UPDATE auth_links SET last_used_at = ?3 WHERE issuer = ?1 AND subject = ?2',
+
+  // Passkeys.
+
+  /** A new passkey: ?1 {id, account, alg, count, transports, aaguid, backed_up, label, now}, ?2 its key. */
+  insertPasskey: `INSERT INTO passkeys (credential_id, account_id, public_key, alg, sign_count, transports, aaguid,
+  backed_up, label, created_at)
+VALUES (?1->>'id', ?1->>'account', ?2, ?1->>'alg', ?1->>'count', ?1->>'transports', ?1->>'aaguid',
+  ?1->>'backed_up', ?1->>'label', ?1->>'now')`,
+  /** Notes that a passkey signed in and what its counter says now. */
+  usePasskey: 'UPDATE passkeys SET sign_count = ?2, last_used_at = ?3 WHERE credential_id = ?1',
+  /** Refuses a write whose challenge ?2 is the last one that device ?1 used. */
+  guardChallenge:
+    'INSERT INTO batch_guard (ok) SELECT 0 FROM devices WHERE id = ?1 AND challenge_hash IS ?2',
+  /** Notes the challenge a device used. */
+  setChallenge: 'UPDATE devices SET challenge_hash = ?2 WHERE id = ?1',
+  /** Notes the challenge ?1 that a phone without a device used, until ?2; a second time it fails. */
+  useChallenge: 'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, 0, 1, ?2)',
+
+  // New accounts and recovery codes.
+
+  /** Refuses a write that uses invite ?1 at ?2 unless it is still good. */
+  guardInvite: `INSERT INTO batch_guard (ok) SELECT 0 WHERE NOT EXISTS (
+  SELECT 1 FROM invites i JOIN accounts a ON a.id = i.created_by
+  WHERE i.id = ?1 AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ?2 AND a.status = 'active')`,
+  /** Uses invite ?1 up for account ?2. */
+  useInvite: 'UPDATE invites SET used_at = ?3, used_by = ?2 WHERE id = ?1',
+  /** A new account, {id, name, email, locale, role, invited_by, pw_updated_at, now}. */
+  insertAccount: `INSERT INTO accounts (id, display_name, email, locale, role, invited_by, pw_updated_at, created_at,
+  updated_at)
+VALUES (?1->>'id', ?1->>'name', ?1->>'email', ?1->>'locale', ?1->>'role', ?1->>'invited_by',
+  ?1->>'pw_updated_at', ?1->>'now', ?1->>'now')`,
+  /** Lets a login of another service open an account. */
+  insertAuthLink: `INSERT INTO auth_links (issuer, subject, account_id, email, created_at, last_used_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?5)`,
+  /** The ten recovery codes of account ?2: ?1 is their hashes, one after the other, 32 bytes each. */
+  insertCodes: `INSERT INTO recovery_codes (code_hash, account_id, created_at)
+SELECT substr(?1, 32 * value + 1, 32), ?2, ?3 FROM json_each('[0,1,2,3,4,5,6,7,8,9]')`,
+  /** Refuses a write that uses a recovery code which was used or replaced since. */
+  guardCode: `INSERT INTO batch_guard (ok) SELECT 0 WHERE NOT EXISTS (
+  SELECT 1 FROM recovery_codes WHERE code_hash = ?1 AND used_at IS NULL)`,
+  /** Uses a recovery code up. */
+  useCode: 'UPDATE recovery_codes SET used_at = ?2 WHERE code_hash = ?1',
+  /** A new meta row; it fails when the key exists. */
+  metaPut: 'INSERT INTO meta (key, value) VALUES (?1, ?2)',
 } as const;
 
 /** A hot statement's name. */
@@ -420,6 +533,32 @@ export type SessionRow = Pick<
   account_rev: AccountRow['rev'] | null;
   event_seq: AccountRow['event_seq'] | null;
 };
+
+/** The account behind a sign-in, as every statement that finds one reads it. */
+export type SignInRow = Pick<
+  AccountRow,
+  'display_name' | 'role' | 'status' | 'session_epoch' | 'event_seq'
+> & { account_id: AccountRow['id'] };
+
+/** A row of authLink. */
+export type AuthLinkAccountRow = SignInRow & Pick<AccountRow, 'pw_updated_at'>;
+
+/** A row of codeByHash. */
+export type CodeAccountRow = SignInRow & Pick<RecoveryCodeRow, 'used_at'>;
+
+/** A row of inviteById. */
+export type InviteCheckRow = Pick<
+  InviteRow,
+  'secret_hash' | 'created_by' | 'group_id' | 'seat_id' | 'expires_at' | 'used_at' | 'revoked_at'
+> & {
+  creator_status: AccountRow['status'];
+  group_name: GroupRow['name'] | null;
+  seat_name: SeatRow['name'] | null;
+};
+
+/** A row of passkeyById. */
+export type PasskeyAccountRow = SignInRow &
+  Pick<PasskeyRow, 'public_key' | 'sign_count' | 'created_at'>;
 
 /** A row of membership and membershipOne: a group, the caller's seat in it, and how it got there. */
 export type MembershipRowDb = Pick<
