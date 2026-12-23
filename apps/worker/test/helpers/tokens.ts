@@ -13,6 +13,7 @@ import { overrideDeps, type Deps } from '../../src/deps';
 import { parseConfig, type Config } from '../../src/env';
 import type { PasswordProvider } from '../../src/ports/password-provider';
 import type { PwnedRange } from '../../src/ports/pwned';
+import { keepingUsage } from './fakes';
 
 /** The issuer of the project the tests are configured for. */
 export const ISSUER = 'https://securetoken.google.com/demo-pitchkin';
@@ -107,7 +108,13 @@ export function fakePwned(text: string | null): PwnedRange & { asked: string[] }
 /** Puts in a verifier with the local keys, for the settings of the tests or others, and other parts. */
 export function withTokens(partial: Partial<Deps> = {}): Config {
   const config = partial.env ?? parseConfig(env);
-  overrideDeps({ env: config, tokens: firebaseTokens(config, localKeys), ...partial });
+  overrideDeps({
+    env: config,
+    tokens: firebaseTokens(config, localKeys),
+    // A refusal is stored right away, which would make every test that nothing is written fail.
+    usage: keepingUsage(),
+    ...partial,
+  });
   return config;
 }
 

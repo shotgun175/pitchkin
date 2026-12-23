@@ -8,7 +8,7 @@ import { overrideDeps } from '../../src/deps';
 import { Usage } from '../../src/mw/usage';
 import { apply, interrupted, person, stored, visitor, type Who } from '../helpers/apply';
 import { dumpAll, ledger } from '../helpers/db';
-import { recordingDb } from '../helpers/fakes';
+import { keepingUsage, recordingDb } from '../helpers/fakes';
 import {
   ANA,
   askJoin,
@@ -62,9 +62,6 @@ const setCounter = (bucket: string, n: number, start = TEST_EPOCH): Promise<unkn
     n,
     start + DAY,
   );
-
-/** Counts that no request stores, so that a test finds all of them here. */
-const keepingUsage = (): Usage => Object.assign(new Usage(), { flushDue: () => false as const });
 
 describe('a phone that joins for the first time', () => {
   it('becomes a guest with a name, a place and a cookie', async () => {

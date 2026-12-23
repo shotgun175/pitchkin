@@ -10,7 +10,7 @@ import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { expect } from 'vitest';
 import { overrideDeps, type Deps } from '../../src/deps';
 import type { Who } from './apply';
-import { memoryLogger } from './fakes';
+import { keepingUsage, memoryLogger } from './fakes';
 import { call } from './request';
 import { tagOf } from './world';
 
@@ -20,7 +20,7 @@ export let log = memoryLogger();
 /** Sets the time of the requests that follow and starts a new log. */
 export function given(partial: Partial<Deps> = {}, now = TEST_EPOCH): void {
   log = memoryLogger();
-  overrideDeps({ log, clock: testClock(now), ...partial });
+  overrideDeps({ log, clock: testClock(now), usage: keepingUsage(), ...partial });
 }
 
 /** Sends a sync as a phone would, with the tag of its own session unless told, and gives the answer. */
