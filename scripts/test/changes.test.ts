@@ -84,6 +84,26 @@ describe('runtimeMoved (spec 12.7, 18.6)', () => {
 });
 
 describe('the command line', () => {
+  it('prints a lockfile version on one line, with nothing GitHub reads as a command', () => {
+    repo = makeTempRepo();
+    repo.write('package-lock.json', lockWith({ hono: '4.13.13' }));
+    repo.run(['add', '.']);
+    repo.run(['commit', '-q', '-m', 'chore: base']);
+    repo.run(['switch', '-q', '-c', 'feature']);
+    repo.write('package-lock.json', lockWith({ hono: '4\n::stop-commands::x ##[error]y' }));
+    repo.run(['add', '.']);
+    repo.run(['commit', '-q', '-m', 'build: bump']);
+    const lines = execFileSync(
+      process.execPath,
+      [resolve('scripts/changes.mjs'), '--base', 'main', '--head', 'feature'],
+      { cwd: repo.root, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: '' } },
+    ).split('\n');
+    expect(lines.filter((line) => line.startsWith('::'))).toEqual([
+      expect.stringMatching(/^::notice title=.*4\.13\.13 -> 4 ::stop-commands::x # #\[error\]y/),
+    ]);
+    expect(lines.join('\n')).not.toContain('##[');
+  });
+
   /** Commits one file, moves it on a branch, and returns what the changes job prints for the move. */
   const outputsForMove = (from: string, to: string): string[] => {
     repo = makeTempRepo();

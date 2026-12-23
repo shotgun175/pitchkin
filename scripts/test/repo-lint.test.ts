@@ -118,7 +118,9 @@ describe('secrets', () => {
     const pem = `${DASHES}BEGIN RSA PRIVATE KEY${DASHES}\nabc\n`;
     const age = `${['AGE', 'SECRET', 'KEY', 'PQ', ''].join('-')}1QQQQ\n`;
     expect(secretContentProblems('fixture.txt', pem)).toHaveLength(1);
-    expect(secretContentProblems('notes.txt', age)).toHaveLength(1);
+    expect(secretContentProblems('notes.txt', age)).toEqual([
+      'notes.txt: holds an age identity; it never enters the repository',
+    ]);
     expect(secretContentProblems('public.txt', 'age1recipientonly\n')).toEqual([]);
   });
 
@@ -245,9 +247,9 @@ describe('ignore rules come from the root .gitignore alone', () => {
       repo.write('.git/info/exclude', '.claude/\n');
       repo.write('.superpowers/.gitignore', '*\n');
       expect(ignoreProblems(repo.root)).toEqual([
-        '.gitignore: .claude/settings.local.json must be ignored (spec 13.8)',
-        '.gitignore: apps/web/.claude/notes.md must be ignored (spec 13.8)',
-        '.gitignore: .superpowers/notes.md must be ignored (spec 13.8)',
+        '.gitignore: .claude/settings.local.json must be ignored',
+        '.gitignore: apps/web/.claude/notes.md must be ignored',
+        '.gitignore: .superpowers/notes.md must be ignored',
       ]);
     } finally {
       repo.remove();
@@ -272,7 +274,7 @@ describe('ignore rules come from the root .gitignore alone', () => {
       repo.write('.gitignore', readFileSync('.gitignore', 'utf8'));
       repo.write('handbook/.gitignore', '*.md\n');
       expect(ignoreProblems(repo.root)).toEqual([
-        '.gitignore: handbook/getting-started.md must not be ignored (spec 13.8)',
+        '.gitignore: handbook/getting-started.md must not be ignored',
       ]);
     } finally {
       repo.remove();

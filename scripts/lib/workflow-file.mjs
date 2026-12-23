@@ -60,8 +60,12 @@ function valueProblem(key, value) {
   if (BLOCK.test(value)) return key === '' ? 'a block as a list item' : null;
   if (QUOTED.test(value) || ONE_LINE_LIST.test(value)) return null;
   if (key === 'permissions' && value === '{}') return null;
+  if (/^[|>]/.test(value)) return `the block form ${value}; use |, |- or >-`;
+  if (/^\{ *\}$/.test(value)) return `the empty map ${value}; leave the value empty`;
+  if (value.startsWith('{'))
+    return `the flow map ${value}; write one "key: value" on each line under its key`;
   if (!PLAIN.test(value))
-    return `the value ${value}: no flow maps, anchors, aliases, tags, escapes or other block forms`;
+    return `the value ${value}: no anchors, aliases, tags, escapes or lists over several lines; write a plain value, a quoted one or a one-line [a, b] list`;
   if (/:(?: |$)/.test(value)) return `the value ${value}: quote a value that holds a colon`;
   return null;
 }
@@ -73,16 +77,21 @@ function valueProblem(key, value) {
  * @returns {WorkflowFile} What it holds and what could not be read.
  */
 export function readWorkflow(text) {
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/);
   /** @type {Entry[]} */
   const entries = [];
   /** @type {string[]} */
   const code = [];
   /** @type {{ line: number, why: string }[]} */
   const problems = [];
+  if (text.includes('\r\n'))
+    problems.push({ line: 1, why: 'CRLF line endings; save the file with LF endings' });
   lines.forEach((line, index) => {
     if (INVISIBLE.test(line))
-      problems.push({ line: index + 1, why: 'a tab, a control or an invisible character' });
+      problems.push({
+        line: index + 1,
+        why: 'a tab, a control or an invisible character; use plain spaces',
+      });
   });
 
   let index = 0;

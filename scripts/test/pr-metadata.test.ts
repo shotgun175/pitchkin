@@ -30,6 +30,32 @@ describe('titleProblems (spec 12.8)', () => {
   });
 });
 
+describe('titles that would stop the checks on main', () => {
+  it.each(['[skip ci]', '[ci skip]', '[no ci]', '[skip actions]', '[actions skip]', '[Skip CI]'])(
+    'rejects %s',
+    (marker) => {
+      const problems = [expect.stringMatching(/makes GitHub skip the checks on main/)];
+      expect(titleProblems(`Add shares ${marker}`)).toEqual(problems);
+      expect(titleProblems(`Add shares ${marker}`, 'dependabot[bot]')).toEqual(problems);
+    },
+  );
+
+  it('leaves the words alone without the brackets', () => {
+    expect(titleProblems('Skip CI steps for handbook changes')).toEqual([]);
+    expect(titleProblems('Explain [skip] in the handbook')).toEqual([]);
+  });
+});
+
+describe("Dependabot's titles", () => {
+  const long = 'Bump @block65/webcrypto-web-push from 2.0.0 to 2.0.1 in the worker-runtime group';
+
+  it('may be longer than 72 characters, and nothing else', () => {
+    expect(titleProblems(long, 'dependabot[bot]')).toEqual([]);
+    expect(titleProblems(long, 'ana-silva')).toHaveLength(1);
+    expect(titleProblems(`build: ${long}.`, 'dependabot[bot]')).toHaveLength(2);
+  });
+});
+
 describe('titles that hide something', () => {
   const char = String.fromCodePoint;
 

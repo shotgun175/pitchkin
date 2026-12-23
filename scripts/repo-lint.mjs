@@ -287,7 +287,7 @@ export function secretContentProblems(path, text) {
   if (PRIVATE_KEY.test(text))
     problems.push(`${path}: holds a private key; generate test keys at run time`);
   if (text.includes(AGE_SECRET))
-    problems.push(`${path}: holds an age identity; it stays in the owner's password manager`);
+    problems.push(`${path}: holds an age identity; it never enters the repository`);
   return problems;
 }
 
@@ -395,10 +395,10 @@ export function ignoreProblems(root) {
   const kept = ignoredAmong(root, MUST_NOT_IGNORE, (source) => basename(source) === '.gitignore');
   return [
     ...MUST_IGNORE.filter((path) => !ignored.has(path)).map(
-      (path) => `.gitignore: ${path} must be ignored (spec 13.8)`,
+      (path) => `.gitignore: ${path} must be ignored`,
     ),
     ...MUST_NOT_IGNORE.filter((path) => kept.has(path)).map(
-      (path) => `.gitignore: ${path} must not be ignored (spec 13.8)`,
+      (path) => `.gitignore: ${path} must not be ignored`,
     ),
   ];
 }

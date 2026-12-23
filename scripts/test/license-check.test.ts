@@ -99,7 +99,7 @@ describe('licenseProblems (spec 15.2)', () => {
       'packages/engine': { name: '@pitchkin/engine', version: '0.0.0', license: 'ISC' },
     });
     expect(licenseProblems(lock, { exceptions: [] })).toEqual([
-      "packages/engine: Pitchkin's own packages are MIT (spec 13.1); found ISC",
+      "packages/engine: Pitchkin's own packages are MIT; found ISC",
     ]);
   });
 

@@ -2,7 +2,7 @@
 // affect, and whether a worker-runtime package or compatibility_date moved, which reruns the staging
 // CPU probe before the next production tag (spec 12.7; plan 1b settles 18.6 this way).
 import { appendFileSync } from 'node:fs';
-import { isMain } from './lib/cli.mjs';
+import { isMain, logLine } from './lib/cli.mjs';
 import { git, readAtRef, repoRoot } from './lib/git.mjs';
 
 /** Packages whose update reruns the staging CPU probe (spec 12.7). */
@@ -119,7 +119,7 @@ function emit(outputs) {
   const lines = Object.entries(outputs).map(([key, value]) => `${key}=${value}`);
   const file = process.env['GITHUB_OUTPUT'];
   if (file) appendFileSync(file, `${lines.join('\n')}\n`);
-  for (const line of lines) console.log(line);
+  for (const line of lines) console.log(logLine(line));
 }
 
 if (isMain(import.meta.url)) {
@@ -166,7 +166,7 @@ if (isMain(import.meta.url)) {
   });
   if (moved.length > 0) {
     console.log(
-      `::notice title=Rerun the staging CPU probe::${moved.join('; ')}. Rerun scripts/cpu-probe.mjs on staging before the next production tag (spec 12.7).`,
+      `::notice title=Rerun the staging CPU probe::${logLine(moved.join('; '))}. Rerun scripts/cpu-probe.mjs on staging before the next production tag.`,
     );
   }
 }

@@ -6,13 +6,22 @@
 const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', 'time', '!', '{']);
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 const REDIRECTION = /&>>?|<<<|<<|[<>]&|>>|>\||[<>]/y;
+const ENV_SPLIT = /^(?:-[a-zA-Z0]*S|--split)/;
 const PLAIN_NAME = /^(?:[\w.+:@%-]+|\[\[?|\})$/;
+/** Commands that run the command after them, each with its short options that take a value. */
+const RUNNERS = new Map([
+  ['env', 'uC'],
+  ['sudo', 'CDghpRrTtUu'],
+  ['command', ''],
+  ['exec', 'a'],
+  ['xargs', 'adEILnPs'],
+]);
 const SHELLS = new Set(['bash', 'sh', 'dash', 'zsh', 'ksh', 'pwsh', 'powershell']);
 
 /**
  * @typedef {object} Command
  * @property {number} line The 0-based line of its first word.
- * @property {string[]} words Its words without quotes; "$()" stands for a command substitution.
+ * @property {string[]} words Its words without quotes; "$()" stands for a command substitution, "$(())" for arithmetic.
  */
 
 /**
@@ -42,16 +51,60 @@ function commandName(words) {
 }
 
 /**
+ * Finds the words of a command that name a program: its name and, after sudo, env and the like, the
+ * word they run. After a long option such as --user the next word counts too, because it is either
+ * the option's value or the program.
+ *
+ * @param {string[]} words The command's words.
+ * @returns {number[]} Their places in the command.
+ */
+export function programPlaces(words) {
+  const first = words.findIndex((word) => !KEYWORDS.has(word) && !ASSIGNMENT.test(word));
+  if (first === -1) return [];
+  const places = [first];
+  let runner = programName(words[first] ?? '');
+  for (let at = first + 1; at < words.length; at += 1) {
+    const valued = RUNNERS.get(runner);
+    const word = words[at] ?? '';
+    if (valued === undefined) break;
+    // "command -v x" looks x up and runs nothing.
+    if (runner === 'command' && /^-[vV]$/.test(word)) break;
+    if (/^&?[<>]/.test(word)) {
+      at += 1; // The file of a redirection.
+    } else if (ASSIGNMENT.test(word) || (/^\d+$/.test(word) && /^[<>]/.test(words[at + 1] ?? ''))) {
+      continue;
+    } else if (/^--./.test(word)) {
+      if (word.includes('=')) continue;
+      at += 1;
+      if (at < words.length) places.push(at);
+    } else if (word.startsWith('-')) {
+      // In -n1 the value is attached; after -n, and after -0n, it is the next word.
+      if ([...word].findIndex((letter) => valued.includes(letter)) === word.length - 1) at += 1;
+    } else {
+      places.push(at);
+      runner = programName(word);
+    }
+  }
+  return places;
+}
+
+/**
  * Finds the ways a command can hide what it runs.
  *
  * @param {Command} command A command.
  * @returns {ShellProblem[]} Problems.
  */
 function hiddenCommand({ line, words }) {
-  const name = commandName(words);
-  if (name !== undefined && !PLAIN_NAME.test(name.split('/').pop() ?? ''))
-    return [{ line, what: `a command named by a variable or a pattern (${name})` }];
-  if (words.includes('eval')) return [{ line, what: 'eval' }];
+  const programs = programPlaces(words).map((place) => words[place] ?? '');
+  const unclear = programs.find((name) => !PLAIN_NAME.test(name.split('/').pop() ?? ''));
+  if (unclear !== undefined)
+    return [{ line, what: `a command named by a variable or a pattern (${unclear})` }];
+  for (const name of ['eval', 'trap']) if (words.includes(name)) return [{ line, what: name }];
+  if (
+    programs.some((name) => programName(name) === 'env') &&
+    words.some((word) => ENV_SPLIT.test(word))
+  )
+    return [{ line, what: 'env -S, which splits a text into a command' }];
   const shell = words.findIndex((word) => SHELLS.has(programName(word)));
   if (shell !== -1 && !/^[^-<>]/.test(words[shell + 1] ?? ''))
     return [{ line, what: `${words[shell]} without a script file as its first argument` }];
@@ -82,16 +135,28 @@ export function readShell(text) {
   }
 
   /**
-   * Reads what follows an opening parenthesis, up to the one that closes it.
+   * Reads what follows an opening parenthesis, up to the one that closes it. Like bash, it takes
+   * "((" for arithmetic only when the two parentheses that close it stand together, and for commands
+   * otherwise, as in "((a); b)" and "((a); (b))".
    *
-   * @returns {void}
+   * @returns {string} What it stands for after a "$": "$()", or "$(())" for arithmetic without
+   *   commands.
    */
   function readParentheses() {
-    const arithmetic = text[at] === '(';
-    readCommands(true, arithmetic);
-    // bash runs "((a); b)" as commands, because it does not end in "))".
-    if (arithmetic && text[at - 2] !== ')')
-      problems.push({ line, what: '"((" that does not end in "))"' });
+    if (text[at] !== '(') {
+      readCommands(true, false);
+      return '$()';
+    }
+    at += 1;
+    const start = at;
+    readCommands(true, true);
+    if (text[at] === ')') {
+      at += 1;
+      return text.slice(start, at).includes('$(') ? '$()' : '$(())';
+    }
+    problems.push({ line, what: '"((" that does not end in its own "))"' });
+    readCommands(true, false);
+    return '$()';
   }
 
   /**
@@ -104,8 +169,7 @@ export function readShell(text) {
     while (at < text.length) {
       if (text.startsWith('$(', at)) {
         at += 2;
-        readParentheses();
-        value += '$()';
+        value += readParentheses();
         continue;
       }
       const char = take();
@@ -171,9 +235,9 @@ export function readShell(text) {
       REDIRECTION.lastIndex = at;
       const redirection = REDIRECTION.exec(text)?.[0];
       if (text.startsWith('$(', at)) {
-        add('$()');
+        add('');
         at += 2;
-        readParentheses();
+        add(readParentheses());
       } else if (text.startsWith("$'", at)) {
         problems.push({ line, what: "a $' ' string" });
         at += 1;

@@ -73,7 +73,9 @@ describe('workflowProblems', () => {
   });
 
   it('names the file and the line', () => {
-    expect(scriptProblems('echo one', 'npm ci')[0]).toMatch(/^\.github\/.*staging\.yml:9: npm /);
+    expect(scriptProblems('echo one', 'npm ci')[0]).toMatch(
+      /^\.github\/.*staging\.yml:9: "npm ci" /,
+    );
   });
 });
 
@@ -111,15 +113,48 @@ describe('what the lint cannot read', () => {
     ['a command in a workflow expression', '${{ matrix.command }}'],
     ['a command in a brace pattern', '{npm,ci}'],
     ['eval', 'eval "npm ci"'],
+    ['a trap', 'trap "npm ci" EXIT'],
+    ['a trap behind another word', 'command trap "npm ci" EXIT'],
+    ['env with a variable', 'env $NPM ci'],
+    ['env with settings and a variable', 'env -i -u HOME CI=1 $NPM ci'],
+    ['env that splits a text', 'env -S "npm ci"'],
+    ['sudo with a variable', 'sudo $NPM ci'],
+    ['sudo with options and a variable', 'sudo -E -u root "$NPM" ci'],
+    ['sudo with a long option and a variable', 'sudo --user root $NPM ci'],
+    ['command with a variable', 'command $NPM ci'],
+    ['exec with a variable', 'exec $NPM ci'],
+    ['exec with a file and a variable', 'exec 2>&1 $NPM ci'],
+    ['xargs with a variable', 'echo ci | xargs $NPM'],
+    ['xargs with options and a variable', 'echo ci | xargs -0 -n 1 -I{} $NPM {}'],
+    ['two such words and a variable', 'sudo env CI=1 $NPM ci'],
     ['bash -c', 'bash -c "npm ci"'],
     ['a script piped into a shell', 'echo "npm ci" | sh'],
     ['backticks', 'echo `npm ci`'],
     ['a quote that never closes', "echo 'npm ci"],
     ['a here-document', 'cat <<EOF'],
     ['commands that look like arithmetic', 'echo $((npm ci); echo x)'],
+    ['commands in parentheses that look like arithmetic', 'X=$((npm ci);(true))'],
+    ['the same without the $', '((npm ci);(true))'],
+    ['the same in quotes', 'echo "$((npm ci);(true))"'],
+    ['the same with an operator', 'X=$((npm ci)||(true))'],
     ["a $' ' string", "echo $'a\\'b' npm"],
   ])('rejects %s in a script', (_name, script) => {
     expect(scriptProblems(script)).toEqual(cannotRead);
+  });
+
+  it.each([
+    ['a > block', ['- run: >', '    echo hi'], /the block form >; use \|, \|- or >-/],
+    ['a block that keeps its last line', ['- run: |+', '    echo hi'], /use \|, \|- or >-/],
+    ['an empty map', ['- with: {}'], /leave the value empty/],
+    ['a flow map', ['- with: { a: b }'], /one "key: value" on each line/],
+  ])('names the accepted form for %s', (_name, steps, message) => {
+    expect(stepProblems(...steps)[0]).toMatch(message);
+  });
+
+  it('asks once for LF endings in a file with CRLF', () => {
+    expect(workflowProblems(CI, GOOD.replaceAll('\n', '\r\n'))).toEqual([
+      expect.stringMatching(/ci\.yml:1: .*CRLF line endings; save the file with LF endings/),
+    ]);
   });
 
   it('reads the bash our workflows are likely to need', () => {
@@ -137,6 +172,14 @@ describe('what the lint cannot read', () => {
         'esac',
         'jq -r \'.a | "\\(.b)"\' body.json | sha256sum --check --strict',
         '{ echo "a"; echo "b"; } >> "$GITHUB_OUTPUT"',
+        'echo "$(( (A + 1) * (B + 2) )) $(((A + 1) * 2))"',
+        'for ((i = 0; i < (3); i++)); do echo "$i"; done',
+        'find . -print0 | xargs -0 -n 1 rm -f "$FLAG"',
+        'sudo -E apt-get install "$PACKAGE"',
+        'sudo -u root rm "$FILE"',
+        'command -v "$TOOL" > /dev/null',
+        'exec > "$LOG" 2>&1',
+        'env -u HOME CI=1 node "$SCRIPT"',
       ),
     ).toEqual([]);
   });
@@ -189,7 +232,7 @@ describe('triggers and permissions', () => {
       /^permissions: \{\}\n/m,
       '',
     );
-    const problem = `${DEPLOY}: top-level permissions must be {} (spec 11.11)`;
+    const problem = `${DEPLOY}: top-level permissions must be {}`;
     expect(workflowProblems(DEPLOY, missing)).toContain(problem);
     const wide = withSteps('- run: echo hi').replace('{}', 'write-all');
     expect(workflowProblems(DEPLOY, wide)).toEqual([problem]);
@@ -233,6 +276,9 @@ describe('installs (S1)', () => {
     'npm ci --ignore-scripts=false',
     'npm ci --ignore-scripts false',
     'npm ci --ignore-scripts --no-ignore-scripts',
+    'npm ci --ignore-scripts --ig=false',
+    'npm ci --ignore-scripts --ignor false',
+    'npm ci --ignore-scripts --no-ig',
     'npm ci && echo --ignore-scripts',
     'npm ci; npm ci --ignore-scripts',
     'npm ci | tee --ignore-scripts',
@@ -258,7 +304,9 @@ describe('installs (S1)', () => {
     'bun x vitest',
     'bunx vitest',
   ])('rejects %s', (script) => {
-    expect(scriptProblems(script)).toEqual([expect.stringMatching(/\(S1\)$/)]);
+    expect(scriptProblems(script)).toEqual([
+      expect.stringMatching(/yml:\d+: .*\b(?:npm|npx|yarn|pnpm|bunx?)\b/),
+    ]);
   });
 
   it('joins continued lines and folded blocks before it judges them', () => {
@@ -282,6 +330,27 @@ describe('installs (S1)', () => {
     expect(scriptProblems(script)).toEqual([]);
   });
 
+  it.each([
+    ['npm --silent run build', /put npm's options after the command: npm run build -w apps\/web/],
+    ['npm -w apps/web run build', /put npm's options after the command/],
+    ['npm why left-pad', /"npm why" is not on the list of npm commands that install nothing/],
+    ['npm start', /"npm start" is not on the list of npm commands that install nothing/],
+    ['npm pack --dry-run', /"npm pack" is not on the list of npm commands that install nothing/],
+    [
+      'npm ci --ignore-scripts --ig=false',
+      /need --ignore-scripts written in full, and no other form of it/,
+    ],
+    ['echo npm is ready', /takes the word npm for a command.*quote a text/],
+    ['which npx', /takes the word npx for a command/],
+  ])('says what to do about %s', (script, message) => {
+    expect(scriptProblems(script)).toEqual([expect.stringMatching(message)]);
+  });
+
+  it('keeps the hint about texts for words that are not the command', () => {
+    for (const script of ['npm ci', 'sudo npm ci', 'CI=1 npx vitest'])
+      expect(scriptProblems(script), script).toEqual([expect.not.stringMatching(/quote a text/)]);
+  });
+
   it('leaves a step name alone', () => {
     expect(stepProblems('- name: npm ci without flags', '  run: echo hi')).toEqual([]);
   });
@@ -297,6 +366,7 @@ describe('step outputs', () => {
     ['with braces', 'echo "tag=$(node tag.mjs)" >> "${GITHUB_OUTPUT}"'],
     ['through tee', 'echo "tag=$(node tag.mjs)" | tee -a "$GITHUB_OUTPUT"'],
     ['in a group', '{ echo "tag=$(node tag.mjs)"; echo "x=1"; } >> "$GITHUB_OUTPUT"'],
+    ['inside arithmetic', 'echo "s=$(( $(date +%s) - START ))" >> "$GITHUB_OUTPUT"'],
     ['after a condition', 'if true; then echo "a=$(date)" >> "$GITHUB_OUTPUT"; fi'],
   ])('refuses a command substitution that echo would swallow, %s', (_name, script) => {
     expect(scriptProblems(script)).toContainEqual(
@@ -309,6 +379,7 @@ describe('step outputs', () => {
       scriptProblems(
         'tag="$(node tag.mjs)"',
         'echo "tag=$tag" >> "$GITHUB_OUTPUT"',
+        'echo "next=$((COUNT + 1))" >> "$GITHUB_OUTPUT"',
         'echo "took $(date) seconds" >> "$GITHUB_STEP_SUMMARY"',
         'echo "found $(date)" >&2',
       ),

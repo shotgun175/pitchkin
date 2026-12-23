@@ -57,7 +57,7 @@ Signed-off-by: Your Name <your email>
 
 ## What a pull request must contain
 
-- A plain-language title with no type prefix, at most 72 characters and no trailing period, for example "Split a bill by shares". It becomes the commit message on `main`.
+- A plain-language title with no type prefix, at most 72 characters and no trailing period, for example "Split a bill by shares". It becomes the commit message on `main`, so leave out `[skip ci]` and its like, which would stop the checks there.
 - The template filled in: what changed, the linked issue, how it was tested at each layer, and the phone proof for UI changes.
 - Every UI string in new words of our own, through the translation layer, with no em or en dash.
 - No secrets, real personal data or real receipts. Screenshots come from the demo world only.

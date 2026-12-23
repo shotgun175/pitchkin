@@ -161,7 +161,7 @@ export function lockfileProblems(file, lock, globs = []) {
       entry.version !== undefined &&
       compareVersions(entry.version, floor) < 0
     ) {
-      problems.push(`${file}: ${name} ${entry.version} is below the floor ${floor} (spec 15.1)`);
+      problems.push(`${file}: ${name} ${entry.version} is below the floor ${floor}`);
     }
   }
   return problems;

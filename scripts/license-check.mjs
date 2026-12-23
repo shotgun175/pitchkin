@@ -148,7 +148,7 @@ export function licenseProblems(lock, document) {
     if (key === '' || !key.includes('node_modules/')) {
       if (license !== 'MIT')
         problems.push(
-          `${key || 'package.json'}: Pitchkin's own packages are MIT (spec 13.1); found ${String(license)}`,
+          `${key || 'package.json'}: Pitchkin's own packages are MIT; found ${String(license)}`,
         );
       continue;
     }
@@ -171,7 +171,7 @@ export function licenseProblems(lock, document) {
     );
     if (!excepted) {
       problems.push(
-        `${name}@${String(entry.version)}: license ${license ?? 'missing'} is not in the ${tier} tier; add a dated entry to license-exceptions.json or drop the package (spec 15.2)`,
+        `${name}@${String(entry.version)}: license ${license ?? 'missing'} is not in the ${tier} tier; add a dated entry to license-exceptions.json or drop the package`,
       );
     }
   }

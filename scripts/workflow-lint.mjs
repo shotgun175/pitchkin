@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { isMain, report } from './lib/cli.mjs';
 import { listFiles, repoRoot } from './lib/git.mjs';
-import { programName, readShell } from './lib/shell.mjs';
+import { programName, programPlaces, readShell } from './lib/shell.mjs';
 import { childrenOf, listItems, listValues, readWorkflow } from './lib/workflow-file.mjs';
 
 /** @typedef {import('./lib/workflow-file.mjs').WorkflowFile} WorkflowFile */
@@ -104,11 +104,11 @@ export function usesProblems(file, doc) {
     if (ref.startsWith('.')) {
       if (climbs || !LOCAL.test(ref))
         problems.push(
-          `${file}:${line}: ${ref} is not under ./.github/actions/ or ./.github/workflows/, where this lint reads it (spec 11.11)`,
+          `${file}:${line}: ${ref} is not under ./.github/actions/ or ./.github/workflows/, where this lint reads it`,
         );
     } else if (climbs || !PINNED.test(ref)) {
       problems.push(
-        `${file}:${line}: ${ref} is not one of GitHub's own actions pinned to a full commit SHA (spec 11.11)`,
+        `${file}:${line}: ${ref} is not one of GitHub's own actions pinned to a full commit SHA`,
       );
     } else if (!VERSION_COMMENT.test(comment)) {
       problems.push(`${file}:${line}: ${ref} needs a version comment such as "# v7.0.1"`);
@@ -130,12 +130,10 @@ export function triggerProblems(file, doc) {
   const problems = [];
   doc.code.forEach((text, index) => {
     if (/\b(?:pull_request_target|workflow_run)\b/i.test(text))
-      problems.push(
-        `${file}:${index + 1}: pull_request_target and workflow_run are never used (spec 11.11)`,
-      );
+      problems.push(`${file}:${index + 1}: pull_request_target and workflow_run are never used`);
   });
   if (!childrenOf(doc, null).some(({ key, value }) => key === 'permissions' && value === '{}'))
-    problems.push(`${file}: top-level permissions must be {} (spec 11.11)`);
+    problems.push(`${file}: top-level permissions must be {}`);
   return problems;
 }
 
@@ -177,16 +175,22 @@ function npmProblem(words) {
   const unclear = args.slice(0, first).some((option) => !option.includes('='));
   const candidates = unclear ? names : names.slice(0, 1);
   if (candidates.some((name) => NPM_FETCH_AND_RUN.has(name)))
-    return 'npm exec and npm init fetch and run packages; use npx --no-install (S1)';
+    return 'npm exec and npm init fetch and run packages; use npx --no-install';
   const installs =
     candidates.some((name) => !NPM_SAFE.has(name)) || (names[0] === 'audit' && names[1] === 'fix');
   if (!installs) return null;
-  const flags = args.filter((word) => /^-+(?:no-)?ignore/.test(word));
+  // npm takes any clear beginning of an option for the option: --ig is --ignore-scripts.
+  const flags = args.filter((word) => /^-+(?:no-)?ig/.test(word));
   const ignored =
     flags.length > 0 &&
     flags.every((flag) => flag === '--ignore-scripts') &&
     args[args.lastIndexOf('--ignore-scripts') + 1] !== 'false';
-  return ignored ? null : 'npm installs run with --ignore-scripts (S1)';
+  if (ignored) return null;
+  if (unclear) return "put npm's options after the command: npm run build -w apps/web";
+  if (flags.length > 0)
+    return 'npm installs need --ignore-scripts written in full, and no other form of it';
+  const name = names[0] === 'audit' ? 'audit fix' : names[0];
+  return `"npm ${name}" is not on the list of npm commands that install nothing (NPM_SAFE in scripts/workflow-lint.mjs), so it runs with --ignore-scripts`;
 }
 
 /**
@@ -206,15 +210,18 @@ export function installProblems(file, doc) {
       // Any word may name the program: sudo npm ci, xargs npm install.
       words.forEach((word, index) => {
         const program = programName(word);
+        const hint = programPlaces(words).includes(index)
+          ? ''
+          : `; this lint takes the word ${word} for a command wherever it stands alone, so quote a text that holds it`;
         const args = words.slice(index + 1);
         /** @type {string | null} */
         let problem = null;
         if (program === 'npm') problem = npmProblem(args);
         if (program === 'npx' && !(args[0] === '--no-install' && /^[^-]/.test(args[1] ?? '')))
-          problem = 'npx runs with --no-install first, then a package from the lockfile (S1)';
+          problem = 'npx runs with --no-install first, then a package from the lockfile';
         if (OTHER_PACKAGE_MANAGERS.has(program))
-          problem = `${program} is not used here; npm and its lockfile are (S1)`;
-        if (problem !== null) problems.push(`${file}:${lineOf(line)}: ${problem}`);
+          problem = `${program} is not used here; npm and its lockfile are`;
+        if (problem !== null) problems.push(`${file}:${lineOf(line)}: ${problem}${hint}`);
       });
     }
   }
@@ -274,7 +281,7 @@ export function tokenProblems(file, doc) {
   return doc.code.flatMap((text, index) =>
     text.includes('CLOUDFLARE_API_TOKEN') && !allowed.has(index + 1)
       ? [
-          `${file}:${index + 1}: CLOUDFLARE_API_TOKEN belongs only in the env of a step that runs npx --no-install wrangler (S1)`,
+          `${file}:${index + 1}: CLOUDFLARE_API_TOKEN belongs only in the env of a step that runs npx --no-install wrangler`,
         ]
       : [],
   );
@@ -311,14 +318,14 @@ export function backupProblems(file, doc) {
       for (const rule of rules) {
         if (rule.pattern.test(line))
           problems.push(
-            `${file}:${lineOf(offset)}: backup.yml never prints: this line ${rule.why} (S2)`,
+            `${file}:${lineOf(offset)}: backup.yml never prints: this line ${rule.why}`,
           );
       }
     });
   }
   doc.code.forEach((text, index) => {
     if (/WRANGLER_LOG\s*[:=]\s*['"]?debug/i.test(text))
-      problems.push(`${file}:${index + 1}: WRANGLER_LOG=debug is banned in backup.yml (S2)`);
+      problems.push(`${file}:${index + 1}: WRANGLER_LOG=debug is banned in backup.yml`);
   });
   return problems;
 }
@@ -354,7 +361,7 @@ export function ciProblems(file, doc) {
   }
   doc.code.forEach((text, index) => {
     if (/\bsecrets\b/i.test(text))
-      problems.push(`${file}:${index + 1}: pull request CI holds no secrets (spec 15.3.23)`);
+      problems.push(`${file}:${index + 1}: pull request CI holds no secrets`);
   });
   for (const entry of doc.entries) {
     if (entry.key === 'environment')
@@ -362,7 +369,7 @@ export function ciProblems(file, doc) {
     if (entry.key !== 'permissions' || entry.value === '{}') continue;
     const grants = childrenOf(doc, entry).map(({ key, value }) => `${key}: ${value}`);
     if (entry.value !== '' || grants.join() !== 'contents: read')
-      problems.push(`${file}:${entry.line}: a job in ci.yml holds only contents: read (spec 12.8)`);
+      problems.push(`${file}:${entry.line}: a job in ci.yml holds only contents: read`);
   }
   return problems;
 }

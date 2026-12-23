@@ -77,8 +77,8 @@ describe('lockfileProblems', () => {
       }),
     );
     expect(problems).toEqual([
-      'package-lock.json: svelte 5.57.1 is below the floor 5.57.2 (spec 15.1)',
-      'package-lock.json: svelte 5.40.0 is below the floor 5.57.2 (spec 15.1)',
+      'package-lock.json: svelte 5.57.1 is below the floor 5.57.2',
+      'package-lock.json: svelte 5.40.0 is below the floor 5.57.2',
     ]);
   });
 
@@ -154,7 +154,7 @@ describe('entries that would slip past the lint', () => {
         'package-lock.json',
         lock({ 'node_modules/ui': { ...fromRegistry('svelte', '5.40.0'), name: 'svelte' } }),
       ),
-    ).toEqual(['package-lock.json: svelte 5.40.0 is below the floor 5.57.2 (spec 15.1)']);
+    ).toEqual(['package-lock.json: svelte 5.40.0 is below the floor 5.57.2']);
   });
 });
 
