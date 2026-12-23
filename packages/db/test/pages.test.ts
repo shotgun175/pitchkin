@@ -88,17 +88,18 @@ describe('a page of ops', () => {
     expect([first, rest.at(-1)]).toEqual(whole);
   });
 
-  it('of what happened since has the current op of each, whatever that weighs', async () => {
+  it('of what happened since has the ops next to the bases and the current op of each', async () => {
     const chains = [
       { g: 'a', s: 10, b: 0 },
       { g: 'a', s: 3, b: 0 },
       { g: 'a', s: 4, b: 0 },
     ];
     const since = async (bytes: number): Promise<number[]> =>
-      seqs(await read<OpRow>('sinceBase', chains, bytes));
-    expect(await since(NO_LIMIT)).toEqual([10, 3, 4, 9]);
-    expect(await since(300)).toEqual([10, 3, 4, 9]);
-    expect(await since(299)).toEqual([10, 3, 4]);
-    expect(await since(0)).toEqual([10, 3, 4]);
+      seqs(await read<OpRow>('sinceBase', chains, bytes)).sort((a, b) => a - b);
+    expect(await since(NO_LIMIT)).toEqual([3, 4, 9, 10]);
+    expect(await since(200)).toEqual([3, 4, 9, 10]);
+    // Of the first revisions 3 and 4 fit; 10 comes as the current op.
+    expect(await since(199)).toEqual([3, 4, 10]);
+    expect(await since(0)).toEqual([3, 4, 10]);
   });
 });

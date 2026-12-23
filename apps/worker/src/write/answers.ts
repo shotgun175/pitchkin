@@ -42,15 +42,16 @@ export const replayed = (seq: number, rev: number): Answer => ({
 });
 
 /**
- * A conflict that shows what a thing is now, and the latest of the ops a phone has not seen, with a sign
- * when there are more. All conflicts of a request share one number of bytes. The first shows at least
- * what the thing is; when that of another no longer fits, its op has to be sent again.
+ * A conflict that shows what a thing is now, and the first of the ops a phone has not seen, with a sign
+ * when there are more. The first ones, because there a phone finds an op of its own that landed without
+ * its knowing. All conflicts of a request share one number of bytes. The first shows at least what the
+ * thing is; when that of another no longer fits, its op has to be sent again.
  */
 function conflict(work: Working, head: OpRecord | undefined, { ops, whole }: Since): Answer {
   if (!work.showHead(head)) return BUSY;
-  const latest = ops.slice(-SYNC_LIMITS.sinceRows).reverse();
-  const cut = latest.findIndex((op) => !work.showOp(op));
-  const since = (cut === -1 ? latest : latest.slice(0, cut)).reverse();
+  const first = ops.slice(0, SYNC_LIMITS.sinceRows);
+  const cut = first.findIndex((op) => !work.showOp(op));
+  const since = cut === -1 ? first : first.slice(0, cut);
   return {
     status: 409,
     code: 'conflict',
@@ -69,14 +70,17 @@ export function conflictAt(work: Working, head: OpRecord | undefined): Answer {
 export type Since = { ops: readonly OpRecord[]; whole: boolean };
 
 /**
- * What happened to a thing since a revision, as far as it was read. The rows of one read are shared by
- * all ops of a request, and it is the oldest that are left out, so only a chain that starts right after
- * the revision is whole.
+ * What happened to a thing since a revision, as far as it was read without a gap. The rows of one read
+ * are shared by all ops of a request: a chain of very many ops lacks its oldest, and one of too many
+ * bytes those before the current op. So only a chain is whole that starts right after the revision and
+ * has every op up to its last.
  */
 export function sinceOf(work: Working, { g }: GroupWork, e: string, base: number): Since {
   const chain = work.input.chains.get(keyOf(g, e)) ?? [];
-  const ops = chain.filter(({ rev }) => rev > base);
-  return { ops, whole: ops[0]?.rev === base + 1 };
+  const all = chain.filter(({ rev }) => rev > base);
+  const start = all[0]?.rev ?? 0;
+  const ops = all.filter(({ rev }, i) => rev === start + i);
+  return { ops, whole: start === base + 1 && ops.length === all.length };
 }
 
 /** A conflict with the ops a phone has not seen, as far as they were read. */

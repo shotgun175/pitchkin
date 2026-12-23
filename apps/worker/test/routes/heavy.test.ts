@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { newEntityId, type SyncReply } from '@pitchkin/engine';
+import { newEntityId, type OpRecord, type SyncReply } from '@pitchkin/engine';
 import { seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CountingDb } from '../../src/db/counting';
@@ -117,8 +117,13 @@ describe('things as large as they can be', () => {
       { code: 'conflict', head: { seq: 85 }, more: 1 },
       { code: 'busy' },
     ]);
-    expect((results[0] as { since: unknown[] }).since).toHaveLength(2);
-    // What it reads to find that out is bounded as well: 2 bills, and of each what happened since.
-    expect(Math.max(...bytes)).toBeLessThanOrEqual(262_144 + 2 * STATE);
+    // Those next to the base, where a phone looks for an op of its own.
+    const { since } = results[0] as { since: OpRecord[] };
+    expect(since.map(({ rev, seq }) => [rev, seq])).toEqual([
+      [2, 7],
+      [3, 9],
+    ]);
+    // What it reads to find that out is bounded as well: 2 current ops, and one that passes the limit.
+    expect(Math.max(...bytes)).toBeLessThanOrEqual(262_144 + 3 * STATE);
   });
 });

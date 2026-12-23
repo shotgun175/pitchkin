@@ -173,7 +173,8 @@ CROSS JOIN ops o ON o.group_id = c.value->>'g' AND o.seq = c.value->>'s'`,
   /**
    * The ops of some entities since a revision, [{g, s, b}]: the prev_seq chain from seq s down to
    * revision b + 1, at most 400 rows and about ?2 bytes in all, the entities taking turns. The op at s
-   * always comes; the oldest are the first to be left out.
+   * always comes. Of too many rows the oldest are left out, because the chain is walked from its head;
+   * of too many bytes the newest, because a phone looks for its own op next to its base.
    */
   sinceBase: `WITH RECURSIVE chain (g, seq, b, own) AS (
   SELECT c.value->>'g', c.value->>'s', c.value->>'b', 1 FROM json_each(?1) AS c
@@ -181,16 +182,16 @@ CROSS JOIN ops o ON o.group_id = c.value->>'g' AND o.seq = c.value->>'s'`,
   SELECT chain.g, o.prev_seq, chain.b, 0 FROM chain
   CROSS JOIN ops o ON o.group_id = chain.g AND o.seq = chain.seq
   WHERE o.prev_seq IS NOT NULL AND o.rev > chain.b + 1
-  LIMIT 400)
-SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
-  actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
-FROM (
-  SELECT *, sum(octet_length(state) + coalesce(octet_length(patch), 0)
-    + coalesce(octet_length(delta), 0)) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS before
+  LIMIT 400),
+sized (g, seq, own, before) AS (
+  SELECT g, seq, own, sum(bytes) OVER (
+    ORDER BY steps, g, seq ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
   FROM (
-    SELECT o.*, chain.own FROM chain CROSS JOIN ops o ON o.group_id = chain.g AND o.seq = chain.seq
-    WHERE o.rev > chain.b))
-WHERE own = 1 OR coalesce(before, 0) <= ?2`,
+    SELECT chain.g, chain.seq, chain.own, o.rev - chain.b AS steps, octet_length(o.state)
+      + coalesce(octet_length(o.patch), 0) + coalesce(octet_length(o.delta), 0) AS bytes
+    FROM chain CROSS JOIN ops o ON o.group_id = chain.g AND o.seq = chain.seq WHERE o.rev > chain.b))
+SELECT p.* FROM sized CROSS JOIN ops p ON p.group_id = sized.g AND p.seq = sized.seq
+WHERE sized.own = 1 OR coalesce(sized.before, 0) <= ?2`,
   /**
    * The four guards insert a 0, which the table's CHECK refuses, only when what the write was planned
    * on is no longer true; the batch then rolls back whole. They never leave a row. Heads are

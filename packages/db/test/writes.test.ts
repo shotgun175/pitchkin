@@ -257,14 +257,20 @@ describe('sinceBase', () => {
         op('chain', 2 * n, { entity_id: 'e', rev: n, prev_seq: n === 1 ? null : 2 * n - 2 }),
       ]),
     );
-    const revs = async (s: number, b: number): Promise<number[]> =>
-      (await read<OpRow>('sinceBase', [{ g: 'chain', s, b }], 1_000_000)).map((row) => row.rev);
-    expect(await revs(24, 9)).toEqual([12, 11, 10]);
-    expect(await revs(6, 0)).toEqual([3, 2, 1]);
+    const revs = async (s: number, b: number, bytes = 1_000_000): Promise<number[]> =>
+      (await read<OpRow>('sinceBase', [{ g: 'chain', s, b }], bytes))
+        .map((row) => row.rev)
+        .sort((x, y) => x - y);
+    expect(await revs(24, 9)).toEqual([10, 11, 12]);
+    expect(await revs(6, 0)).toEqual([1, 2, 3]);
+    // Cut by its bytes it keeps what is next to the base, and its head.
+    const [row] = await read<OpRow>('opsAt', [{ g: 'chain', s: 2 }]);
+    const size = [row?.state, row?.patch, row?.delta].join('').length;
+    expect(await revs(24, 0, 2 * size)).toEqual([1, 2, 3, 12]);
     expect(await revs(6, 3)).toEqual([]);
     const capped = await revs(1_000, 0);
     expect(capped).toHaveLength(400);
-    expect(capped.at(-1)).toBe(101);
+    expect(capped[0]).toBe(101);
     const two = [
       { g: 'chain', s: 24, b: 10 },
       { g: 'chain', s: 6, b: 1 },
@@ -294,10 +300,13 @@ describe('sinceBase', () => {
       1_000_000,
     );
     const revs = (g: string): number[] =>
-      rows.filter((row) => row.group_id === g).map((row) => row.rev);
+      rows
+        .filter((row) => row.group_id === g)
+        .map((row) => row.rev)
+        .sort((x, y) => x - y);
     expect([revs('long').length, revs('short').length]).toEqual([350, 50]);
     // A chain is whole when its oldest row is the revision after the base; a cut one is not.
-    expect([revs('long').at(-1), revs('short').at(-1)]).toEqual([151, 1]);
+    expect([revs('long')[0], revs('short')[0]]).toEqual([151, 1]);
   });
 });
 
