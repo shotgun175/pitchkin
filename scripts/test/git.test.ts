@@ -1,6 +1,6 @@
-import { realpathSync, rmSync } from 'node:fs';
+import { readdirSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listFiles, readAtRef, repoRoot } from '../lib/git.mjs';
 import { makeTempRepo, type TempRepo } from './helpers/temp-repo';
 
@@ -10,10 +10,33 @@ afterEach(() => {
   repo = undefined;
 });
 
+describe('makeTempRepo', () => {
+  it('ignores the GIT_ variables of a git hook that runs the tests', () => {
+    const outer = makeTempRepo();
+    try {
+      const before = readdirSync(outer.root);
+      vi.stubEnv('GIT_DIR', join(outer.root, '.git'));
+      vi.stubEnv('GIT_WORK_TREE', outer.root);
+      vi.stubEnv('GIT_INDEX_FILE', join(outer.root, '.git', 'index'));
+      repo = makeTempRepo();
+      repo.write('a file.txt', 'a\n');
+      repo.run(['add', '.']);
+      repo.run(['commit', '-q', '-m', 'chore: inner']);
+      expect(repo.run(['rev-parse', '--git-dir']).trim()).toBe('.git');
+      expect(readdirSync(join(repo.root, '.git'))).toContain('index');
+      expect(readdirSync(outer.root)).toEqual(before);
+      expect(readdirSync(join(outer.root, '.git'))).not.toContain('index');
+    } finally {
+      outer.remove();
+    }
+  });
+});
+
 describe('git helpers in a folder with spaces (Review Focus 1)', () => {
   it('finds the repository root', () => {
     repo = makeTempRepo();
-    expect(realpathSync(repoRoot(repo.root))).toBe(realpathSync(repo.root));
+    // On GitHub's Windows runner TEMP is a short 8.3 path; only the native call expands it, as git does.
+    expect(realpathSync.native(repoRoot(repo.root))).toBe(realpathSync.native(repo.root));
   });
 
   it('lists tracked and new files, spaces included, and skips ignored and deleted ones', () => {

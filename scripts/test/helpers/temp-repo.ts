@@ -12,12 +12,17 @@ export type TempRepo = {
   remove: () => void;
 };
 
-/** Creates a repository that ignores the owner's global and system git config (hooks, signing, autocrlf). */
+/**
+ * Creates a repository that ignores the owner's global and system git config (hooks, signing,
+ * autocrlf) and every GIT_ variable: a git hook sets GIT_DIR, and git would then write into the
+ * repository of that hook.
+ */
 export function makeTempRepo(): TempRepo {
   const parent = mkdtempSync(join(tmpdir(), 'pitchkin '));
   const root = join(parent, 'pitchkin repo');
   const emptyConfig = join(parent, 'empty.gitconfig');
   writeFileSync(emptyConfig, '');
+  for (const name of Object.keys(process.env)) if (/^GIT_/i.test(name)) vi.stubEnv(name, undefined);
   vi.stubEnv('GIT_CONFIG_GLOBAL', emptyConfig);
   vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
   git(['init', '-q', '-b', 'main', root], parent);
