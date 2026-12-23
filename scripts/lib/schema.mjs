@@ -204,7 +204,8 @@ export function droppedBy(texts) {
  * The expand-only rule of spec 10.10 between two shapes of one set: every table, column, foreign
  * key and index the released shape had is still there unchanged, and a new column of an old table
  * is nullable or has a default and stays out of the key. New tables and new indexes pass, and so
- * does the absence of what a contract file dropped by name, with the indexes of a dropped table.
+ * does the absence of what a contract file dropped by name, with the indexes of a dropped table and
+ * the foreign key of a dropped column.
  *
  * @param {SchemaShape} before The released shape.
  * @param {SchemaShape} after The current shape.
@@ -251,7 +252,10 @@ export function expandOnlyProblems(before, after, set, dropped = new Set()) {
       }
     }
     for (const key of old.foreignKeys) {
-      if (!now.foreignKeys.includes(key))
+      const column = key.slice(0, key.indexOf(' > '));
+      const wentWithColumn =
+        mayGo(`column ${table}.${column}`) && !now.columns.some(({ name }) => name === column);
+      if (!now.foreignKeys.includes(key) && !wentWithColumn)
         problems.push(`${set}: foreign key ${table}.${key} changed or is gone (spec 10.10)`);
     }
   }

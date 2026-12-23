@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   describeSchema,
+  droppedBy,
   expandOnlyBetween,
   expandOnlyProblems,
   sectionsOf,
@@ -129,6 +130,27 @@ describe('expandOnlyProblems (spec 10.10)', () => {
 });
 
 describe('expandOnlyBetween', () => {
+  it('lets a foreign key go only with its column, when a contract file drops that column', () => {
+    const tables =
+      'CREATE TABLE a (id TEXT NOT NULL, PRIMARY KEY (id));\nCREATE TABLE b (id TEXT NOT NULL, a_id TEXT NULL REFERENCES a (id), c_id TEXT NULL REFERENCES a (id), PRIMARY KEY (id));';
+    const drop = 'ALTER TABLE b DROP COLUMN A_ID;';
+    const between = (contract: string, dropped: string): string[] =>
+      expandOnlyBetween(
+        snapshotOf([{ set: 'ledger', texts: [tables] }]),
+        snapshotOf([{ set: 'ledger', texts: [tables, contract] }]),
+        new Map([['ledger', droppedBy([dropped])]]),
+      );
+    const lost =
+      'ledger: foreign key b.a_id > a.id ON DELETE NO ACTION changed or is gone (spec 10.10)';
+    expect(between(drop, drop)).toEqual([]);
+    expect(between(drop, 'ALTER TABLE b DROP COLUMN c_id;')).toEqual([
+      'ledger: column b.a_id is gone; a release only adds (spec 10.10)',
+      lost,
+    ]);
+    const readded = `${drop}\nALTER TABLE b ADD COLUMN a_id TEXT NULL;`;
+    expect(between(readded, readded)).toEqual([lost]);
+  });
+
   it('passes an ADD COLUMN migration, although it rewrites the stored CREATE TABLE text', () => {
     const before = snapshotOf([{ set: 'ledger', texts: [LEDGER] }]);
     const after = snapshotOf([

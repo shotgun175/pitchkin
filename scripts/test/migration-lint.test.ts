@@ -186,6 +186,56 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
       expect(lint('0002_x.sql', `${sql};\n${bump(2)}`, 'atomic'), sql).toEqual([]);
   });
 
+  it('asks for a write plan for every UPDATE with a FROM clause on a hot table (S5)', () => {
+    for (const sql of [
+      "UPDATE ops SET state = 'void' FROM meta m WHERE m.key = 'x'",
+      'UPDATE main.ops AS o SET state = n.state FROM notes n WHERE n.id = o.id',
+      'UPDATE "ops" SET state = 1 FROM (SELECT 1 AS y) WHERE y = 1',
+    ]) {
+      const text = `${sql};\n${bump(2)}`;
+      expect(lint('0002_x.sql', text, 'atomic'), sql).toEqual([
+        expect.stringMatching(/can write a row per ops row; add "-- write-plan/),
+      ]);
+      const planned = `-- write-plan: 2026-11-02 changes 40 rows\n${text}`;
+      expect(lint('0002_x.sql', planned, 'atomic'), sql).toEqual([]);
+    }
+    for (const sql of [
+      "UPDATE notes SET body = m.value FROM meta m WHERE m.key = 'x'",
+      'UPDATE ops SET state = (SELECT value FROM meta) WHERE seq = 4',
+      'UPDATE ops SET state = 1 WHERE seq IS NOT DISTINCT FROM 4',
+    ])
+      expect(lint('0002_x.sql', `${sql};\n${bump(2)}`, 'atomic'), sql).toEqual([]);
+  });
+
+  it('asks for a write plan before deleting every account, which deletes their devices too', () => {
+    for (const sql of [
+      'DELETE FROM accounts',
+      'DELETE FROM main."accounts" WHERE 1 = 1',
+      'WITH a AS (SELECT 1 WHERE 1) DELETE FROM accounts',
+    ]) {
+      const text = `${sql};\n${bump(2)}`;
+      expect(lint('0002_x.sql', text, 'atomic'), sql).toEqual([
+        expect.stringMatching(/can write a row per accounts row; add "-- write-plan/),
+      ]);
+      const planned = `-- write-plan: 2026-11-02 nobody has signed up yet\n${text}`;
+      expect(lint('0002_x.sql', planned, 'atomic'), sql).toEqual([]);
+    }
+    const one = `DELETE FROM accounts WHERE id = 'a';\n${bump(2)}`;
+    expect(lint('0002_x.sql', one, 'atomic')).toEqual([]);
+  });
+
+  it.each([...HOT_TABLES, 'accounts'])(
+    'asks for a write plan before a contract file drops %s (S5)',
+    (table) => {
+      const text = `DROP TABLE IF EXISTS ${table};\n${bump(2)}`;
+      expect(lint('0002_x_contract.sql', text, 'atomic')).toEqual([
+        expect.stringContaining(`can write a row per ${table} row; add "-- write-plan`),
+      ]);
+      const planned = `-- write-plan: 2026-11-02 the table is empty\n${text}`;
+      expect(lint('0002_x_contract.sql', planned, 'atomic')).toEqual([]);
+    },
+  );
+
   it('refuses every statement it cannot read, planned or not, contract file or not', () => {
     for (const sql of [
       'SELECT 1',

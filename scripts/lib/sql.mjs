@@ -236,6 +236,21 @@ function touchesEveryRow(tokens, from) {
     );
 }
 
+/**
+ * Says whether an UPDATE has a FROM clause. Its WHERE may then narrow only the other table, as in
+ * UPDATE ops SET ... FROM meta m WHERE m.key = 'x', which changes every op.
+ *
+ * @param {Token[]} tokens The statement's tokens.
+ * @param {number} from The place after the table's name.
+ * @returns {boolean} True for a FROM outside parentheses that is not part of IS DISTINCT FROM.
+ */
+function hasFromClause(tokens, from) {
+  return tokens.some(
+    (token, i) =>
+      i >= from && token.depth === 0 && token.word === 'FROM' && !has(tokens, i - 1, 'DISTINCT'),
+  );
+}
+
 /** Functions and keywords that can give another value on the next run. */
 const CHANGING_FUNCTIONS =
   'random randomblob date time datetime julianday unixepoch strftime changes total_changes last_insert_rowid'.split(
@@ -290,7 +305,7 @@ function insertsOnce(tokens, from, ignores) {
  * @property {string | null} table The table it creates, changes or indexes, in lower case.
  * @property {string | null} name The index or column it drops, in lower case.
  * @property {boolean} guarded True when running it twice leaves the same result (IF [NOT] EXISTS, or an insert that insertsOnce passes).
- * @property {boolean} everyRow True for an UPDATE or DELETE that nothing narrows, and for an INSERT fed by a query.
+ * @property {boolean} everyRow True for an UPDATE or DELETE that nothing narrows, for an UPDATE with a FROM clause, and for an INSERT fed by a query.
  * @property {string[]} reads For an INSERT with a query, every name outside its target, tables and columns alike.
  * @property {NewColumn | null} column The column that ALTER TABLE adds.
  */
@@ -368,7 +383,7 @@ export function classify(text) {
   if (verb === 'UPDATE') {
     const target = readName(tokens, after);
     if (target === null) return other;
-    const everyRow = touchesEveryRow(tokens, target.next);
+    const everyRow = hasFromClause(tokens, target.next) || touchesEveryRow(tokens, target.next);
     return { ...other, kind: 'update', table: target.name, everyRow };
   }
 
