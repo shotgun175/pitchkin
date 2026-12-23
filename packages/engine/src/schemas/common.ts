@@ -89,7 +89,16 @@ export const positiveAmount = wholeNumber(1, MAX_AMOUNT, 'amount');
 /** Minor units either side of zero, within the cap. */
 export const signedAmount = wholeNumber(-MAX_AMOUNT, MAX_AMOUNT, 'amount');
 
-/** A count or weight from 0 to the largest safe integer. */
+/**
+ * The largest share weight, in thousandths: a million shares. Weights up to the largest safe
+ * integer made the exact arithmetic of a bill of 200 people several times slower.
+ */
+const MAX_SHARE_WEIGHT = 1_000_000_000;
+
+/** A share weight in thousandths (1500 is one and a half shares), from 0 to a million shares. */
+export const shareWeight = wholeNumber(0, MAX_SHARE_WEIGHT, 'amount');
+
+/** A count from 0 to the largest safe integer. */
 export const count = wholeNumber(0, Number.MAX_SAFE_INTEGER, 'amount');
 
 /** A Unix time in milliseconds (spec 7.1). */

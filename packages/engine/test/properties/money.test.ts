@@ -133,6 +133,23 @@ describe('owed amounts (spec 7.7, M2 to M7)', () => {
     );
   });
 
+  it('M2: owed names exactly the seats of the split, and a bill that leaves one out is refused there', () => {
+    checkProperty(
+      fc.property(billArb, fc.nat(), ({ entityId, state }, pick) => {
+        const { split } = state;
+        const seats = split.m === 'equal' ? split.in.seats : Object.keys(split.in ?? {});
+        expect(Object.keys(state.owed).sort()).toEqual([...seats].sort());
+        const missing = seats[pick % seats.length] as string;
+        const owed = Object.fromEntries(
+          Object.entries(state.owed).filter(([seat]) => seat !== missing),
+        );
+        expect(checkExpense({ ...state, owed }, entityId)).toEqual([
+          { path: `owed.${missing}`, code: 'owed_mismatch' },
+        ]);
+      }),
+    );
+  });
+
   it('M3: each owed amount is the floor or the ceiling of its exact share, one ceiling per leftover unit', () => {
     checkProperty(
       fc.property(entityIdArb, totalArb, splitArb(50), (entityId, tot, split) => {

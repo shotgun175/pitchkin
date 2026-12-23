@@ -13,6 +13,27 @@ import {
 
 const line = (text: string): string => normalizeText(text, 'line');
 const multi = (text: string): string => normalizeText(text, 'multiline');
+/** The invisible characters spec 7.11's list left out, as first and last code points. */
+const INVISIBLE: readonly (readonly [number, number])[] = [
+  [0xad, 0xad],
+  [0x34f, 0x34f],
+  [0x115f, 0x1160],
+  [0x17b4, 0x17b5],
+  [0x2061, 0x2064],
+  [0x206a, 0x206f],
+  [0x3164, 0x3164],
+  [0xffa0, 0xffa0],
+  [0xfff9, 0xfffb],
+  [0x1bca0, 0x1bca3],
+  [0x1d173, 0x1d17a],
+  [0xe0080, 0xe00ff],
+  [0xe01f0, 0xe0fff],
+];
+const invisible = INVISIBLE.flatMap(([first, last]) =>
+  Array.from({ length: last - first + 1 }, (_, offset) => String.fromCodePoint(first + offset)),
+);
+/** A character's code point in hexadecimal, for messages. */
+const hex = (char: string): string => (char.codePointAt(0) as number).toString(16);
 const ENGLAND = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
 
 describe('normalizeText (spec 7.11)', () => {
@@ -35,6 +56,69 @@ describe('normalizeText (spec 7.11)', () => {
     expect(line('Sam\u{202E}Lee\u{2066}\u{2069}\u{200E}\u{200F}\u{61C}')).toBe('SamLee');
     expect(line('A\u{200B}B\u{2060}C\u{FEFF}D\u{180E}E')).toBe('ABCDE');
     expect(line('a\u{200C}b\u{200D}c')).toBe('a\u{200C}b\u{200D}c');
+  });
+
+  it('strips every other invisible character, so two people cannot look the same', () => {
+    expect(invisible).toHaveLength(3761);
+    for (const char of invisible) {
+      expect(line(`Sa${char}m`), hex(char)).toBe('Sam');
+      expect(multi(`Sam${char}`), hex(char)).toBe('Sam');
+      expect(line(char), hex(char)).toBe('');
+    }
+  });
+
+  it('reads the blank braille pattern as a space', () => {
+    expect(line('\u{2800}Sam \u{2800}\u{2800} Lee\u{2800}')).toBe('Sam Lee');
+    expect(line('Sam\u{2800}Lee')).toBe('Sam Lee');
+    expect(line('\u{2800} \u{2800}')).toBe('');
+    expect(multi('\u{2800}Sam\u{2800}\nLee\u{2800}')).toBe('Sam \nLee');
+    expect(multi('\u{2800}\n\u{2800}')).toBe('');
+  });
+
+  it('keeps variation selectors, which emoji and some scripts need', () => {
+    for (const name of ['Ana \u{2764}\u{FE0F}', '\u{845B}\u{E0100}', '\u{845B}\u{E01EF}'])
+      expect(line(name), name).toBe(name);
+  });
+
+  it('leaves modern Korean, Khmer, Persian and emoji names as they are', () => {
+    for (const name of [
+      '\u{AE40}\u{BBFC}\u{C900}', // Kim Minjun, in Korean
+      '\u{179F}\u{17BB}\u{1797}\u{17B6}', // Sophea, in Khmer
+      '\u{17A2}\u{17D2}\u{1793}\u{1780}', // Neak, in Khmer, with a subscript letter
+      '\u{639}\u{644}\u{6CC}\u{200C}\u{631}\u{636}\u{627}', // Alireza, in Persian, with U+200C
+      'Kai \u{1F468}\u{1F3FD}\u{200D}\u{1F373}',
+      'Noor \u{1F3F3}\u{FE0F}\u{200D}\u{1F308}',
+      `Ari ${ENGLAND}`,
+    ])
+      expect([line(name), multi(name)], name).toEqual([name, name]);
+    expect(line('\u{1112}\u{1161}\u{11AB}')).toBe('\u{D55C}');
+  });
+
+  it('strips before NFC, and no NFC step can bring a stripped character back', () => {
+    const gone = new Set([...invisible, '\u{2800}']);
+    const back: string[] = [];
+    for (let code = 0; code <= 0x10ffff; code += 1) {
+      if (code >= 0xd800 && code <= 0xdfff) continue;
+      const char = String.fromCodePoint(code);
+      const forms = [char.normalize('NFC'), char.normalize('NFD')];
+      // A stripped character is made of nothing else, and nothing else is made with one.
+      const fine = gone.has(char)
+        ? forms.every((form) => form === char)
+        : forms.every((form) => ![...form].some((part) => gone.has(part)));
+      if (!fine) back.push(hex(char));
+    }
+    expect(back).toEqual([]);
+    expect(line('e\u{AD}\u{301}')).toBe('\u{E9}');
+    expect(line('\u{1112}\u{1160}\u{1161}')).toBe('\u{D558}');
+  });
+
+  it('gives the same text when it runs twice, whatever stood between two halves of a pair', () => {
+    for (const char of [...invisible, '\u{2800}', '\u{200B}']) {
+      const once = line(`a${char}\u{301}${char} ${char}b`);
+      expect(line(once), hex(char)).toBe(once);
+      const [high, low] = [...'\u{1BCA0}'.split('')] as [string, string];
+      expect(line(`Sa${high}${char}${low}m`).replace(' ', ''), hex(char)).toBe('Sam');
+    }
   });
 
   it('keeps tag characters only inside a flag sequence', () => {

@@ -14,6 +14,7 @@ export {
   MAX_LINE_FEEDS,
   MAX_SCANNED_LINES,
   normalizeText,
+  UNITS_PER_GRAPHEME,
   type TextKind,
 } from './text/normalize';
 export { isObject } from './json';
@@ -38,6 +39,8 @@ export { DEVICE_ALIAS, isDay, SHORT_ID, UUID } from './schemas/common';
 export {
   ExpenseStateSchema,
   ItemLineSchema,
+  MAX_BILL_FILES,
+  MAX_ITEM_LINES,
   SplitSchema,
   TombstoneSchema,
   type ExpenseState,

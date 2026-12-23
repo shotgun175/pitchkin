@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ExpenseState } from '../../src/schemas/expense';
+import { MAX_ITEM_LINES, type ExpenseState } from '../../src/schemas/expense';
 import { MAX_ISSUES } from '../../src/schemas/issues';
 import type { OpKind, OpRecord } from '../../src/schemas/op';
 import {
@@ -343,14 +343,14 @@ describe('validateOpState (spec 7.11)', () => {
       ok: false,
       issues: [{ path: 'owed', code: 'too_long' }],
     });
-    const lines = Array.from({ length: 5000 }, () => 'x');
+    const lines = Array.from({ length: MAX_ITEM_LINES }, () => 'x');
     const itemized = { ...BILL, split: { m: 'items', in: null }, items: { lines, claimOpen: 0 } };
     const result = validateOpState(op('expense.put', 'expense', E1, itemized));
     expect(result.ok ? 0 : result.issues.length).toBe(MAX_ISSUES);
   });
 
   it('never searches the issues it has found so far, which would take quadratic time', () => {
-    const lines = Array.from({ length: 5000 }, () => 'x');
+    const lines = Array.from({ length: MAX_ITEM_LINES }, () => 'x');
     const itemized = { ...BILL, split: { m: 'items', in: null }, items: { lines, claimOpen: 0 } };
     const includes = vi.spyOn(Array.prototype, 'includes');
     try {

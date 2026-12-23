@@ -33,12 +33,18 @@ export function isUndoable(kind: OpKind): boolean {
   return !FINAL_KINDS.has(kind);
 }
 
+/** What undoState reads of the op it undoes. */
+type UndoTarget = Pick<OpRecord, 'kind' | 'entity_kind' | 'entity_id' | 'prev_seq'>;
+
+/** What undoState reads of the op at the target's prev_seq. */
+type UndoBefore = Pick<OpRecord, 'seq' | 'entity_id' | 'state'>;
+
 /**
  * The state an undo of target writes (spec 7.10): the entity's state before target, or the
  * tombstone when target created a bill, payment or comment. before is the op at target.prev_seq.
  * Undoing a group's or a seat's create, or a final kind, breaks the contract.
  */
-export function undoState(target: OpRecord, before: OpRecord | null): unknown {
+export function undoState(target: UndoTarget, before: UndoBefore | null): unknown {
   if (!isUndoable(target.kind)) throw new EngineError('not_undoable');
   if (target.prev_seq === null) {
     if (target.entity_kind === 'group' || target.entity_kind === 'seat')

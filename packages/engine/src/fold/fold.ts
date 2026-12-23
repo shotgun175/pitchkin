@@ -13,7 +13,11 @@ export type Head = {
   readonly lastSeq: number;
   state: unknown;
   readonly deleted: boolean;
-  /** The money effect of the last live state, kept while deleted, as entities.effect is (spec 7.3). */
+  /**
+   * The money effect of the state. For a deleted head it is what this fold last saw while the entity
+   * was live, and null when the delete arrived first, so it depends on the order the ops came in:
+   * balances never read it, and nothing may compare it.
+   */
   readonly effect: Effect | null;
 };
 

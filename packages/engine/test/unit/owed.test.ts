@@ -139,6 +139,10 @@ describe('checkExpense, the recheck every write passes (spec 7.7)', () => {
     expect(checkExpense({ ...BILL, owed: { [S1]: 333, [S2]: 667 } }, E1)).toEqual([
       { path: `owed.${S2}`, code: 'owed_mismatch' },
     ]);
+    // Every amount that is there is exact, so only the seat left out can be the mismatch.
+    expect(checkExpense({ ...BILL, owed: { [S1]: 333, [S2]: 334 } }, E1)).toEqual([
+      { path: `owed.${S3}`, code: 'owed_mismatch' },
+    ]);
     expect(checkExpense({ ...BILL, owed: { ...BILL.owed, s000000004: 0 } }, E1)).toEqual([
       { path: 'owed.s000000004', code: 'owed_mismatch' },
     ]);

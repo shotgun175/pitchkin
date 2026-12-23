@@ -1,5 +1,5 @@
 /**
- * Pitchkin's own category codes, parent.sub (spec 7.6; plan 1c settles spec 18.5's table). The
+ * Pitchkin's own category codes, parent.sub (spec 7.6). The
  * grouping and the words are Pitchkin's; the names people see are translated in the app. A bill
  * stores a subcategory code and the parent is derived. Codes are only ever added: a phone that
  * meets a code it does not know shows other.general, and the Worker refuses unknown codes.

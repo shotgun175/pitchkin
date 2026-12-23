@@ -7,6 +7,8 @@ import { normalizeText, type TextKind } from '../../src/text/normalize';
 
 const kindArb: fc.Arbitrary<TextKind> = fc.constantFrom('line', 'multiline');
 const BIDI = /[\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200E}\u{200F}\u{61C}]/u;
+/** A sample of the other characters that show nothing. */
+const HIDDEN = /[\u{34F}\u{17B5}\u{AD}\u{1160}\u{2063}\u{2800}\u{3164}\u{1BCA0}\u{E0FFF}]/u;
 
 /** Says whether a string holds a UTF-16 surrogate that is not half of a pair. */
 function hasLoneSurrogate(text: string): boolean {
@@ -38,11 +40,11 @@ describe('name normalization (spec 7.11, M22)', () => {
     );
   });
 
-  it('never outputs bidi controls or unpaired surrogates', () => {
+  it('never outputs bidi controls, invisible characters or unpaired surrogates', () => {
     checkProperty(
       fc.property(unicodeTextArb, kindArb, (text, kind) => {
         const out = normalizeText(text, kind);
-        return !BIDI.test(out) && !hasLoneSurrogate(out);
+        return !BIDI.test(out) && !HIDDEN.test(out) && !hasLoneSurrogate(out);
       }),
     );
   });

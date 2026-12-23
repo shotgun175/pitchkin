@@ -20,13 +20,17 @@ import {
   positiveAmount,
   seatId,
   seatMap,
+  shareWeight,
   signedAmount,
   text,
   wholeNumber,
 } from './common';
 
+/** At most this many item lines on one bill: twice what one scan can bring (MAX_SCANNED_LINES). */
+export const MAX_ITEM_LINES = 200;
+
 /** At most this many files on one bill: one receipt today, with room for more later. */
-const MAX_BILL_FILES = 10;
+export const MAX_BILL_FILES = 10;
 
 /** A non-empty list of different seats, at most as many as a group may have. */
 const seatList = v.pipe(
@@ -63,7 +67,7 @@ export const SplitSchema = v.variant(
       'type',
     ),
     v.strictObject(
-      { m: v.literal('shares'), in: v.pipe(seatMap(count), v.check(hasSeats, 'empty')) },
+      { m: v.literal('shares'), in: v.pipe(seatMap(shareWeight), v.check(hasSeats, 'empty')) },
       'type',
     ),
     v.strictObject(
@@ -106,9 +110,9 @@ export const ItemLineSchema = v.strictObject(
 /** One item line. */
 export type ItemLine = v.InferOutput<typeof ItemLineSchema>;
 
-/** An itemized bill's lines, each id once. */
+/** An itemized bill's lines, each id once, at most MAX_ITEM_LINES. */
 const itemLines = v.pipe(
-  v.array(ItemLineSchema, 'type'),
+  cappedList(ItemLineSchema, MAX_ITEM_LINES),
   v.minLength(1, 'empty'),
   v.check((lines: ItemLine[]) => allDifferent(lines.map((line) => line.id)), 'duplicate'),
 );

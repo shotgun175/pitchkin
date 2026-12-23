@@ -120,6 +120,13 @@ describe('group states (spec 7.6; 18.5 settled here)', () => {
         defSplit: { m: 'shares', w: { [S1]: 1500, [S2]: 0 } },
       }),
     ).toEqual([]);
+    const million = (more: number): unknown =>
+      issuesOf(GroupStateSchema, {
+        ...GROUP,
+        defSplit: { m: 'shares', w: { [S1]: 1_000_000_000 + more } },
+      });
+    expect(million(0)).toEqual([]);
+    expect(million(1)).toEqual([{ path: `defSplit.w.${S1}`, code: 'amount' }]);
   });
 });
 

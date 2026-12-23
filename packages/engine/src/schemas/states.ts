@@ -5,7 +5,6 @@ import { ENGINE_VERSIONS } from '../version';
 import {
   allDifferent,
   checkAt,
-  count,
   currency,
   day,
   entityId,
@@ -14,6 +13,7 @@ import {
   positiveAmount,
   seatId,
   seatMap,
+  shareWeight,
   SHORT_ID,
   text,
   UUID,
@@ -64,7 +64,7 @@ function defaultSplitFits(split: {
  * shares (thousandths), its weights per seat; a percent split adds up to 10,000, and a shares split
  * has at least one weight above zero. group.delete writes the same settings with del 1,
  * plus why when the dormant sweep put the group away (P9), so group.restore writes them back
- * without either (plan 1c settles spec 18.5's question of where the reason lives).
+ * without either.
  */
 export const GroupStateSchema = v.pipe(
   v.strictObject(
@@ -75,7 +75,10 @@ export const GroupStateSchema = v.pipe(
       simp: flag,
       defSplit: v.exactOptional(
         v.strictObject(
-          { m: v.picklist(['equal', 'percent', 'shares'], 'split_method'), w: seatMap(count) },
+          {
+            m: v.picklist(['equal', 'percent', 'shares'], 'split_method'),
+            w: seatMap(shareWeight),
+          },
           'type',
         ),
       ),
@@ -112,8 +115,8 @@ export const SeatStateSchema = v.pipe(
 export type SeatState = v.InferOutput<typeof SeatStateSchema>;
 
 /**
- * A comment's state (plan 1c settles spec 18.5's keys): on, the expense it belongs to, which the
- * Worker copies into entities.parent_id, and its text.
+ * A comment's state (spec 7.6): on, the expense it belongs to, which the Worker copies into
+ * entities.parent_id, and its text.
  */
 export const CommentStateSchema = v.strictObject(
   { on: entityId, text: text('multiline', LIMITS.comment) },
@@ -137,11 +140,11 @@ const REDACTABLE: Readonly<
 };
 
 /**
- * A redact event's state (spec 7.10, T3; plan 1c settles its shape): the entity and its kind, the
- * seqs of the ops it rewrote, and the rewrite itself, so phones patch their copies the same way.
- * Only text can be set (a seat's name, a bill's d and notes, a payment's notes, a comment's text)
- * and only a seat's acct and hh removed (the household label goes with "Forget this person",
- * spec 11.14), never an amount. It must rewrite something.
+ * A redact event's state (spec 7.10, T3): the entity and its kind, the seqs of the ops it rewrote,
+ * and the rewrite itself, so phones patch their copies the same way. Only text can be set (a
+ * seat's name, a bill's d and notes, a payment's notes, a comment's text) and only a seat's acct
+ * and hh removed (the household label goes with "Forget this person", spec 11.14), never an amount.
+ * It must rewrite something.
  */
 export const RedactStateSchema = v.pipe(
   v.strictObject(

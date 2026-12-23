@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ExpenseStateSchema, SplitSchema, TombstoneSchema } from '../../src/schemas/expense';
+import {
+  ExpenseStateSchema,
+  MAX_ITEM_LINES,
+  SplitSchema,
+  TombstoneSchema,
+} from '../../src/schemas/expense';
 import { parseWith } from '../../src/schemas/issues';
 
 const [S1, S2, S3] = ['s000000001', 's000000002', 's000000003'] as const;
@@ -142,6 +147,39 @@ describe('the expense state (spec 7.6, 7.8)', () => {
     ).toEqual([{ path: 'items.lines.0.kind', code: 'enum' }]);
   });
 
+  it('takes at most 200 item lines, twice what a scan can bring, and reads none of a longer list', () => {
+    const linesOf = (n: number): unknown[] =>
+      Array.from({ length: n }, (_, index) => ({
+        ...ITEMIZED.items.lines[0],
+        id: `n${String(index).padStart(9, '0')}`,
+      }));
+    const itemized = (lines: unknown[]): unknown => ({
+      ...ITEMIZED,
+      items: { ...ITEMIZED.items, lines },
+    });
+    const converted = (items0: unknown[]): unknown => ({
+      ...BILL,
+      fx: {
+        cur0: 'USD',
+        tot0: 1,
+        split0: { m: 'items', in: null },
+        rate: '1',
+        day: '2026-10-15',
+        items0,
+      },
+    });
+    expect(MAX_ITEM_LINES).toBe(200);
+    for (const [path, state] of [
+      ['items.lines', itemized],
+      ['fx.items0', converted],
+    ] as const) {
+      expect(issuesOf(state(linesOf(200))), path).toEqual([]);
+      expect(issuesOf(state(linesOf(201))), path).toEqual([{ path, code: 'too_long' }]);
+      expect(issuesOf(state(Array(201).fill('x'))), path).toEqual([{ path, code: 'too_long' }]);
+      expect(issuesOf(state([])), path).toEqual([{ path, code: 'empty' }]);
+    }
+  });
+
   it('refuses unknown keys, unknown categories, impossible days and text that is empty or too long', () => {
     expect(issuesOf({ ...BILL, extra: 1 })).toEqual([{ path: '', code: 'unknown_key' }]);
     expect(issuesOf({ ...BILL, cat: 'food.pizza' })).toEqual([{ path: 'cat', code: 'category' }]);
@@ -170,9 +208,13 @@ describe('split inputs (spec 7.8)', () => {
     ]);
   });
 
-  it('needs at least one seat in the maps, and percentages within 0 to 10,000 basis points', () => {
+  it('needs at least one seat in the maps, and percentages within 0 to 10,000 basis points, and at most a million shares each', () => {
     expect(issuesOfSplit({ m: 'shares', in: {} })).toEqual([{ path: 'in', code: 'empty' }]);
     expect(issuesOfSplit({ m: 'percent', in: { [S1]: 10_001 } })).toEqual([
+      { path: `in.${S1}`, code: 'amount' },
+    ]);
+    expect(issuesOfSplit({ m: 'shares', in: { [S1]: 1_000_000_000 } })).toEqual([]);
+    expect(issuesOfSplit({ m: 'shares', in: { [S1]: 1_000_000_001 } })).toEqual([
       { path: `in.${S1}`, code: 'amount' },
     ]);
     expect(issuesOfSplit({ m: 'items', in: {} })).toEqual([{ path: 'in', code: 'type' }]);

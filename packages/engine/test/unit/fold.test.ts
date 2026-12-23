@@ -160,6 +160,12 @@ describe('tombstones, undo and redaction (spec 7.6, 7.10)', () => {
       pay: [{ s: S1, a: 900 }],
     });
     expect(undoState(edit, create)).toEqual(create.state);
+    // A few columns are enough, as the statement that reads ops by their seqs returns them.
+    const { kind, entity_kind, entity_id, prev_seq } = edit;
+    const { seq, entity_id: before, state } = create;
+    expect(
+      undoState({ kind, entity_kind, entity_id, prev_seq }, { seq, entity_id: before, state }),
+    ).toEqual(create.state);
   });
 
   it('refuses an undo that breaks the contract', () => {

@@ -28,9 +28,21 @@ export const MAX_LINE_FEEDS = 50;
 /** One line of text (names, descriptions, items) or several (notes, comments). */
 export type TextKind = 'line' | 'multiline';
 
-/** Bidi controls (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C) and U+200B, U+2060, U+FEFF, U+180E. */
+/**
+ * Characters that show nothing, which would let two people have names that look the same: bidi
+ * controls (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C), then U+200B, U+2060,
+ * U+FEFF and U+180E, the soft hyphen, the grapheme joiner, the Hangul fillers, two Khmer vowel
+ * signs that are never drawn, invisible math and deprecated format characters, annotation,
+ * shorthand and musical controls, and the rest of the tag block. Variation selectors (U+FE00 to
+ * U+FE0F, U+E0100 to U+E01EF), U+200C and U+200D stay, because emoji and several scripts need
+ * them. NFC neither makes any of these nor takes one apart, so removing them once, before it, is
+ * enough.
+ */
 const STRIPPED =
-  /[\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200E}\u{200F}\u{61C}\u{200B}\u{2060}\u{FEFF}\u{180E}]/gu;
+  /[\u{34F}\u{17B4}\u{17B5}\u{AD}\u{61C}\u{115F}\u{1160}\u{180E}\u{200B}\u{200E}\u{200F}\u{202A}-\u{202E}\u{2060}-\u{2064}\u{2066}-\u{206F}\u{3164}\u{FEFF}\u{FFA0}\u{FFF9}-\u{FFFB}\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0080}-\u{E00FF}\u{E01F0}-\u{E0FFF}]/gu;
+
+/** Half a UTF-16 pair without its other half; in a pattern with the u flag, whole pairs never match. */
+const LONE_SURROGATE = /[\u{D800}-\u{DFFF}]/gu;
 
 /** A combining mark; at most three may follow one another. */
 const MARK = /^\p{M}$/u;
@@ -68,8 +80,8 @@ function isTag(char: string): boolean {
 }
 
 /**
- * Removes unpaired surrogates, controls and tag characters outside flag sequences, one code point
- * at a time. A flag sequence is the black flag, one or more tags, then the cancel tag.
+ * Removes controls and tag characters outside flag sequences, one code point at a time. A flag
+ * sequence is the black flag, one or more tags, then the cancel tag.
  */
 function stripCodePoints(text: string): string {
   const chars = [...text];
@@ -77,7 +89,7 @@ function stripCodePoints(text: string): string {
   for (let index = 0; index < chars.length; index += 1) {
     const char = chars[index] as string;
     const code = char.codePointAt(0) as number;
-    if ((code >= 0xd800 && code <= 0xdfff) || isControl(code)) continue;
+    if (isControl(code)) continue;
     if (code >= TAG_BLOCK_FIRST && code <= CANCEL_TAG) continue;
     out += char;
     if (code !== BLACK_FLAG) continue;
@@ -118,16 +130,21 @@ function limitLineFeeds(text: string): string {
 
 /**
  * Normalizes typed text the same way on the phone and in the Worker (spec 7.11, M22). Line breaks
- * become spaces in one-line text and line feeds in notes and comments; tab, vertical tab and form
- * feed become spaces; other C0 and C1 controls, DEL, unpaired surrogates, bidi controls, U+200B,
- * U+2060, U+FEFF, U+180E and tag characters outside flag sequences are removed (U+200C and U+200D
- * stay); then runs of marks cut to 30 and NFC; then at most three combining marks in a row. One-line text then has its runs of
- * spaces collapsed and is trimmed; multi-line text is trimmed and keeps at most 50 line feeds.
+ * become spaces in one-line text and line feeds in notes and comments; tab, vertical tab, form feed
+ * and the blank braille pattern (U+2800) become spaces; other C0 and C1 controls, DEL, unpaired
+ * surrogates, bidi controls and the other invisible characters of STRIPPED, and tag characters
+ * outside flag sequences are removed (variation selectors, U+200C and U+200D stay); then runs of
+ * marks are cut to 30 and NFC runs; then at most three combining marks stay in a row. One-line text
+ * then has its runs of spaces collapsed and is trimmed; multi-line text is trimmed and keeps at most
+ * 50 line feeds. Unpaired surrogates go first, so that no later removal can join two halves.
  * Running it twice gives the same result. An empty result means the text is not valid.
  */
 export function normalizeText(input: string, kind: TextKind): string {
   const breaks = kind === 'line' ? ' ' : '\n';
-  let text = input.replace(/\r\n|[\r\n\u{2028}\u{2029}]/gu, breaks).replace(/[\t\v\f]/gu, ' ');
+  let text = input
+    .replace(LONE_SURROGATE, '')
+    .replace(/\r\n|[\r\n\u{2028}\u{2029}]/gu, breaks)
+    .replace(/[\t\v\f\u{2800}]/gu, ' ');
   text = stripCodePoints(text.replace(STRIPPED, ''));
   text = limitMarks(text.replace(EXCESS_MARKS, '$1').normalize('NFC'));
   return kind === 'line' ? text.replace(SPACES, ' ').trim() : limitLineFeeds(text.trim());

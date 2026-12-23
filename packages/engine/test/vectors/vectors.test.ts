@@ -33,6 +33,26 @@ describe('cross-runtime vectors (spec 7.11, 12.2; Review Focus 1)', () => {
       ],
       ['line\r\nbreak', 'line break', 'line\nbreak'],
       [SCOTLAND, SCOTLAND, SCOTLAND],
+      ['Sa\u{AD}m', 'Sam', 'Sam'],
+      ['Sa\u{34F}m', 'Sam', 'Sam'],
+      ['Sa\u{115F}\u{1160}m', 'Sam', 'Sam'],
+      ['Sa\u{17B4}\u{17B5}m', 'Sam', 'Sam'],
+      ['Sa\u{2061}\u{2064}m', 'Sam', 'Sam'],
+      ['Sa\u{206A}\u{206F}m', 'Sam', 'Sam'],
+      ['Sa\u{3164}m', 'Sam', 'Sam'],
+      ['Sa\u{FFA0}m', 'Sam', 'Sam'],
+      ['Sa\u{FFF9}\u{FFFB}m', 'Sam', 'Sam'],
+      ['Sa\u{1BCA0}\u{1BCA3}m', 'Sam', 'Sam'],
+      ['Sa\u{1D173}\u{1D17A}m', 'Sam', 'Sam'],
+      ['Sa\u{E0080}\u{E00FF}m', 'Sam', 'Sam'],
+      ['Sa\u{E01F0}\u{E0FFF}m', 'Sam', 'Sam'],
+      ['\u{2800}Sam\u{2800} \u{2800}Lee\u{2800}', 'Sam Lee', 'Sam   Lee'],
+      [
+        '\u{845B}\u{E0100}\u{2764}\u{FE0F}',
+        '\u{845B}\u{E0100}\u{2764}\u{FE0F}',
+        '\u{845B}\u{E0100}\u{2764}\u{FE0F}',
+      ],
+      ['\u{6CC}\u{200C}\u{631}', '\u{6CC}\u{200C}\u{631}', '\u{6CC}\u{200C}\u{631}'],
     ];
     for (const [input, line, multiline] of vectors) {
       expect([normalizeText(input, 'line'), normalizeText(input, 'multiline')]).toEqual([

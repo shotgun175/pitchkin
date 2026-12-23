@@ -16,8 +16,8 @@ import {
 
 /**
  * The op kinds this engine version accepts end to end. Payments, item claims, recurrences,
- * bundles and the device and link events arrive with the pieces and plans that build them
- * (piece 2, pieces 5 and 7, plan 1d); until then they answer kind_not_supported.
+ * bundles and the device and link events arrive with the parts of the app that use them;
+ * until then they answer kind_not_supported.
  */
 export const SUPPORTED_KINDS: ReadonlySet<OpKind> = new Set<OpKind>([
   'group.create',
