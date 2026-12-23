@@ -20,6 +20,7 @@ import { deviceAlias } from '../auth/alias';
 import { newGuest, type NewGuest } from '../auth/guest';
 import { sameBytes, sha256 } from '../auth/keys';
 import { DAY_MS } from '../day';
+import { ownerAlertStmt } from '../jobs/thresholds';
 import { nextUtcDay, refuseCap, requireCap, takeCap } from '../limits';
 import type { Membership } from '../mw/member';
 import { fail, reply } from '../mw/problem';
@@ -224,6 +225,7 @@ async function writesOf(
       sql: H.counterTake,
       params: [`newjoin:${g}`, start, end, Number.MAX_SAFE_INTEGER],
     });
+    if (newJoins >= QUIET_JOINS) writes.last.push(ownerAlertStmt('join_after_reset', now));
   }
   return { seat: seatId, writes };
 }
@@ -232,6 +234,7 @@ async function writesOf(
 async function requireJoin(ctx: Ctx, g: string): Promise<void> {
   if (await takeCap(ctx, 'join', g)) return;
   ctx.count('join_cap');
+  await ctx.deps.db.batch([ownerAlertStmt('join_cap', ctx.now)]);
   refuseCap(ctx, 'join');
 }
 

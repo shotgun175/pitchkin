@@ -3,6 +3,7 @@ import { firebaseTokens } from './auth/firebase';
 import { CountingDb } from './db/counting';
 import { parseConfig, type Config } from './env';
 import { Usage } from './mw/usage';
+import { cloudflareAnalytics, type Analytics } from './ports/analytics';
 import { systemClock } from './ports/clock';
 import { d1Db } from './ports/db';
 import type { IdTokenVerifier } from './ports/id-token';
@@ -36,6 +37,8 @@ export type Deps = {
   pwned: PwnedRange;
   passkeys: Passkeys;
   push: PushSender;
+  /** Cloudflare's own numbers. */
+  analytics: Analytics;
 };
 
 /** The settings, parsed once: they never change while an isolate lives. */
@@ -77,6 +80,7 @@ export function makeDeps(env: Env): Deps {
     pwned: pwnedPasswords(consoleLogger),
     passkeys: passkeyLibrary(config),
     push: webPush(config, systemClock),
+    analytics: cloudflareAnalytics(config, consoleLogger),
   };
   return __TEST_HOOKS__ ? { ...deps, ...overrides } : deps;
 }

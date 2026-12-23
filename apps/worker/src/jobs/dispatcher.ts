@@ -171,7 +171,13 @@ export async function runDispatcher(
 ): Promise<RunLine> {
   const { env, db, usage, log, clock } = deps;
   const budget = new RunBudget(db, env.pushPerRun);
-  const run: Run = { deps, now, budget, count: (metric, n = 1) => usage.add(metric, n) };
+  const run: Run = {
+    deps,
+    now,
+    budget,
+    limited: new Map(),
+    count: (metric, n = 1) => usage.add(metric, n),
+  };
   let jobs: LeasedJob[] = [];
   let outcomes: string[] = [];
   let counted = { queries: 0, rowsRead: 0, rowsWritten: 0 };

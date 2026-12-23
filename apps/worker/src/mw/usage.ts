@@ -2,6 +2,7 @@ import { HOT_STATEMENTS } from '@pitchkin/db';
 import { CSP_DIRECTIVES, type SyncRequest } from '@pitchkin/engine';
 import { utcDay } from '../day';
 import type { Deps } from '../deps';
+import { ownerAlertStmt } from '../jobs/thresholds';
 import type { Ctx } from '../route';
 
 /** Everything that is counted for a day. A name comes from this list only, so none can hold personal data. */
@@ -84,7 +85,10 @@ export class Usage {
 /** The rows read of a day. */
 const ROWS_READ = "SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1_rows_read'";
 
-/** Adds what an isolate counted to the totals of the day. Counts that cannot be written are kept. */
+/**
+ * Adds what an isolate counted to the totals of the day. Counts that cannot be written are kept. When half
+ * of the rows of a day were read, the owner is told.
+ */
 export async function flushUsage(
   { db, usage }: Pick<Deps, 'db' | 'usage'>,
   now: number,
@@ -102,6 +106,7 @@ export async function flushUsage(
     usage.restore(counts);
     throw error;
   }
+  if (usage.pastHalf(now)) await db.batch([ownerAlertStmt('d1_rows_read', now)]);
 }
 
 /** Counts what a phone tells of violations of the content policy, by directive only. */

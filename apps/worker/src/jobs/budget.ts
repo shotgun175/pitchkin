@@ -11,7 +11,7 @@ const MAX_WRITTEN = 2_000;
  * when the first did not work, and the end of the run, which gives back jobs and stores its costs.
  */
 export const JOB_END = { queries: 6, written: 12 };
-export const RUN_END = { queries: 3, written: 60 };
+export const RUN_END = { queries: 4, written: 60 };
 /** What a run did at least before its first job: the pin, the seeding and the lease of 8 jobs. */
 const RUN_START = { queries: 3, written: 8 };
 /** The look at the rows written today, and the note that heavy work waits. */

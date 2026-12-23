@@ -416,6 +416,14 @@ WHERE id = ?1 AND locked_until = ?2`,
   /** The rows written on day ?1, and whether heavy work waits for the next day because of them. */
   writeBudget: `SELECT (SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1_rows_written') AS written,
   (SELECT value FROM meta WHERE key = 'write_budget_paused') AS paused`,
+  /** When the job that has been due longest at ?1 was due, whether a run has it or not. */
+  oldestDue: 'SELECT due_at FROM jobs WHERE due_at <= ?1 ORDER BY due_at LIMIT 1',
+  /** A row when an alert to the owner is open: ';' is the character after ':'. */
+  openAlert: `SELECT 1 AS open FROM jobs WHERE id >= 'owner_alert:' AND id < 'owner_alert;'
+  AND json_extract(payload, '$.s') IS NULL LIMIT 1`,
+  /** The totals of some days. */
+  usageOfDays:
+    'SELECT day, metric, value FROM usage_daily WHERE day IN (SELECT value FROM json_each(?1))',
   /** Adds {metric: n} to the totals of day ?1. */
   usageUpsert: `INSERT INTO usage_daily (day, metric, value) SELECT ?1, c.key, c.value FROM json_each(?2) AS c WHERE true
 ON CONFLICT (day, metric) DO UPDATE SET value = value + excluded.value`,
@@ -495,6 +503,16 @@ WHERE id = ?1 AND push_endpoint IS NOT NULL`,
   push_auth = CASE WHEN x.o = 'done' OR (x.o = 'failed' AND devices.push_failures < 4) THEN devices.push_auth END
 FROM (SELECT value->>'d' AS d, value->>'e' AS e, value->>'o' AS o FROM json_each(?1)) x
 WHERE devices.id = x.d AND devices.push_endpoint = x.e AND (x.o <> 'done' OR devices.push_failures > 0)`,
+  /**
+   * The devices of account ?1 that take messages at ?3, the last seen first, but for the one that did the
+   * account's event ?2. A device that was signed out in any way is none of them.
+   */
+  pushTargets: `SELECT d.id, d.push_endpoint AS endpoint, d.push_p256dh AS p256dh, d.push_auth AS auth, d.last_seen_at
+FROM accounts a JOIN devices d ON d.account_id = a.id
+WHERE a.id = ?1 AND a.status = 'active' AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?3
+  AND d.session_epoch = a.session_epoch AND d.push_endpoint IS NOT NULL
+  AND d.id IS NOT (SELECT e.device_id FROM account_events e WHERE e.account_id = ?1 AND e.seq = ?2)
+ORDER BY d.last_seen_at DESC, d.id`,
   /** Signs a device out at ?2, while its secret is the one whose hash is ?3. */
   revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
 WHERE id = ?1 AND secret_hash = ?3 AND revoked_at IS NULL`,

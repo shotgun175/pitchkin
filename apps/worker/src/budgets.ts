@@ -12,7 +12,7 @@ export type Budget = { queries: number; read: number; written: number };
  * that is not built yet come from the design; building it makes them exact.
  */
 export const BUDGETS: Record<string, Budget> = {
-  'GET /api/health#ok': { queries: 2, read: 7, written: 0 },
+  'GET /api/health#ok': { queries: 3, read: 7, written: 0 },
   'POST /api/sync#nothing-new': { queries: 3, read: 33, written: 0 },
   'POST /api/sync#one-op': { queries: 12, read: 40, written: 5 },
   'POST /api/sync#fifty-ops': { queries: 11, read: 275, written: 202 },

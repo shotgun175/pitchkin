@@ -107,6 +107,9 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH usage_daily USING INDEX sqlite_autoindex_usage_daily_1 (day=? AND metric=?)',
     'SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)',
   ],
+  oldestDue: ['SEARCH jobs USING INDEX jobs_due (due_at<?)'],
+  openAlert: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id>? AND id<?)'],
+  usageOfDays: ['SEARCH usage_daily USING INDEX sqlite_autoindex_usage_daily_1 (day=?)'],
   metaSet: [],
   metaDrop: ['SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)'],
   deleteJobs: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
@@ -184,6 +187,11 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   ],
   clearPush: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   pushOutcomes: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  pushTargets: [
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+    'SEARCH d USING INDEX devices_account (account_id=?)',
+    'SEARCH e USING INDEX sqlite_autoindex_account_events_1 (account_id=? AND seq=?)',
+  ],
   revokeDevice: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   touchAuthLink: [
     'SEARCH auth_links USING INDEX sqlite_autoindex_auth_links_1 (issuer=? AND subject=?)',

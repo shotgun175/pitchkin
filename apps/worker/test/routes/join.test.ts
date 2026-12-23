@@ -405,7 +405,9 @@ describe('how many may join', () => {
     await join(g, { seat: BO }, phone);
     await join(g, { seat: BO }, ana);
     expect(usage.take()).not.toHaveProperty('join');
-    expect(await dumpAll()).toEqual(before);
+    // The refusal wrote nothing but the alert to the owner.
+    const { jobs, ...others } = await dumpAll();
+    expect({ ...others, jobs: jobs.filter(({ kind }) => kind !== 'owner_alert') }).toEqual(before);
     given({}, TEST_EPOCH + DAY);
     await join(g, { seat: BO });
   });

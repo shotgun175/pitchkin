@@ -9,12 +9,17 @@ import { dumpAll, type Dump, type TableName } from './db';
 import { memoryLogger } from './fakes';
 import { call, type CallOptions } from './request';
 
-/** The statements that empty what sign-ins write, children first. */
+/** The statements that empty what people write, children first. */
 const EMPTY = [
   'DELETE FROM jobs',
   'DELETE FROM counters',
   'DELETE FROM account_events',
   'DELETE FROM guest_grants',
+  'DELETE FROM contact_seats',
+  'DELETE FROM contacts',
+  'DELETE FROM files',
+  'DELETE FROM entities',
+  'DELETE FROM ops',
   'DELETE FROM seats',
   'DELETE FROM groups',
   'DELETE FROM invites',

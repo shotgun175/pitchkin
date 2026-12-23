@@ -33,6 +33,8 @@ export type Run = {
   deps: Deps;
   now: number;
   budget: RunBudget;
+  /** The push services that asked to wait, by origin, and until when. They get nothing more in this run. */
+  limited: Map<string, number>;
   /** Counts something for the day. */
   count(metric: Metric, n?: number): void;
 };

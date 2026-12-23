@@ -225,7 +225,7 @@ describe('the waves', () => {
     let left = [copied(`${APPLE}1`)];
     const sender = fakeSender((_, nth) => (nth === 2 ? { status: 429, retryAfter: null } : 500));
     let runs = 0;
-    for (; left.length > 0; runs += 1) left = (await waves(sender, left)).left;
+    for (; runs < 9 && left.length > 0; runs += 1) left = (await waves(sender, left)).left;
     expect(runs).toBe(5);
     expect(outcomeStmts(await waves(fakeSender(), [copied(`${APPLE}1`)]))).toEqual([]);
   });

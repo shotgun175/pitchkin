@@ -46,6 +46,12 @@ const INTERNAL_CODES = [
   'job_threw',
   /** A job has a kind that no part of the Worker runs. */
   'kind_unknown',
+  /** The payload of a job is not one of its kind. */
+  'job_payload',
+  /** A push service refused a message for what it was. */
+  'push_refused',
+  /** Cloudflare's own numbers could not be had. */
+  'analytics_failed',
 ] as const;
 
 /** A code of the Worker's own. A new one must be added here, or the log shows it as unknown. */
