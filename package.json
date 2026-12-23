@@ -16,7 +16,7 @@
     "typecheck": "tsc -b && tsc -p tsconfig.tools.json",
     "test": "vitest run",
     "test:scripts": "vitest run --project scripts",
-    "test:engine": "vitest run --project engine-node",
+    "test:engine": "vitest run --project engine-node --coverage && vitest run --project engine-workerd --project engine-webkit",
     "test:worker": "vitest run --project worker",
     "test:app": "vitest run --project app-node",
     "test:windows": "vitest run --project scripts --project engine-node --project app-node",
@@ -32,7 +32,8 @@
     "check:security-txt": "node scripts/security-txt-check.mjs",
     "setup": "node scripts/setup.mjs",
     "check:workflows": "node scripts/workflow-lint.mjs",
-    "test:e2e": "playwright test -c e2e/playwright.config.ts"
+    "test:e2e": "playwright test -c e2e/playwright.config.ts",
+    "test:db": "vitest run --project db"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",

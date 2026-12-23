@@ -40,4 +40,18 @@ describe('workspace manifests (spec 13.3, 15.2)', () => {
     expect(kit.dependencies).toEqual({ '@pitchkin/engine': '0.0.0' });
     expect(kit.devDependencies).toBeUndefined();
   });
+
+  it('keeps the db workspace private, MIT and free of run-time dependencies', () => {
+    const db = manifest('packages/db');
+    expect(db).toMatchObject({
+      name: '@pitchkin/db',
+      version: '0.0.0',
+      private: true,
+      license: 'MIT',
+      type: 'module',
+      sideEffects: false,
+      exports: { '.': './src/index.ts' },
+    });
+    expect(db.dependencies).toBeUndefined();
+  });
 });
