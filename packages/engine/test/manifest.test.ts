@@ -22,6 +22,8 @@ describe('@pitchkin/engine manifest', () => {
   });
 
   it('ships nothing outside its runtime tree', () => {
-    expect(runtimeDependencies(manifest).filter((name) => !ALLOWED_RUNTIME.includes(name))).toEqual([]);
+    expect(runtimeDependencies(manifest).filter((name) => !ALLOWED_RUNTIME.includes(name))).toEqual(
+      [],
+    );
   });
 });

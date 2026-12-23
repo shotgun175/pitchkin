@@ -27,7 +27,11 @@ export default defineConfig({
       },
       {
         extends: true,
-        test: { name: 'app-node', include: ['apps/web/test/node/**/*.test.ts'], environment: 'node' },
+        test: {
+          name: 'app-node',
+          include: ['apps/web/test/node/**/*.test.ts'],
+          environment: 'node',
+        },
       },
     ],
   },

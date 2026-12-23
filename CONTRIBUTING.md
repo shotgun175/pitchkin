@@ -68,15 +68,15 @@ Signed-off-by: Your Name <your email>
 
 Every pull request runs one workflow, `.github/workflows/ci.yml`. Its jobs run in parallel and the `ci-ok` job sums them up; `ci-ok` and CodeQL must be green before a merge. Pull request CI holds no secrets. A flaky test gets one retry on a pull request. Run the same checks locally:
 
-| Job | Locally |
-|---|---|
-| `static` | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run test:scripts` and every `npm run check:*` script in `package.json` |
-| `engine` | `npm run test:engine` |
-| `worker` | `npm run test:worker` |
-| `app` | `npm run test:app` |
-| `e2e` | `npm run test:e2e` (install the browsers first: `npx --no-install playwright install chromium firefox webkit`) |
-| `windows` | `npm run test:windows` |
-| `dco`, `commit-lint`, `pr-metadata`, `dependency-review` | run on GitHub against your pull request's commits and text |
+| Job                                                      | Locally                                                                                                                                  |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `static`                                                 | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run test:scripts` and every `npm run check:*` script in `package.json` |
+| `engine`                                                 | `npm run test:engine`                                                                                                                    |
+| `worker`                                                 | `npm run test:worker`                                                                                                                    |
+| `app`                                                    | `npm run test:app`                                                                                                                       |
+| `e2e`                                                    | `npm run test:e2e` (install the browsers first: `npx --no-install playwright install chromium firefox webkit`)                           |
+| `windows`                                                | `npm run test:windows`                                                                                                                   |
+| `dco`, `commit-lint`, `pr-metadata`, `dependency-review` | run on GitHub against your pull request's commits and text                                                                               |
 
 ## Adding a golden case
 

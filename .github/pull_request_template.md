@@ -27,13 +27,13 @@ Closes #
 
 <!-- UI changes only. -->
 
-| Check | Result | Device and OS |
-|---|---|---|
-| VoiceOver through the changed flows | | |
-| Larger Text at the largest size, and Safari text zoom at 200% | | |
-| Landscape | | |
-| Focus not hidden by the tab bar | | |
-| A tap alternative for every drag | | |
+| Check                                                         | Result | Device and OS |
+| ------------------------------------------------------------- | ------ | ------------- |
+| VoiceOver through the changed flows                           |        |               |
+| Larger Text at the largest size, and Safari text zoom at 200% |        |               |
+| Landscape                                                     |        |               |
+| Focus not hidden by the tab bar                               |        |               |
+| A tap alternative for every drag                              |        |               |
 
 ## Checklist
 

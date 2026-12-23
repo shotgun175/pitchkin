@@ -5,6 +5,7 @@
 /docs/
 .cursor/
 .copilot/
+.superpowers/
 .playwright-mcp/
 
 # Secrets and local config. The age identity never lives here; these names are a safety net.

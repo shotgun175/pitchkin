@@ -19,7 +19,10 @@
     "test:engine": "vitest run --project engine-node",
     "test:worker": "vitest run --project worker",
     "test:app": "vitest run --project app-node",
-    "test:windows": "vitest run --project scripts --project engine-node --project app-node"
+    "test:windows": "vitest run --project scripts --project engine-node --project app-node",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
