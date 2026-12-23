@@ -385,6 +385,23 @@ describe('what a round writes', () => {
   });
 });
 
+describe('what a round reads', () => {
+  it('is no rows of a group in which nothing happened', async () => {
+    const { server, phone } = await typed(0);
+    let reads = 0;
+    const { entities } = phone.store;
+    phone.store.entities = (g) => {
+      reads += 1;
+      return entities(g);
+    };
+    await phone.client.sync();
+    expect(reads).toBe(0);
+    server.addName(G, seat(7), 'Chandra');
+    await phone.client.sync();
+    expect(reads).toBe(1);
+  });
+});
+
 describe('an app that is too old', () => {
   /** A phone whose server wants a newer version, after it heard so. */
   async function tooOld(): Promise<{ server: LedgerServer; phone: Phone }> {
