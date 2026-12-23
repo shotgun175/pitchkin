@@ -1,0 +1,4 @@
+{
+  "$comment": "Dated exceptions to the blocking npm audit of spec 11.11. Each entry: id (GHSA), reason, added (YYYY-MM-DD). An entry expires 30 days after it was added.",
+  "exceptions": []
+}

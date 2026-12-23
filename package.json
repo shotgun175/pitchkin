@@ -26,7 +26,10 @@
     "check:dashes": "node scripts/dash-check.mjs",
     "check:repo": "node scripts/repo-lint.mjs",
     "check:lockfile": "node scripts/lockfile-lint.mjs",
-    "check:licenses": "node scripts/license-check.mjs"
+    "check:licenses": "node scripts/license-check.mjs",
+    "check:audit": "node scripts/audit-check.mjs",
+    "check:fixtures": "node scripts/fixture-check.mjs",
+    "check:security-txt": "node scripts/security-txt-check.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
