@@ -213,6 +213,29 @@ describe('step 5, the pre-filter', () => {
     expect(rate.asked).toEqual([]);
   });
 
+  it('holds an address on the routes that anyone may call, each kind by itself', async () => {
+    const open = ROUTES.filter(({ auth }) => auth === 'none');
+    const kinds: Record<string, string> = {};
+    for (const { path, method } of open) {
+      const rate = fakeRateLimit(false);
+      overrideDeps({ log, rate });
+      const headers = { 'cf-connecting-ip': '192.0.2.7' };
+      await call(path, method === 'GET' ? {} : { method, body: {}, headers });
+      if (rate.asked.length > 0) kinds[path] = String(rate.asked[0]?.[0]);
+    }
+    expect(kinds).toEqual({
+      '/api/join/peek': 'join',
+      '/api/join': 'join',
+      '/api/auth/reset': 'reset',
+      '/api/auth/pwned-range': 'pwned',
+      '/api/auth/passkey/options': 'passkey',
+      '/api/auth/passkey/verify': 'passkey',
+      '/api/invites/check': 'invite',
+      '/api/auth/signup': 'signup',
+      '/api/auth/recovery': 'recovery',
+    });
+  });
+
   it('comes before the environment pin, so that a flood asks the database nothing', async () => {
     const recorded = recordingDb(ledger());
     const wrong = { ...CONFIG, environment: 'staging', firebaseApiKey: 'k', vapidPublicKey: 'k' };
