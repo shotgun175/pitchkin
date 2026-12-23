@@ -4,7 +4,10 @@
     "composite": true,
     "emitDeclarationOnly": true,
     "rootDir": ".",
-    "outDir": "dist"
+    "outDir": "dist",
+    "lib": ["es2023"],
+    "types": []
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "package.json"]
+  "include": ["src/**/*.ts", "package.json"],
+  "references": [{ "path": "../../packages/engine" }]
 }

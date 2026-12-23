@@ -1,0 +1,200 @@
+import { isObject, SYNC_LIMITS, syncWeight, type PhoneOp } from '@pitchkin/engine';
+import type { Identity, LocalStore, OutboxItem } from './types';
+
+/** What one request may hold: ops, their weight, the names on their bills, and their bytes. */
+export type BatchLimits = { ops: number; weight: number; seats: number; bytes: number };
+
+/** The limits of a request, with room beside the ops for the cursors of 500 groups. */
+export const BATCH_LIMITS: Readonly<BatchLimits> = Object.freeze({
+  ops: SYNC_LIMITS.ops,
+  weight: SYNC_LIMITS.weight,
+  seats: SYNC_LIMITS.seats,
+  bytes: 480_000,
+});
+
+const DAY_MS = 86_400_000;
+
+/** Thrown for an op that may not wait in the queue; the message is a code, never what was typed. */
+export class QueueError extends Error {
+  /** Creates the error. */
+  constructor(code: 'not_a_create' | 'comment_on_itself') {
+    super(code);
+    this.name = 'QueueError';
+  }
+}
+
+/** The state an op brings, if it brings one. */
+const stateOf = (op: PhoneOp): unknown => ('s' in op ? op.s : null);
+
+/** The id of what an op makes or changes; the ops of a group and of its link change the group. */
+export const entityOf = (op: PhoneOp): string => ('e' in op ? op.e : op.g);
+
+/** Says whether an op makes something new, which is all that may be made without a connection. */
+function isCreate(op: PhoneOp): boolean {
+  if (op.k === 'expense.put') return op.b === 0;
+  return op.k === 'group.create' || op.k === 'seat.add' || op.k === 'comment.add';
+}
+
+/** The bytes a text takes as UTF-8, a lone half of a pair counting as the sign that replaces it. */
+export function utf8Bytes(text: string): number {
+  let bytes = 0;
+  for (const letter of text) {
+    const code = letter.codePointAt(0) as number;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x1_0000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+/** How many names an op puts on a bill. */
+function namesOn(op: PhoneOp): number {
+  const state = stateOf(op);
+  const owed = isObject(state) ? state['owed'] : null;
+  return isObject(owed) ? Object.keys(owed).length : 0;
+}
+
+/**
+ * The queued items that have to land before one of them: the new group it is in, a new person a bill
+ * names anywhere, and the new bill a comment is on. An id is looked for in quotes in the bill's text,
+ * so no field that names a person can be forgotten.
+ */
+function needsOf(item: OutboxItem, items: readonly OutboxItem[]): OutboxItem[] {
+  const { op, g } = item;
+  if (op.k === 'group.create') return [];
+  const text = op.k === 'expense.put' ? JSON.stringify(op.s) : '';
+  const on = op.k === 'comment.add' && isObject(op.s) ? op.s['on'] : null;
+  return items.filter((other) => {
+    if (other.g !== g || other === item) return false;
+    if (other.op.k === 'group.create') return true;
+    if (other.op.k === 'seat.add') return text.includes(JSON.stringify(other.op.e));
+    return other.op.k === 'expense.put' && other.op.e === on;
+  });
+}
+
+/** Says whether something an item needs is still in the queue. */
+export const isWaitingFor = (item: OutboxItem, items: readonly OutboxItem[]): boolean =>
+  needsOf(item, items).length > 0;
+
+/**
+ * Whose an item is for the session that is here now: its own, somebody else's, or not to be said yet.
+ * An account's item belongs to the account on any device. A guest's belongs to the name it was made
+ * under, and until the phone is back in the group nobody can say whether that is the one who is here.
+ */
+export function ownerOf(
+  item: OutboxItem,
+  me: Identity,
+  seats: ReadonlyMap<string, string>,
+): 'mine' | 'other' | 'unknown' {
+  const { by, op, reason, g } = item;
+  if (by.tag === null) return reason === 'identity' ? 'unknown' : 'mine';
+  if (by.account !== null) return by.account === me.account ? 'mine' : 'other';
+  const sameDevice = by.tag === me.tag;
+  if (me.account !== null && !sameDevice) return 'other';
+  const seat = seats.get(g);
+  // Only the server can say that a guest starts no group, and the person has to see that it did.
+  if (seat === undefined) return sameDevice && op.k === 'group.create' ? 'mine' : 'unknown';
+  return seat === by.seat || (by.seat === null && sameDevice) ? 'mine' : 'other';
+}
+
+/**
+ * Puts a change made on this phone in the queue. It works without a connection, so only new things may
+ * be queued. The local copy stays as it is: views lay the queue over it. Whoever calls this holds the
+ * lock of the outbox, so that two tabs never take one place.
+ */
+export async function enqueue(store: LocalStore, op: PhoneOp, now: number): Promise<OutboxItem> {
+  if (!isCreate(op)) throw new QueueError('not_a_create');
+  if (op.k === 'comment.add' && isObject(op.s) && op.s['on'] === op.e)
+    throw new QueueError('comment_on_itself');
+  const items = await store.outbox();
+  const there = items.find(({ id }) => id === op.id);
+  if (there !== undefined) return there;
+
+  const { identity } = await store.meta();
+  const group = await store.group(op.g);
+  const making = [...items.map((item) => item.op), op].find(
+    (other) => other.k === 'group.create' && other.g === op.g,
+  );
+  const seat = group?.member.seat ?? (making?.k === 'group.create' ? making.create.seat.id : null);
+  const item: OutboxItem = {
+    id: op.id,
+    n: items.reduce((last, { n }) => Math.max(last, n), 0) + 1,
+    g: op.g,
+    op,
+    weight: syncWeight(stateOf(op)),
+    by: { tag: identity?.tag ?? null, account: identity?.account ?? null, seat },
+    queuedAt: now,
+    tries: 0,
+    reason: null,
+  };
+  await store.commit({ outboxPut: [item] });
+  return item;
+}
+
+/**
+ * The items the next request takes, in the order they were made, and those that belong to somebody
+ * else and are given up. `seats` holds the name the phone has in each of its groups. It stops at the
+ * first item that does not fit, so nothing overtakes what was made before it; an item that is over a
+ * limit by itself goes alone. What was refused stays, and so does whatever needs it.
+ */
+export function nextBatch(
+  items: OutboxItem[],
+  me: Identity,
+  seats: ReadonlyMap<string, string>,
+  limits: BatchLimits,
+): { send: OutboxItem[]; discard: OutboxItem[] } {
+  const queue = [...items].sort((a, b) => a.n - b.n);
+  const owners = new Map(queue.map((item) => [item, ownerOf(item, me, seats)]));
+  const discard = queue.filter((item) => owners.get(item) === 'other');
+  const send: OutboxItem[] = [];
+  const taken = new Set<string>();
+  // The list's opening bracket; after each op comes a comma or the closing one.
+  const left = { ...limits, bytes: limits.bytes - 1 };
+  for (const item of queue) {
+    const { id, g, op, reason, weight } = item;
+    if (owners.get(item) !== 'mine' || reason !== null) continue;
+    const entity = `${g}/${entityOf(op)}`;
+    if (taken.has(id) || taken.has(entity)) continue;
+    if (needsOf(item, queue).some((other) => !send.includes(other))) continue;
+    left.ops -= 1;
+    left.weight -= weight;
+    left.seats -= namesOn(op);
+    left.bytes -= utf8Bytes(JSON.stringify(op)) + 1;
+    if (send.length > 0 && Object.values(left).some((room) => room < 0)) break;
+    send.push(item);
+    taken.add(id).add(entity);
+  }
+  return { send, discard };
+}
+
+/**
+ * Takes an item out of the queue with everything that cannot land without it, and says how many went.
+ * Whoever calls this holds the lock of the outbox.
+ */
+export async function dropQueued(store: LocalStore, id: string): Promise<number> {
+  const items = await store.outbox();
+  const gone = new Set(items.filter((item) => item.id === id));
+  for (let before = -1; before !== gone.size;) {
+    before = gone.size;
+    for (const item of items)
+      if (needsOf(item, items).some((other) => gone.has(other))) gone.add(item);
+  }
+  if (gone.size > 0) await store.commit({ outboxDel: [...gone].map((item) => item.id) });
+  return gone.size;
+}
+
+/** What the app says about the queue: how much waits and since when, and how much was refused. */
+export function outboxStatus(
+  items: OutboxItem[],
+  now: number,
+): { waiting: number; blocked: number; oldest: number | null; over24h: boolean } {
+  const waiting = items.filter(({ reason }) => reason === null);
+  const oldest = waiting.reduce<number | null>(
+    (first, { queuedAt }) => (first === null ? queuedAt : Math.min(first, queuedAt)),
+    null,
+  );
+  return {
+    waiting: waiting.length,
+    blocked: items.length - waiting.length,
+    oldest,
+    over24h: oldest !== null && now - oldest >= DAY_MS,
+  };
+}

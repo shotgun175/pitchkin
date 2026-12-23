@@ -4,5 +4,8 @@
   "private": true,
   "description": "The installable web app, served as static files.",
   "license": "MIT",
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@pitchkin/engine": "0.0.0"
+  }
 }
