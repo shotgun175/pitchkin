@@ -1,0 +1,68 @@
+name: Bug report
+description: Something in Pitchkin does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Issues are public, so leave out names, amounts, links and emails. Security problems go through private vulnerability reporting instead (see SECURITY.md).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1. Open a group
+        2. Tap Add a bill
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and OS version
+      placeholder: iPhone 13 with iOS 18.2
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Installed app or browser
+      options:
+        - Installed app (Home Screen)
+        - Safari
+        - Chrome
+        - Another browser
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and build (You, then About)
+      placeholder: 0.0.1 (abc1234)
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Optional. Crop out names, amounts, links and emails.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed names, amounts, links and emails.
+          required: true
+        - label: This is not a security issue.
+          required: true

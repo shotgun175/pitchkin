@@ -1,0 +1,25 @@
+name: Idea
+description: Suggest something Pitchkin could do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What gets in your way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Your proposal
+      description: Describe it in your own words.
+    validations:
+      required: true
+  - type: checkboxes
+    id: originality
+    attributes:
+      label: Before you submit
+      options:
+        - label: Nothing here is copied from another app's wording or artwork.
+          required: true

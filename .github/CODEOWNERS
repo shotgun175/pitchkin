@@ -1,0 +1,13 @@
+# Sensitive paths (spec 13.3). Nobody can approve their own pull request, so these
+# add no required review today; they mark what needs care, and they become
+# enforceable when a second maintainer exists.
+/.github/ @shotgun175
+/scripts/ @shotgun175
+/apps/worker/src/auth/ @shotgun175
+/packages/db/migrations/ @shotgun175
+/apps/worker/src/push/ @shotgun175
+/apps/web/static/_headers @shotgun175
+/packages/engine/ @shotgun175
+/backup/ @shotgun175
+/LICENSE @shotgun175
+/THIRD_PARTY_NOTICES.md @shotgun175
