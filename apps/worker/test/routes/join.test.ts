@@ -487,6 +487,15 @@ describe('how many may join', () => {
     await join(other, { seat: CY }, phone);
   });
 
+  it('says in whole seconds how long that is, never too few', async () => {
+    const { g } = await shared();
+    given({}, TEST_EPOCH + 5 * 3_600_000 + 250);
+    await setCounter(joins(g), 30);
+    const late = await askJoin(g, { seat: BO });
+    expect(late.status).toBe(429);
+    expect(late.headers.get('retry-after')).toBe(String(19 * 3_600));
+  });
+
   it('does not take one of the 30 for a join that is refused', async () => {
     const { g } = await shared();
     await askJoin(g, { seat: ANA });
@@ -601,6 +610,21 @@ describe('the week after a reset', () => {
     given({ usage }, TEST_EPOCH + DAY);
     await join(g, { seat: BO, secret: next });
     expect(usage.take()).not.toHaveProperty('join_after_reset');
+  });
+
+  it('does not count a phone whose place had ended, and counts by the day, not the hour', async () => {
+    const { g, phone } = await reset();
+    await run('UPDATE guest_grants SET revoked_at = 5 WHERE device_id = ?1', phone.device);
+    await join(g, { seat: BO, secret: next }, phone);
+    expect(await counter(`newjoin:${g}`)).toBe(0);
+    for (const hour of [5, 6]) {
+      given({}, TEST_EPOCH + hour * 3_600_000);
+      await join(g, { seat: BO, secret: next });
+    }
+    const { counters } = await dumpAll();
+    expect(counters.filter(({ bucket }) => bucket === `newjoin:${g}`)).toMatchObject([
+      { window_start: TEST_EPOCH, n: 2, expires_at: TEST_EPOCH + DAY },
+    ]);
   });
 
   it('ends after 7 days, also when the watch was not swept yet', async () => {
