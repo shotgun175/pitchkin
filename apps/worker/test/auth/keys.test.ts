@@ -125,6 +125,9 @@ describe('deviceLabel', () => {
     ],
     ['Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0', 'Firefox on Linux'],
     [`Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) ${BLINK} Chrome/143.0.0.0`, 'Chrome on ChromeOS'],
+    // Only the first 512 characters are read, so a long header costs no more than a short one.
+    [`${'x'.repeat(512)} ${IPHONE}`, 'Browser'],
+    [`${IPHONE.padEnd(511)} CriOS/143`, 'Safari on iPhone'],
     ['SENTINEL/1.2', 'Browser'],
     ['', 'Browser'],
     [null, 'Browser'],
