@@ -305,8 +305,12 @@ UNION ALL
 SELECT 'invite', json_object('id', id, 'group_id', group_id, 'seat_id', seat_id, 'created_at', created_at,
   'expires_at', expires_at, 'used_at', used_at, 'revoked_at', revoked_at)
 FROM invites WHERE created_by = ?1`,
-  /** Keeps a device signed in: ?2 now, ?3 the new expiry. */
-  slide: 'UPDATE devices SET last_seen_at = ?2, expires_at = ?3 WHERE id = ?1',
+  /**
+   * Keeps a device signed in: ?2 now, ?3 the new expiry. It changes no row when the secret, whose hash
+   * is ?4, was replaced or the device revoked since the session was read.
+   */
+  slide: `UPDATE devices SET last_seen_at = ?2, expires_at = ?3
+WHERE id = ?1 AND secret_hash = ?4 AND revoked_at IS NULL`,
   /**
    * Leases due jobs for 2 minutes at ?1: at most 7 light ones by priority and 1 heavy one. A lease
    * never touches attempts. The rows come back in no order, each with the locked_until that names its

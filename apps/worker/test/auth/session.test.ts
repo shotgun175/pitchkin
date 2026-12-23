@@ -1,12 +1,17 @@
 import { env } from 'cloudflare:workers';
-import { TEST_EPOCH, testClock, type TestClock } from '@pitchkin/testkit';
+import { HOT_STATEMENTS } from '@pitchkin/db';
+import { seededRng, TEST_EPOCH, testClock, type TestClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { newSecret } from '../../src/auth/mint';
+import { CountingDb } from '../../src/db/counting';
+import { DbError } from '../../src/db/errors';
 import { overrideDeps } from '../../src/deps';
 import { parseConfig } from '../../src/env';
 import { reply } from '../../src/mw/problem';
+import type { Db } from '../../src/ports/db';
 import { defineRoute, type AuthLevel, type Ctx, type RouteDef } from '../../src/route';
 import { ROUTES } from '../../src/routes';
-import { dumpAll } from '../helpers/db';
+import { dumpAll, ledger } from '../helpers/db';
 import { memoryLogger } from '../helpers/fakes';
 import { callRoutes, problemOf } from '../helpers/request';
 import { makeAccount, makeDevice, makeGroup, type DeviceOptions } from '../helpers/world';
@@ -314,6 +319,74 @@ describe('the slide', () => {
     const response = await callRoutes([route], '/api/probe/rotates', { cookie });
     expect(response.headers.getSetCookie()).toEqual(['pk_s=new; Path=/']);
     expect(await times(id)).toMatchObject({ last_seen_at: TEST_EPOCH - 2 * DAY });
+  });
+});
+
+describe('a slide that comes late', () => {
+  const DAYS = 2 * DAY;
+
+  /** Answers a device last seen two days ago, while a change is made to its row. */
+  async function during(
+    change: (id: string) => Promise<unknown>,
+  ): Promise<{ response: Response; row: unknown }> {
+    const { id, cookie } = await makeDevice({ lastSeenAt: TEST_EPOCH - DAYS });
+    const route = defineRoute({
+      method: 'GET',
+      path: '/api/probe/slow',
+      auth: 'device',
+      body: null,
+      limits: [],
+      schema: null,
+      handler: async (ctx) => {
+        await change(id);
+        return reply(ctx, { ok: true });
+      },
+    });
+    const response = await callRoutes([route], '/api/probe/slow', { cookie });
+    const row = await env.LEDGER.prepare(
+      'SELECT last_seen_at, expires_at FROM devices WHERE id = ?1',
+    )
+      .bind(id)
+      .first();
+    return { response, row };
+  }
+
+  it('does not bring back a secret that a sign-in has replaced', async () => {
+    const { hash } = await newSecret(seededRng(10));
+    const { response, row } = await during((id) =>
+      env.LEDGER.prepare(
+        'UPDATE devices SET secret_hash = ?2, last_seen_at = 5, expires_at = 6 WHERE id = ?1',
+      )
+        .bind(id, hash)
+        .run(),
+    );
+    expect([response.status, response.headers.getSetCookie()]).toEqual([200, []]);
+    expect(row).toEqual({ last_seen_at: 5, expires_at: 6 });
+  });
+
+  it('does not keep a device that was signed out from elsewhere', async () => {
+    const { response, row } = await during((id) =>
+      env.LEDGER.prepare('UPDATE devices SET revoked_at = 5, expires_at = 6 WHERE id = ?1')
+        .bind(id)
+        .run(),
+    );
+    expect([response.status, response.headers.getSetCookie()]).toEqual([200, []]);
+    expect(row).toEqual({ last_seen_at: TEST_EPOCH - DAYS, expires_at: 6 });
+  });
+
+  it('that fails costs the cookie, not the answer', async () => {
+    const inner = ledger();
+    const db: Db = {
+      ...inner,
+      run: (sql, ...params) =>
+        sql === HOT_STATEMENTS.slide
+          ? Promise.reject(new DbError('other'))
+          : inner.run(sql, ...params),
+    };
+    overrideDeps({ log, clock, db: new CountingDb(db) });
+    const { response } = await during(() => Promise.resolve());
+    expect([response.status, response.headers.getSetCookie()]).toEqual([200, []]);
+    expect(log.errors).toEqual([{ rid: '', name: 'DbError', code: 'db_other' }]);
   });
 });
 
