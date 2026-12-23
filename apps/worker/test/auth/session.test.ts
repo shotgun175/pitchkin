@@ -128,14 +128,6 @@ describe('a session', () => {
     ['no cookie', () => Promise.resolve(undefined)],
     ['a malformed cookie', () => Promise.resolve('nonsense')],
     [
-      'an unknown id',
-      async () => {
-        const { cookie } = await makeDevice();
-        return `AAAAAAAAAAAAAAAAAAAAAA${cookie.slice(22)}`;
-      },
-    ],
-    ['a wrong secret', async () => spoiled((await makeDevice()).cookie)],
-    [
       'a session that expires now',
       async () => (await makeDevice({ expiresAt: TEST_EPOCH })).cookie,
     ],
@@ -147,28 +139,60 @@ describe('a session', () => {
       'a newer epoch',
       async () => (await makeDevice({ account: await makeAccount(), epoch: 2 })).cookie,
     ],
-    [
-      'a deactivated account',
-      async () =>
-        (await makeDevice({ account: await makeAccount({ status: 'deactivated' }) })).cookie,
-    ],
+    ...['deactivated', 'merged', 'deleting'].map((status): (typeof DEAD)[number] => [
+      `a ${status} account`,
+      async () => (await makeDevice({ account: await makeAccount({ status }) })).cookie,
+    ]),
   ];
 
-  it.each(DEAD)('with %s is signed out, and its cookie cleared', async (_name, make) => {
+  /** Cookies this Worker does not know. A sign-in may have replaced one while its request was under way. */
+  const UNKNOWN: typeof DEAD = [
+    ['an unknown id', async () => `AAAAAAAAAAAAAAAAAAAAAA${(await makeDevice()).cookie.slice(22)}`],
+    ['a wrong secret', async () => spoiled((await makeDevice()).cookie)],
+  ];
+
+  it.each([
+    ...DEAD.map(([name, make]) => [name, 'cleared', make, [CLEARED]] as const),
+    ...UNKNOWN.map(([name, make]) => [name, 'left alone', make, []] as const),
+  ])('with %s is signed out, and its cookie %s', async (_name, _what, make, cookies) => {
     const cookie = await make();
     for (const auth of ['device', 'account', 'fresh', 'owner'] as const) {
       const response = await send(auth, cookie);
-      expect(response.headers.getSetCookie(), auth).toEqual([CLEARED]);
+      expect(response.headers.getSetCookie(), auth).toEqual(cookies);
       expect(response.headers.get('clear-site-data')).toBeNull();
       expect(await problemOf(response), auth).toEqual([401, 'signed_out']);
     }
     expect(last).toBeUndefined();
   });
 
-  it.each(DEAD)('with %s is no session on a route that needs none', async (_name, make) => {
-    const response = await send('none', await make());
-    expect([response.status, response.headers.getSetCookie()]).toEqual([200, []]);
-    expect(last).toBeNull();
+  it.each([...DEAD, ...UNKNOWN])(
+    'with %s is no session on a route that needs none',
+    async (_name, make) => {
+      const response = await send('none', await make());
+      expect([response.status, response.headers.getSetCookie()]).toEqual([200, []]);
+      expect(last).toBeNull();
+    },
+  );
+
+  it('that a sign-in just replaced does not take the new cookie away', async () => {
+    const { id, cookie } = await makeDevice();
+    const { secret, hash } = await newSecret(seededRng(9));
+    await env.LEDGER.prepare('UPDATE devices SET secret_hash = ?2 WHERE id = ?1')
+      .bind(id, hash)
+      .run();
+    const late = await send('device', cookie);
+    expect([late.status, late.headers.get('set-cookie')]).toEqual([401, null]);
+    expect((await send('device', `${id}.${secret}`)).status).toBe(200);
+  });
+
+  it('is not even looked for in the database of another environment', async () => {
+    const wrong = { ...parseConfig(env), firebaseProjectId: 'other' };
+    overrideDeps({ log, clock, env: wrong });
+    for (const cookie of ['nonsense', (await makeDevice({ expiresAt: 1 })).cookie]) {
+      const response = await send('device', cookie);
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(await problemOf(response)).toEqual([503, 'misconfigured']);
+    }
   });
 
   it('without its account is signed out', async () => {
@@ -194,6 +218,7 @@ describe('a session', () => {
     expect(await problemOf(response)).toEqual([401, 'device_revoked']);
     const wrong = await send('device', spoiled(cookie));
     expect(wrong.headers.get('clear-site-data')).toBeNull();
+    expect(wrong.headers.getSetCookie()).toEqual([]);
     expect(await problemOf(wrong)).toEqual([401, 'signed_out']);
     const open = await send('none', cookie);
     expect([open.status, open.headers.get('clear-site-data')]).toEqual([200, null]);
