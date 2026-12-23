@@ -4,11 +4,12 @@ import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { overrideDeps, type Deps } from '../../src/deps';
 import { parseConfig } from '../../src/env';
-import { identityToolkit } from '../../src/ports/password-provider';
+import { identityToolkit, type PasswordProvider } from '../../src/ports/password-provider';
 import { memoryLogger } from '../helpers/fakes';
 import { problemOf } from '../helpers/request';
 import {
   beforeBatch,
+  beforeRead,
   cookieOf,
   deviceRow,
   emptyLedger,
@@ -17,6 +18,7 @@ import {
   jobsNow,
   post,
   rowsOf,
+  setCounter,
   withDb,
   withoutCounters,
 } from '../helpers/signin';
@@ -219,6 +221,39 @@ describe('signing in with a password', () => {
     expect(await problemOf(response)).toEqual([429, 'rate_limited']);
     expect(passwords.asked).toHaveLength(20);
     expect((await rowsOf('counters')).map((row) => row['bucket'])).toEqual([`signin:${SUBJECT}`]);
+  });
+
+  it('is counted before the ledger is asked about the login, whoever it belongs to', async () => {
+    const asked: string[] = [];
+    given(withDb(beforeRead(HOT_STATEMENTS.authLink, () => Promise.resolve(asked.push('link')))));
+    await setCounter(`signin:login-none`, 20);
+    const response = await signIn(undefined, await makeToken({ sub: 'login-none' }));
+    expect(await problemOf(response)).toEqual([429, 'rate_limited']);
+    expect(asked).toEqual([]);
+    expect(await problemOf(await signIn(undefined, 'a.b.c'))).toEqual([401, 'token_invalid']);
+    expect(await rowsOf('counters')).toHaveLength(1);
+  });
+
+  it('asks Google again when the account changed in between, and counts once', async () => {
+    const times = [PW, 'refused' as const];
+    const answers: PasswordProvider = {
+      ...passwords,
+      passwordUpdatedAt: (token) => {
+        passwords.asked.push(token);
+        const at = times.shift() ?? PW;
+        return Promise.resolve(at === 'refused' ? at : { at: at as number });
+      },
+    };
+    // A reset, and the sign-in of the person who made it.
+    const reset = (): Promise<unknown> =>
+      env.LEDGER.prepare(
+        'UPDATE accounts SET event_seq = event_seq + 1, session_epoch = session_epoch + 1',
+      ).run();
+    given({ ...withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, reset)), passwords: answers });
+    expect(await problemOf(await signIn())).toEqual([401, 'token_invalid']);
+    expect(passwords.asked).toHaveLength(2);
+    expect(await rowsOf('devices')).toEqual([]);
+    expect(await rowsOf('counters')).toMatchObject([{ bucket: `signin:${SUBJECT}`, n: 1 }]);
   });
 
   it('takes a guest that signed in elsewhere in between for what it is now', async () => {

@@ -63,6 +63,15 @@ export async function jobsNow(): Promise<{ id: unknown; payload: unknown }[]> {
   }));
 }
 
+/** Sets how many of a daily limit are used up on the day of the tests. */
+export async function setCounter(bucket: string, n: number): Promise<void> {
+  await env.LEDGER.prepare(
+    'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, ?2, ?3, ?4)',
+  )
+    .bind(bucket, TEST_EPOCH, n, TEST_EPOCH + 86_400_000)
+    .run();
+}
+
 /** What a ledger holds without the counters, which a refused call may move. */
 export async function withoutCounters(): Promise<Partial<Dump>> {
   const dump: Partial<Dump> = await dumpAll();

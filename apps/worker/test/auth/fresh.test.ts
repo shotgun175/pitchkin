@@ -222,6 +222,14 @@ describe('a password that was reset, at a fresh sign-in', () => {
     });
   });
 
+  it('is asked for again when the account changed in between, and counted once', async () => {
+    const device = await makeDevice({ account });
+    given(meanwhile('UPDATE accounts SET event_seq = event_seq + 1 WHERE id = ?1', account));
+    expect((await prove(device.cookie)).status).toBe(200);
+    expect(passwords.asked).toHaveLength(2);
+    expect(await rowsOf('counters')).toMatchObject([{ bucket: `fresh:${device.id}`, n: 1 }]);
+  });
+
   it('is asked for, and without an answer nothing is written', async () => {
     const device = await makeDevice({ account });
     const before = await withoutCounters();
