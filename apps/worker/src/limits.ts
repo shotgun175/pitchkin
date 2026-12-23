@@ -79,7 +79,7 @@ export const DAILY = {
 };
 
 /** The ops on a page of a device that has read all of them: it goes on, but slowly. */
-export const SLOW_PAGE_ROWS = 50;
+export const SLOW_PAGE_ROWS = 10;
 
 /** The counter of a cap for some ids; the caps everyone shares take none. */
 export function bucketName(cap: CapName, ...ids: string[]): string {

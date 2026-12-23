@@ -266,7 +266,7 @@ describe('what a sync reads', () => {
     ['guest', 50_000],
     ['account', 100_000],
   ])(
-    'is little past the day of a %s, %i rows: 50 ops a page, and none of its own',
+    'is little past the day of a %s, %i rows: 10 ops a page, and none of its own',
     async (kind, day) => {
       const { g, e, ana } = await started();
       const who = kind === 'account' ? ana : await visitor(g, S1);
@@ -287,13 +287,20 @@ describe('what a sync reads', () => {
       const { ops: stored } = await dumpAll();
       const reply = await sync(who, { cursors: { [g]: 100, [H]: 0 }, ops });
       expect(reply.ops.map(({ seq }) => seq)).toEqual(
-        Array.from({ length: 50 }, (_, i) => 101 + i),
+        Array.from({ length: 10 }, (_, i) => 101 + i),
       );
       expect(reply.more).toBe(true);
       expect(reply.results).toEqual(
         ops.map(({ id }) => ({ id, status: 429, code: 'daily_cap', retry_after: 86_400 })),
       );
       expect((await dumpAll()).ops).toEqual(stored);
+      // However often it asks, a request costs less than the rows that each has free, and writes nothing.
+      for (let i = 0; i < 3; i += 1) {
+        const again = await sync(who, { cursors: { [g]: 100 } });
+        expect([again.ops.length, again.more]).toEqual([10, true]);
+        expect(readLast()).toBeLessThan(40);
+        expect(log.requests.at(-1)?.rw).toBe(0);
+      }
       given({}, TEST_EPOCH + 86_400_000);
       const next = await sync(who, { cursors: { [g]: 100 }, ops: ops.slice(0, 1) });
       expect([next.results[0]?.status, next.ops.length]).toEqual([200, 101]);
