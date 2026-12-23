@@ -75,10 +75,10 @@ describe('the purge of a deleted group', () => {
     expect(await tablesWith(g)).toEqual([]);
     expect(Math.max(...runs.map(({ rw }) => rw))).toBeLessThanOrEqual(2_000);
     expect(Math.max(...runs.map(({ q, ext }) => q + ext))).toBeLessThanOrEqual(45);
-    // 1,200 ops, 700 entities, 4 names, 3 grants, 3 files with 6 parts, a contact, an invite, 3 counters,
+    // 1,200 ops, 700 entities, 4 names, 3 grants, 3 files with 6 parts, a contact, an invite, 5 counters,
     // a job and the group itself.
     const erased = (await rowsOf('usage_daily')).find(({ metric }) => metric === 'purge_rows');
-    expect(erased?.['value']).toBe(1_200 + 700 + 4 + 3 + 9 + 1 + 1 + 3 + 1 + 1);
+    expect(erased?.['value']).toBe(1_200 + 700 + 4 + 3 + 9 + 1 + 1 + 5 + 1 + 1);
 
     expect(await stored(other.g)).toEqual(before);
     expect(await tablesWith(other.g)).toEqual(mentioned);

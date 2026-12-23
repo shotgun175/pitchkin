@@ -118,12 +118,15 @@ const dayOf = (now: number): { start: number; end: number } => {
   return { start: end - DAY_MS, end };
 };
 
+/** The counter of the phones that are new in a group, which starts again when an account resets the link. */
+const freshBucket = ({ id, join_epoch }: GroupLinkRow): string => `newjoin:${id}:${join_epoch}`;
+
 /** Opens the group and reads what a join needs of it. */
 async function find(ctx: Ctx, input: Join): Promise<Found> {
   const { deps, now, session } = ctx;
   const opened = (await openLink(ctx, input)) ?? (await refuseLink(ctx));
   const g = opened.row.id;
-  const [watch, fresh] = [`reset_watch:${g}`, `newjoin:${g}`];
+  const [watch, fresh] = [`reset_watch:${g}`, freshBucket(opened.row)];
   const counters = [
     { b: watch, w: 0 },
     { b: fresh, w: dayOf(now).start },
@@ -233,7 +236,7 @@ async function writesOf(
     const { start, end } = dayOf(now);
     writes.last.push({
       sql: H.counterTake,
-      params: [`newjoin:${g}`, start, end, Number.MAX_SAFE_INTEGER],
+      params: [freshBucket(row), start, end, Number.MAX_SAFE_INTEGER],
     });
     if (newJoins >= QUIET_JOINS) writes.last.push(ownerAlertStmt('join_after_reset', now));
   }
@@ -241,14 +244,15 @@ async function writesOf(
 }
 
 /**
- * Takes one of the joins of a day. A link has some for phones that are new to the group; a phone that is
- * or was in it has a few of its own there, so strangers with an old link cannot use up its way back. An
- * account that has a name there does not join.
+ * Takes one of the joins of a day. A group has some for phones that are new to it, and as many again
+ * when an account resets its link, but not when a guest does, who could go on and on that way. A phone
+ * that is or was in it has a few of its own there, so strangers with an old link cannot use up its way
+ * back. An account that has a name there does not join.
  */
 async function requireJoin(ctx: Ctx, { row, own, grant }: Found): Promise<void> {
   if (own !== null) return;
   if (grant !== null) return requireCap(ctx, 'rejoin', row.id, grant.device_id);
-  if (await takeCap(ctx, 'join', row.id, String(row.link_epoch))) return;
+  if (await takeCap(ctx, 'join', row.id, String(row.join_epoch))) return;
   ctx.count('join_cap');
   await ctx.deps.db.batch([ownerAlertStmt('join_cap', ctx.now)]);
   refuseCap(ctx, 'join');

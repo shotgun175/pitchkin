@@ -62,6 +62,7 @@ function putAway(writes: WriteSet, row: DormantRow, { deps, now }: Run): void {
     balances: row.balances,
     link_secret: row.link_secret,
     link_epoch: row.link_epoch,
+    join_epoch: row.join_epoch,
     deleted_at: now,
     purge_after: until,
     // Nobody used it: whoever looks at it later should see since when.
@@ -72,6 +73,8 @@ function putAway(writes: WriteSet, row: DormantRow, { deps, now }: Run): void {
     quota_bytes: utf8Length(text),
     quota_guest_resets: 0,
     quota_account_resets: 0,
+    quota_guest_deletes: 0,
+    quota_account_deletes: 0,
   });
   writes.jobsUp.push({
     id: `purge_group:${g}`,

@@ -58,6 +58,8 @@ export type PlanInput = {
     /** The resets of a group's link, for those the link let in and for those with a claimed name. */
     guestResets: number;
     accountResets: number;
+    guestDeletes: number;
+    accountDeletes: number;
     seats: number;
     currencies: number;
     /** The names that whoever is there by the link must leave free. */

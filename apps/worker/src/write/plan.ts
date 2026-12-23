@@ -19,7 +19,7 @@ import { createGroup, createThing } from './creates';
 import { isClaimed, planPatch, planRestore, planUndo } from './edits';
 import type { PlanInput } from './input';
 import { linkedBefore, planLink } from './links';
-import { capAnswer } from './quota';
+import { capAnswer, type GroupLimit } from './quota';
 import type { WriteSet } from './types';
 import { Working, type GroupWork } from './working';
 
@@ -122,13 +122,20 @@ function planOne(work: Working, group: GroupWork, op: GroupOp): Answer {
 }
 
 /**
- * Says whether an op is a way out of what somebody else did to a group: nobody may close these by using
- * up the group's day, and a link can be taken from a group that was deleted, before it comes back.
+ * Which limit of its group holds for an op. The ways out of what somebody else did are never closed by
+ * using up the group's day. A reset and a deletion have a number of their own; to turn the link off or
+ * to bring the group back has none, for these need a link or a deletion that was there before.
  */
-function isWayOut(op: GroupOp): boolean {
-  if (op.k === 'link.set') return op.link.to === null;
-  return op.k === 'link.reset' || op.k === 'group.delete' || op.k === 'group.restore';
+function limitOf(op: GroupOp): GroupLimit {
+  if (op.k === 'link.set') return op.link.to === null ? null : 'changes';
+  if (op.k === 'link.reset') return 'resets';
+  if (op.k === 'group.delete') return 'deletes';
+  return op.k === 'group.restore' ? null : 'changes';
 }
+
+/** Says whether an op may land on a deleted group: it brings it back, or takes the link before that. */
+const reachesDeleted = (op: GroupOp): boolean =>
+  op.k === 'group.restore' || op.k === 'link.reset' || (op.k === 'link.set' && op.link.to === null);
 
 /** Decides one op. The first check that fails gives the answer. */
 function decide(work: Working, op: PhoneOp): Answer {
@@ -145,10 +152,8 @@ function decide(work: Working, op: PhoneOp): Answer {
   const before = donePreviously(work, group, subject, op);
   if (before !== null) return before;
   if (base !== null && !isThere(work, group, subject)) return rejected('target_missing');
-  const wayOut = isWayOut(op);
-  if (group.row.deleted_at !== null && (op.k === 'group.delete' || !wayOut))
-    return rejected('group_deleted');
-  const full = capAnswer(work, group, { wayOut, isReset: op.k === 'link.reset' });
+  if (group.row.deleted_at !== null && !reachesDeleted(op)) return rejected('group_deleted');
+  const full = capAnswer(work, group, limitOf(op));
   if (full !== null) return full;
   // Whatever revision it is made on: nobody renames somebody who has an account.
   if (op.k === 'seat.set' && Object.hasOwn(op.p, 'name') && isClaimed(group, e)) return FORBIDDEN;

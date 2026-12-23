@@ -10,7 +10,7 @@ import {
 } from '@pitchkin/engine';
 import { deviceTag } from '../auth/alias';
 import type { Session } from '../auth/session';
-import { addSyncRows, hasReadAll, secondsToNextDay, SLOW_PAGE_ROWS, tableRows } from '../limits';
+import { addSyncRows, hasReadAll, secondsToNextDay, SLOW_PAGE_ROWS } from '../limits';
 import { readMemberships, type Membership } from '../mw/member';
 import { fail } from '../mw/problem';
 import { countDiag } from '../mw/usage';
@@ -133,8 +133,7 @@ export async function sync(ctx: Ctx, body: unknown): Promise<Response> {
     account: await accountPart(ctx, req),
     config: await configPart(ctx),
   };
-  const { rowsRead } = ctx.deps.db.usage;
-  addSyncRows(ctx, rowsRead - page.rowsRead + tableRows(page.rowsRead), members.length);
+  addSyncRows(ctx);
   // The ops and the balances are JSON already, and stay as they are stored.
   return new Response(
     `${JSON.stringify(rest).slice(0, -1)},"groups":[${groups.join(',')}],"ops":${page.text}}`,

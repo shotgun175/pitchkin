@@ -1,6 +1,6 @@
 import { HOT_STATEMENTS, SWEEP_STATEMENTS, type GroupRow, type SweepPage } from '@pitchkin/db';
 import { DAY_MS } from '../day';
-import { GROUP_CAPS } from '../limits';
+import { GROUP_COUNTERS } from '../limits';
 import type { Stmt } from '../ports/db';
 import type { InternalCode } from '../ports/logger';
 import type { JobDef, JobResult, LeasedJob, Run } from './types';
@@ -14,7 +14,7 @@ const [PAGES_PER_STEP, ENOUGH_HITS] = [5, 500];
 /** The most counters, and the most jobs, that one step finds by the id of the group. */
 const MENTIONS_AT_ONCE = 500;
 /** What the names of the counters of a group start with. */
-const COUNTERS = JSON.stringify(GROUP_CAPS.map((cap) => `${cap}:`));
+const COUNTERS = JSON.stringify(GROUP_COUNTERS.map((name) => `${name}:`));
 /** Before the first key of any table. */
 const START = '["","",""]';
 

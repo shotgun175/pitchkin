@@ -21,7 +21,7 @@ import type {
 export const HOT_STATEMENTS = {
   /** A group's head for the write guard and the sync response. */
   groupHead:
-    'SELECT id, kind, name, head_seq, rev, last_seq, balances, link_secret, link_epoch, epoch, deleted_at, purge_after, purging_at, quota_day, quota_base_seq, quota_bytes, quota_guest_resets, quota_account_resets, bulk_job, receipt_bytes FROM groups WHERE id = ?1',
+    'SELECT id, kind, name, head_seq, rev, last_seq, balances, link_secret, link_epoch, join_epoch, epoch, deleted_at, purge_after, purging_at, quota_day, quota_base_seq, quota_bytes, quota_guest_resets, quota_account_resets, quota_guest_deletes, quota_account_deletes, bulk_job, receipt_bytes FROM groups WHERE id = ?1',
   /** A group's seats, for membership and the removal guard. */
   seatsOfGroup:
     'SELECT id, name, account_id, household, status, merged_into, rev, last_seq FROM seats WHERE group_id = ?1',
@@ -83,14 +83,16 @@ WHERE d.id = ?1`,
    * claimed; a guest has the grants of the current link whose name is active and unclaimed.
    */
   membership: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
-  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets, g.bulk_job, s.id AS seat_id, 'account' AS via
+  g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
+  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets,
+  g.quota_guest_deletes, g.quota_account_deletes, g.bulk_job, s.id AS seat_id, 'account' AS via
 FROM seats s JOIN groups g ON g.id = s.group_id
 WHERE s.account_id = ?2 AND s.status = 'active' AND g.purging_at IS NULL
 UNION ALL
 SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
-  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets, g.bulk_job, s.id, 'guest'
+  g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
+  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets,
+  g.quota_guest_deletes, g.quota_account_deletes, g.bulk_job, s.id, 'guest'
 FROM guest_grants gg JOIN groups g ON g.id = gg.group_id
 JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
 WHERE gg.device_id = ?1 AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epoch
@@ -100,14 +102,16 @@ WHERE gg.device_id = ?1 AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epo
    * index on accounts, through which it would read every name the account has in any group.
    */
   membershipOne: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
-  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets, g.bulk_job, s.id AS seat_id, 'account' AS via
+  g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
+  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets,
+  g.quota_guest_deletes, g.quota_account_deletes, g.bulk_job, s.id AS seat_id, 'account' AS via
 FROM seats s JOIN groups g ON g.id = s.group_id
 WHERE +s.account_id = ?2 AND s.group_id = ?3 AND g.id = ?3 AND s.status = 'active' AND g.purging_at IS NULL
 UNION ALL
 SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
-  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets, g.bulk_job, s.id, 'guest'
+  g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
+  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets,
+  g.quota_guest_deletes, g.quota_account_deletes, g.bulk_job, s.id, 'guest'
 FROM guest_grants gg JOIN groups g ON g.id = gg.group_id
 JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
 WHERE gg.device_id = ?1 AND gg.group_id = ?3 AND g.id = ?3 AND gg.revoked_at IS NULL
@@ -262,12 +266,14 @@ FROM json_each(?1) AS c WHERE seats.group_id = c.value->>'group_id' AND seats.id
   /** Written groups, by column name but g for the group, last in a batch. */
   updateGroups: `UPDATE groups SET head_seq = c.value->>'head_seq', name = c.value->>'name', rev = c.value->>'rev',
   last_seq = c.value->>'last_seq', balances = c.value->>'balances',
-  link_secret = c.value->>'link_secret', link_epoch = c.value->>'link_epoch',
+  link_secret = c.value->>'link_secret', link_epoch = c.value->>'link_epoch', join_epoch = c.value->>'join_epoch',
   deleted_at = c.value->>'deleted_at', purge_after = c.value->>'purge_after',
   last_activity_at = c.value->>'last_activity_at', quota_day = c.value->>'quota_day',
   quota_base_seq = c.value->>'quota_base_seq', quota_bytes = c.value->>'quota_bytes',
   quota_guest_resets = c.value->>'quota_guest_resets',
-  quota_account_resets = c.value->>'quota_account_resets'
+  quota_account_resets = c.value->>'quota_account_resets',
+  quota_guest_deletes = c.value->>'quota_guest_deletes',
+  quota_account_deletes = c.value->>'quota_account_deletes'
 FROM json_each(?1) AS c WHERE groups.id = c.value->>'g'`,
   /**
    * New jobs, by column name; one already waiting stays as it is, so work coalesces. One that a run has
@@ -845,7 +851,7 @@ FROM page WHERE (page.purging_at IS NOT NULL OR page.purge_after <= ?2)
    * nothing changed, and no phone with a live grant was seen.
    */
   dormantGroups: `SELECT g.id, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.last_activity_at, o.state
+  g.join_epoch, g.last_activity_at, o.state
 FROM groups g JOIN ops o ON o.group_id = g.id AND o.seq = g.last_seq
 WHERE g.id > ?1 AND g.id <= ?2 AND g.kind <> 'personal' AND g.deleted_at IS NULL
   AND g.purging_at IS NULL AND g.bulk_job IS NULL AND g.last_activity_at < ?3
@@ -878,6 +884,7 @@ export type DormantRow = Pick<
   | 'balances'
   | 'link_secret'
   | 'link_epoch'
+  | 'join_epoch'
   | 'last_activity_at'
 > &
   Pick<OpRow, 'state'>;
@@ -952,6 +959,7 @@ export type MembershipRowDb = Pick<
   | 'balances'
   | 'link_secret'
   | 'link_epoch'
+  | 'join_epoch'
   | 'epoch'
   | 'deleted_at'
   | 'purge_after'
@@ -960,6 +968,8 @@ export type MembershipRowDb = Pick<
   | 'quota_bytes'
   | 'quota_guest_resets'
   | 'quota_account_resets'
+  | 'quota_guest_deletes'
+  | 'quota_account_deletes'
   | 'bulk_job'
 > & { seat_id: SeatRow['id']; via: 'account' | 'guest' };
 

@@ -35,6 +35,8 @@ export type GroupAfter = {
   balances: string;
   link_secret: string | null;
   link_epoch: number;
+  /** The epoch that the last reset by an account made: from there the phones that join are counted. */
+  join_epoch: number;
   deleted_at: number | null;
   purge_after: number | null;
   last_activity_at: number;
@@ -43,6 +45,8 @@ export type GroupAfter = {
   quota_bytes: number;
   quota_guest_resets: number;
   quota_account_resets: number;
+  quota_guest_deletes: number;
+  quota_account_deletes: number;
 };
 
 /** The head of an entity; the commit adds the time. A change leaves its kind and first seq as they are. */

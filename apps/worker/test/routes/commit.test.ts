@@ -85,6 +85,7 @@ function groupAfter(g: string, head: number, change: Partial<GroupAfter> = {}): 
     balances: '{"USD":{}}',
     link_secret: 'abcdefghijklmnopqrstuv',
     link_epoch: 1,
+    join_epoch: 1,
     deleted_at: null,
     purge_after: null,
     last_activity_at: NOW,
@@ -93,6 +94,8 @@ function groupAfter(g: string, head: number, change: Partial<GroupAfter> = {}): 
     quota_bytes: 900,
     quota_guest_resets: 1,
     quota_account_resets: 2,
+    quota_guest_deletes: 3,
+    quota_account_deletes: 4,
     ...change,
   };
 }

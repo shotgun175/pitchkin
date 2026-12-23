@@ -110,6 +110,7 @@ describe('a new group', () => {
         balances: JSON.stringify(tables.balances()),
         link_secret: SECRET,
         link_epoch: 1,
+        join_epoch: 0,
         deleted_at: null,
         purge_after: null,
         last_activity_at: TEST_EPOCH,
@@ -118,6 +119,8 @@ describe('a new group', () => {
         quota_bytes: bytes,
         quota_guest_resets: 0,
         quota_account_resets: 0,
+        quota_guest_deletes: 0,
+        quota_account_deletes: 0,
       },
     ]);
     // An op of a phone counts once, whatever it takes to write it.

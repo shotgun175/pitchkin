@@ -7,7 +7,6 @@ import {
   addRowsRead,
   bucketName,
   CAPS,
-  DAILY,
   nextUtcDay,
   requireCap,
   requireRowBudget,
@@ -21,7 +20,7 @@ import { defineRoute, type RouteDef } from '../../src/route';
 import { dumpAll } from '../helpers/db';
 import { memoryLogger } from '../helpers/fakes';
 import { callRoutes, problemOf } from '../helpers/request';
-import { makeDevice } from '../helpers/world';
+import { makeAccount, makeDevice } from '../helpers/world';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -218,22 +217,28 @@ describe('the rows a device reads in a day', () => {
   const countOf = (id: string): Promise<unknown> =>
     env.LEDGER.prepare('SELECT rows_day, rows_n FROM devices WHERE id = ?1').bind(id).first();
 
-  it('stop at 50,000, until the next day', async () => {
+  it('stop at 50,000 for a guest and at 100,000 for an account, until the next day', async () => {
     const day = utcDay(NOW);
-    expect(DAILY.rowsRead).toBe(50_000);
-    const under = await makeDevice({ rowsDay: day, rowsN: 49_999, lastSeenAt: NOW });
-    expect((await read(under.cookie)).status).toBe(200);
-    expect(await countOf(under.id)).toEqual({ rows_day: day, rows_n: 50_006 });
-    const over = await makeDevice({ rowsDay: day, rowsN: 50_000, lastSeenAt: NOW });
-    const refused = await read(over.cookie);
-    expect(refused.headers.get('retry-after')).toBe(
-      String(Math.ceil((TEST_EPOCH + DAY - NOW) / 1_000)),
-    );
-    expect(await problemOf(refused)).toEqual([429, 'daily_cap']);
-    expect(await countOf(over.id)).toEqual({ rows_day: day, rows_n: 50_000 });
-    moveTo(TEST_EPOCH + DAY);
-    expect((await read(over.cookie)).status).toBe(200);
-    expect(await countOf(over.id)).toEqual({ rows_day: '2026-10-16', rows_n: 7 });
+    for (const [options, most] of [
+      [{}, 50_000],
+      [{ account: await makeAccount() }, 100_000],
+    ] as const) {
+      const made = { ...options, rowsDay: day, lastSeenAt: NOW };
+      const under = await makeDevice({ ...made, rowsN: most - 1 });
+      expect((await read(under.cookie)).status).toBe(200);
+      expect(await countOf(under.id)).toEqual({ rows_day: day, rows_n: most + 6 });
+      const over = await makeDevice({ ...made, rowsN: most });
+      const refused = await read(over.cookie);
+      expect(refused.headers.get('retry-after')).toBe(
+        String(Math.ceil((TEST_EPOCH + DAY - NOW) / 1_000)),
+      );
+      expect(await problemOf(refused)).toEqual([429, 'daily_cap']);
+      expect(await countOf(over.id)).toEqual({ rows_day: day, rows_n: most });
+      moveTo(TEST_EPOCH + DAY);
+      expect((await read(over.cookie)).status).toBe(200);
+      expect(await countOf(over.id)).toEqual({ rows_day: '2026-10-16', rows_n: 7 });
+      moveTo(NOW);
+    }
   });
 
   it('are multiplied by CAP_SCALE as well', async () => {

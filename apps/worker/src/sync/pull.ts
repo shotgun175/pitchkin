@@ -7,8 +7,8 @@ import { omit } from '../write/omit';
 /** The ops of a group a phone wants: above lo, up to hi. */
 export type Want = { g: string; lo: number; hi: number };
 
-/** A page of ops as JSON text, how many it holds, whether some are left, and what D1 counts for it. */
-export type Page = { text: string; more: boolean; rows: number; rowsRead: number };
+/** A page of ops as JSON text, how many it holds, and whether some are left. */
+export type Page = { text: string; more: boolean; rows: number };
 
 /** An op as JSON text. What a state holds is never parsed, however much there is of it. */
 export function opText(row: OpRow): string {
@@ -64,15 +64,14 @@ export async function pullPage(
 ): Promise<Page> {
   const open = wants.filter(({ lo, hi }) => hi > lo);
   const total = open.reduce((sum, { lo, hi }) => sum + hi - lo, 0);
-  if (total === 0) return { text: '[]', more: false, rows: 0, rowsRead: 0 };
+  if (total === 0) return { text: '[]', more: false, rows: 0 };
   const list = JSON.stringify(open);
   const { pull } = HOT_STATEMENTS;
   const result = await ctx.deps.db.run(pull, list, limits.rows, limits.bytes);
-  const { rowsRead } = result;
   const rows = result.rows as OpRow[];
   requireOrder(rows, open);
   const { text, count, isCut } = opsText(rows, limits.bytes);
   // Only the bytes may make a page shorter than it could be.
   if (rows.length !== Math.min(total, limits.rows) && !isCut) throw new InternalError('pull_order');
-  return { text, more: count < total, rows: count, rowsRead };
+  return { text, more: count < total, rows: count };
 }

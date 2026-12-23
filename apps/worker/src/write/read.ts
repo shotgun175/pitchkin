@@ -194,6 +194,8 @@ export function capsOf({ env, limits }: Ctx['deps'], kind: Session['kind']): Pla
     groupBytes: DAILY.groupBytes * env.capScale,
     guestResets: DAILY.guestResets * env.capScale,
     accountResets: DAILY.accountResets * env.capScale,
+    guestDeletes: DAILY.guestDeletes * env.capScale,
+    accountDeletes: DAILY.accountDeletes * env.capScale,
     seats: MAX_GROUP_SEATS,
     currencies: MAX_GROUP_CURRENCIES,
     guestSeatMargin: limits.guestSeatMargin,

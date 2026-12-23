@@ -82,7 +82,13 @@ export async function mentions(g: string, account: string): Promise<void> {
     contact,
   );
   await makeInvite(account, { group: g, seat: CY });
-  for (const bucket of [`join:${g}:1`, `rejoin:${g}:some-device`, `bootstrap:${g}:some-device`])
+  for (const bucket of [
+    `join:${g}:0`,
+    `newjoin:${g}:2`,
+    `reset_watch:${g}`,
+    `rejoin:${g}:some-device`,
+    `bootstrap:${g}:some-device`,
+  ])
     await run(
       'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, 5, 1, ?2)',
       bucket,
@@ -146,7 +152,13 @@ export async function twinOf(g: string, account: string): Promise<string> {
   const twin = newId();
   for (const copy of COPIES) await run(copy, g, twin);
   await makeInvite(account, { group: twin, seat: CY });
-  for (const bucket of [`join:${twin}:1`, `rejoin:${twin}:d`, `bootstrap:${twin}:d`])
+  for (const bucket of [
+    `join:${twin}:0`,
+    `newjoin:${twin}:2`,
+    `reset_watch:${twin}`,
+    `rejoin:${twin}:d`,
+    `bootstrap:${twin}:d`,
+  ])
     await run(
       'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, 5, 1, ?2)',
       bucket,
