@@ -13,7 +13,7 @@ import {
   UUID,
   wholeNumber,
 } from '../schemas/common';
-import type { Issue, IssueCode } from '../schemas/issues';
+import { parseWith, type Issue, type IssueCode } from '../schemas/issues';
 import type { OpKind, OpRecord } from '../schemas/op';
 import { LIMITS } from '../text/normalize';
 import type { RejectReason } from './codes';
@@ -75,6 +75,8 @@ export type PhoneOp = { id: string; g: string; at: number; ep?: number } & (
   | { k: 'link.set' | 'link.reset'; link: LinkChange }
   /** Any other kind, from a newer phone: it is refused on its own, so nothing else of it is kept. */
   | { k: 'unsupported' }
+  /** An op that does not fit its kind, with what is wrong at paths inside it; refused on its own too. */
+  | { k: 'malformed'; issues: readonly Issue[] }
 );
 
 /** The body of a sync. */
@@ -85,6 +87,7 @@ export type SyncRequest = {
   cursors: Record<string, number>;
   account_seq: number | null;
   account_rev: number | null;
+  /** The phone's app version: 1 to 40 printable ASCII characters. */
   client_version: string;
   ops: PhoneOp[];
   /** How often the page's security policy was violated since the last sync, in all and by directive. */
@@ -97,11 +100,10 @@ const MAX_VIOLATIONS = 1_000;
 /** The largest whole number JSON carries exactly. */
 const MAX = Number.MAX_SAFE_INTEGER;
 
-/** The fields every op has. */
+/** The fields every op has: the three without which it cannot be answered, and its epoch. */
+const identity = { id: entityId, g: entityId, at: timestamp };
 const envelope = {
-  id: entityId,
-  g: entityId,
-  at: timestamp,
+  ...identity,
   ep: v.exactOptional(wholeNumber(1, MAX, 'amount')),
 };
 
@@ -111,7 +113,7 @@ const base = wholeNumber(0, MAX, 'amount');
 /** The link before and after a change. */
 const link = v.strictObject({ from: v.nullable(linkSecret), to: v.nullable(linkSecret) }, 'type');
 
-/** One op of a kind a phone may send; its state is checked op by op, so one bad bill holds back nothing else. */
+/** One op of a kind a phone may send. Its state is checked later, when the op is planned. */
 const KnownOpSchema = v.variant(
   'k',
   [
@@ -183,33 +185,38 @@ const KnownOpSchema = v.variant(
   'kind',
 );
 
-/** The longest name of a kind that this Worker does not know, in characters. */
-const MAX_KIND = 40;
-
-/**
- * An op of any other kind: only its envelope counts, and only that is kept. Without this, one op of a
- * newer phone would refuse the whole sync, and the changes queued behind it would never arrive.
- */
-const OtherOpSchema = v.pipe(
-  v.object(
-    {
-      id: envelope.id,
-      g: envelope.g,
-      at: envelope.at,
-      k: v.pipe(v.string('kind'), v.minLength(1, 'kind'), v.maxLength(MAX_KIND, 'kind')),
-    },
-    'type',
-  ),
-  v.transform(({ id, g, at }) => ({ id, g, at, k: 'unsupported' as const })),
-);
-
-/** Says whether an op names a kind, and one that a phone may not send. */
-function isOtherKind(op: unknown): boolean {
-  return isObject(op) && typeof op['k'] === 'string' && !PHONE_KINDS.has(op['k'] as OpKind);
+/** Reads one op that has its id, group and time. */
+function readOp(op: Record<string, unknown>): PhoneOp {
+  const { id, g, at } = op as Pick<PhoneOp, 'id' | 'g' | 'at'>;
+  if (typeof op['k'] === 'string' && !PHONE_KINDS.has(op['k'] as OpKind))
+    return { id, g, at, k: 'unsupported' };
+  const known = parseWith(KnownOpSchema, op);
+  return known.ok ? known.value : { id, g, at, k: 'malformed', issues: known.issues };
 }
 
-/** One op of a sync. */
-const PhoneOpSchema = v.lazy((op) => (isOtherKind(op) ? OtherOpSchema : KnownOpSchema));
+/**
+ * One op of a sync. Only an op without a sound id, group or time refuses the whole request, because
+ * no result could name it. Anything else wrong with an op, a kind this Worker does not know included,
+ * refuses that op alone: otherwise the changes queued beside it would never arrive.
+ */
+const PhoneOpSchema = v.pipe(
+  jsonObject,
+  v.rawCheck(({ dataset, addIssue }) => {
+    if (!dataset.typed) return;
+    const { value: op } = dataset;
+    for (const key of ['id', 'g', 'at'] as const) {
+      const result = parseWith(identity[key], op[key]);
+      if (result.ok) continue;
+      const [issue] = result.issues;
+      const message = Object.hasOwn(op, key) ? (issue as Issue).code : 'missing';
+      addIssue({
+        message,
+        path: [{ type: 'object', origin: 'value', input: op, key, value: op[key] }],
+      });
+    }
+  }),
+  v.transform(readOp),
+);
 
 /** The entity an op changes, as one text; a group's own ops and its link ops change the group. */
 function entityOf(op: PhoneOp): string {
@@ -217,24 +224,26 @@ function entityOf(op: PhoneOp): string {
 }
 
 /**
- * The ops of one request, each entity at most once: a second change would need the first one's result.
- * An op of an unsupported kind changes nothing, so it does not count.
+ * The ops of one request. Each id comes once, because a result is matched to its op by the id. Each
+ * entity comes once too: a second change would need the first one's result. An op that is refused on
+ * its own changes nothing, so only its id counts.
  */
 const ops = v.pipe(
   cappedList(PhoneOpSchema, SYNC_LIMITS.ops),
   v.rawCheck(({ dataset, addIssue }) => {
     if (!dataset.typed) return;
-    const seen = new Set<string>();
+    const ids = new Set<string>();
+    const entities = new Set<string>();
     dataset.value.forEach((op, index) => {
-      if (op.k === 'unsupported') return;
-      const entity = entityOf(op);
-      if (seen.has(entity)) {
+      const entity = op.k === 'unsupported' || op.k === 'malformed' ? null : entityOf(op);
+      if (ids.has(op.id) || (entity !== null && entities.has(entity))) {
         addIssue({
           message: 'invalid',
           path: [{ type: 'array', origin: 'value', input: dataset.value, key: index, value: op }],
         });
       }
-      seen.add(entity);
+      ids.add(op.id);
+      if (entity !== null) entities.add(entity);
     });
   }),
 );
@@ -282,7 +291,7 @@ export const SyncRequestSchema: v.GenericSchema<unknown, SyncRequest> = v.strict
     cursors,
     account_seq: v.nullable(wholeNumber(0, MAX, 'amount')),
     account_rev: v.nullable(wholeNumber(0, MAX, 'amount')),
-    client_version: shaped(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/),
+    client_version: shaped(/^[ -~]{1,40}$/),
     ops,
     diag: v.nullable(
       v.strictObject({ csp: wholeNumber(0, MAX_VIOLATIONS, 'amount'), dirs: directives }, 'type'),

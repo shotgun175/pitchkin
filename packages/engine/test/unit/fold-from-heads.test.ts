@@ -1,4 +1,4 @@
-import { commandsArb, runScript, SCRIPT_GROUP, SCRIPT_SEATS } from '@pitchkin/testkit';
+import { everyCommandsArb, runScript, SCRIPT_GROUP, SCRIPT_SEATS } from '@pitchkin/testkit';
 import fc from 'fast-check';
 import { describe, expect, inject, it } from 'vitest';
 import {
@@ -13,8 +13,9 @@ import {
   type SeenRedaction,
   type StoredFold,
 } from '../../src/fold/fold';
+import { redactOp } from '../../src/fold/history';
 import type { OpRecord } from '../../src/schemas/op';
-import type { RedactState } from '../../src/schemas/states';
+import type { RedactState, SeatState } from '../../src/schemas/states';
 
 const GROUP = '0199f2a0-0000-7000-8000-0000000000aa';
 const S1 = 's000000001';
@@ -44,10 +45,11 @@ function heads(fold: GroupFold): unknown {
 
 describe('foldFromHeads', () => {
   it('goes on from stored heads as a fold that never stopped', () => {
-    let deletedBefore = 0;
-    let redactedBefore = 0;
+    const reached = new Map<string, number>();
+    const reach = (what: string, there: boolean): unknown =>
+      there && reached.set(what, (reached.get(what) ?? 0) + 1);
     fc.assert(
-      fc.property(commandsArb, fc.nat(), fc.boolean(), (commands, pick, back) => {
+      fc.property(everyCommandsArb, fc.nat(), fc.boolean(), (commands, pick, back) => {
         // The last redaction lists ops on both sides of the cut, older copies of which follow it.
         const script = runScript(SCRIPT_GROUP, commands);
         const stale = JSON.parse(JSON.stringify(script.ops)) as OpRecord[];
@@ -64,14 +66,57 @@ describe('foldFromHeads', () => {
         for (const op of [...script.ops.slice(cut), ...stale]) applyOp(resumed, op);
         expect(heads(resumed)).toEqual(heads(unbroken));
         expect(balancesOf(resumed)).toEqual(balancesOf(unbroken));
-        if ([...first.entities.values()].some((head) => head.deleted)) deletedBefore += 1;
-        if (first.redactions.size > 0) redactedBefore += 1;
+        // A stored op rewritten by the redactions seen is the op as the Worker now has it.
+        for (const op of stale) {
+          const seen = redactionsOf(unbroken, op).reduce(redactOp, op);
+          expect(seen).toEqual({ ...script.ops[op.seq - 1], redacted_at: op.redacted_at });
+        }
+        // What the first part held, so that the second had to go on from it.
+        const seats = [...first.seats.values()].map((head) => head.state as Partial<SeatState>);
+        const entities = [...first.entities.values()];
+        const seen = [...first.redactions.values()].flat().map(({ r }) => r);
+        reach(
+          'a deleted bill',
+          entities.some((head) => head.deleted),
+        );
+        reach(
+          'a comment',
+          entities.some((head) => head.kind === 'comment'),
+        );
+        reach(
+          'a merged name',
+          seats.some((seat) => seat.st === 'merged'),
+        );
+        reach(
+          'a claimed name',
+          seats.some((seat) => seat.acct !== undefined),
+        );
+        reach(
+          'a forgotten name',
+          seen.some((r) => r.unset?.includes('hh') === true),
+        );
+        reach(
+          'an erased comment',
+          seen.some((r) => r.ek === 'comment'),
+        );
+        reach(
+          'an erased bill',
+          seen.some((r) => r.ek === 'expense'),
+        );
       }),
       { numRuns: 100, seed: inject('fcSeed') },
     );
-    // The runs reached the two cases that matter most.
-    expect(deletedBefore).toBeGreaterThan(5);
-    expect(redactedBefore).toBeGreaterThan(5);
+    // Every case that matters came up in more than a few of the runs.
+    expect([...reached.keys()].sort()).toEqual([
+      'a claimed name',
+      'a comment',
+      'a deleted bill',
+      'a forgotten name',
+      'a merged name',
+      'an erased bill',
+      'an erased comment',
+    ]);
+    for (const [what, runs] of reached) expect(runs, what).toBeGreaterThan(5);
   });
 
   it('counts no effect of a deleted head, and leaves the stored rows alone', () => {
@@ -80,7 +125,7 @@ describe('foldFromHeads', () => {
       kind: 'expense',
       rev: 2,
       lastSeq: 4,
-      state: {},
+      state: { d: 'Dinner' },
       deleted: false,
       effect,
     } as const;
@@ -106,6 +151,9 @@ describe('foldFromHeads', () => {
     applyOp(fold, redactEvent(6, { e: S1, ek: 'seat', seqs: [2], set: { name: 'Former member' } }));
     expect(fold.seats.get(S1)?.state).toEqual({ name: 'Former member', st: 'active' });
     expect(seat.state).toEqual({ name: 'Priya', st: 'active' });
+    applyOp(fold, redactEvent(7, { e: 'live', ek: 'expense', seqs: [4], set: { d: '(erased)' } }));
+    expect(fold.entities.get('live')?.state).toEqual({ d: '(erased)' });
+    expect(bill.state).toEqual({ d: 'Dinner' });
   });
 });
 

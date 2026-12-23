@@ -1,7 +1,10 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import { LEDGER_TABLES } from '../src/rows';
 import { HOT_STATEMENTS, type HotStatement } from '../src/statements';
 import { ACCESS_PATHS } from './access-paths';
+
+const TABLES: ReadonlySet<string> = new Set(Object.keys(LEDGER_TABLES));
 
 /** A placeholder for every numbered parameter; a one-item JSON array also stands in for a key. */
 function placeholders(sql: string): string[] {
@@ -20,18 +23,47 @@ async function plan(sql: string): Promise<string[]> {
   return rows.results.map((row) => row.detail.replace('USING COVERING INDEX', 'USING INDEX'));
 }
 
+/** The names a statement gives to its lists and to its CTEs. */
+function namesOf(sql: string): { lists: Set<string>; ctes: Set<string> } {
+  const all = (pattern: RegExp): Set<string> =>
+    new Set([...sql.matchAll(pattern)].map((match) => match[1] as string));
+  return {
+    lists: all(/\bjson_each\(\?\d+\) AS (\w+)/g).add('json_each'),
+    ctes: all(/(?:\bWITH(?: RECURSIVE)?|\),)\s+(\w+)(?: \([^)]*\))? AS\b/g),
+  };
+}
+
 /**
  * The scans of a plan that read a table. SQLite prints an alias in place of its table, so the check
- * lists what a scan may name, not what it may not: json_each or its alias, a CTE of the statement,
- * or a constant row.
+ * lists what a scan may be, not what it may not: a list, which SQLite calls a virtual table, a CTE of
+ * the statement, or a constant row.
  */
 function tableScans(sql: string, details: string[]): string[] {
-  const lists = [...sql.matchAll(/\bjson_each\(\?\d+\) AS (\w+)/g)];
-  const ctes = [...sql.matchAll(/(?:\bWITH(?: RECURSIVE)?|\),)\s+(\w+)(?: \([^)]*\))? AS\b/g)];
-  const allowed = new Set(['json_each', ...[...lists, ...ctes].map((match) => match[1])]);
+  const { lists, ctes } = namesOf(sql);
   return details.filter((detail) => {
     if (!detail.startsWith('SCAN ') || detail === 'SCAN CONSTANT ROW') return false;
-    return !allowed.has(detail.split(' ')[1]);
+    const [, name = '', ...rest] = detail.split(' ');
+    return rest.join(' ').startsWith('VIRTUAL TABLE') ? !lists.has(name) : !ctes.has(name);
+  });
+}
+
+/** The names of a statement's lists and CTEs that also stand for a table, which hides its scans. */
+function clashes(sql: string): string[] {
+  const { lists, ctes } = namesOf(sql);
+  const taken = [...sql.matchAll(/(?:\b(?:FROM|JOIN|UPDATE)|,)\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?/g)]
+    .filter((match) => TABLES.has(match[1] as string))
+    .map((match) => match[2] ?? '');
+  return [...TABLES, ...taken].filter((name) => lists.has(name) || ctes.has(name));
+}
+
+/**
+ * The searches of a plan, in its order. One of a table that the statement does not name is a foreign
+ * key check and is left out.
+ */
+function searches(sql: string, details: string[]): string[] {
+  return details.filter((detail) => {
+    const [verb, name] = detail.split(' ');
+    return verb === 'SEARCH' && new RegExp(`\\b${name}\\b`).test(sql);
   });
 }
 
@@ -44,7 +76,8 @@ describe('hot statements (spec 7.1, 12.4)', () => {
     it(`reaches the rows of ${name} through a key or an index, never a scan of a table`, async () => {
       const details = await plan(sql);
       expect(tableScans(sql, details)).toEqual([]);
-      for (const path of ACCESS_PATHS[name as HotStatement]) expect(details).toContain(path);
+      expect(clashes(sql)).toEqual([]);
+      expect(searches(sql, details)).toEqual(ACCESS_PATHS[name as HotStatement]);
     });
   }
 
@@ -63,6 +96,24 @@ describe('hot statements (spec 7.1, 12.4)', () => {
       'SELECT name FROM groups',
     ])
       expect(tableScans(sql, await plan(sql)), sql).toHaveLength(1);
+  });
+
+  it('sees a scan that hides behind the name of a list or of a CTE', async () => {
+    const list = 'SELECT 0 FROM json_each(?1) AS c WHERE (SELECT count(*) FROM seats c) > 0';
+    expect(tableScans(list, await plan(list))).toHaveLength(1);
+    expect(clashes(list)).toEqual(['c']);
+    const cte = 'WITH one (n) AS (SELECT 1) SELECT one.id FROM groups AS one';
+    expect(clashes(cte)).toEqual(['one']);
+    expect(clashes('WITH ops (n) AS (SELECT 1) SELECT n FROM ops')).toEqual(['ops']);
+  });
+
+  it('leaves out the search of a foreign key check, and no other', async () => {
+    const sql = HOT_STATEMENTS.insertGroups;
+    const all = (await plan(sql)).filter((detail) => detail.startsWith('SEARCH '));
+    expect(all.length).toBeGreaterThan(0);
+    expect(searches(sql, all)).toEqual([]);
+    const count = 'SELECT count(*) FROM ops o WHERE o.group_id = ?1';
+    expect(searches(count, await plan(count))).toHaveLength(1);
   });
 
   it('pulls along the list of cursors and sorts nothing', async () => {

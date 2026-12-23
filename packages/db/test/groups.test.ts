@@ -40,19 +40,44 @@ describe('the reads of groups and their callers', () => {
   });
 
   it('reads a device with its account, or with none', async () => {
-    const [phone] = await read<SessionRow>('sessionRead', 'phone');
-    expect(phone).toMatchObject({
-      id: 'phone',
-      kind: 'account',
-      status: 'active',
-      role: 'member',
-      display_name: 'Name of ana',
-      account_epoch: 1,
-      account_rev: 1,
-      event_seq: 0,
-    });
+    // Every column of the two rows differs, so none can stand in for another.
+    await sql(
+      "INSERT INTO accounts (id, display_name, status, role, session_epoch, rev, event_seq, created_at, updated_at) VALUES ('cy', 'Cy', 'deactivated', 'owner', 21, 22, 23, 24, 25)",
+    );
+    await sql(
+      "INSERT INTO devices (id, secret_hash, kind, account_id, session_epoch, auth_at, challenge_hash, label, locale, created_at, last_seen_at, expires_at, revoked_at, push_endpoint, push_p256dh, push_auth, push_failures, ops_day, ops_n, rows_day, rows_n) VALUES ('cy-phone', x'0102', 'account', 'cy', 1, 2, x'0304', 'Phone', 'en-XA', 3, 4, 5, 6, 'endpoint', 'p256', 'auth', 7, '2026-10-15', 8, '2026-10-16', 9)",
+    );
+    expect(await read<SessionRow>('sessionRead', 'cy-phone')).toEqual([
+      {
+        id: 'cy-phone',
+        secret_hash: [1, 2],
+        kind: 'account',
+        account_id: 'cy',
+        session_epoch: 1,
+        auth_at: 2,
+        challenge_hash: [3, 4],
+        label: 'Phone',
+        locale: 'en-XA',
+        last_seen_at: 4,
+        expires_at: 5,
+        revoked_at: 6,
+        push_endpoint: 'endpoint',
+        ops_day: '2026-10-15',
+        ops_n: 8,
+        rows_day: '2026-10-16',
+        rows_n: 9,
+        status: 'deactivated',
+        role: 'owner',
+        display_name: 'Cy',
+        account_epoch: 21,
+        account_rev: 22,
+        event_seq: 23,
+      },
+    ]);
     const [guest] = await read<SessionRow>('sessionRead', 'guest');
-    expect(guest).toMatchObject({ id: 'guest', account_id: null, status: null, event_seq: null });
+    const nobody = { status: null, role: null, display_name: null };
+    expect(guest).toMatchObject({ id: 'guest', account_id: null, revoked_at: null, ...nobody });
+    expect(guest).toMatchObject({ account_epoch: null, account_rev: null, event_seq: null });
     expect(await read('sessionRead', 'nobody')).toEqual([]);
   });
 
@@ -195,5 +220,33 @@ describe('the reads of groups and their callers', () => {
       'SELECT id, push_p256dh, push_auth FROM devices WHERE push_endpoint IS NULL',
     );
     expect(cleared.results).toEqual([{ id: 'only-here', push_p256dh: null, push_auth: null }]);
+  });
+
+  it('counts only a grant that lets the guest in as a live one', async () => {
+    await addGroups('left', 'there', 'closing');
+    await addSeat('left', 's2');
+    await addSeat('there', 'open');
+    await addSeat('there', 'gone', { status: 'removed' });
+    await addSeat('there', 'taken', { account_id: 'bo' });
+    await addSeat('closing', 'open');
+    await sql("UPDATE groups SET purging_at = 5 WHERE id = 'closing'");
+    const elsewhere: [string, string, string, number, number | null][] = [
+      ['g-live', 'there', 'open', 1, null],
+      ['g-revoked', 'there', 'open', 1, 9],
+      ['g-old-link', 'there', 'open', 0, null],
+      ['g-removed', 'there', 'gone', 1, null],
+      ['g-claimed', 'there', 'taken', 1, null],
+      ['g-purging', 'closing', 'open', 1, null],
+    ];
+    for (const [device, ...grant] of elsewhere) {
+      await addDevice(device);
+      await addGrant(device, 'left', 's2', 1, 9);
+      await addGrant(device, ...grant);
+    }
+    await run('clearOrphanPush', ['left']);
+    const kept = await sql(
+      "SELECT id FROM devices WHERE push_endpoint IS NOT NULL AND substr(id, 1, 2) = 'g-'",
+    );
+    expect(kept.results).toEqual([{ id: 'g-live' }]);
   });
 });

@@ -156,12 +156,13 @@ WHERE o.rev > chain.b`,
   /**
    * The four guards insert a 0, which the table's CHECK refuses, only when what the write was planned
    * on is no longer true; the batch then rolls back whole. They never leave a row. Heads are
-   * [{g, h, del}], where del 1 lets the write land on a deleted group.
+   * [{g, h, del}]. Without a g or an h the guard refuses; only a del of 1 lets the write land on a
+   * deleted group, and on any other group del counts for nothing.
    */
   guardHeads: `INSERT INTO batch_guard (ok)
 SELECT 0 FROM json_each(?1) AS c LEFT JOIN groups g ON g.id = c.value->>'g'
-WHERE g.id IS NULL OR g.head_seq <> c.value->>'h' OR g.purging_at IS NOT NULL
-  OR (g.deleted_at IS NOT NULL AND c.value->>'del' = 0)`,
+WHERE g.id IS NULL OR g.head_seq IS NOT c.value->>'h' OR g.purging_at IS NOT NULL
+  OR (g.deleted_at IS NOT NULL AND c.value->>'del' IS NOT 1)`,
   /** Entity revisions, [{g, e, r}]. */
   guardRevs: `INSERT INTO batch_guard (ok)
 SELECT 0 FROM json_each(?1) AS c
@@ -308,7 +309,8 @@ FROM invites WHERE created_by = ?1`,
   slide: 'UPDATE devices SET last_seen_at = ?2, expires_at = ?3 WHERE id = ?1',
   /**
    * Leases due jobs for 2 minutes at ?1: at most 7 light ones by priority and 1 heavy one. A lease
-   * never touches attempts. The rows come back in no order.
+   * never touches attempts. The rows come back in no order, each with the locked_until that names its
+   * lease.
    */
   leaseJobs: `WITH light AS MATERIALIZED (
   SELECT id FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
@@ -321,11 +323,16 @@ heavy AS MATERIALIZED (
   ORDER BY due_at LIMIT 1)
 UPDATE jobs SET locked_until = ?1 + 120000
 WHERE id IN (SELECT id FROM light UNION ALL SELECT id FROM heavy)
-RETURNING id, kind, group_id, ref_id, payload, attempts`,
-  /** Gives back leases that a run did not start, by id. */
-  releaseJobs: 'UPDATE jobs SET locked_until = NULL WHERE id IN (SELECT value FROM json_each(?1))',
-  /** Deletes finished jobs, by id. */
-  finishJobs: 'DELETE FROM jobs WHERE id IN (SELECT value FROM json_each(?1))',
+RETURNING id, kind, group_id, ref_id, payload, attempts, locked_until`,
+  /**
+   * Gives back leases that a run did not start, [{id, l}] with l the lease's locked_until. A job that
+   * another run leased since, or that a write put back, has another one and stays as it is.
+   */
+  releaseJobs: `UPDATE jobs SET locked_until = NULL
+FROM json_each(?1) AS c WHERE jobs.id = c.value->>'id' AND jobs.locked_until = c.value->>'l'`,
+  /** Deletes finished jobs, [{id, l}], under the same rule. */
+  finishJobs: `DELETE FROM jobs WHERE (id, locked_until) IN (
+  SELECT c.value->>'id', c.value->>'l' FROM json_each(?1) AS c)`,
   /** Adds {metric: n} to the totals of day ?1. */
   usageUpsert: `INSERT INTO usage_daily (day, metric, value) SELECT ?1, c.key, c.value FROM json_each(?2) AS c WHERE true
 ON CONFLICT (day, metric) DO UPDATE SET value = value + excluded.value`,
