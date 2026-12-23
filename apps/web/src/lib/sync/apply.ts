@@ -3,7 +3,6 @@ import {
   applyRedaction,
   balancesOf,
   effectOf,
-  EngineError,
   foldFromHeads,
   parseOpRecord,
   redactionsOf,
@@ -69,8 +68,16 @@ export const entityRow = (g: string, id: string, head: Head): LocalEntity => ({ 
 
 /** A group's stored copy as a fold, its sums added up from the rows. */
 export async function foldOf(store: LocalStore, local: LocalGroup): Promise<GroupFold> {
-  const { id, cursor, group, groupAt, redactions } = local;
-  const [seats, entities] = await Promise.all([store.seats(id), store.entities(id)]);
+  const [seats, entities] = await Promise.all([store.seats(local.id), store.entities(local.id)]);
+  return foldFromRows(local, seats, entities);
+}
+
+/** Rows of a group that were read already, as a fold. */
+export function foldFromRows(
+  { id, cursor, group, groupAt, redactions }: LocalGroup,
+  seats: readonly SeatView[],
+  entities: readonly LocalEntity[],
+): GroupFold {
   return foldFromHeads(id, {
     headSeq: cursor,
     group:
@@ -108,13 +115,12 @@ export function cleanedSeat(fold: GroupFold, seat: SeatView): SeatView {
 export const redactionsIn = (fold: GroupFold): LocalGroup['redactions'] =>
   [...fold.redactions.values()].flat().sort((a, b) => a.seq - b.seq);
 
-/** Folds ops one after the other; false when one of them does not belong or cannot be read. */
+/** Folds ops, all of which `canRead` let through; false when one of them does not belong. */
 export function foldAll(fold: GroupFold, rows: readonly OpRecord[]): boolean {
   try {
     for (const row of rows) applyOp(fold, row);
     return true;
-  } catch (error) {
-    if (error instanceof EngineError && error.code === 'schema_too_new') throw error;
+  } catch {
     return false;
   }
 }

@@ -108,7 +108,9 @@ describe('a sync', () => {
   it('counts what violated the content policy, and nothing of a name it does not know', async () => {
     const usage = new Usage();
     given({ usage });
-    await sync(await person(), { diag: { csp: 3, dirs: { 'script-src': 2, sentinel: 1 } } });
+    await sync(await person(), {
+      diag: { csp: 3, dirs: { 'script-src': 2, sentinel: 1 }, sums: 0 },
+    });
     const counts = usage.take();
     expect(counts['csp']).toBe(3);
     expect(JSON.stringify(counts)).not.toContain('sentinel');

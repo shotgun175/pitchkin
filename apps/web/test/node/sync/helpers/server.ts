@@ -70,6 +70,10 @@ type Answer = WithoutId<OpResult>;
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+const DAY = 86_400_000;
+/** The seconds left of a day. */
+const restOf = (now: number): number => Math.ceil((DAY - (now % DAY)) / 1_000);
+
 /** An error answer. */
 export function problem(
   status: number,
@@ -101,7 +105,29 @@ export class LedgerServer {
     history: 100,
     farBehind: 2_000,
     weight: 5_000,
+    /** Ops of one thing in a conflict. */
+    since: 100,
+    /** Events of an account in one answer. */
+    events: 100,
+    /** Loads from the start of one group on one device in a day. */
+    loads: 3,
   };
+  /** What the real server answers at times. A test sets these, and each is asked where it can happen. */
+  readonly odd = {
+    /** Says that a commit failed twice, so that every op of a request is busy. */
+    isBusy: (): boolean => false,
+    /** The place in a request of the first op over the limit of the day, null for none. */
+    capFrom: (): number | null => null,
+    /** Happens between the read of a membership and that of its rows. */
+    whileLoading: (): void => undefined,
+    /** Says that a group is neither listed nor gone, as when it is the caller's again by now. */
+    isSilent: (): boolean => false,
+  };
+  /** What fails until a test says otherwise: whatever writes, and every pull of a group. */
+  readonly broken: { writes: boolean; group: string | null } = { writes: false, group: null };
+  /** How many events each account has. */
+  readonly events = new Map<string, number>();
+  private readonly loads = new Map<string, number>();
   config: SyncConfig = {
     vapid: { key: 'key', fp: 'fingerprint' },
     push: { fp: 'fingerprint', subscribed: false, ep: null },
@@ -254,9 +280,13 @@ export class LedgerServer {
   }
 
   /** Answers a request, as the session in its cookie. */
-  handle(session: Session | null, r: { method: string; path: string; body?: unknown }): Reply {
+  handle(
+    session: Session | null,
+    r: { method: string; path: string; body?: unknown },
+    now = TEST_EPOCH,
+  ): Reply {
     if (session === null) return problem(401, 'signed_out');
-    if (r.path === '/api/sync') return this.sync(session, r.body);
+    if (r.path === '/api/sync') return this.sync(session, r.body, now);
     const [, g = '', kind, name, value] =
       /^\/api\/groups\/([^/]+)\/(bootstrap|history)(?:\?(after|before)=([^&]+))?$/.exec(r.path) ??
       [];
@@ -264,8 +294,14 @@ export class LedgerServer {
     if (row === undefined) return problem(404, 'not_found');
     if (kind === 'history' && name === 'before')
       return { kind: 'ok', body: this.history(g, Number(value)) };
-    if (kind === 'bootstrap' && name !== 'before')
+    if (kind === 'bootstrap' && name !== 'before') {
+      const load = `${session.tag}/${g}/${Math.floor(now / DAY)}`;
+      const loads = (this.loads.get(load) ?? 0) + (value === undefined ? 1 : 0);
+      if (loads > this.limits.loads) return problem(429, 'daily_cap', { retryAfter: restOf(now) });
+      this.loads.set(load, loads);
+      this.odd.whileLoading();
       return { kind: 'ok', body: this.bootstrap(row, value) };
+    }
     return problem(400, 'invalid');
   }
 
@@ -300,7 +336,7 @@ export class LedgerServer {
   }
 
   /** Takes ops in and gives out what is new. */
-  private sync(session: Session, body: unknown): Reply {
+  private sync(session: Session, body: unknown, now: number): Reply {
     const parsed = parseWith(SyncRequestSchema, body);
     if (!parsed.ok) return problem(400, 'invalid', { details: { issues: parsed.issues } });
     const req: SyncRequest = parsed.value;
@@ -308,11 +344,20 @@ export class LedgerServer {
     const allowed = this.limits.weight;
     if (weight > allowed) return problem(413, 'too_heavy', { details: { weight, allowed } });
 
-    const before = new Set(this.groups.keys());
+    if (this.broken.writes && req.ops.length > 0)
+      return problem(503, 'quota_exhausted', { retryAfter: restOf(now) });
+
     const isOfSession =
       req.tag === session.tag && (!this.checksAccount || req.account === session.account);
-    const results = req.ops.map((op): OpResult => {
-      const answer: Answer = isOfSession ? this.decide(session, op) : { status: 409, code: 'busy' };
+    const isBusy = !isOfSession || (req.ops.length > 0 && this.odd.isBusy());
+    const capFrom = req.ops.length > 0 && !isBusy ? this.odd.capFrom() : null;
+    const results = req.ops.map((op, at): OpResult => {
+      const limit = { status: 429, code: 'daily_cap', retry_after: 30 } as const;
+      const answer: Answer = isBusy
+        ? { status: 409, code: 'busy' }
+        : capFrom !== null && at >= capFrom
+          ? limit
+          : this.decide(session, op);
       if (answer.status === 200 && answer.replay === undefined) {
         const seat = this.memberships(session).find(({ g }) => g === op.g)?.seat;
         this.landed.set(op.id, { ...session, seat });
@@ -324,7 +369,11 @@ export class LedgerServer {
     let more = false;
     const groups = this.memberships(session).map((row) => {
       const { g, head_seq } = row;
-      const cursor = req.cursors[g] ?? (before.has(g) ? undefined : 0);
+      // A group whose create is in this request is pulled from its first op, also when it was there.
+      const isNew = req.ops.some(
+        (op, at) => op.k === 'group.create' && op.g === g && results[at]?.status === 200,
+      );
+      const cursor = req.cursors[g] ?? (isNew ? 0 : undefined);
       if (cursor === undefined || cursor > head_seq || head_seq - cursor > this.limits.farBehind)
         return { ...row, boot: 1 as const };
       const next = this.need(g).ops.slice(cursor);
@@ -333,13 +382,15 @@ export class LedgerServer {
       more ||= next.length > room;
       return row;
     });
+    if (this.broken.group !== null && this.broken.group in req.cursors)
+      return problem(500, 'internal');
     const mine = new Set(groups.map(({ g }) => g));
     const reply: SyncReply = {
       now: TEST_EPOCH,
       me: { account: session.account, tag: session.tag },
       groups,
       gone: Object.keys(req.cursors)
-        .filter((g) => !mine.has(g))
+        .filter((g) => !mine.has(g) && !this.odd.isSilent())
         .map((g) => ({ g, why: this.whyGone(g, session) })),
       results,
       ops: page,
@@ -358,8 +409,9 @@ export class LedgerServer {
 
   /** What a session's phone keeps of its account; nothing when it is up to date. */
   private accountPart({ account }: Session, req: SyncRequest): SyncReply['account'] {
-    if (account === null || (req.account_seq === 1 && req.account_rev === this.accountRev))
-      return null;
+    if (account === null) return null;
+    const last = this.events.get(account) ?? 1;
+    if (req.account_seq === last && req.account_rev === this.accountRev) return null;
     const set: AccountSet = {
       profile: {
         id: account,
@@ -375,17 +427,20 @@ export class LedgerServer {
       blocks: [],
       invites: [],
     };
-    const event = {
-      seq: 1,
+    const from = req.account_seq ?? 0;
+    const count = Math.min(Math.max(last - from, 0), this.limits.events);
+    const events = Array.from({ length: count }, (_, at) => ({
+      seq: from + 1 + at,
       kind: 'device.signin' as const,
       payload: { l: account },
       at: TEST_EPOCH,
-    };
+    }));
+    const more = from + count < last;
     return {
-      seq: 1,
+      seq: more ? from + count : last,
       rev: this.accountRev,
-      events: req.account_seq === 1 ? [] : [event],
-      more: false,
+      events,
+      more,
       set: req.account_rev === this.accountRev ? null : set,
     };
   }
@@ -509,7 +564,9 @@ export class LedgerServer {
         ({ entity_id, entity_kind, rev }) =>
           entity_id === entityId && entity_kind !== 'event' && rev > op.b,
       );
-      return { status: 409, code: 'conflict', head, since };
+      const { since: most } = this.limits;
+      const more = since.length > most ? { more: 1 as const } : {};
+      return { status: 409, code: 'conflict', head, since: since.slice(0, most), ...more };
     }
     if (this.isDeleted(op.g) && op.k !== 'group.restore') return refused('group_deleted');
     const settings = Object.fromEntries(

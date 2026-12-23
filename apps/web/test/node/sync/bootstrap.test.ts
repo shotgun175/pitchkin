@@ -127,7 +127,7 @@ describe('a group loads from the start', () => {
     expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
   });
 
-  it('when its balances are not the server\u{2019}s, once for each head', async () => {
+  it('when its balances are not the server\u{2019}s, once', async () => {
     const { server, phone } = await synced(2);
     await phone.memory.commit({ entities: [stray(7)] });
     phone.start();
@@ -148,7 +148,7 @@ describe('a group loads from the start', () => {
     expect(phone.reads).toEqual([FIRST]);
     put(server, 3);
     await phone.client.sync();
-    expect(phone.reads.filter((path) => path === FIRST)).toHaveLength(2);
+    expect(phone.reads).toEqual([FIRST]);
   });
 
   it('when its balances are more than a number can hold', async () => {
@@ -348,7 +348,7 @@ describe('a load that the server does not serve', () => {
     await reload(phone);
     phone.before = (r) =>
       r.path === FIRST ? problem(429, 'daily_cap', { retryAfter: 7_200 }) : null;
-    expect((await phone.client.sync()).status).toBe('done');
+    expect((await phone.client.sync()).status).toBe('waiting');
     expect(await copyOf(phone, G)).toEqual(before);
     expect((await phone.memory.group(G))?.loading).toBe('');
     phone.requests.length = 0;
@@ -368,7 +368,7 @@ describe('a load that the server does not serve', () => {
     addShared(server, G2);
     put(server, 1, 500, G2);
     phone.before = (r) => (r.path === FIRST ? problem(500, 'internal') : null);
-    expect((await phone.client.sync()).status).toBe('done');
+    expect((await phone.client.sync()).status).toBe('waiting');
     expect(await copyOf(phone, G2)).toEqual(truthOf(server, G2));
     expect((await phone.memory.group(G))?.loading).toBe('');
     phone.before = () => null;
@@ -431,7 +431,7 @@ describe('a load that the server does not serve', () => {
     };
     expect((await phone.client.sync()).status).toBe('refresh');
     expect(await copyOf(phone, G)).toEqual(before);
-    expect((await phone.memory.meta()).refresh).toBe(true);
+    expect((await phone.memory.meta()).refresh?.version).toBe('1.0.0');
   });
 
   it('learns that the group left before the load began', async () => {

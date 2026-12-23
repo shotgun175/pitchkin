@@ -99,10 +99,14 @@ export type SyncRequest = {
   client_version: string;
   ops: PhoneOp[];
   /** How often the page's security policy was violated since the last sync, in all and by directive. */
-  diag: { csp: number; dirs: Record<string, number> } | null;
+  /**
+   * What went wrong on the phone: violations of the content policy, in all and by directive, and in
+   * `sums` how many groups did not add up to the server's balances after they were loaded again.
+   */
+  diag: { csp: number; dirs: Record<string, number>; sums: number } | null;
 };
 
-/** The most violations one sync reports, in all and for each directive. */
+/** The most that one sync reports of anything: violations in all and by directive, groups that are off. */
 const MAX_VIOLATIONS = 1_000;
 
 /** The largest whole number JSON carries exactly. */
@@ -303,7 +307,14 @@ export const SyncRequestSchema: v.GenericSchema<unknown, SyncRequest> = v.strict
     client_version: shaped(/^[ -~]{1,40}$/),
     ops,
     diag: v.nullable(
-      v.strictObject({ csp: wholeNumber(0, MAX_VIOLATIONS, 'amount'), dirs: directives }, 'type'),
+      v.strictObject(
+        {
+          csp: wholeNumber(0, MAX_VIOLATIONS, 'amount'),
+          dirs: directives,
+          sums: wholeNumber(0, MAX_VIOLATIONS, 'amount'),
+        },
+        'type',
+      ),
     ),
   },
   'type',

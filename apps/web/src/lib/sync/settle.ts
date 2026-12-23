@@ -77,7 +77,9 @@ export const unowned = (items: readonly OutboxItem[]): OutboxItem[] =>
 function reasonOf(result: OpResult, waits: boolean, isListed: boolean): OutboxReason {
   if (result.status === 403) return 'forbidden';
   if (result.status === 404) return waits || isListed ? null : 'not_found';
-  if (result.status === 409) return result.code === 'conflict' ? 'conflict' : null;
+  // A list that was cut proves nothing: the op may have landed, and the pull tells.
+  if (result.status === 409)
+    return result.code === 'conflict' && result.more !== 1 ? 'conflict' : null;
   if (result.status !== 422) return null;
   if (result.code === 'name_invalid') return 'name_invalid';
   const { reason } = result;
@@ -119,7 +121,6 @@ export function settle(items: readonly OutboxItem[], answer: Answer): Settled {
       OVER_WHEN_BACK.has(item.reason) ||
       (item.reason === 'claimed' && ownerOf(next, me, seats) === 'mine');
     if (back.has(item.g) && isOver) next.reason = null;
-    if (sent.has(item.id)) next.tries += 1;
     if (why !== undefined) {
       if (item.reason === null || LEFT.has(item.reason)) next.reason = why;
     } else if (result !== undefined) {

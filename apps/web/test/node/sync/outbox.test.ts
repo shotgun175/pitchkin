@@ -340,7 +340,7 @@ describe('taking a change back', () => {
       addBill(3, [seat(1), seat(3)]),
       addBill(4, undefined, { g: G2 }),
     ]);
-    expect(await dropQueued(store, uuid('op', 1))).toBe(3);
+    expect(await dropQueued(store, uuid('op', 1))).toEqual({ dropped: 3, mayHaveLanded: [] });
     expect(places(await store.outbox())).toEqual([4]);
   });
 
@@ -354,13 +354,30 @@ describe('taking a change back', () => {
       addComment(6, uuid('thing', 4)),
       addBill(7, [seat(1), seat(3)], { g: G2 }),
     ]);
-    expect(await dropQueued(store, uuid('op', 1))).toBe(3);
+    expect(await dropQueued(store, uuid('op', 1))).toEqual({ dropped: 3, mayHaveLanded: [] });
     expect(places(await store.outbox())).toEqual([2, 4, 6, 7]);
+  });
+
+  it('goes on from one to the next, in whatever order they lie', async () => {
+    // A comment that lies before its bill, and that before the person it names.
+    const items = [
+      queued(addComment(1, uuid('thing', 2)), 1, { tries: 1 }),
+      queued(addBill(2, [seat(1), seat(3)]), 2),
+      queued(addSeat(3, seat(3)), 3, { tries: 2 }),
+      queued(addBill(4), 4, { tries: 1 }),
+    ];
+    const store = new MemoryStore();
+    await store.commit({ outboxPut: items });
+    expect(await dropQueued(store, uuid('op', 3))).toEqual({
+      dropped: 3,
+      mayHaveLanded: [uuid('op', 3), uuid('op', 1)],
+    });
+    expect(places(await store.outbox())).toEqual([4]);
   });
 
   it('takes nothing for an id that is not there', async () => {
     const store = await holding([addBill(1)]);
-    expect(await dropQueued(store, uuid('op', 9))).toBe(0);
+    expect(await dropQueued(store, uuid('op', 9))).toEqual({ dropped: 0, mayHaveLanded: [] });
     expect(await store.outbox()).toHaveLength(1);
   });
 });

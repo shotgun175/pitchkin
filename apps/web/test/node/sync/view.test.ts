@@ -223,8 +223,9 @@ describe('a group while it loads', () => {
       seen.push([view?.loading, view?.epoch, view?.member.epoch, view?.balances['USD']?.[seat(1)]]);
     };
     for (let stop = 1; stop <= 4; stop += 1) {
-      // Each round first stores what the sync itself brought.
-      phone.commitsLeft = stop === 1 ? 1 : 2;
+      // Each round first stores what the sync itself brought, and
+      // the second also counts the bill as sent before.
+      phone.commitsLeft = [1, 3, 2, 2][stop - 1] as number;
       await phone.client.sync().catch((error: unknown) => {
         if (!(error instanceof Killed)) throw error;
       });

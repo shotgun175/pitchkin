@@ -126,6 +126,7 @@ export function local(g = G, over: Partial<LocalGroup> = {}): LocalGroup {
     group: null,
     groupAt: null,
     loading: null,
+    sums: 'ok',
     redactions: [],
     ...over,
   };

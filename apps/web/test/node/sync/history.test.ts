@@ -84,6 +84,6 @@ describe('older history', () => {
     };
     expect(await phone.client.history(G)).toEqual({ problem: 'refresh' });
     expect(await seqs(phone)).toEqual(down(20, 16));
-    expect((await phone.memory.meta()).refresh).toBe(true);
+    expect((await phone.memory.meta()).refresh?.version).toBe('1.0.0');
   });
 });

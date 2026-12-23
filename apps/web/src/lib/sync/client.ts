@@ -20,6 +20,7 @@ import { OUTBOX_LOCK, SYNC_LOCK, type Lock, type Reply, type Transport } from '.
 import { isOlder, readHistory, readPage, readSync, rowsIn } from './reply';
 import { afterMidnight, busyWait, GAP, spreadOut, toldWait, waitAfter } from './schedule';
 import { settle, unowned, type Answer, type Settled } from './settle';
+import { Tries } from './tries';
 import type { Commit, Identity, LocalGroup, LocalStore, OutboxItem, SyncMeta } from './types';
 
 /** What the client needs of the world around it. */
@@ -32,7 +33,7 @@ export type SyncPorts = {
   /** The app's own version. */
   version: string;
   /** Takes the violations of the page's security policy since it was last asked. */
-  diag?: () => SyncRequest['diag'];
+  diag?: () => { csp: number; dirs: Record<string, number> } | null;
   /**
    * How many sign-ins and joins have finished on this phone, in any tab. The app raises it once the
    * answer to one is in and before it syncs. An answer to a question asked before the last of them is
@@ -45,6 +46,7 @@ export type SyncPorts = {
 
 /** How a round ended and what the app has to say about it. */
 export type SyncOutcome = {
+  /** 'done' only when nothing is left that a round could do; 'waiting' when something is, now or later. */
   status:
     | 'done'
     | 'offline'
@@ -67,18 +69,12 @@ export type SendAnswer = { result: OpResult } | { offline: true } | { problem: s
 
 /** The most requests of one round. */
 const MOST_REQUESTS = 50;
-/** How often a round tries what the server is too busy for. */
-const BUSY_TRIES = 5;
-/** How many loads in a row may fail before the round takes it for a failure of the server. */
-const FAILED_LOADS = 3;
-/** How many answers in a row may change nothing before the round takes it for a failure too. */
-const IDLE_ANSWERS = 3;
 /** How many requests of a round may look for the group that makes a pull fail. */
 const HUNT_REQUESTS = 8;
-/** How often a round loads one group from the start. */
-const LOADS = 2;
 /** The first time something that failed by itself is left alone, and the longest. */
 const [REST, LONGEST_REST] = [60_000, 3_600_000];
+/** How long an app that is too old waits before it asks again. */
+const REFRESH = 3_600_000;
 /** The most violations a sync may report, in all and by directive. */
 const MOST_VIOLATIONS = 1_000;
 /** The wait during maintenance when the server names none, in seconds. */
@@ -94,6 +90,8 @@ type End = {
 
 const DONE: End = { status: 'done', wait: 'gap' };
 const FAILED: End = { status: 'waiting', wait: 'backoff' };
+/** Something is left to do, but nothing failed, so others' changes go on coming as always. */
+const LEFT: End = { status: 'waiting', wait: 'gap' };
 
 /** What one round knows. */
 type Round = {
@@ -121,13 +119,10 @@ type Round = {
   hunt: 'none' | 'control' | 'halves';
   /** How many requests looked for it. */
   hunted: number;
+  /** How many answers said that the server was too busy. */
   busy: number;
-  busyTries: Map<string, number>;
-  failedLoads: number;
-  /** How many answers in a row changed nothing. */
-  idle: number;
-  /** How often each group was loaded to its end. */
-  loads: Map<string, number>;
+  /** What got nowhere in this round, and how often. */
+  tries: Tries;
 };
 
 /** What was sent, to read the answer by. */
@@ -149,8 +144,15 @@ const isSamePerson = (before: Identity, now: Identity | null): boolean =>
   now.tag === before.tag &&
   (before.account === null || before.account === now.account);
 
+/** A report of nothing. */
+const NOTHING: NonNullable<SyncRequest['diag']> = Object.freeze({ csp: 0, dirs: {}, sums: 0 });
+
 /** Cuts a count to what the server takes. */
 const capped = (n: number): number => Math.min(Math.max(Math.trunc(n), 0), MOST_VIOLATIONS);
+
+/** Says whether the server's next ops follow the rows of a group, whether or not it is to be loaded. */
+const isGoodCopy = ({ group, epoch, cursor, member }: LocalGroup): boolean =>
+  group !== null && epoch === member.epoch && cursor <= member.head_seq;
 
 /** Says whether a group's own create still waits in the queue. */
 const isQueuedCreate =
@@ -169,10 +171,14 @@ export class SyncClient {
   private mostOps = BATCH_LIMITS.ops;
   private failedBatches = 0;
   private failedPulls = 0;
-  /** Items that failed alone: the others go on without them. */
+  /** How many rounds in a row the server took no ops. */
+  private failedSends = 0;
+  /** Items that failed alone, or that no answer changed: the others go on without them. */
   private readonly aside = new Map<string, Rest>();
-  /** Groups whose pages failed. */
+  /** Groups whose pull failed. */
   private readonly rests = new Map<string, Rest>();
+  /** Groups whose next page of a load failed or was refused. */
+  private readonly loadRests = new Map<string, Rest>();
   /** The sets of groups among which one makes a pull fail, where the last round stopped looking. */
   private suspects: string[][] = [];
   /** Until when nothing is sent, by group, '' for all of them. */
@@ -181,8 +187,8 @@ export class SyncClient {
   private readonly compared = new Map<string, string>();
   /** Whose groups and items the memory above is of. */
   private rememberedFor: Identity | null = null;
-  /** What the page reported and no answer has acknowledged yet. */
-  private diag: SyncRequest['diag'] = null;
+  /** What went wrong on the phone and no answer has acknowledged yet. */
+  private diag: NonNullable<SyncRequest['diag']> = NOTHING;
 
   /** Creates a client that remembers nothing; what matters is in the store. */
   constructor(p: SyncPorts) {
@@ -197,6 +203,7 @@ export class SyncClient {
     const work = async (): Promise<SyncOutcome> => {
       const round = this.newRound(null);
       try {
+        if (await this.isTooOld()) return { status: 'refresh', ...round.outcome };
         await this.recall();
         const end = await this.run(round);
         await this.close(end);
@@ -228,6 +235,23 @@ export class SyncClient {
     return answer === 'taken' ? { problem: 'busy' } : answer;
   }
 
+  /**
+   * Says whether this version heard that it is too old. It asks again once an hour, because what it could
+   * not read may be gone, and then what waits here can still be sent.
+   */
+  private async isTooOld(): Promise<boolean> {
+    const { refresh } = await this.p.store.meta();
+    const now = this.p.clock.now();
+    return refresh?.version === this.p.version && now < refresh.at + REFRESH && now >= refresh.at;
+  }
+
+  /** Ends the round of an app that is too old, and remembers that it is. */
+  private async tooOld(meta: Partial<SyncMeta> = {}): Promise<End> {
+    const refresh = { version: this.p.version, at: this.p.clock.now() };
+    await this.p.store.commit({ meta: { ...meta, refresh } });
+    return { status: 'refresh', wait: 'gap' };
+  }
+
   /** The number of sign-ins so far. */
   private signIns(): number {
     return this.p.signIns?.() ?? 0;
@@ -251,10 +275,7 @@ export class SyncClient {
       hunt: 'none',
       hunted: 0,
       busy: 0,
-      busyTries: new Map(),
-      failedLoads: 0,
-      idle: 0,
-      loads: new Map(),
+      tries: new Tries(),
     };
   }
 
@@ -264,7 +285,7 @@ export class SyncClient {
       const end = await this.step(round);
       if (end !== null) return end;
     }
-    return DONE;
+    return LEFT;
   }
 
   /** The next request of a round: ops and a pull in one, else a page of a load. */
@@ -285,16 +306,27 @@ export class SyncClient {
       return null;
     }
     const toLoad = (await this.p.store.groups()).filter(
-      ({ id, loading }) => loading !== null && !this.isResting(this.rests.get(id)),
+      ({ id, loading }) => loading !== null && !this.isResting(this.loadRests.get(id)),
     );
-    const load = toLoad.find(({ id }) => (round.loads.get(id) ?? 0) < LOADS);
+    const load = toLoad.find(({ id }) => !round.tries.isOver('load', id));
     if (load !== undefined) return this.load(round, load);
     // What was loaded twice and is to be loaded again never comes out right.
     if (toLoad.length > 0) return FAILED;
-    if (round.loaded.length === 0) return DONE;
+    if (round.loaded.length === 0) return (await this.isWorkLeft()) ? LEFT : DONE;
     round.asks = [round.loaded];
     round.loaded = [];
     return null;
+  }
+
+  /** Says whether something waits that this round could not do: a load, a pull, or an item to be sent. */
+  private async isWorkLeft(): Promise<boolean> {
+    const { store } = this.p;
+    const { identity } = await store.meta();
+    const groups = await store.groups();
+    if (groups.some(({ id, loading }) => loading !== null || this.isLeftOut(id))) return true;
+    if (identity === null) return false;
+    const { send } = nextBatch(await store.outbox(), identity, await this.ownSeats(), BATCH_LIMITS);
+    return send.length > 0;
   }
 
   /** The groups the next request asks for, null when no request is needed. */
@@ -314,16 +346,22 @@ export class SyncClient {
   }
 
   /**
-   * The groups whose cursor may be sent. A group that is to be loaded has a cursor of rows that will be
-   * replaced, and one whose create is still queued is new to the server.
+   * The groups whose cursor may be sent. A group that is to be loaded has rows that will be replaced, so
+   * it is pulled only while that has to wait. One whose create is still queued is new to the server.
    */
   private async askable(round: Round): Promise<Set<string>> {
     const [groups, items] = await Promise.all([this.p.store.groups(), this.p.store.outbox()]);
     const usable = groups.filter(
-      ({ id, loading }) =>
-        round.inDoubt.has(id) || (loading !== '' && !items.some(isQueuedCreate(id))),
+      (group) =>
+        round.inDoubt.has(group.id) ||
+        ((group.loading !== '' || this.isToGoOn(group)) && !items.some(isQueuedCreate(group.id))),
     );
     return new Set(usable.map(({ id }) => id));
+  }
+
+  /** Says whether the copy of a group is still good to go on from while its load has to wait. */
+  private isToGoOn(group: LocalGroup): boolean {
+    return isGoodCopy(group) && this.isResting(this.loadRests.get(group.id));
   }
 
   /** All groups in requests of 500 at most, the ones that failed lately each by itself at the end. */
@@ -365,7 +403,7 @@ export class SyncClient {
     const isPaused = (g: string): boolean => now < (this.paused.get(g) ?? 0);
     if (isPaused('')) return [];
     const items = (await this.p.store.outbox())
-      .filter(({ g }) => !isPaused(g) && (round.busyTries.get(g) ?? 0) < BUSY_TRIES)
+      .filter(({ g }) => !isPaused(g) && !round.tries.isOver('busy', g))
       .map((item): OutboxItem => {
         // A guest who signs in keeps the tag, so only the server can say that this is still the guest.
         const isAGuests = item.by.account === null && !round.isConfirmed;
@@ -453,19 +491,35 @@ export class SyncClient {
     round.hasMoreEvents = false;
   }
 
-  /** What the page has to report, cut to what the server takes; one number too many is refused whole. */
+  /** What there is to report, cut to what the server takes; one number too many is refused whole. */
   private report(): SyncRequest['diag'] {
-    this.diag ??= this.p.diag?.() ?? null;
-    if (this.diag === null) return null;
-    const dirs = Object.entries(this.diag.dirs).map(([name, n]) => [name, capped(n)] as const);
-    return { csp: capped(this.diag.csp), dirs: Object.fromEntries(dirs) };
+    if (this.diag.csp === 0) this.diag = { ...this.diag, ...this.p.diag?.() };
+    const { csp, dirs, sums } = this.diag;
+    if (csp === 0 && sums === 0) return null;
+    const cut = Object.entries(dirs).map(([name, n]) => [name, capped(n)] as const);
+    return { csp: capped(csp), dirs: Object.fromEntries(cut), sums: capped(sums) };
+  }
+
+  /**
+   * Counts the items a request is about to take as sent, and gives those that are still in the queue.
+   * Whoever takes one out of it can so tell whether it may be on its way.
+   */
+  private async marked(batch: readonly OutboxItem[]): Promise<OutboxItem[]> {
+    if (batch.length === 0) return [];
+    let sent: OutboxItem[] = [];
+    await this.withQueue((items) => {
+      const ids = new Set(batch.map(({ id }) => id));
+      sent = items.filter(({ id }) => ids.has(id)).map((i) => ({ ...i, tries: i.tries + 1 }));
+      return { outboxPut: sent };
+    });
+    return sent;
   }
 
   /** One sync request: a batch of the queue or one change made at once, and the cursors of some groups. */
   private async exchange(
     round: Round,
     ask: string[],
-    batch: OutboxItem[],
+    chosen: OutboxItem[],
     op: PhoneOp | null,
   ): Promise<{ end: End | null; result: OpResult | null; reply: Reply | null }> {
     if (round.hunt !== 'none') {
@@ -479,6 +533,7 @@ export class SyncClient {
     const meta = await store.meta();
     const stored = new Map((await store.groups()).map((group) => [group.id, group]));
     const { identity, set } = meta;
+    const batch = await this.marked(chosen);
     const cursors = ask.flatMap((g) => {
       const group = stored.get(g);
       return group === undefined ? [] : [[g, group.cursor] as const];
@@ -499,13 +554,13 @@ export class SyncClient {
     if (answer === null) {
       const end =
         (await this.exit(reply)) ??
-        (op === null ? await this.failed(round, ask, batch, reply) : FAILED);
+        (op === null ? await this.failed(round, ask, batch, reply) : this.failedAlone(reply));
       return { end, result: null, reply };
     }
-    this.diag = null;
-    round.idle += 1;
+    this.diag = NOTHING;
+    round.tries.failed('answer');
     const taken = await this.take({ round, meta, stored, ask, body, batch }, answer);
-    const end = taken === null && round.idle >= IDLE_ANSWERS ? FAILED : taken;
+    const end = taken === null && round.tries.isOver('answer') ? FAILED : taken;
     const isMine = identity !== null && isSamePerson(identity, answer.me);
     const result = answer.results.find(({ id }) => id === op?.id);
     return { end, result: isMine ? (result ?? null) : null, reply };
@@ -543,11 +598,13 @@ export class SyncClient {
 
   /** Forgets what was remembered of the last person's groups and items. */
   private forget(): void {
-    for (const memory of [this.aside, this.rests, this.paused, this.compared]) memory.clear();
+    for (const memory of [this.aside, this.rests, this.loadRests, this.paused, this.compared])
+      memory.clear();
     this.rememberedFor = null;
     this.suspects = [];
     this.failedPulls = 0;
     this.failedBatches = 0;
+    this.failedSends = 0;
     this.mostOps = BATCH_LIMITS.ops;
   }
 
@@ -562,14 +619,12 @@ export class SyncClient {
       this.startOver(round);
       return null;
     }
-    if (isOlder(this.p.version, config.min_version) || !canRead(rowsIn(reply))) {
-      await this.p.store.commit({ meta: { config, refresh: true } });
-      return { status: 'refresh', wait: 'gap' };
-    }
+    if (isOlder(this.p.version, config.min_version) || !canRead(rowsIn(reply)))
+      return this.tooOld({ config });
 
     const folded = await this.fold(sent, reply).catch(() => null);
     if (folded === null) return FAILED;
-    const { commit, groups, compared, back, newOps } = folded;
+    const { commit, groups, compared, back, newOps, off } = folded;
     const gone = new Map(
       reply.gone.filter(({ g }) => !groups.has(g)).map(({ g, why }) => [g, why] as const),
     );
@@ -579,7 +634,7 @@ export class SyncClient {
     commit.meta = {
       identity: { tag: me.tag, account: me.account },
       config,
-      refresh: false,
+      refresh: null,
       ...(account === null ? {} : { accountSeq: account.seq }),
       ...(account === null || account.set === null
         ? {}
@@ -598,9 +653,11 @@ export class SyncClient {
     this.rememberedFor = answer.me;
 
     for (const [g, key] of compared) this.compared.set(g, key);
+    if (off > 0) this.diag = { ...this.diag, sums: this.diag.sums + off };
     round.outcome.newOps += newOps;
     for (const [g, why] of gone) {
-      for (const memory of [this.rests, this.paused, this.compared]) memory.delete(g);
+      for (const memory of [this.rests, this.loadRests, this.paused, this.compared])
+        memory.delete(g);
       if (!round.outcome.gone.some((group) => group.g === g)) round.outcome.gone.push({ g, why });
     }
     const isOver = this.plan(sent, reply, groups, gone);
@@ -610,7 +667,7 @@ export class SyncClient {
     const ids = new Set(sent.body.ops.map(({ id }) => id));
     const isBusy = reply.results.some((r) => ids.has(r.id) && 'code' in r && r.code === 'busy');
     const isCounted = isBusy || round.failed !== null;
-    if (isOver || isLater || isMarked || isCounted || newOps > 0) round.idle = 0;
+    if (isOver || isLater || isMarked || isCounted || newOps > 0) round.tries.worked('answer');
     await this.afterOps(round, batch, settled);
     return null;
   }
@@ -625,12 +682,15 @@ export class SyncClient {
     compared: Map<string, string>;
     back: Set<string>;
     newOps: number;
+    /** How many groups were found not to add up, although they were just loaded. */
+    off: number;
   }> {
     const commit: Commit = {};
     const groups = new Map<string, LocalGroup>();
     const compared = new Map<string, string>();
     const back = new Set<string>();
     let newOps = 0;
+    let off = 0;
     for (const { boot, ...member } of reply.groups) {
       const had = stored.get(member.g);
       const isAsked = had === undefined || Object.hasOwn(body.cursors, member.g);
@@ -642,7 +702,7 @@ export class SyncClient {
         group.loading = '';
 
       let fold: GroupFold | null = null;
-      if (isAsked && group.loading !== '') {
+      if (isAsked && (group.loading !== '' || isGoodCopy(group))) {
         const rows = rowsOf(reply.ops, member.g);
         const pulled = rows.length === 0 ? null : await pull(this.p.store, group, rows);
         if (pulled !== null) {
@@ -656,15 +716,20 @@ export class SyncClient {
 
       const head = `${member.epoch}/${member.head_seq}`;
       const isAtHead = group.loading === null && group.cursor === member.head_seq;
-      if (isAtHead && this.compared.get(member.g) !== head) {
+      if (isAtHead && (group.sums === 'loaded' || this.compared.get(member.g) !== head)) {
         fold ??= await foldOf(this.p.store, group);
-        if (!agrees(fold, member.balances)) group.loading = '';
+        if (agrees(fold, member.balances)) group.sums = 'ok';
+        else if (group.sums === 'ok') group.loading = '';
+        else if (group.sums === 'loaded') {
+          group.sums = 'off';
+          off += 1;
+        }
         compared.set(member.g, head);
       }
       groups.set(member.g, group);
+      if (JSON.stringify(group) !== JSON.stringify(had)) addTo(commit, { groups: [group] });
     }
-    addTo(commit, { groups: [...groups.values()] });
-    return { commit, groups, compared, back, newOps };
+    return { commit, groups, compared, back, newOps, off };
   }
 
   /** Commits what an answer brought together with what it does to the queue. */
@@ -754,32 +819,71 @@ export class SyncClient {
 
   /** What an answer says about how much to send next, and when. */
   private async afterOps(round: Round, batch: OutboxItem[], settled: Settled): Promise<void> {
-    for (const { g, seconds } of settled.pause) this.pauseSending(g ?? '', seconds);
-    if (round.failed !== null) this.countFailure(round.failed, settled);
+    for (const { g, seconds } of settled.pause) this.pauseSending(g ?? '', this.told(seconds));
+    if (round.failed !== null) this.countFailure(round, round.failed, settled);
     round.failed = null;
     if (batch.length === 0) return;
     this.failedBatches = 0;
+    this.failedSends = 0;
     this.mostOps = Math.min(this.mostOps * 2, BATCH_LIMITS.ops);
-    for (const { id } of batch) this.aside.delete(id);
-    if (settled.busy.size === 0) return;
+    const { del, put, pause, busy } = settled;
+    const isRefused = (id: string): boolean =>
+      put.some((item) => item.id === id && item.reason !== null);
+    const isAway = (g: string): boolean =>
+      busy.has(g) || pause.some((p) => p.g === null || p.g === g);
+    for (const { id, g } of batch) {
+      if (del.includes(id) || isRefused(id) || isAway(g)) {
+        this.aside.delete(id);
+        continue;
+      }
+      round.tries.failed('item', id);
+      if (round.tries.isOver('item', id)) this.leaveAlone(this.aside, id);
+    }
+    if (busy.size === 0) return;
     round.busy += 1;
-    for (const g of settled.busy) round.busyTries.set(g, (round.busyTries.get(g) ?? 0) + 1);
+    for (const g of busy) round.tries.failed('busy', g);
     await this.p.pause?.(busyWait(this.p.rng));
   }
 
-  /** Sends nothing of a group for some seconds, or nothing at all when the group is ''. */
-  private pauseSending(g: string, seconds: number): void {
-    this.paused.set(g, this.p.clock.now() + toldWait(seconds, this.p.rng));
+  /** The end of a wait the server named, in seconds. */
+  private told(seconds: number): number {
+    return this.p.clock.now() + toldWait(seconds, this.p.rng);
+  }
+
+  /** Sends nothing of a group until a time, or nothing at all when the group is ''; no wait gets shorter. */
+  private pauseSending(g: string, until: number): void {
+    this.paused.set(g, Math.max(until, this.paused.get(g) ?? 0));
+  }
+
+  /**
+   * Stops the sending for as long as the server says that it takes no ops; false when it names no time.
+   * A quota that is used up is one of the day.
+   */
+  private pauseForAll(reply: Reply): boolean {
+    if (reply.kind !== 'problem') return false;
+    const { code, retryAfter } = reply;
+    if (retryAfter !== null && retryAfter > 0) this.pauseSending('', this.told(retryAfter));
+    else if (code === 'quota_exhausted')
+      this.pauseSending('', afterMidnight(this.p.clock.now(), this.p.rng));
+    else return false;
+    return true;
   }
 
   /**
    * Counts a batch that failed while the server answers everything else. The second time in a row half
-   * as many ops go out, and one that failed twice by itself is left alone for a while.
+   * as many ops go out, and one that failed twice by itself is left alone for a while. After the second
+   * in one round nothing is sent for a while, longer each time, however well the pulls work.
    */
-  private countFailure(batch: readonly OutboxItem[], { del }: Settled): void {
+  private countFailure(round: Round, batch: readonly OutboxItem[], { del }: Settled): void {
     const left = batch.filter(({ id }) => !del.includes(id));
     // It landed after all, and only its answer was lost.
     if (left.length === 0) return;
+    round.tries.failed('batch');
+    if (round.tries.isOver('batch')) {
+      const { clock, rng } = this.p;
+      this.pauseSending('', clock.now() + waitAfter(this.failedSends, rng));
+      this.failedSends += 1;
+    }
     this.failedBatches += 1;
     if (this.failedBatches < 2) return;
     const [alone] = batch;
@@ -816,20 +920,21 @@ export class SyncClient {
     const end: End =
       reply.kind === 'offline' ? { status: 'offline', wait: 'gap' } : { ...FAILED, retryAfter };
     if (batch.length > 0) {
-      // It may be that only what is written has to wait, so the pull goes on without the ops.
-      if (retryAfter > 0) this.pauseSending('', retryAfter);
-      await this.withQueue((items) => {
-        const ids = new Set(batch.map(({ id }) => id));
-        const tried = items.filter(({ id }) => ids.has(id));
-        return { outboxPut: tried.map((item) => ({ ...item, tries: item.tries + 1 })) };
-      });
-      round.failed = batch;
+      // Only what is written has to wait, so the pull goes on without the ops. Where the server says for
+      // how long, no op is to blame.
+      if (!this.pauseForAll(reply)) round.failed = batch;
       return null;
     }
     if (reply.kind === 'offline') return end;
     // The pull fails without the ops too, so they are not to blame.
     round.failed = null;
     return this.huntDown(round, ask, end);
+  }
+
+  /** Decides what it means that a change made at once brought no answer to read. */
+  private failedAlone(reply: Reply): End {
+    this.pauseForAll(reply);
+    return FAILED;
   }
 
   /** Makes the next batches smaller, or marks the one item that is too much by itself. */
@@ -865,7 +970,6 @@ export class SyncClient {
       const listed = items.filter(({ id }) => ids.includes(id));
       const outboxPut = listed.map((item): OutboxItem => ({
         ...item,
-        tries: item.tries + 1,
         reason: 'invalid',
       }));
       return { outboxPut };
@@ -904,14 +1008,11 @@ export class SyncClient {
     if (reply === null) return null;
     if (reply.kind !== 'ok') return (await this.exit(reply)) ?? this.failedLoad(round, g, reply);
     const page = readPage(reply.body);
-    if (page === 'newer') {
-      await this.p.store.commit({ meta: { refresh: true } });
-      return { status: 'refresh', wait: 'gap' };
-    }
+    if (page === 'newer') return this.tooOld();
     const commit =
       page === 'broken' ? null : await loadPage(this.p.store, group, page.ok).catch(() => null);
     if (page === 'broken' || commit === null) {
-      this.leaveAlone(this.rests, g);
+      this.leaveAlone(this.loadRests, g);
       return null;
     }
     const { identity } = await this.p.store.meta();
@@ -929,12 +1030,12 @@ export class SyncClient {
       },
       after,
     );
-    round.failedLoads = 0;
-    round.idle = 0;
-    this.rests.delete(g);
+    round.tries.worked('page');
+    round.tries.worked('answer');
+    this.loadRests.delete(g);
     if (after.get(g)?.loading === null) {
       round.loaded.push(g);
-      round.loads.set(g, (round.loads.get(g) ?? 0) + 1);
+      round.tries.failed('load', g);
     }
     return null;
   }
@@ -952,7 +1053,7 @@ export class SyncClient {
       if (code === 'rate_limited' || (status >= 500 && retryAfter !== undefined))
         return { ...FAILED, retryAfter: retryAfter ?? 0 };
       if (status === 429) {
-        this.leaveAlone(this.rests, g, retryAfter);
+        this.leaveAlone(this.loadRests, g, retryAfter);
         return null;
       }
       if (status === 404 && !round.inDoubt.has(g)) {
@@ -961,9 +1062,9 @@ export class SyncClient {
         return null;
       }
     }
-    this.leaveAlone(this.rests, g);
-    round.failedLoads += 1;
-    return round.failedLoads < FAILED_LOADS ? null : FAILED;
+    this.leaveAlone(this.loadRests, g);
+    round.tries.failed('page');
+    return round.tries.isOver('page') ? FAILED : null;
   }
 
   /** Stores when the next round may start. */
@@ -981,7 +1082,10 @@ export class SyncClient {
     else if (wait === 'told') await store.commit({ meta: { nextAt: told } });
     else
       await store.commit({
-        meta: { nextAt: now + GAP, ...(status === 'done' ? { backoff: 0 } : {}) },
+        meta: {
+          nextAt: now + GAP,
+          ...(status === 'done' || status === 'waiting' ? { backoff: 0 } : {}),
+        },
       });
   }
 
@@ -997,7 +1101,6 @@ export class SyncClient {
     const round = this.newRound(op.g);
     await this.recall();
     let by = before;
-    let tries = 0;
     while (round.requests < MOST_REQUESTS) {
       const { identity } = await this.p.store.meta();
       by ??= identity;
@@ -1014,8 +1117,8 @@ export class SyncClient {
       if (end !== null) return problemOf(end, reply);
       if (result === null) continue;
       if (result.status !== 409 || result.code !== 'busy') return this.settled(round, op, result);
-      tries += 1;
-      if (tries === BUSY_TRIES) return { result };
+      round.tries.failed('busy', op.g);
+      if (round.tries.isOver('busy', op.g)) return { result };
       await this.p.pause?.(busyWait(this.p.rng));
     }
     return { problem: 'busy' };
@@ -1030,7 +1133,9 @@ export class SyncClient {
         continue;
       }
       const group = await this.p.store.group(op.g);
-      if (group === null || group.loading === null || this.isResting(this.rests.get(op.g))) break;
+      if (group === null || group.loading === null || this.isResting(this.loadRests.get(op.g)))
+        break;
+      if (round.tries.isOver('load', op.g)) break;
       if ((await this.load(round, group)) !== null) break;
       if (round.loaded.length > 0) round.asks = [round.loaded.splice(0)];
     }
@@ -1049,6 +1154,8 @@ export class SyncClient {
     const round = this.newRound(g);
     const group = await store.group(g);
     if (group === null) return { problem: 'not_found' };
+    // What is cached is of a copy that the first page may replace.
+    if (group.loading === '') return { problem: 'loading' };
     const before = await lowestCached(store, group);
     if (before <= 1) return { more: false };
     const reply = await this.ask(round, { method: 'GET', path: historyPath(g, before) });
@@ -1059,7 +1166,7 @@ export class SyncClient {
     }
     const page = readHistory(reply.body);
     if (page === 'newer') {
-      await store.commit({ meta: { refresh: true } });
+      await this.tooOld();
       return { problem: 'refresh' };
     }
     const older = page === 'broken' ? null : await olderPage(store, group, before, page.ok);
@@ -1078,6 +1185,7 @@ const newGroup = (member: MembershipRow, isToLoad: boolean): LocalGroup => ({
   group: null,
   groupAt: null,
   loading: isToLoad ? '' : null,
+  sums: 'ok',
   redactions: [],
 });
 

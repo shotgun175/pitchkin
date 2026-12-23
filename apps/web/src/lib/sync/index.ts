@@ -1,6 +1,7 @@
 export { SyncClient, type SyncOutcome, type SyncPorts } from './client';
 export {
   dropQueued,
+  type Dropped,
   enqueue,
   outboxStatus,
   ownerOf,

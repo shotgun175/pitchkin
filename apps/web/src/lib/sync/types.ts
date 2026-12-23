@@ -44,7 +44,7 @@ export type OutboxItem = {
   /** Who made it. A null tag means that the phone had not synced yet. */
   by: { tag: string | null; account: string | null; seat: string | null };
   queuedAt: number;
-  /** How often it was sent without landing. */
+  /** How often it was sent; it counts before the request goes, so above 0 it may have landed. */
   tries: number;
   reason: OutboxReason;
   issues?: Issue[];
@@ -65,6 +65,12 @@ export type LocalGroup = {
   groupAt: { rev: number; seq: number } | null;
   /** Null, or where a load goes on: the next page's `after`, '' while page 1 is not stored yet. */
   loading: string | null;
+  /**
+   * Whether its rows add up to the balances the server has: 'loaded' when a load has just ended and that
+   * is still to be seen, 'off' when they did not even then. No load is made for that again at the same
+   * epoch, the balances shown are the server's, and the group is 'ok' once the two agree.
+   */
+  sums: 'ok' | 'loaded' | 'off';
   /** Every redact event seen, by which a late copy of an op is cleaned before it is stored. */
   redactions: { seq: number; r: RedactState }[];
 };
@@ -93,8 +99,8 @@ export type SyncMeta = {
   nextAt: number;
   /** How many rounds in a row the server could not serve. */
   backoff: number;
-  /** Says that the app has to be updated before it can read what the server has. */
-  refresh: boolean;
+  /** The version of the app that cannot read what the server has, and when it last tried; or null. */
+  refresh: { version: string; at: number } | null;
   /**
    * How many queued changes were given up as somebody else's since the app last said so. It counts in the
    * commit that gives them up and outlasts every wipe, so that the warning is not lost with the app.
@@ -111,7 +117,7 @@ export const EMPTY_META: Readonly<SyncMeta> = Object.freeze({
   set: null,
   nextAt: 0,
   backoff: 0,
-  refresh: false,
+  refresh: null,
   discarded: 0,
 });
 

@@ -7,7 +7,7 @@ import {
   type MembershipRow,
   type SeatView,
 } from '@pitchkin/engine';
-import { foldOf, typedEntity, typedSeats } from './apply';
+import { foldFromRows, typedEntity, typedSeats } from './apply';
 import { ownerOf } from './outbox';
 import type {
   Identity,
@@ -96,11 +96,16 @@ function queuedMember({ g, op }: OutboxItem): MembershipRow | null {
   };
 }
 
-/** The balances of the rows, or the server's while the rows are not whole or too large to add up. */
-async function heldBalances(store: LocalStore, local: LocalGroup): Promise<Effect> {
-  if (local.loading !== null || local.group === null) return local.member.balances;
+/** The balances of the rows, or the server's while the rows are not whole, or do not add up to them. */
+function heldBalances(
+  local: LocalGroup,
+  seats: readonly SeatView[],
+  entities: readonly LocalEntity[],
+): Effect {
+  if (local.loading !== null || local.group === null || local.sums === 'off')
+    return local.member.balances;
   try {
-    return balancesOf(await foldOf(store, local));
+    return balancesOf(foldFromRows(local, seats, entities));
   } catch {
     return local.member.balances;
   }
@@ -138,6 +143,7 @@ async function build(store: LocalStore, queue: Queue, g: string): Promise<GroupV
     store.seats(g),
     store.entities(g),
   ]);
+  const balances = local === null ? {} : heldBalances(local, seats, entities);
   const held = new Set([...seats, ...entities].map(({ id }) => id));
   const waiting: LocalEntity[] = [];
   for (const item of items) {
@@ -161,7 +167,7 @@ async function build(store: LocalStore, queue: Queue, g: string): Promise<GroupV
     rev: local?.groupAt?.rev ?? null,
     seats,
     entities,
-    balances: withWaiting(local === null ? {} : await heldBalances(store, local), waiting),
+    balances: withWaiting(balances, waiting),
   };
 }
 

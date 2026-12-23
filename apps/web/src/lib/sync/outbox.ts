@@ -168,11 +168,20 @@ export function nextBatch(
   return { send, discard };
 }
 
+/** What was taken out of the queue. */
+export type Dropped = {
+  dropped: number;
+  /** The ids of those that were sent before: the server may have them, or get them any moment. */
+  mayHaveLanded: string[];
+};
+
 /**
- * Takes an item out of the queue with everything that cannot land without it, and says how many went.
- * Whoever calls this holds the lock of the outbox.
+ * Takes an item out of the queue with everything that cannot land without it. One that was sent before,
+ * or is on its way, may have landed: then taking it out of the queue does not undo it, and it comes back
+ * with the next pull. The app may not call such a one deleted. Whoever calls this holds the lock of the
+ * outbox.
  */
-export async function dropQueued(store: LocalStore, id: string): Promise<number> {
+export async function dropQueued(store: LocalStore, id: string): Promise<Dropped> {
   const items = await store.outbox();
   const gone = new Set(items.filter((item) => item.id === id));
   for (let before = -1; before !== gone.size;) {
@@ -181,7 +190,8 @@ export async function dropQueued(store: LocalStore, id: string): Promise<number>
       if (needsOf(item, items).some((other) => gone.has(other))) gone.add(item);
   }
   if (gone.size > 0) await store.commit({ outboxDel: [...gone].map((item) => item.id) });
-  return gone.size;
+  const sent = [...gone].filter(({ tries }) => tries > 0);
+  return { dropped: gone.size, mayHaveLanded: sent.map((item) => item.id) };
 }
 
 /**

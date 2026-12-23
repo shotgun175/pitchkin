@@ -265,7 +265,7 @@ describe('a round that gets nowhere', () => {
       for (const row of groups) row.balances = {};
     });
 
-  it('ends with the wait when an op gets no answer', async () => {
+  it('leaves an op alone that gets no answer', async () => {
     const { phone } = world();
     await phone.client.sync();
     await type(phone, addBill(1));
@@ -273,8 +273,11 @@ describe('a round that gets nowhere', () => {
     phone.requests.length = 0;
     expect((await phone.client.sync()).status).toBe('waiting');
     expect(phone.requests.length).toBeLessThanOrEqual(4);
-    expect((await phone.memory.meta()).backoff).toBe(1);
-    expect(await ticking(phone, HOUR)).toBeLessThan(100);
+    phone.requests.length = 0;
+    await ticking(phone, HOUR);
+    // It is left alone longer each time, and the pulls go on.
+    expect(phone.requests.filter(hasOps).length).toBeLessThanOrEqual(12);
+    expect(phone.requests.length).toBeLessThanOrEqual(120 + 12);
   });
 
   it('ends for a change made at once too', async () => {
@@ -410,7 +413,7 @@ describe('a server that names its own wait', () => {
     phone.before = (r) =>
       hasOps(r) ? problem(503, 'quota_exhausted', { retryAfter: 72_000 }) : null;
     server.addName(G, seat(7), 'Chandra');
-    expect((await phone.client.sync()).status).toBe('done');
+    expect((await phone.client.sync()).status).toBe('waiting');
     expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
     phone.clock.advance(71_999_000);
     phone.requests.length = 0;
@@ -485,9 +488,9 @@ describe('the search for a group that makes a pull fail', () => {
     const rounds: number[] = [];
     for (let n = 0; n < 40; n += 1) {
       phone.requests.length = 0;
-      const { status } = await phone.client.sync();
+      expect((await phone.client.sync()).status).toBe('waiting');
       rounds.push(phone.requests.length);
-      if (status === 'done') break;
+      if (n > 0 && phone.requests.length === 1) break;
       phone.clock.advance(1_000);
     }
     expect(Math.max(...rounds)).toBeLessThanOrEqual(10);
@@ -526,7 +529,7 @@ describe('the search for a group that makes a pull fail', () => {
       failing(phone, [bad]);
       await type(phone, addBill(1, undefined, { g: ids[n] as string }));
       for (let round = 0; round < 3; round += 1) await phone.client.sync();
-      expect((await phone.client.sync()).status).toBe('done');
+      expect((await phone.client.sync()).status).toBe('waiting');
       expect(await phone.memory.outbox()).toEqual([]);
       for (const g of ids.slice(1)) expect(await copyOf(phone, g)).toEqual(truthOf(server, g));
     }

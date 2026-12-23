@@ -225,7 +225,7 @@ describe('what an answer does to an item', () => {
     await phone.client.sync();
     await type(phone, addBill(1));
     resulting(phone, (id) => ({ id, ...result }) as OpResult);
-    expect((await phone.client.sync()).status).toBe('done');
+    expect((await phone.client.sync()).status).toBe(expected === null ? 'waiting' : 'done');
     expect(await left(phone)).toEqual(expected === 'gone' ? [] : [[1, expected]]);
   });
 
@@ -263,7 +263,8 @@ describe('what an answer does to an item', () => {
     server.limits.rows = 2;
     for (let n = 1; n <= 6; n += 1) server.addName(G, seat(10 + n), 'Chandra');
     await type(phone, addBill(1), addSeat(2, seat(3)));
-    phone.commitsLeft = 1;
+    // One to count the items as sent, and one for the answer.
+    phone.commitsLeft = 2;
     await expect(phone.client.sync()).rejects.toThrow(Killed);
     expect(await left(phone)).toEqual([]);
     expect(await phone.memory.entity(G, uuid('thing', 1))).toMatchObject({
@@ -506,6 +507,10 @@ describe('an answer that fails or never comes', () => {
       sizes.push(length);
       return length > 2 && sizes.length < 4 ? reply : null;
     };
+    // The second failure of a round ends the sending, and the next round goes on with less.
+    expect((await phone.client.sync()).status).toBe('waiting');
+    expect(sizes).toEqual([8, 8]);
+    phone.clock.advance(8_000);
     expect((await phone.client.sync()).status).toBe('done');
     expect(sizes).toEqual([8, 8, 4, 2, 4, 2]);
     expect(await left(phone)).toEqual([]);
@@ -519,7 +524,10 @@ describe('an answer that fails or never comes', () => {
       hasOps(r) && (r.body as SyncRequest).ops.some(({ id }) => id === uuid('op', 2))
         ? problem(500, 'internal')
         : null;
-    expect((await phone.client.sync()).status).toBe('done');
+    for (let n = 0; n < 4; n += 1) {
+      expect((await phone.client.sync()).status).toBe('waiting');
+      phone.clock.advance(15_000);
+    }
     expect(await left(phone)).toEqual([
       [2, null],
       [4, null],
@@ -592,7 +600,10 @@ describe('an answer that fails or never comes', () => {
         ? problem(500, 'internal')
         : null;
     expect((await phone.client.sync()).status).toBe('waiting');
-    expect((await phone.client.sync()).status).toBe('done');
+    expect((await phone.memory.meta()).backoff).toBe(1);
+    // It still waits for that group, and for nothing else.
+    expect((await phone.client.sync()).status).toBe('waiting');
+    expect((await phone.memory.meta()).backoff).toBe(0);
     for (const g of ids) if (g !== bad) expect(await copyOf(phone, g)).toEqual(truthOf(server, g));
     expect((await phone.memory.group(bad))?.cursor).toBe(3);
     // It is left alone for a while, and then asked for by itself.
@@ -671,7 +682,7 @@ describe('when the server is busy', () => {
         body.results = ops.map(({ id }) => ({ id, status: 409, code: 'busy' }));
       });
     };
-    expect((await phone.client.sync()).status).toBe('done');
+    expect((await phone.client.sync()).status).toBe('waiting');
     const tried = phone.syncs.filter(({ ops }) => ops.some(({ g }) => g === G));
     expect(tried).toHaveLength(5);
     expect(await left(phone)).toEqual([[1, null]]);
@@ -692,7 +703,7 @@ describe('a newer server', () => {
     const { server, phone } = world();
     await phone.client.sync();
     await type(phone, addBill(1));
-    const before = JSON.parse(phone.memory.dump()) as { meta: object };
+    const before = JSON.parse(phone.memory.dump()) as { meta: object; outbox: object };
     server.addName(G, seat(7), 'Chandra');
     server.config = {
       ...server.config,
@@ -700,16 +711,23 @@ describe('a newer server', () => {
     };
     phone.after = (_r, reply) => edited(reply, change);
     expect((await phone.client.sync()).status).toBe('refresh');
-    const after = JSON.parse(phone.memory.dump()) as { meta: { config: object; nextAt: number } };
+    const after = JSON.parse(phone.memory.dump()) as {
+      meta: { config: object; nextAt: number };
+      outbox: object;
+    };
     expect(after.meta.config).toMatchObject({ notices: [{ id: 'n1' }] });
     const { config, nextAt } = after.meta;
-    expect(after).toEqual({ ...before, meta: { ...before.meta, config, nextAt, refresh: true } });
+    const refresh = { version: '1.0.0', at: phone.clock.now() };
+    // The bill is still there, and counted as sent.
+    expect((await phone.memory.outbox()).map(({ tries }) => tries)).toEqual([1]);
+    const { outbox } = after;
+    expect(after).toEqual({ ...before, outbox, meta: { ...before.meta, config, nextAt, refresh } });
     // The updated app reads it all, and nothing typed was lost or sent twice.
     phone.after = (_r, reply) => reply;
     phone.version = '1.0.1';
     phone.start();
     expect((await phone.client.sync()).status).toBe('done');
-    expect((await phone.memory.meta()).refresh).toBe(false);
+    expect((await phone.memory.meta()).refresh).toBeNull();
     expect(await left(phone)).toEqual([]);
     expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
     expect(server.need(G).ops).toHaveLength(5);
@@ -906,7 +924,7 @@ describe('what the phone reports about its page', () => {
     phone.script.push(answers({ kind: 'offline' }));
     await phone.client.sync();
     await phone.client.sync();
-    const capped = { csp: 1_000, dirs: { 'img-src': 1_000, 'script-src': 2 } };
+    const capped = { csp: 1_000, dirs: { 'img-src': 1_000, 'script-src': 2 }, sums: 0 };
     expect(phone.syncs.slice(0, 2).map(({ diag }) => diag)).toEqual([capped, capped]);
     expect(phone.syncs.slice(2).every(({ diag }) => diag === null)).toBe(true);
   });

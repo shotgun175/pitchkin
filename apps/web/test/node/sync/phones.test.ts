@@ -1,7 +1,9 @@
 import { balancesOf, type PhoneOp } from '@pitchkin/engine';
 import fc from 'fast-check';
 import { describe, expect, inject, it } from 'vitest';
-import { enqueue, isWaitingFor, ownerOf } from '../../../src/lib/sync/outbox';
+import type { SyncOutcome } from '../../../src/lib/sync/client';
+import { dropQueued, enqueue, isWaitingFor, ownerOf } from '../../../src/lib/sync/outbox';
+import { OUTBOX_LOCK } from '../../../src/lib/sync/ports';
 import type { OutboxItem } from '../../../src/lib/sync/types';
 import { viewGroup } from '../../../src/lib/sync/view';
 import { addBill, addComment, addSeat, bill, createGroup, G, seat, uuid } from './helpers/make';
@@ -9,16 +11,30 @@ import { copyOf, Killed, Phone, truthOf } from './helpers/phone';
 import { LedgerServer, problem, type Copy, type Session } from './helpers/server';
 
 /** What goes wrong in a round, at its nth request or commit. */
-const FAULTS = ['none', 'lost', 'offline', 'error', 'kill', 'late', 'restore'] as const;
+const FAULTS = [
+  'none',
+  'lost',
+  'offline',
+  'error',
+  'kill',
+  'late',
+  'restore',
+  'busy',
+  'limit',
+  'newer',
+  'silent',
+  'takeBack',
+] as const;
 type Fault = (typeof FAULTS)[number];
 
 /** One thing that happens. `a` and `b` choose among whatever there is to choose from. */
 type Step =
   | { do: 'bill' | 'seat' | 'comment' | 'group'; phone: number; a: number }
+  | { do: 'takeBack'; phone: number; a: number }
   | { do: 'edit' | 'other' | 'remove' | 'redact' | 'rename'; phone: number; a: number }
   | { do: 'sync'; phone: number; a: number; fault: Fault }
   | {
-      do: 'copy' | 'restore' | 'signOut' | 'signIn' | 'upgrade' | 'rejoin';
+      do: 'copy' | 'restore' | 'signOut' | 'signIn' | 'upgrade' | 'rejoin' | 'break' | 'event';
       phone: number;
       a: number;
     };
@@ -50,7 +66,10 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
   },
   {
     weight: 2,
-    arbitrary: fc.record({ do: fc.constantFrom('upgrade', 'rejoin'), ...at }),
+    arbitrary: fc.record({
+      do: fc.constantFrom('upgrade', 'rejoin', 'break', 'event', 'takeBack'),
+      ...at,
+    }),
   },
 );
 
@@ -67,6 +86,10 @@ class World {
   readonly typed: Typed[] = [];
   /** What was changed at once, which is in no queue. */
   readonly edits: Typed[] = [];
+  /** What was taken out of a queue again, by the id of its op, and whether it may have landed. */
+  readonly takenBack = new Map<string, boolean>();
+  /** How many requests each round took. */
+  readonly costs: number[] = [];
   private copy: Copy;
   private n = 0;
   private tags = 0;
@@ -74,7 +97,15 @@ class World {
   constructor(checksAccount: boolean) {
     this.server.checksAccount = checksAccount;
     // Small pages and little patience, so that every way to catch up is taken.
-    Object.assign(this.server.limits, { rows: 4, boot: 2, recent: 3, history: 3, farBehind: 9 });
+    Object.assign(this.server.limits, {
+      rows: 4,
+      boot: 2,
+      recent: 3,
+      history: 3,
+      farBehind: 9,
+      since: 1,
+      events: 2,
+    });
     const names = {
       [seat(1)]: 'Ana',
       [seat(2)]: 'Bruno',
@@ -114,6 +145,15 @@ class World {
       phone.session = this.session(step.a % 3);
       phone.signIns += 1;
     }
+    if (step.do === 'event') {
+      const account = this.account(1 + (step.a % 2));
+      this.server.events.set(account, (this.server.events.get(account) ?? 1) + 1 + (step.a % 9));
+    }
+    // It lasts until the next such step, or to the end of the story.
+    if (step.do === 'break') {
+      this.server.broken.writes = step.a % 3 === 1;
+      this.server.broken.group = step.a % 3 === 2 ? G : null;
+    }
     if (step.do === 'upgrade') await this.upgrade(phone, step.a % 3);
     if (step.do === 'rejoin' && phone.session?.account === null) {
       this.server.enter(G, `d:${phone.session.tag}`, seat(3 + (step.a % 2)));
@@ -121,6 +161,7 @@ class World {
     }
     if (step.do === 'other' || step.do === 'remove' || step.do === 'redact' || step.do === 'rename')
       this.elsewhere(step.do, step.a);
+    if (step.do === 'takeBack') await this.takeBack(phone, step.a);
     if (step.do === 'edit') await this.edit(phone, step.a);
     if (step.do === 'bill' || step.do === 'seat' || step.do === 'comment' || step.do === 'group')
       await this.type(phone, step);
@@ -234,13 +275,29 @@ class World {
     phone.after = (_r, reply) => reply;
   }
 
+  /** Takes something out of a phone's queue, with what needs it. */
+  private async takeBack({ lock, memory }: Phone, a: number): Promise<void> {
+    await lock.run(OUTBOX_LOCK, async () => {
+      const before = await memory.outbox();
+      const item = pick(before, a);
+      if (item === undefined) return;
+      const { dropped, mayHaveLanded } = await dropQueued(memory, item.id);
+      const after = new Set((await memory.outbox()).map(({ id }) => id));
+      const gone = before.filter(({ id }) => !after.has(id));
+      expect(gone).toHaveLength(dropped);
+      for (const { id } of gone) this.takenBack.set(id, mayHaveLanded.includes(id));
+    });
+  }
+
   /** Runs one round in which something may go wrong at a request, or at a commit. */
   private async sync(phone: Phone, fault: Fault, when: number): Promise<void> {
     let count = -1;
     const isNow = (): boolean => count === when;
+    let taking: Promise<void> | null = null;
     phone.before = () => {
       count += 1;
       if (!isNow()) return null;
+      if (fault === 'takeBack') taking = this.takeBack(phone, when);
       if (fault === 'restore') this.server.restore(this.copy);
       if (fault === 'offline') return { kind: 'offline' };
       return fault === 'error' ? problem(500, 'internal') : null;
@@ -250,25 +307,54 @@ class World {
       if (isNow() && fault === 'late') this.elsewhere('other', when);
       return isNow() && fault === 'lost' ? { kind: 'offline' } : reply;
     };
+    const { odd } = this.server;
+    let left = 1 + (when % 3);
+    if (fault === 'busy') odd.isBusy = () => left-- > 0;
+    if (fault === 'limit') odd.capFrom = () => (left-- > 0 ? when : null);
+    if (fault === 'newer') odd.whileLoading = () => this.elsewhere('other', when);
+    if (fault === 'silent') odd.isSilent = () => true;
     if (fault === 'kill') phone.commitsLeft = when;
     try {
-      await phone.client.sync();
+      await this.round(phone);
     } catch (error) {
       if (!(error instanceof Killed)) throw error;
       phone.start();
     }
+    await taking;
+    Object.assign(odd, new LedgerServer().odd);
     phone.commitsLeft = null;
     phone.before = () => null;
     phone.after = (_r, reply) => reply;
     phone.clock.advance(2_000);
   }
 
+  /** One round of a phone. It may not say that it is done while there is something it could still do. */
+  private async round(phone: Phone): Promise<SyncOutcome> {
+    const { memory, requests } = phone;
+    const before = requests.length;
+    const outcome = await phone.client.sync();
+    this.costs.push(requests.length - before);
+    if (outcome.status !== 'done') return outcome;
+    const items = await memory.outbox();
+    const { identity } = await memory.meta();
+    const groups = await memory.groups();
+    const seats = new Map(groups.map(({ id, member }) => [id, member.seat]));
+    expect(groups.filter(({ loading }) => loading !== null)).toEqual([]);
+    for (const item of items)
+      if (item.reason === null && !isWaitingFor(item, items))
+        expect(identity && ownerOf(item, identity, seats)).toBe('unknown');
+    return outcome;
+  }
+
   /** Lets every phone catch up without any trouble. */
   async settle(): Promise<void> {
+    Object.assign(this.server.broken, { writes: false, group: null });
+    // The limits of the day are over with it.
+    for (const phone of this.phones) phone.clock.advance(87_000_000);
     for (let n = 0; n < 4; n += 1) {
       for (const phone of this.phones) {
         phone.clock.advance(3_600_000);
-        const outcome = await phone.client.sync();
+        const outcome = await this.round(phone);
         expect(outcome.status).toBe(phone.session === null ? 'signed_out' : 'done');
       }
     }
@@ -310,6 +396,10 @@ async function checkPhone(world: World, index: number): Promise<void> {
   // Everything typed landed, is still in the queue, or was given up as somebody else's.
   const queue = new Set(items.map(({ id }) => id));
   for (const { op, phone: on } of world.typed) {
+    // What was taken back is gone, unless whoever took it was told that it may have landed.
+    const isSent = world.takenBack.get(op.id);
+    if (isSent === false) expect(server.landed.has(op.id)).toBe(false);
+    if (isSent !== undefined) continue;
     if (on !== index || server.landed.has(op.id) || queue.has(op.id)) continue;
     const drop = phone.dropped.find(({ item }) => item.id === op.id);
     expect(drop && drop.me && ownerOf(drop.item, drop.me, drop.seats)).toBe('other');
@@ -334,6 +424,10 @@ describe('phones that go through anything', () => {
         for (const step of steps) await world.run(step);
         await world.settle();
         for (const index of world.phones.keys()) await checkPhone(world, index);
+        // Nor did a phone go round in circles.
+        const total = world.costs.reduce((sum, n) => sum + n, 0);
+        expect(Math.max(...world.costs)).toBeLessThanOrEqual(20);
+        expect(total).toBeLessThanOrEqual(world.costs.length * 5 + 20);
 
         for (const [g, { ops }] of world.server.groups) {
           // Nothing landed twice.

@@ -52,7 +52,8 @@ export async function loadPage(
   const entities = [...fold.entities].map(([id, head]) => entityRow(g, id, head));
   const covered = { g, after, upTo: next, keep: entities.map(({ id }) => id) };
   const redactions = redactionsIn(fold);
-  const loaded = { ...local, loading: next, redactions };
+  const sums = next === null ? 'loaded' : local.sums;
+  const loaded: LocalGroup = { ...local, loading: next, sums, redactions };
   if (first === null) return { groups: [loaded], entities, dropEntities: [covered] };
 
   const { balances } = first;

@@ -50,7 +50,7 @@ const META: SyncMeta = {
   set: null,
   nextAt: TEST_EPOCH,
   backoff: 3,
-  refresh: true,
+  refresh: { version: '1.0.0', at: TEST_EPOCH },
   discarded: 2,
 };
 

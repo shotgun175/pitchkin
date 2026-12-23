@@ -81,7 +81,7 @@ export class Phone {
       const instead = this.script.shift()?.(request) ?? this.before(request);
       if (instead !== null) return instead;
       if (this.server === null) throw new Error('no answer left');
-      return this.after(request, this.server.handle(this.session, request));
+      return this.after(request, this.server.handle(this.session, request, this.clock.now()));
     },
   };
 

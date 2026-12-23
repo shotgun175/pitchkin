@@ -505,7 +505,7 @@ describe('a session that ended', () => {
     const { phone } = world();
     await phone.client.sync();
     await type(phone, addBill(1));
-    const outbox = await phone.memory.outbox();
+    const outbox = (await phone.memory.outbox()).map((item) => ({ ...item, tries: 1 }));
     phone.session = null;
     expect((await phone.client.sync()).status).toBe('signed_out');
     expect(await phone.memory.outbox()).toEqual(outbox);
