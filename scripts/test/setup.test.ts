@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -68,6 +69,8 @@ describe('npm run setup and the sign-off hook (T14, Review Focus 1 and 2)', () =
       '.githooks/post-checkout',
       '#!/bin/sh\necho ran > "$(git rev-parse --git-dir)/ran"\n',
     );
+    // On disk for Linux and macOS, in the index for Windows, which has no such mode.
+    chmodSync(join(repo.root, '.githooks/post-checkout'), 0o755);
     repo.run(['add', '.']);
     repo.run(['update-index', '--chmod=+x', '.githooks/post-checkout']);
     repo.run(['commit', '-q', '-m', 'feat: add a hook']);
