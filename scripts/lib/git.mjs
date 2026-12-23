@@ -1,0 +1,91 @@
+// Runs git for the repository scripts without a shell, so paths with spaces stay intact (spec 13.3).
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
+/**
+ * Runs git and returns its standard output.
+ *
+ * @param {string[]} args Arguments for git, passed without a shell.
+ * @param {string} [cwd] Working directory; the current one when omitted.
+ * @param {{ input?: string, env?: NodeJS.ProcessEnv }} [options] Standard input and environment.
+ * @returns {string} Standard output as UTF-8 text.
+ */
+export function git(args, cwd = process.cwd(), options = {}) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    input: options.input,
+    env: options.env ?? process.env,
+    maxBuffer: 256 * 1024 * 1024,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+}
+
+/**
+ * Returns the repository's top-level folder.
+ *
+ * @param {string} [cwd] Any folder inside the repository.
+ * @returns {string} The absolute path.
+ */
+export function repoRoot(cwd = process.cwd()) {
+  return git(['rev-parse', '--show-toplevel'], cwd).trim();
+}
+
+/**
+ * Lists tracked files and new files that are not ignored, skipping files deleted from the working tree.
+ *
+ * @param {string} root The repository root.
+ * @returns {string[]} Paths relative to the root, with forward slashes.
+ */
+export function listFiles(root) {
+  const paths = git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], root)
+    .split('\0')
+    .filter((path) => path !== '' && existsSync(join(root, path)));
+  return [...new Set(paths)];
+}
+
+/**
+ * Reads a file as it is at a commit.
+ *
+ * @param {string} ref A commit, branch or tag.
+ * @param {string} path Path relative to the root.
+ * @param {string} root The repository root.
+ * @returns {string | null} The file's text, or null when it does not exist there.
+ */
+export function readAtRef(ref, path, root) {
+  try {
+    return git(['show', `${ref}:${path}`], root);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @typedef {object} Commit
+ * @property {string} sha The commit id.
+ * @property {string} authorName The author's name.
+ * @property {string} authorEmail The author's email.
+ * @property {string} message The full message, ending with one newline.
+ */
+
+/**
+ * Lists the non-merge commits reachable from head and not from base, oldest first.
+ *
+ * @param {string} base The base commit.
+ * @param {string} head The head commit.
+ * @param {string} root The repository root.
+ * @returns {Commit[]} The commits.
+ */
+export function commitsBetween(base, head, root) {
+  const shas = git(['rev-list', '--no-merges', '--reverse', `${base}..${head}`], root)
+    .split('\n')
+    .filter((line) => line !== '');
+  return shas.map((sha) => {
+    const [authorName = '', authorEmail = '', message = ''] = git(
+      ['show', '-s', '--format=%an%x00%ae%x00%B', sha],
+      root,
+    ).split('\0');
+    return { sha, authorName, authorEmail, message: `${message.trimEnd()}\n` };
+  });
+}

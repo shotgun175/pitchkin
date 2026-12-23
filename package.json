@@ -1,0 +1,47 @@
+{
+  "name": "pitchkin",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Share costs with friends and family. Nobody needs an account to join.",
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.17"
+  },
+  "scripts": {
+    "typecheck": "tsc -b && tsc -p tsconfig.tools.json",
+    "test": "vitest run",
+    "test:scripts": "vitest run --project scripts",
+    "test:engine": "vitest run --project engine-node",
+    "test:worker": "vitest run --project worker",
+    "test:app": "vitest run --project app-node",
+    "test:windows": "vitest run --project scripts --project engine-node --project app-node",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:dashes": "node scripts/dash-check.mjs",
+    "check:repo": "node scripts/repo-lint.mjs",
+    "check:lockfile": "node scripts/lockfile-lint.mjs",
+    "check:licenses": "node scripts/license-check.mjs",
+    "check:audit": "node scripts/audit-check.mjs",
+    "check:fixtures": "node scripts/fixture-check.mjs",
+    "check:security-txt": "node scripts/security-txt-check.mjs",
+    "setup": "node scripts/setup.mjs",
+    "check:workflows": "node scripts/workflow-lint.mjs",
+    "test:e2e": "playwright test -c e2e/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.64.1",
+    "@types/node": "24.19.2",
+    "eslint": "10.12.0",
+    "prettier": "3.9.10",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.71.2",
+    "vitest": "4.1.12"
+  }
+}

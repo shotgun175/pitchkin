@@ -1,0 +1,56 @@
+# Weekly grouped updates with a 7-day cooldown; security updates are never delayed (spec 13.3, 15.2).
+# A worker-runtime update raises the CPU probe notice in the changes job (spec 12.7, 18.6).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 4
+    cooldown:
+      default-days: 7
+    groups:
+      worker-runtime:
+        patterns:
+          - hono
+          - '@hono/standard-validator'
+          - valibot
+          - jose
+          - '@simplewebauthn/server'
+          - '@block65/webcrypto-web-push'
+      svelte:
+        patterns:
+          - svelte
+          - svelte-check
+          - '@sveltejs/*'
+          - prettier-plugin-svelte
+          - eslint-plugin-svelte
+          - vitest-browser-svelte
+      test-tooling:
+        patterns:
+          - vitest
+          - '@vitest/*'
+          - '@cloudflare/vitest-plugin'
+          - fast-check
+          - '@playwright/test'
+          - '@axe-core/playwright'
+          - axe-core
+          - '@stryker-mutator/*'
+      lint:
+        patterns:
+          - eslint
+          - '@eslint/*'
+          - typescript-eslint
+          - eslint-plugin-compat
+          - prettier
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - '*'

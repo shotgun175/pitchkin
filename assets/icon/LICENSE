@@ -1,0 +1,17 @@
+Pitchkin name and icon license
+
+Copyright (c) 2026 Pitchkin contributors. All rights reserved.
+
+This license covers the name "Pitchkin" and every file in this folder,
+assets/icon/, including pitchkin-icon.svg, pitchkin-icon-cobalt.svg and
+pitchkin-mark.svg, and every image made from them. These files are not
+covered by the MIT license in the repository's LICENSE file.
+
+You may use the name and these files only to build and run Pitchkin as
+published in this repository. You may not use them for other projects or for
+forks. If you publish or run a modified version of Pitchkin, replace the name
+and these files with your own.
+
+This license grants no trademark rights.
+
+THESE FILES ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
