@@ -1,7 +1,8 @@
+import type { PhoneOp } from '@pitchkin/engine';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../../../src/lib/sync/memory-store';
 import type { Reply } from '../../../src/lib/sync/ports';
-import { addBill, bill, createGroup, G, G2, queued, seat, uuid } from './helpers/make';
+import { addBill, addSeat, bill, createGroup, G, G2, queued, seat, uuid } from './helpers/make';
 import {
   ANA,
   answers,
@@ -15,7 +16,7 @@ import {
   type,
   world,
 } from './helpers/phone';
-import { problem } from './helpers/server';
+import { problem, type LedgerServer } from './helpers/server';
 
 const EMPTY = new MemoryStore().dump();
 
@@ -99,6 +100,19 @@ describe('another person on the phone', () => {
     expect(server.head(G, uuid('thing', 1))).toBeUndefined();
   });
 
+  it('does not get it as another guest either', async () => {
+    const { server } = world();
+    const next = { tag: BRUNO.tag, account: null };
+    server.enter(G, `d:${GUEST.tag}`, seat(1));
+    server.enter(G, `d:${next.tag}`, seat(2));
+    const phone = new Phone(server, GUEST);
+    await phone.client.sync();
+    phone.session = next;
+    const [, answer] = await Promise.all([phone.client.sync(), phone.client.sendNow(addBill(1))]);
+    expect(answer).toEqual({ problem: 'identity' });
+    expect(server.landed.size).toBe(0);
+  });
+
   it('is found out by the change itself, which is not made', async () => {
     const { server, phone } = world();
     await phone.client.sync();
@@ -134,6 +148,150 @@ describe('another person on the phone', () => {
     expect(await phone.client.sync()).toMatchObject({ status: 'done', discarded: 0 });
     expect(server.head(G, uuid('thing', 1))?.op_id).toBe(uuid('op', 1));
     expect((await phone.memory.meta()).set?.profile.id).toBe(ANA.account);
+  });
+});
+
+describe('a guest whose phone somebody else signs in on', () => {
+  const mom = seat(3);
+
+  /** A group with a third name, Mom, and the phone she uses as a guest. */
+  async function momsPhone(): Promise<{ server: LedgerServer; phone: Phone }> {
+    const { server } = world();
+    server.addName(G, mom, 'Mom');
+    server.enter(G, `d:${GUEST.tag}`, mom);
+    const phone = new Phone(server, GUEST);
+    await phone.client.sync();
+    phone.requests.length = 0;
+    return { server, phone };
+  }
+
+  /** The ops the phone sent, by what they were sent as. */
+  const sentBy = (phone: Phone): [string, string | null][] =>
+    phone.syncs.flatMap(({ account, ops }) =>
+      ops.map(({ id }): [string, string | null] => [id, account]),
+    );
+
+  it.each([true, false])(
+    'has her bill given up, and never sent for the other (the server looks: %s)',
+    async (checks) => {
+      const { server, phone } = await momsPhone();
+      server.checksAccount = checks;
+      await type(phone, addBill(1));
+      phone.session = ANA;
+      phone.signIns += 1;
+      expect(await phone.client.sync()).toMatchObject({ status: 'done', discarded: 1 });
+      expect(sentBy(phone)).toEqual([]);
+      expect(server.landed.size).toBe(0);
+      expect(await phone.memory.outbox()).toEqual([]);
+      expect((await phone.memory.group(G))?.member.seat).toBe(seat(1));
+    },
+  );
+
+  it('has it given up when the phone takes another name of the group', async () => {
+    const { server, phone } = await momsPhone();
+    server.addName(G, seat(4), 'Dad');
+    await type(phone, addBill(1));
+    server.enter(G, `d:${GUEST.tag}`, seat(4));
+    phone.signIns += 1;
+    expect((await phone.client.sync()).discarded).toBe(1);
+    expect(sentBy(phone)).toEqual([]);
+    expect(server.landed.size).toBe(0);
+  });
+
+  it.each([true, false])(
+    'does not have a change that is under way made by the other (the server looks: %s)',
+    async (checks) => {
+      const { server, phone } = await momsPhone();
+      server.checksAccount = checks;
+      const at = uuid('thing', 9);
+      server.putBill(G, at, bill(at, [seat(1), seat(2)]));
+      const edit = { ...addBill(1), e: at, b: 1, ep: 1, s: bill(at, [seat(1), seat(2)], 777) };
+      phone.script.push(() => {
+        phone.session = ANA;
+        phone.signIns += 1;
+        return { kind: 'offline' };
+      });
+      expect(await phone.client.sendNow(edit as PhoneOp)).toEqual({ problem: 'identity' });
+      expect(sentBy(phone)).toHaveLength(1);
+      expect(server.landed.size).toBe(0);
+    },
+  );
+
+  it('is known by the answer when nobody counted the sign-in', async () => {
+    const { server, phone } = await momsPhone();
+    phone.session = ANA;
+    expect(await phone.client.sendNow(addBill(1))).toEqual({ problem: 'identity' });
+    expect(server.landed.size).toBe(0);
+  });
+
+  it('has nothing sent when the sign-in comes between the choice of a batch and its sending', async () => {
+    const { server, phone } = await momsPhone();
+    server.checksAccount = false;
+    await type(phone, addBill(1));
+    const { groups } = phone.store;
+    phone.store.groups = async () => {
+      // The first answer named the guest; the bill is chosen and about to go.
+      if (phone.requests.length === 1 && phone.signIns === 0) {
+        phone.session = ANA;
+        phone.signIns += 1;
+      }
+      return groups();
+    };
+    expect((await phone.client.sync()).discarded).toBe(1);
+    expect(sentBy(phone)).toEqual([]);
+    expect(server.landed.size).toBe(0);
+  });
+
+  it('keeps a bill when she signs up herself and keeps her name', async () => {
+    const { server, phone } = await momsPhone();
+    await type(phone, addSeat(1, seat(5)), addBill(2, [mom, seat(5)]));
+    const account = uuid('account', 7);
+    server.enter(G, `a:${account}`, mom);
+    phone.session = { ...GUEST, account };
+    phone.signIns += 1;
+    expect(await phone.client.sync()).toMatchObject({ status: 'done', discarded: 0 });
+    expect(sentBy(phone)).toEqual([
+      [uuid('op', 1), account],
+      [uuid('op', 2), account],
+    ]);
+    expect(server.landed.get(uuid('op', 2))).toMatchObject({ account, seat: mom });
+  });
+
+  it('keeps the group she started, which only she can say is hers, and does not start it', async () => {
+    const { server, phone } = await momsPhone();
+    await type(phone, createGroup(1, G2));
+    phone.session = ANA;
+    phone.signIns += 1;
+    expect((await phone.client.sync()).discarded).toBe(0);
+    expect(sentBy(phone)).toEqual([]);
+    expect(server.groups.has(G2)).toBe(false);
+    expect(await phone.memory.outbox()).toHaveLength(1);
+  });
+});
+
+describe('a change made before the phone knew who was using it', () => {
+  it('is not made for somebody who signs in meanwhile', async () => {
+    const { server, phone } = world();
+    phone.script.push(() => {
+      phone.session = BRUNO;
+      phone.signIns += 1;
+      return { kind: 'offline' };
+    });
+    phone.script.push(() => null);
+    const first = phone.client.sendNow(addBill(1));
+    expect(await first).toEqual({ problem: 'identity' });
+    expect(server.landed.size).toBe(0);
+  });
+
+  it('is not made for the second of two people the server names', async () => {
+    const { server, phone } = world();
+    phone.after = (_r, reply) => {
+      phone.after = (_r2, late) => late;
+      phone.session = BRUNO;
+      return reply;
+    };
+    expect(await phone.client.sendNow(addBill(1))).toEqual({ problem: 'identity' });
+    expect(server.landed.size).toBe(0);
   });
 });
 

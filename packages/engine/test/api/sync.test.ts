@@ -47,6 +47,7 @@ const later = { ...head(20), k: 'payment.put', e: uuid(20), ep: 'x', b: 0, s: { 
 
 const REQUEST = {
   tag: 'Zk3_aB-9xQ2mN7pL',
+  account: uuid(0xc1),
   cursors: { [G]: 41, [uuid(1)]: 0 },
   account_seq: 3,
   account_rev: 0,
@@ -107,6 +108,7 @@ describe('SyncRequestSchema', () => {
     expect(parsed({})).toEqual(REQUEST);
     const first = {
       tag: null,
+      account: null,
       cursors: {},
       account_seq: null,
       account_rev: null,
@@ -209,6 +211,8 @@ describe('SyncRequestSchema', () => {
     ['a cursor of no group', { cursors: { constructor: 1 } }, 'cursors', 'id'],
     ['cursors in a list', { cursors: [] }, 'cursors', 'type'],
     ['a tag of 15 characters', { tag: 'Zk3_aB-9xQ2mN7p' }, 'tag', 'invalid'],
+    ['no word on who is signed in', { account: undefined }, 'account', 'type'],
+    ['an account that is no id', { account: 'Zk3_aB-9xQ2mN7pL' }, 'account', 'id'],
     ['a negative account seq', { account_seq: -1 }, 'account_seq', 'amount'],
     ['an account rev that is not whole', { account_rev: 1.5 }, 'account_rev', 'amount'],
     ['no version', { client_version: '' }, 'client_version', 'invalid'],

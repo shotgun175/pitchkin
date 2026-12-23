@@ -86,6 +86,11 @@ export type PhoneOp = { id: string; g: string; at: number; ep?: number } & (
 export type SyncRequest = {
   /** The me.tag of the last reply this phone stored; null before its first. */
   tag: string | null;
+  /**
+   * The account the phone takes to be signed in, null for a guest and before the first reply. A guest
+   * who signs in keeps the tag, so only this tells a guest's ops from those of the account.
+   */
+  account: string | null;
   /** The last seq the phone holds of each group. */
   cursors: Record<string, number>;
   account_seq: number | null;
@@ -291,6 +296,7 @@ const directives = v.pipe(
 export const SyncRequestSchema: v.GenericSchema<unknown, SyncRequest> = v.strictObject(
   {
     tag: v.nullable(shaped(DEVICE_ALIAS)),
+    account: v.nullable(entityId),
     cursors,
     account_seq: v.nullable(wholeNumber(0, MAX, 'amount')),
     account_rev: v.nullable(wholeNumber(0, MAX, 'amount')),

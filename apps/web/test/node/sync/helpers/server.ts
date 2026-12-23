@@ -108,8 +108,10 @@ export class LedgerServer {
     min_version: '0.0.0',
     notices: [],
   };
-  /** Whose session brought each op of a phone that ever landed. A restore does not change that. */
-  readonly landed = new Map<string, Session>();
+  /** Whose session brought each op of a phone that ever landed, and under which name in the group. */
+  readonly landed = new Map<string, Session & { seat: string | undefined }>();
+  /** Says whether ops have to name the account of their session, as those of the real server do. */
+  checksAccount = true;
   /** The revision of every account's set. */
   accountRev = 1;
   private clientAt = TEST_EPOCH;
@@ -307,10 +309,14 @@ export class LedgerServer {
     if (weight > allowed) return problem(413, 'too_heavy', { details: { weight, allowed } });
 
     const before = new Set(this.groups.keys());
+    const isOfSession =
+      req.tag === session.tag && (!this.checksAccount || req.account === session.account);
     const results = req.ops.map((op): OpResult => {
-      const answer: Answer =
-        req.tag === session.tag ? this.decide(session, op) : { status: 409, code: 'busy' };
-      if (answer.status === 200 && answer.replay === undefined) this.landed.set(op.id, session);
+      const answer: Answer = isOfSession ? this.decide(session, op) : { status: 409, code: 'busy' };
+      if (answer.status === 200 && answer.replay === undefined) {
+        const seat = this.memberships(session).find(({ g }) => g === op.g)?.seat;
+        this.landed.set(op.id, { ...session, seat });
+      }
       return { id: op.id, ...clone(answer) } as OpResult;
     });
 

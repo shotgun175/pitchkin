@@ -168,6 +168,28 @@ describe('whose ops they are', () => {
     const reply = await sync(ana, { ops: [adds(seatNo(2), 'Cy', { g })], cursors });
     expect(reply.results).toMatchObject([{ status: 200 }]);
   });
+
+  it('belong to nobody when somebody signed in on the phone of a guest, whose tag it keeps', async () => {
+    const { g, ana, cursors } = await started();
+    const guest = await visitor(g, S1);
+    const before = await stored(g);
+    const ops = [adds(seatNo(2), 'Cy', { g }), op('unsupported', { g })];
+    const busy = ops.map(({ id }) => ({ id, status: 409, code: 'busy' }));
+    // The phone still takes Ana for the guest, or the guest for Ana, or Ana for somebody else.
+    for (const [who, account] of [
+      [ana, null],
+      [guest, ana.account],
+      [ana, newId()],
+    ] as const) {
+      const reply = await sync(who, { account, ops, cursors });
+      expect(reply.results).toEqual(busy);
+      expect(reply.me).toEqual({ account: who.account, tag: await tagOf(who.device) });
+      expect(await stored(g)).toEqual(before);
+    }
+    expect((await sync(guest, { ops: ops.slice(0, 1), cursors })).results).toMatchObject([
+      { status: 200 },
+    ]);
+  });
 });
 
 describe('what a sync costs', () => {

@@ -66,6 +66,7 @@ describe('a round', () => {
     expect(meta.config).toEqual(server.config);
     expect(phone.syncs[0]).toEqual({
       tag: null,
+      account: null,
       cursors: {},
       account_seq: null,
       account_rev: null,
@@ -82,7 +83,7 @@ describe('a round', () => {
     server.putBill(G, uuid('thing', 9), bill(uuid('thing', 9), [seat(1), seat(2)]));
     expect(await phone.client.sync()).toMatchObject({ status: 'done', newOps: 1 });
     expect(phone.syncs.slice(before)).toMatchObject([
-      { tag: TAG, cursors: { [G]: 3 }, account_seq: 1, account_rev: 1 },
+      { ...ANA, cursors: { [G]: 3 }, account_seq: 1, account_rev: 1 },
     ]);
     expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
   });

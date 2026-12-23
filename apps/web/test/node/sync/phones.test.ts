@@ -1,11 +1,11 @@
 import { balancesOf, type PhoneOp } from '@pitchkin/engine';
 import fc from 'fast-check';
 import { describe, expect, inject, it } from 'vitest';
-import { isWaitingFor, ownerOf } from '../../../src/lib/sync/outbox';
-import type { Identity } from '../../../src/lib/sync/types';
+import { enqueue, isWaitingFor, ownerOf } from '../../../src/lib/sync/outbox';
+import type { OutboxItem } from '../../../src/lib/sync/types';
 import { viewGroup } from '../../../src/lib/sync/view';
 import { addBill, addComment, addSeat, bill, createGroup, G, seat, uuid } from './helpers/make';
-import { copyOf, Killed, Phone, truthOf, type } from './helpers/phone';
+import { copyOf, Killed, Phone, truthOf } from './helpers/phone';
 import { LedgerServer, problem, type Copy, type Session } from './helpers/server';
 
 /** What goes wrong in a round, at its nth request or commit. */
@@ -17,7 +17,11 @@ type Step =
   | { do: 'bill' | 'seat' | 'comment' | 'group'; phone: number; a: number }
   | { do: 'edit' | 'other' | 'remove' | 'redact' | 'rename'; phone: number; a: number }
   | { do: 'sync'; phone: number; a: number; fault: Fault }
-  | { do: 'copy' | 'restore' | 'signOut' | 'signIn'; phone: number; a: number };
+  | {
+      do: 'copy' | 'restore' | 'signOut' | 'signIn' | 'upgrade' | 'rejoin';
+      phone: number;
+      a: number;
+    };
 
 const at = { phone: fc.nat(2), a: fc.nat(99) };
 const stepArb: fc.Arbitrary<Step> = fc.oneof(
@@ -44,27 +48,39 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
     weight: 2,
     arbitrary: fc.record({ do: fc.constantFrom('copy', 'restore', 'signOut', 'signIn'), ...at }),
   },
+  {
+    weight: 2,
+    arbitrary: fc.record({ do: fc.constantFrom('upgrade', 'rejoin'), ...at }),
+  },
 );
 
 /** The nth of some things, whatever n is. */
 const pick = <T>(list: readonly T[], n: number): T | undefined => list[n % list.length];
 
-/** What was typed on a phone, and as whom. */
-type Typed = { op: PhoneOp; phone: number; by: Identity | null };
+/** What was typed on a phone, and as whom: a session, and the name it had in the group. */
+type Typed = { op: PhoneOp; phone: number; by: OutboxItem['by'] };
 
 /** Three phones, one server, and everything that was typed. */
 class World {
   readonly server = new LedgerServer();
   readonly phones: Phone[];
   readonly typed: Typed[] = [];
+  /** What was changed at once, which is in no queue. */
+  readonly edits: Typed[] = [];
   private copy: Copy;
   private n = 0;
   private tags = 0;
 
-  constructor() {
+  constructor(checksAccount: boolean) {
+    this.server.checksAccount = checksAccount;
     // Small pages and little patience, so that every way to catch up is taken.
     Object.assign(this.server.limits, { rows: 4, boot: 2, recent: 3, history: 3, farBehind: 9 });
-    const names = { [seat(1)]: 'Ana', [seat(2)]: 'Bruno', [seat(3)]: 'Chandra' };
+    const names = {
+      [seat(1)]: 'Ana',
+      [seat(2)]: 'Bruno',
+      [seat(3)]: 'Chandra',
+      [seat(4)]: 'Dana',
+    };
     this.server.addGroup(G, names, {
       [`a:${this.account(1)}`]: seat(1),
       [`a:${this.account(2)}`]: seat(2),
@@ -81,7 +97,7 @@ class World {
   /** A new session of a person, 0 for the guest Chandra. */
   session(person: number): Session {
     this.tags += 1;
-    const tag = `tag-of-session-${this.tags}`;
+    const tag = `tag-of-phone-${String(this.tags).padStart(3, '0')}`;
     if (person !== 0) return { tag, account: this.account(person) };
     if (this.server.groups.has(G)) this.server.enter(G, `d:${tag}`, seat(3));
     return { tag, account: null };
@@ -98,11 +114,34 @@ class World {
       phone.session = this.session(step.a % 3);
       phone.signIns += 1;
     }
+    if (step.do === 'upgrade') await this.upgrade(phone, step.a % 3);
+    if (step.do === 'rejoin' && phone.session?.account === null) {
+      this.server.enter(G, `d:${phone.session.tag}`, seat(3 + (step.a % 2)));
+      phone.signIns += 1;
+    }
     if (step.do === 'other' || step.do === 'remove' || step.do === 'redact' || step.do === 'rename')
       this.elsewhere(step.do, step.a);
     if (step.do === 'edit') await this.edit(phone, step.a);
     if (step.do === 'bill' || step.do === 'seat' || step.do === 'comment' || step.do === 'group')
       await this.type(phone, step);
+  }
+
+  /**
+   * Signs somebody in on a guest's phone, which keeps its tag: Ana or Bruno, who have names of their
+   * own, or the guest, whose new account keeps the guest's name. The app stores who it is at once.
+   */
+  private async upgrade(phone: Phone, person: number): Promise<void> {
+    const { session } = phone;
+    if (session === null || session.account !== null) return;
+    const account = this.account(person === 0 ? 100 + this.tags : person);
+    const own = this.server.need(G).places.get(`d:${session.tag}`);
+    if (person === 0 && own !== undefined) this.server.enter(G, `a:${account}`, own);
+    this.tags += 1;
+    phone.session = { tag: session.tag, account };
+    phone.signIns += 1;
+    const { identity } = await phone.memory.meta();
+    if (identity?.tag === session.tag)
+      await phone.memory.commit({ meta: { identity: { ...phone.session } } });
   }
 
   /** Changes the first group from a phone that is not in the story. */
@@ -132,7 +171,6 @@ class World {
     const making = items.filter(({ op }) => op.k === 'group.create').map(({ g }) => g);
     const groups = [...(await memory.groups()).map(({ id }) => id), ...making];
     const g = pick(groups, a);
-    const { identity } = await memory.meta();
     let op: PhoneOp;
     if (what === 'group') op = createGroup(n, uuid('group', 100 + n), seat(500 + n));
     else {
@@ -152,8 +190,8 @@ class World {
         op = addComment(n, on.id, `Typed ${n}`, g);
       }
     }
-    await type(phone, op);
-    this.typed.push({ op, phone: index, by: identity });
+    const { by } = await enqueue(memory, op, phone.clock.now());
+    this.typed.push({ op, phone: index, by });
   }
 
   /** Changes a bill at once, as the edit screen does: on the revision and the epoch it shows. */
@@ -165,13 +203,35 @@ class World {
     const target = pick(bills ?? [], a);
     if (target === undefined) return;
     this.n += 1;
-    await phone.client.sendNow({
+    const op = {
       ...addBill(this.n, [seat(1), seat(2)], { tot: 200 + a, d: `Edited ${this.n}` }),
       e: target.id,
       b: target.rev,
       s: bill(target.id, [seat(1), seat(2)], 200 + a, `Edited ${this.n}`),
       ...(view?.epoch == null ? {} : { ep: view.epoch }),
-    } as PhoneOp);
+    } as PhoneOp;
+    // It is made by whoever holds the phone now, whatever the phone still thinks.
+    const { session } = phone;
+    const mine = session === null ? [] : this.server.memberships(session);
+    const by = {
+      tag: session?.tag ?? null,
+      account: session?.account ?? null,
+      seat: mine.find(({ g }) => g === G)?.seat ?? null,
+    };
+    // Somebody may sign in on a guest's phone while the change is on its way.
+    if (a % 4 === 0) {
+      phone.script.push(() => null);
+      phone.after = (_r, reply) => {
+        phone.after = (_r2, later) => later;
+        if (session === null || session.account !== null) return reply;
+        phone.session = { tag: session.tag, account: this.account(1 + (a % 2)) };
+        phone.signIns += 1;
+        return { kind: 'offline' };
+      };
+    }
+    this.edits.push({ op, phone: this.phones.indexOf(phone), by });
+    await phone.client.sendNow(op);
+    phone.after = (_r, reply) => reply;
   }
 
   /** Runs one round in which something may go wrong at a request, or at a commit. */
@@ -262,10 +322,13 @@ describe('phones that go through anything', () => {
     const story = fc.record({
       inUse: fc.array(fc.nat(3), { minLength: 3, maxLength: 3 }),
       steps: fc.array(stepArb, { minLength: 10, maxLength: 60 }),
+      // Phone and server each see to it that nothing goes out as somebody else's; the phone has to
+      // manage alone too.
+      checksAccount: fc.boolean(),
     });
     await fc.assert(
-      fc.asyncProperty(story, async ({ inUse, steps }) => {
-        const world = new World();
+      fc.asyncProperty(story, async ({ inUse, steps, checksAccount }) => {
+        const world = new World(checksAccount);
         for (const [index, phone] of world.phones.entries())
           if (inUse[index] !== 0) await phone.client.sync();
         for (const step of steps) await world.run(step);
@@ -281,10 +344,15 @@ describe('phones that go through anything', () => {
           expect(new Set(texts).size).toBe(texts.length);
         }
         // Nothing landed in the name of somebody else.
-        for (const { op, by } of world.typed) {
+        for (const { op, by } of [...world.typed, ...world.edits]) {
           const lander = world.server.landed.get(op.id);
-          if (lander !== undefined && by !== null && by.account !== null)
-            expect(lander.account).toBe(by.account);
+          if (lander === undefined || by.tag === null) continue;
+          if (by.account !== null) expect(lander.account).toBe(by.account);
+          else {
+            // A guest may have an account by now, but still has the name, and never started a group.
+            expect(lander.seat).toBe(by.seat);
+            expect(op.k).not.toBe('group.create');
+          }
         }
       }),
       { numRuns: inject('fcRuns'), seed: inject('fcSeed') },

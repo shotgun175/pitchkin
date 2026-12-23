@@ -78,6 +78,7 @@ export const isWaitingFor = (item: OutboxItem, items: readonly OutboxItem[]): bo
  * Whose an item is for the session that is here now: its own, somebody else's, or not to be said yet.
  * An account's item belongs to the account on any device. A guest's belongs to the name it was made
  * under, and until the phone is back in the group nobody can say whether that is the one who is here.
+ * Without such a name it is the guest's while the device is a guest's: an account may be somebody else.
  */
 export function ownerOf(
   item: OutboxItem,
@@ -90,9 +91,11 @@ export function ownerOf(
   const sameDevice = by.tag === me.tag;
   if (me.account !== null && !sameDevice) return 'other';
   const seat = seats.get(g);
+  const isStillGuest = sameDevice && me.account === null;
   // Only the server can say that a guest starts no group, and the person has to see that it did.
-  if (seat === undefined) return sameDevice && op.k === 'group.create' ? 'mine' : 'unknown';
-  return seat === by.seat || (by.seat === null && sameDevice) ? 'mine' : 'other';
+  if (seat === undefined) return isStillGuest && op.k === 'group.create' ? 'mine' : 'unknown';
+  if (seat === by.seat || (by.seat === null && isStillGuest)) return 'mine';
+  return by.seat === null && sameDevice ? 'unknown' : 'other';
 }
 
 /**

@@ -93,6 +93,8 @@ const FAILED: End = { status: 'waiting', wait: 'backoff' };
 type Round = {
   outcome: Omit<SyncOutcome, 'status'>;
   requests: number;
+  /** The number of sign-ins when the round last looked; what it knows is of the person here then. */
+  signIns: number;
   /** Says that an answer of this round named the person who is here. */
   isConfirmed: boolean;
   /** The sets of groups still to be pulled, each a request; null when that is to be worked out. */
@@ -210,6 +212,7 @@ export class SyncClient {
     return {
       outcome: { discarded: 0, newOps: 0, gone: [] },
       requests: 0,
+      signIns: this.signIns(),
       isConfirmed: false,
       asks: null,
       only,
@@ -319,10 +322,13 @@ export class SyncClient {
     if (isPaused('')) return [];
     const items = (await this.p.store.outbox())
       .filter(({ g }) => !isPaused(g) && (round.busyTries.get(g) ?? 0) < BUSY_TRIES)
-      // As if it were refused, so that what needs it waits too.
-      .map((item): OutboxItem =>
-        this.isResting(this.aside.get(item.id)) ? { ...item, reason: 'invalid' } : item,
-      );
+      .map((item): OutboxItem => {
+        // A guest who signs in keeps the tag, so only the server can say that this is still the guest.
+        const isAGuests = item.by.account === null && !round.isConfirmed;
+        const mustWait = isAGuests || this.isResting(this.aside.get(item.id));
+        // As if it were refused, so that what needs it waits too.
+        return mustWait ? { ...item, reason: 'invalid' } : item;
+      });
     const seats = await this.ownSeats();
     const limits = {
       ...BATCH_LIMITS,
@@ -372,21 +378,26 @@ export class SyncClient {
     });
   }
 
-  /** Sends a request; null when somebody signed in meanwhile, so that the answer is void. */
+  /**
+   * Sends a request, unless somebody signed in since the round chose what is in it; null then, and when
+   * somebody signed in while it was under way, so that the answer is void.
+   */
   private async ask(
-    round: Round | null,
+    round: Round,
     r: { method: string; path: string; body?: unknown },
   ): Promise<Reply | null> {
-    if (round !== null) round.requests += 1;
-    const before = this.signIns();
-    const reply = await this.p.transport.send(r);
-    if (this.signIns() === before) return reply;
-    if (round !== null) this.startOver(round);
+    round.requests += 1;
+    if (round.signIns === this.signIns()) {
+      const reply = await this.p.transport.send(r);
+      if (round.signIns === this.signIns()) return reply;
+    }
+    this.startOver(round);
     return null;
   }
 
   /** Forgets what the round knows of who is here and what is to be asked. */
   private startOver(round: Round): void {
+    round.signIns = this.signIns();
     round.isConfirmed = false;
     round.asks = null;
     round.failed = null;
@@ -421,6 +432,7 @@ export class SyncClient {
     });
     const body: SyncRequest = {
       tag: identity?.tag ?? null,
+      account: identity?.account ?? null,
       cursors: Object.fromEntries(cursors),
       account_seq: identity === null ? null : meta.accountSeq,
       account_rev: set === null ? null : meta.accountRev,
@@ -874,18 +886,27 @@ export class SyncClient {
       });
   }
 
-  /** Sends one change under the lock, for the person who made it. */
+  /**
+   * Sends one change under the lock, for the person who made it: nobody who came to the phone since, be
+   * it the same guest with an account now, for only that person can say so.
+   */
   private async sendAlone(
     op: PhoneOp,
     before: Identity | null,
     signIns: number,
   ): Promise<SendAnswer> {
     const round = this.newRound(op.g);
+    let by = before;
     let tries = 0;
     while (round.requests < MOST_REQUESTS) {
       const { identity } = await this.p.store.meta();
-      const isSame = before === null ? signIns === this.signIns() : isSamePerson(before, identity);
-      if (!isSame) return { problem: 'identity' };
+      by ??= identity;
+      if (
+        signIns !== this.signIns() ||
+        by?.tag !== identity?.tag ||
+        by?.account !== identity?.account
+      )
+        return { problem: 'identity' };
       const isKnown = identity !== null;
       const askable = await this.askable(round);
       const ask = [op.g].filter((g) => askable.has(g));
@@ -925,11 +946,12 @@ export class SyncClient {
   /** Brings the next older page under the lock. */
   private async older(g: string): Promise<{ more: boolean } | { problem: string }> {
     const { store } = this.p;
+    const round = this.newRound(g);
     const group = await store.group(g);
     if (group === null) return { problem: 'not_found' };
     const before = await lowestCached(store, group);
     if (before <= 1) return { more: false };
-    const reply = await this.ask(null, { method: 'GET', path: historyPath(g, before) });
+    const reply = await this.ask(round, { method: 'GET', path: historyPath(g, before) });
     if (reply === null) return { problem: 'identity' };
     if (reply.kind !== 'ok') {
       await this.exit(reply);

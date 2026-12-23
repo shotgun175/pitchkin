@@ -316,6 +316,12 @@ describe('whose items go out', () => {
     expect(sorted(making(TAG), GUEST, none)).toEqual(SEND);
     expect(sorted(making(OTHER_TAG), GUEST, none)).toEqual(WAIT);
   });
+
+  it('cannot say whose a guest\u{2019}s change without a name in the group is once somebody signed in', () => {
+    const [group] = [queued(createGroup(1), 1, { by: guest })];
+    expect(sorted([group], ANA, none)).toEqual(WAIT);
+    expect(sorted(of({ ...guest, seat: null }), ANA)).toEqual(WAIT);
+  });
 });
 
 describe('taking a change back', () => {
