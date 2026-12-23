@@ -42,6 +42,8 @@ const seatRow = (id: string, status = 'active'): SeatRow => ({
   merged_into: null,
   rev: 1,
   last_seq: 1,
+  created_seq: 1,
+  created_op_id: 'op-1',
   claimed_at: null,
   created_at: 0,
 });

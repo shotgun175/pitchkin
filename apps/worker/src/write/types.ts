@@ -40,6 +40,9 @@ export type GroupAfter = {
   last_activity_at: number;
   quota_day: string;
   quota_base_seq: number;
+  quota_bytes: number;
+  quota_guest_resets: number;
+  quota_account_resets: number;
 };
 
 /** The head of an entity; the commit adds the time. A change leaves its kind and first seq as they are. */
@@ -47,7 +50,7 @@ export type EntityRowIn = Omit<EntityRow, 'updated_at'>;
 
 /**
  * A seat; the commit adds the time it was made. A change sets its name, household, rev and last_seq
- * only: its account, status and merge belong to other work.
+ * only: its account, status and merge belong to other work, and the op that made it stays the same.
  */
 export type SeatRowIn = Omit<SeatRow, 'created_at'>;
 
@@ -90,8 +93,8 @@ export type WriteSet = {
     device_id: string | null;
     payload: string | null;
   }[];
-  /** The changes a device made, for its daily limit. */
-  deviceOps: { id: string; day: string; n: number } | null;
+  /** The changes a device made and the bytes they store, for its daily limits. */
+  deviceOps: { id: string; day: string; n: number; bytes: number } | null;
   groupsAfter: GroupAfter[];
   /** The groups whose link was reset. */
   endGrants: string[];

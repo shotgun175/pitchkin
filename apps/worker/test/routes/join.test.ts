@@ -91,6 +91,7 @@ describe('a phone that joins for the first time', () => {
       revoked_at: null,
       push_endpoint: null,
       ops_n: 0,
+      ops_bytes: 0,
     });
     expect(row?.['secret_hash']).toEqual([...(await sha256(secret))]);
     const phone: Who = { device, account: null, cookie };

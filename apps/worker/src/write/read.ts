@@ -17,9 +17,6 @@ import type { Ctx } from '../route';
 import type { EntityHead, PlanInput } from './input';
 import { keyOf } from './working';
 
-/** How often a chain that was cut is read on, to find the op that added a name. */
-const MORE_CHAINS = 4;
-
 /** An op as phones get it, from its row. */
 export function toOpRecord(row: OpRow): OpRecord {
   const parsed = (text: string | null): unknown => (text === null ? null : JSON.parse(text));
@@ -118,28 +115,14 @@ const H = HOT_STATEMENTS;
 async function readChains(
   ctx: Ctx,
   wanted: Wanted,
-  adding: readonly { g: string; e: string }[],
 ): Promise<{ chains: Map<string, OpRecord[]>; at: OpRecord[]; bills: WriteEntityRow[] }> {
   const rowsOf = await wanted.read(ctx, [H.sinceBase, H.opsAt, H.writeEntities]);
   const chains = new Map<string, OpRecord[]>();
-  const take = (rows: OpRow[]): void => {
-    for (const row of rows) {
-      const key = keyOf(row.group_id, row.entity_id);
-      chains.set(key, [...(chains.get(key) ?? []), toOpRecord(row)]);
-    }
-    for (const chain of chains.values()) chain.sort((a, b) => a.rev - b.rev);
-  };
-  take(rowsOf<OpRow>(H.sinceBase));
-
-  // Only the first op of a name says which op added it, and a read leaves out the oldest first.
-  for (let round = 0; round < MORE_CHAINS; round += 1) {
-    const cut = adding.flatMap(({ g, e }) => {
-      const prev = chains.get(keyOf(g, e))?.[0]?.prev_seq ?? null;
-      return prev === null ? [] : [{ g, s: prev, b: 0 }];
-    });
-    if (cut.length === 0) break;
-    take(await ctx.deps.db.all<OpRow>(H.sinceBase, JSON.stringify(cut)));
+  for (const row of rowsOf<OpRow>(H.sinceBase)) {
+    const key = keyOf(row.group_id, row.entity_id);
+    chains.set(key, [...(chains.get(key) ?? []), toOpRecord(row)]);
   }
+  for (const chain of chains.values()) chain.sort((a, b) => a.rev - b.rev);
   return {
     chains,
     at: rowsOf<OpRow>(H.opsAt).map(toOpRecord),
@@ -178,9 +161,8 @@ function laterReads(
   members: ReadonlyMap<string, Membership>,
   placeOf: (op: PhoneOp, reads: string) => Place | undefined,
   targets: ReadonlyMap<string, OpRecord>,
-): { wanted: Wanted; adding: { g: string; e: string }[] } {
+): Wanted {
   const wanted = new Wanted();
-  const adding: { g: string; e: string }[] = [];
   for (const op of ops) {
     const row = members.get(op.g)?.row;
     const reads = readsOf(op);
@@ -188,10 +170,6 @@ function laterReads(
     const place = placeOf(op, reads);
     if (place === undefined) continue;
     const { g } = op;
-    if (op.k === 'seat.add') {
-      wanted.add(H.sinceBase, { g, s: place.seq, b: 0 });
-      adding.push({ g, e: op.e });
-    }
     if (!('b' in op) || place.opId === op.id || (op.k === 'expense.put' && op.b === 0)) continue;
     const current = op.ep === row.epoch;
     if (current && op.b < place.rev) wanted.add(H.sinceBase, { g, s: place.seq, b: op.b });
@@ -203,7 +181,7 @@ function laterReads(
     // A comment that comes back needs its bill.
     if (place.parentId) wanted.add(H.writeEntities, { g, e: place.parentId });
   }
-  return { wanted, adding };
+  return wanted;
 }
 
 /** What a device of a kind and a group may do, with the settings of this environment. */
@@ -211,6 +189,10 @@ export function capsOf({ env, limits }: Ctx['deps'], kind: Session['kind']): Pla
   return {
     deviceOps: (kind === 'account' ? DAILY.accountOps : DAILY.guestOps) * env.capScale,
     groupOps: DAILY.groupOps * env.capScale,
+    deviceBytes: DAILY.deviceBytes * env.capScale,
+    groupBytes: DAILY.groupBytes * env.capScale,
+    guestResets: DAILY.guestResets * env.capScale,
+    accountResets: DAILY.accountResets * env.capScale,
     seats: MAX_GROUP_SEATS,
     currencies: MAX_GROUP_CURRENCIES,
     guestSeatMargin: limits.guestSeatMargin,
@@ -275,8 +257,7 @@ export async function readInput(
       }
     );
   };
-  const { wanted, adding } = laterReads(ops, members, placeOf, targets);
-  const { chains, at, bills } = await readChains(ctx, wanted, adding);
+  const { chains, at, bills } = await readChains(ctx, laterReads(ops, members, placeOf, targets));
   putHeads(bills);
   putTargets(at);
 
@@ -291,6 +272,7 @@ export async function readInput(
       accountId: session.accountId,
       deviceId: session.deviceId,
       opsToday: session.opsToday,
+      bytesToday: session.bytesToday,
     },
     members,
     aliases: new Map(aliases),

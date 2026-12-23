@@ -70,7 +70,7 @@ function statementsOf(now: number, w: WriteSet): Stmt[] {
     ...over(H.deleteJobs, w.jobsDel),
     ...(deviceOps === null || deviceOps.n === 0
       ? []
-      : [{ sql: H.takeOps, params: [deviceOps.id, deviceOps.day, deviceOps.n] }]),
+      : [{ sql: H.takeOps, params: [deviceOps.id, deviceOps.day, deviceOps.n, deviceOps.bytes] }]),
     // The numbers of the events are counted from the account's last one, so that moves after all of
     // them, in one statement: a second would count the first one's events again.
     ...over(H.insertEvents, made(w.events)),

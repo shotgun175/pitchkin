@@ -58,7 +58,18 @@ export const CAPS = {
 export type RefusingCap = Exclude<CapName, 'reset'>;
 
 /** What a device and a group may do in a UTC day, before CAP_SCALE. */
-export const DAILY = { guestOps: 300, accountOps: 1_000, groupOps: 2_000, rowsRead: 50_000 };
+export const DAILY = {
+  guestOps: 300,
+  accountOps: 1_000,
+  groupOps: 2_000,
+  /** Bytes of ops, counted as the JSON text of their state, patch and delta. */
+  deviceBytes: 4_194_304,
+  groupBytes: 16_777_216,
+  /** Resets of a group's link, by its guests and by the accounts in it. */
+  guestResets: 10,
+  accountResets: 20,
+  rowsRead: 50_000,
+};
 
 /** The counter of a cap for some ids; the caps everyone shares take none. */
 export function bucketName(cap: CapName, ...ids: string[]): string {

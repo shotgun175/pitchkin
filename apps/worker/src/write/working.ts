@@ -4,6 +4,7 @@ import {
   effectOf,
   isTombstone,
   SCHEMA_VERSION,
+  utf8Length,
   type Effect,
   type EntityKind,
   type ExpenseState,
@@ -57,6 +58,12 @@ export type CapReason = 'balance_cap' | 'seat_cap' | 'currency_cap';
 /** How long joins are watched after a link was reset, in milliseconds. */
 const WATCH_MS = 7 * DAY_MS;
 
+/** What a group's row counts of a day. */
+type Quota = Pick<
+  MembershipRowDb,
+  'quota_day' | 'quota_base_seq' | 'quota_bytes' | 'quota_guest_resets' | 'quota_account_resets'
+>;
+
 /** The key of a thing of a group. */
 export const keyOf = (g: string, e: string | number): string => `${g}/${e}`;
 
@@ -80,7 +87,11 @@ export class Working {
   readonly #seats = new Map<string, number>();
   /** The last op of this request on each thing. */
   readonly #heads = new Map<string, OpRecord>();
+  /** The ops of this request and those they took the place of, by group and seq. */
+  readonly #ops = new Map<string, OpRecord>();
   #accepted = 0;
+  /** The bytes that the ops of this request store. */
+  #bytes = 0;
 
   /** Starts from what was read. */
   constructor(input: PlanInput) {
@@ -100,10 +111,12 @@ export class Working {
   }
 
   /** The columns of a group with the day its ops are counted in moved to today. */
-  #quota<T extends Pick<MembershipRowDb, 'head_seq' | 'quota_day' | 'quota_base_seq'>>(row: T): T {
-    const today = utcDay(this.input.now);
-    const base = row.quota_day === today ? row.quota_base_seq : null;
-    return { ...row, quota_day: today, quota_base_seq: base ?? row.head_seq };
+  #quota<T extends Quota & Pick<MembershipRowDb, 'head_seq'>>(row: T): T {
+    const quota_day = utcDay(this.input.now);
+    if (row.quota_day === quota_day)
+      return { ...row, quota_base_seq: row.quota_base_seq ?? row.head_seq };
+    const none = { quota_bytes: 0, quota_guest_resets: 0, quota_account_resets: 0 };
+    return { ...row, quota_day, quota_base_seq: row.head_seq, ...none };
   }
 
   /** A group of the caller, or one that this request made. */
@@ -132,6 +145,9 @@ export class Working {
         purge_after: null,
         quota_day: null,
         quota_base_seq: null,
+        quota_bytes: 0,
+        quota_guest_resets: 0,
+        quota_account_resets: 0,
         bulk_job: null,
       }),
       seats: new Map(),
@@ -149,11 +165,6 @@ export class Working {
     return this.#entities.get(key)?.head ?? this.input.entities.get(key);
   }
 
-  /** Says whether an op of this request added or changed a thing. */
-  changed(g: string, e: string): boolean {
-    return this.#heads.has(keyOf(g, e));
-  }
-
   /** The op that made a thing what it is now, as far as it was read. */
   headOf({ g, seats }: GroupWork, kind: EntityKind, e: string): OpRecord | undefined {
     const key = keyOf(g, e);
@@ -166,14 +177,23 @@ export class Working {
     return last?.seq === seq ? last : this.input.targets.get(keyOf(g, seq ?? 0));
   }
 
+  /** The op of a group at a seq, as far as it was read or made here. */
+  opAt(g: string, seq: number): OpRecord | undefined {
+    return this.#ops.get(keyOf(g, seq)) ?? this.input.targets.get(keyOf(g, seq));
+  }
+
   /** Counts an op of the phone that landed. */
   accept(): void {
     this.#accepted += 1;
   }
 
-  /** How many more changes the device may make today. */
-  get left(): number {
-    return this.input.caps.deviceOps - this.input.actor.opsToday - this.#accepted;
+  /** Says whether the device has made all the changes, or stored all the bytes, that it may today. */
+  get isSpent(): boolean {
+    const { caps, actor } = this.input;
+    return (
+      actor.opsToday + this.#accepted >= caps.deviceOps ||
+      actor.bytesToday + this.#bytes >= caps.deviceBytes
+    );
   }
 
   /** Queues a job, or takes one back. */
@@ -298,20 +318,30 @@ export class Working {
       schema_v: SCHEMA_VERSION,
       redacted_at: null,
     };
+    const state = JSON.stringify(op.state);
+    const patch = op.patch === null ? null : JSON.stringify(op.patch);
+    const stored = { state, patch, delta: delta === null ? null : JSON.stringify(delta) };
+    const bytes = utf8Length(`${state}${patch ?? ''}${stored.delta ?? ''}`);
+    row.quota_bytes += bytes;
+    this.#bytes += bytes;
     this.#writes.ops.push({
       ...omit(op, 'group_id', 'redacted_at'),
       g,
       actor_kind: via,
-      state: JSON.stringify(op.state),
-      patch: op.patch === null ? null : JSON.stringify(op.patch),
-      delta: delta === null ? null : JSON.stringify(delta),
+      ...stored,
     });
-    if (change.entityKind !== 'event') this.#heads.set(keyOf(g, change.entityId), op);
+    if (change.entityKind !== 'event') {
+      const old = this.headOf(group, change.entityKind, change.entityId);
+      for (const each of old === undefined ? [op] : [old, op])
+        this.#ops.set(keyOf(g, each.seq), each);
+      this.#heads.set(keyOf(g, change.entityId), op);
+    }
     return op;
   }
 
   /** Puts a name as an op left it; whoever claims it does so now. */
-  #putSeat({ g, seats }: GroupWork, { kind, entity_id: id, state, rev, seq }: OpRecord): void {
+  #putSeat({ g, seats }: GroupWork, op: OpRecord): void {
+    const { kind, entity_id: id, state, rev, seq } = op;
     const old = seats.get(id);
     const key = keyOf(g, id);
     if (!this.#seats.has(key)) this.#seats.set(key, old?.rev ?? 0);
@@ -327,6 +357,8 @@ export class Working {
       merged_into: into,
       rev,
       last_seq: seq,
+      created_seq: old?.created_seq ?? seq,
+      created_op_id: old?.created_op_id ?? op.op_id,
       claimed_at: kind === 'seat.claim' ? now : (old?.claimed_at ?? null),
       created_at: old?.created_at ?? now,
     });
@@ -360,6 +392,9 @@ export class Working {
         last_activity_at: now,
         quota_day: utcDay(now),
         quota_base_seq: row.quota_base_seq ?? 0,
+        quota_bytes: row.quota_bytes,
+        quota_guest_resets: row.quota_guest_resets,
+        quota_account_resets: row.quota_account_resets,
       });
     }
     for (const { head, start } of this.#entities.values()) {
@@ -390,7 +425,12 @@ export class Working {
       });
     }
     if (this.#accepted > 0)
-      writes.deviceOps = { id: actor.deviceId, day: utcDay(now), n: this.#accepted };
+      writes.deviceOps = {
+        id: actor.deviceId,
+        day: utcDay(now),
+        n: this.#accepted,
+        bytes: this.#bytes,
+      };
     return writes;
   }
 }

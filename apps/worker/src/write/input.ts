@@ -52,6 +52,12 @@ export type PlanInput = {
   caps: {
     deviceOps: number;
     groupOps: number;
+    /** The bytes of ops that a device and a group may store. */
+    deviceBytes: number;
+    groupBytes: number;
+    /** The resets of a group's link, for those the link let in and for those with a claimed name. */
+    guestResets: number;
+    accountResets: number;
     seats: number;
     currencies: number;
     /** The names that a guest's phone must leave free. */

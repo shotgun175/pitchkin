@@ -120,6 +120,52 @@ describe('applying ops', () => {
   });
 });
 
+describe('what a day of changes stores', () => {
+  /** The bytes of the JSON text of the ops of a group from a seq on. */
+  const bytesOf = async (g: string, from: number): Promise<unknown> =>
+    env.LEDGER.prepare(
+      `SELECT sum(octet_length(state) + coalesce(octet_length(patch), 0) + coalesce(octet_length(delta), 0)) AS n
+      FROM ops WHERE group_id = ?1 AND seq >= ?2`,
+    )
+      .bind(g, from)
+      .first('n');
+
+  it('is counted in bytes for the device and for the group, whatever each op is', async () => {
+    const { g, e, ana, guest } = await started();
+    const mine = await bytesOf(g, 1);
+    const ops = [
+      puts(e, 1, { ...bill(e, [S0, S1], { tot: 600 }), notes: '\u{20AC}'.repeat(500) }, { g }),
+      op('expense.delete', { g, e, b: 2 }),
+      op('undo', { g, ek: 'expense', e, b: 3, u: 7 }),
+      op('version.restore', { g, ek: 'expense', e, b: 4, u: 5 }),
+      op('group.set', { g, b: 1, p: { name: 'Caf\u{E9}' } }),
+    ];
+    expect(statuses((await apply(guest, ops)).results)).toEqual([200, 200, 200, 200, 200]);
+    const theirs = (await bytesOf(g, 6)) as number;
+    expect(theirs).toBeGreaterThan(3_000);
+    const counted = async (id: string): Promise<unknown> =>
+      env.LEDGER.prepare('SELECT ops_bytes FROM devices WHERE id = ?1').bind(id).first('ops_bytes');
+    expect([await counted(ana.device), await counted(guest.device)]).toEqual([mine, theirs]);
+    const { group } = await stored(g);
+    expect(group).toMatchObject({ quota_bytes: (mine as number) + theirs });
+  });
+
+  it('has caps that the setting for tests widens', async () => {
+    const { g, ana } = await started();
+    const full = { bytesToday: 4_194_304 };
+    const add = adds(seatNo(2), 'Cy', { g });
+    expect((await apply(ana, [add], full)).results).toMatchObject([{ code: 'daily_cap' }]);
+    const wide = await apply(ana, [add], { ...full, capScale: 100 });
+    expect(statuses(wide.results)).toEqual([200]);
+    await env.LEDGER.prepare('UPDATE groups SET quota_bytes = 16777216 WHERE id = ?1')
+      .bind(g)
+      .run();
+    const next = adds(seatNo(3), 'Di', { g });
+    expect((await apply(ana, [next])).results).toMatchObject([{ code: 'group_daily_cap' }]);
+    expect(statuses((await apply(ana, [next], { capScale: 100 })).results)).toEqual([200]);
+  });
+});
+
 describe('two phones at once', () => {
   it('both land: the second is planned again on what the first left', async () => {
     const { g, ana, guest } = await started();
@@ -261,7 +307,7 @@ describe('a name that was changed very often', () => {
       { id: one.id, status: 200, seq: 4, rev: 1, replay: 1 },
       { id: two.id, status: 200, seq: 5, rev: 1, replay: 1 },
     ]);
-    expect(usage.queries).toBeLessThanOrEqual(8);
+    expect(usage.queries).toBe(2);
     const taken = await apply(ana, [adds(S1, 'Di', { g }), adds(S2, 'Di', { g })]);
     expect(taken.results).toMatchObject([{ reason: 'id_taken' }, { reason: 'id_taken' }]);
     expect(await dumpAll()).toEqual(before);
@@ -291,14 +337,16 @@ describe('a name that was changed very often', () => {
     expect((await stored(g)).seats.map(({ name }) => name)).toEqual(['Ana', 'Bo', 'Di']);
   });
 
-  it('past every bound asks the phone to come back, and never says that the id is taken', async () => {
+  it('has its first op at hand, however long its history is', async () => {
     const [g, ana] = [newId(), await person()];
     const add = adds(S1, NAMES[0] ?? 'Bo', { g });
     await apply(ana, [{ ...creates(g), id: newId() }, add]);
     await renamed(g, S1, 3_000);
     const { results, usage } = await apply(ana, [add]);
-    expect(results).toEqual([{ id: add.id, status: 409, code: 'busy' }]);
-    expect(usage.queries).toBeLessThanOrEqual(8);
+    expect(results).toEqual([{ id: add.id, status: 200, seq: 4, rev: 1, replay: 1 }]);
+    // The groups of the caller, and the names of this one.
+    expect(usage).toMatchObject({ queries: 2 });
+    expect(usage.rowsRead).toBeLessThan(20);
   });
 });
 

@@ -106,9 +106,9 @@ describe('a link that is changed or turned off', () => {
       });
   });
 
-  it('is left alone in a deleted group, and counts as a change of the day', () => {
+  it('is not changed in a deleted group, and counts as a change of the day', () => {
     const tables = startedGroup();
-    const change = links('link.set', SECRET, null);
+    const change = links('link.set', SECRET, NEXT);
     expect(refused(tables, change, ana, { opsToday: 1_000 })).toMatchObject({ status: 429 });
     tables.one(ana, op('group.delete', { b: 1 }));
     expect(refused(tables, change)).toMatchObject({ reason: 'group_deleted' });

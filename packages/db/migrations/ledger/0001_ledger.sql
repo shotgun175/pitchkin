@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS devices (
   push_failures INTEGER NOT NULL DEFAULT 0,
   ops_day TEXT NULL,
   ops_n INTEGER NOT NULL DEFAULT 0,
+  ops_bytes INTEGER NOT NULL DEFAULT 0,
   rows_day TEXT NULL,
   rows_n INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (id)
@@ -108,6 +109,9 @@ CREATE TABLE IF NOT EXISTS groups (
   last_activity_at INTEGER NOT NULL,
   quota_day TEXT NULL,
   quota_base_seq INTEGER NULL,
+  quota_bytes INTEGER NOT NULL DEFAULT 0,
+  quota_guest_resets INTEGER NOT NULL DEFAULT 0,
+  quota_account_resets INTEGER NOT NULL DEFAULT 0,
   deleted_at INTEGER NULL,
   purge_after INTEGER NULL,
   purging_at INTEGER NULL,
@@ -191,6 +195,8 @@ CREATE TABLE IF NOT EXISTS seats (
   merged_into TEXT NULL,
   rev INTEGER NOT NULL DEFAULT 1,
   last_seq INTEGER NOT NULL,
+  created_seq INTEGER NOT NULL,
+  created_op_id TEXT NOT NULL,
   claimed_at INTEGER NULL,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (group_id, id)

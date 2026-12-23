@@ -21,7 +21,7 @@ import type {
 export const HOT_STATEMENTS = {
   /** A group's head for the write guard and the sync response. */
   groupHead:
-    'SELECT id, kind, name, head_seq, rev, last_seq, balances, link_secret, link_epoch, epoch, deleted_at, purge_after, purging_at, quota_day, quota_base_seq, bulk_job, receipt_bytes FROM groups WHERE id = ?1',
+    'SELECT id, kind, name, head_seq, rev, last_seq, balances, link_secret, link_epoch, epoch, deleted_at, purge_after, purging_at, quota_day, quota_base_seq, quota_bytes, quota_guest_resets, quota_account_resets, bulk_job, receipt_bytes FROM groups WHERE id = ?1',
   /** A group's seats, for membership and the removal guard. */
   seatsOfGroup:
     'SELECT id, name, account_id, household, status, merged_into, rev, last_seq FROM seats WHERE group_id = ?1',
@@ -73,8 +73,8 @@ WHERE i.id = ?1`,
   metaRead: 'SELECT key, value FROM meta WHERE key IN (SELECT value FROM json_each(?1))',
   /** The device a cookie names, with what the session check needs of its account. */
   sessionRead: `SELECT d.id, d.secret_hash, d.kind, d.account_id, d.session_epoch, d.auth_at, d.challenge_hash, d.label,
-  d.locale, d.last_seen_at, d.expires_at, d.revoked_at, d.push_endpoint, d.ops_day, d.ops_n, d.rows_day,
-  d.rows_n, a.status, a.role, a.display_name, a.session_epoch AS account_epoch, a.rev AS account_rev,
+  d.locale, d.last_seen_at, d.expires_at, d.revoked_at, d.push_endpoint, d.ops_day, d.ops_n,
+  d.ops_bytes, d.rows_day, d.rows_n, a.status, a.role, a.display_name, a.session_epoch AS account_epoch, a.rev AS account_rev,
   a.event_seq
 FROM devices d LEFT JOIN accounts a ON a.id = d.account_id
 WHERE d.id = ?1`,
@@ -83,12 +83,14 @@ WHERE d.id = ?1`,
    * claimed; a guest has the grants of the current link whose name is active and unclaimed.
    */
   membership: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq, g.bulk_job, s.id AS seat_id, 'account' AS via
+  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
+  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets, g.bulk_job, s.id AS seat_id, 'account' AS via
 FROM seats s JOIN groups g ON g.id = s.group_id
 WHERE s.account_id = ?2 AND s.status = 'active' AND g.purging_at IS NULL
 UNION ALL
 SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq, g.bulk_job, s.id, 'guest'
+  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
+  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets, g.bulk_job, s.id, 'guest'
 FROM guest_grants gg JOIN groups g ON g.id = gg.group_id
 JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
 WHERE gg.device_id = ?1 AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epoch
@@ -98,12 +100,14 @@ WHERE gg.device_id = ?1 AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epo
    * index on accounts, through which it would read every name the account has in any group.
    */
   membershipOne: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq, g.bulk_job, s.id AS seat_id, 'account' AS via
+  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
+  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets, g.bulk_job, s.id AS seat_id, 'account' AS via
 FROM seats s JOIN groups g ON g.id = s.group_id
 WHERE +s.account_id = ?2 AND s.group_id = ?3 AND g.id = ?3 AND s.status = 'active' AND g.purging_at IS NULL
 UNION ALL
 SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq, g.bulk_job, s.id, 'guest'
+  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
+  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets, g.bulk_job, s.id, 'guest'
 FROM guest_grants gg JOIN groups g ON g.id = gg.group_id
 JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
 WHERE gg.device_id = ?1 AND gg.group_id = ?3 AND g.id = ?3 AND gg.revoked_at IS NULL
@@ -222,12 +226,16 @@ FROM json_each(?1) AS c
 WHERE entities.group_id = c.value->>'group_id' AND entities.id = c.value->>'id'`,
   /** New seats, by column name. */
   insertSeats: `INSERT INTO seats (group_id, id, name, account_id, household, status, merged_into, rev, last_seq,
-  claimed_at, created_at)
+  created_seq, created_op_id, claimed_at, created_at)
 SELECT c.value->>'group_id', c.value->>'id', c.value->>'name', c.value->>'account_id',
   c.value->>'household', c.value->>'status', c.value->>'merged_into', c.value->>'rev',
-  c.value->>'last_seq', c.value->>'claimed_at', c.value->>'created_at'
+  c.value->>'last_seq', c.value->>'created_seq', c.value->>'created_op_id', c.value->>'claimed_at',
+  c.value->>'created_at'
 FROM json_each(?1) AS c`,
-  /** Changed seats, by column name. A seat's account, status and merge are not this statement's to change. */
+  /**
+   * Changed seats, by column name. A seat's account, status and merge, and the op that made it, are not
+   * this statement's to change.
+   */
   updateSeats: `UPDATE seats SET name = c.value->>'name', household = c.value->>'household', rev = c.value->>'rev',
   last_seq = c.value->>'last_seq'
 FROM json_each(?1) AS c WHERE seats.group_id = c.value->>'group_id' AND seats.id = c.value->>'id'`,
@@ -237,7 +245,9 @@ FROM json_each(?1) AS c WHERE seats.group_id = c.value->>'group_id' AND seats.id
   link_secret = c.value->>'link_secret', link_epoch = c.value->>'link_epoch',
   deleted_at = c.value->>'deleted_at', purge_after = c.value->>'purge_after',
   last_activity_at = c.value->>'last_activity_at', quota_day = c.value->>'quota_day',
-  quota_base_seq = c.value->>'quota_base_seq'
+  quota_base_seq = c.value->>'quota_base_seq', quota_bytes = c.value->>'quota_bytes',
+  quota_guest_resets = c.value->>'quota_guest_resets',
+  quota_account_resets = c.value->>'quota_account_resets'
 FROM json_each(?1) AS c WHERE groups.id = c.value->>'g'`,
   /** New jobs, by column name; one already waiting stays as it is, so work coalesces. */
   upsertJobs: `INSERT INTO jobs (id, kind, due_at, group_id, ref_id, payload, created_at)
@@ -276,9 +286,13 @@ WHERE id IN (
     JOIN seats s ON s.group_id = live.group_id AND s.id = live.seat_id
     WHERE live.device_id = devices.id AND live.revoked_at IS NULL AND live.link_epoch = g.link_epoch
       AND s.status = 'active' AND s.account_id IS NULL AND g.purging_at IS NULL)`,
-  /** Adds ?3 changes to a device's count of day ?2, which starts again at 0 on a new day. */
-  takeOps:
-    'UPDATE devices SET ops_n = CASE WHEN ops_day = ?2 THEN ops_n ELSE 0 END + ?3, ops_day = ?2 WHERE id = ?1',
+  /**
+   * Adds ?3 changes of ?4 stored bytes to a device's counts of day ?2, which start again at 0 on a new
+   * day.
+   */
+  takeOps: `UPDATE devices SET ops_n = CASE WHEN ops_day = ?2 THEN ops_n ELSE 0 END + ?3,
+  ops_bytes = CASE WHEN ops_day = ?2 THEN ops_bytes ELSE 0 END + ?4, ops_day = ?2
+WHERE id = ?1`,
   /** The same for the rows a device read. */
   takeRows:
     'UPDATE devices SET rows_n = CASE WHEN rows_day = ?2 THEN rows_n ELSE 0 END + ?3, rows_day = ?2 WHERE id = ?1',
@@ -523,6 +537,7 @@ export type SessionRow = Pick<
   | 'push_endpoint'
   | 'ops_day'
   | 'ops_n'
+  | 'ops_bytes'
   | 'rows_day'
   | 'rows_n'
 > & {
@@ -577,6 +592,9 @@ export type MembershipRowDb = Pick<
   | 'purge_after'
   | 'quota_day'
   | 'quota_base_seq'
+  | 'quota_bytes'
+  | 'quota_guest_resets'
+  | 'quota_account_resets'
   | 'bulk_job'
 > & { seat_id: SeatRow['id']; via: 'account' | 'guest' };
 

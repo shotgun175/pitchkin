@@ -29,6 +29,10 @@ export const CAPS: PlanInput['caps'] = {
   seats: 200,
   currencies: 20,
   guestSeatMargin: 50,
+  deviceBytes: 4_194_304,
+  groupBytes: 16_777_216,
+  guestResets: 10,
+  accountResets: 20,
 };
 
 /** Who sends a request: a device, its account, and the names it holds as a guest by group. */
@@ -113,6 +117,7 @@ export function recordOf({ g, state, patch, delta, ...rest }: NewOp): OpRecord {
 export type Sending = {
   now?: number;
   opsToday?: number;
+  bytesToday?: number;
   caps?: Partial<PlanInput['caps']>;
   /** Changes the input after it was put together from the tables. */
   input?: (input: PlanInput) => PlanInput;
@@ -148,7 +153,7 @@ export class Tables {
   /** Everything a plan may read, for a caller and some ops. */
   inputFor(caller: Caller, ops: readonly PhoneOp[], sending: Sending = {}): PlanInput {
     const members = this.membersOf(caller);
-    const { opsToday = 0, caps = {}, now = this.now } = sending;
+    const { opsToday = 0, bytesToday = 0, caps = {}, now = this.now } = sending;
     const chains = new Map<string, OpRecord[]>();
     for (const phoneOp of ops) {
       const e = 'e' in phoneOp ? phoneOp.e : phoneOp.g;
@@ -163,6 +168,7 @@ export class Tables {
       accountId: caller.account ?? null,
       deviceId: caller.device,
       opsToday,
+      bytesToday,
     };
     const all = [...this.ops.values()].flat();
     const input: PlanInput = {
@@ -228,9 +234,10 @@ export class Tables {
   keep(writes: WriteSet): void {
     for (const { g, kind, name, link_secret, created_by } of writes.groups) {
       const none = { deleted_at: null, purge_after: null, quota_day: null, quota_base_seq: null };
+      const spent = { quota_bytes: 0, quota_guest_resets: 0, quota_account_resets: 0 };
       const counts = { head_seq: 0, rev: 1, last_seq: 0, balances: '{}', link_epoch: 1, epoch: 1 };
       const row = { id: g, kind, name, link_secret, created_by, bulk_job: null };
-      this.groups.set(g, { ...row, ...none, ...counts });
+      this.groups.set(g, { ...row, ...none, ...spent, ...counts });
     }
     for (const each of writes.ops) this.ops.set(each.g, [...this.logOf(each.g), recordOf(each)]);
     for (const row of [...writes.entityInserts, ...writes.entityUpdates]) {

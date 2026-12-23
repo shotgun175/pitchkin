@@ -204,6 +204,7 @@ async function writesOf(
       accountId: session?.accountId ?? null,
       deviceId,
       opsToday: session?.opsToday ?? 0,
+      bytesToday: session?.bytesToday ?? 0,
     },
     caps: capsOf(deps, deviceKind),
     member,

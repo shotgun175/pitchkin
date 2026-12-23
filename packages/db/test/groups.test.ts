@@ -46,7 +46,7 @@ describe('the reads of groups and their callers', () => {
       "INSERT INTO accounts (id, display_name, status, role, session_epoch, rev, event_seq, created_at, updated_at) VALUES ('cy', 'Cy', 'deactivated', 'owner', 21, 22, 23, 24, 25)",
     );
     await sql(
-      "INSERT INTO devices (id, secret_hash, kind, account_id, session_epoch, auth_at, challenge_hash, label, locale, created_at, last_seen_at, expires_at, revoked_at, push_endpoint, push_p256dh, push_auth, push_failures, ops_day, ops_n, rows_day, rows_n) VALUES ('cy-phone', x'0102', 'account', 'cy', 1, 2, x'0304', 'Phone', 'en-XA', 3, 4, 5, 6, 'endpoint', 'p256', 'auth', 7, '2026-10-15', 8, '2026-10-16', 9)",
+      "INSERT INTO devices (id, secret_hash, kind, account_id, session_epoch, auth_at, challenge_hash, label, locale, created_at, last_seen_at, expires_at, revoked_at, push_endpoint, push_p256dh, push_auth, push_failures, ops_day, ops_n, ops_bytes, rows_day, rows_n) VALUES ('cy-phone', x'0102', 'account', 'cy', 1, 2, x'0304', 'Phone', 'en-XA', 3, 4, 5, 6, 'endpoint', 'p256', 'auth', 7, '2026-10-15', 8, 10, '2026-10-16', 9)",
     );
     expect(await read<SessionRow>('sessionRead', 'cy-phone')).toEqual([
       {
@@ -65,6 +65,7 @@ describe('the reads of groups and their callers', () => {
         push_endpoint: 'endpoint',
         ops_day: '2026-10-15',
         ops_n: 8,
+        ops_bytes: 10,
         rows_day: '2026-10-16',
         rows_n: 9,
         status: 'deactivated',

@@ -50,6 +50,8 @@ describe('the statements of a write', () => {
       merged_into: 's2',
       rev: 2,
       last_seq: 3,
+      created_seq: 6,
+      created_op_id: 'op-6',
       claimed_at: 4,
       created_at: 5,
     };
@@ -137,6 +139,9 @@ describe('the statements of a write', () => {
       last_activity_at: 10,
       quota_day: '2026-10-15',
       quota_base_seq: 1,
+      quota_bytes: 11,
+      quota_guest_resets: 12,
+      quota_account_resets: 13,
     };
     const all = async (): Promise<unknown[]> =>
       (await sql('SELECT * FROM groups ORDER BY id')).results;

@@ -90,6 +90,9 @@ function groupAfter(g: string, head: number, change: Partial<GroupAfter> = {}): 
     last_activity_at: NOW,
     quota_day: '2026-10-15',
     quota_base_seq: 0,
+    quota_bytes: 900,
+    quota_guest_resets: 1,
+    quota_account_resets: 2,
     ...change,
   };
 }
@@ -106,6 +109,8 @@ function seatOf(g: string, id: string, change: Partial<WriteSet['seatInserts'][n
     merged_into: null,
     rev: 2,
     last_seq: 2,
+    created_seq: 2,
+    created_op_id: 'op-2',
     claimed_at: null,
     ...change,
   };
@@ -162,7 +167,7 @@ describe('a write', () => {
         { id: `notify:${g}`, kind: 'notify', due_at: 5, group_id: g, ref_id: null, payload: '{}' },
       ],
       jobsDel: [`gone:${g}`],
-      deviceOps: { id: device, day: '2026-10-15', n: 2 },
+      deviceOps: { id: device, day: '2026-10-15', n: 2, bytes: 700 },
       groupsAfter: [groupAfter(g, 3, { name: 'Renamed' })],
     });
     expect(result).toBe('ok');
@@ -218,9 +223,9 @@ describe('a write', () => {
     expect(
       await rows('SELECT id, kind, due_at, created_at FROM jobs WHERE group_id = ?1', g),
     ).toEqual([{ id: `notify:${g}`, kind: 'notify', due_at: 5, created_at: NOW }]);
-    expect(await rows('SELECT ops_day, ops_n FROM devices WHERE id = ?1', device)).toEqual([
-      { ops_day: '2026-10-15', ops_n: 2 },
-    ]);
+    expect(
+      await rows('SELECT ops_day, ops_n, ops_bytes FROM devices WHERE id = ?1', device),
+    ).toEqual([{ ops_day: '2026-10-15', ops_n: 2, ops_bytes: 700 }]);
     expect(await rows('SELECT name, head_seq FROM groups WHERE id = ?1', g)).toEqual([
       { name: 'Renamed', head_seq: 3 },
     ]);
@@ -289,7 +294,7 @@ describe('a write', () => {
     ]);
     const idle = recordingDb(ledger());
     expect(await commitWrites(idle, NOW, emptyWriteSet())).toBe('ok');
-    const none = { id: 'device', day: '2026-10-15', n: 0 };
+    const none = { id: 'device', day: '2026-10-15', n: 0, bytes: 0 };
     expect(await commitWrites(idle, NOW, { ...emptyWriteSet(), deviceOps: none })).toBe('ok');
     expect(idle.calls.flat()).toEqual([]);
   });
@@ -312,7 +317,7 @@ describe('a write', () => {
       jobsUp: [
         { id: `n:${g}`, kind: 'notify', due_at: 1, group_id: g, ref_id: null, payload: null },
       ],
-      deviceOps: { id: device, day: '2026-10-15', n: 50 },
+      deviceOps: { id: device, day: '2026-10-15', n: 50, bytes: 9 },
       groupsAfter: [groupAfter(g, 51)],
     });
     expect(result).toBe('ok');
@@ -538,7 +543,7 @@ describe('a write planned on what is no longer true', () => {
       ...(await make()),
       jobsUp: [{ id: 'never', kind: 'x', due_at: 1, group_id: null, ref_id: null, payload: null }],
       events: [{ a: account, k: 1, kind: 'device.signin', device_id: null, payload: null }],
-      deviceOps: { id: device, day: '2026-10-15', n: 1 },
+      deviceOps: { id: device, day: '2026-10-15', n: 1, bytes: 9 },
       first: [{ sql: 'UPDATE accounts SET rev = 9 WHERE id = ?1', params: [account] }],
     };
     const before = await dumpAll();
