@@ -374,21 +374,41 @@ export const commandsArb: fc.Arbitrary<ScriptCommand[]> = fc.array(commandArb, {
   size: 'medium',
 });
 
-/** A step of the kinds that commandsArb leaves out: claims, merges, comments and erased words. */
+/**
+ * A step of the kinds that commandsArb leaves out: claims, merges, comments and erased words. A
+ * comment and an erasure weigh more, because an erasure does nothing until its bill or comment is
+ * there.
+ */
 const otherCommandArb: fc.Arbitrary<ScriptCommand> = fc.oneof(
-  fc.record({
-    do: fc.constantFrom('household' as const, 'claim' as const, 'forget' as const),
-    seat: fc.nat(),
-  }),
-  fc.record({ do: fc.constant('merge' as const), seat: fc.nat(), into: fc.nat() }),
-  fc.record({ do: fc.constant('comment' as const), comment: fc.nat(), bill: fc.nat() }),
-  fc.record({ do: fc.constant('erase' as const), entity: fc.nat() }),
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      do: fc.constantFrom('household' as const, 'claim' as const, 'forget' as const),
+      seat: fc.nat(),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({ do: fc.constant('merge' as const), seat: fc.nat(), into: fc.nat() }),
+  },
+  {
+    weight: 3,
+    arbitrary: fc.record({
+      do: fc.constant('comment' as const),
+      comment: fc.nat(),
+      bill: fc.nat(),
+    }),
+  },
+  { weight: 6, arbitrary: fc.record({ do: fc.constant('erase' as const), entity: fc.nat() }) },
 );
 
-/** 1 to 40 random steps of every kind, for a property that reads heads and redactions. */
+/**
+ * 15 to 60 random steps of every kind, for a property that reads heads and redactions: long enough
+ * that a log cut anywhere has mostly seen several kinds before the cut.
+ */
 export const everyCommandsArb: fc.Arbitrary<ScriptCommand[]> = fc.array(
   fc.oneof(commandArb, otherCommandArb),
-  { minLength: 1, maxLength: 40, size: 'medium' },
+  { minLength: 15, maxLength: 60, size: 'medium' },
 );
 
 /** A valid op log for SCRIPT_GROUP from random steps. */
