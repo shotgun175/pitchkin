@@ -123,15 +123,14 @@ describe('hot statements (spec 7.1, 12.4)', () => {
     expect(searches(count, await plan(count))).toHaveLength(1);
   });
 
-  it('pulls along the list of cursors and sorts nothing', async () => {
-    const details = await plan(HOT_STATEMENTS.pull);
-    const reads = details.filter((detail) => /^(?:SCAN|SEARCH) [^(]/.test(detail));
-    expect(reads.map((detail) => detail.split(' ', 2).join(' '))).toEqual(['SCAN c', 'SEARCH o']);
-    expect(details.join()).not.toContain('TEMP B-TREE');
-  });
-
-  it('pages entities and history in key order without sorting', async () => {
-    for (const name of ['bootstrapPage', 'recentOps', 'historyPage', 'accountEvents'] as const)
+  it('goes through a page op by op, and sorts nothing', async () => {
+    for (const name of [
+      'pull',
+      'bootstrapPage',
+      'recentOps',
+      'historyPage',
+      'accountEvents',
+    ] as const)
       expect((await plan(HOT_STATEMENTS[name])).join(), name).not.toContain('TEMP B-TREE');
   });
 });

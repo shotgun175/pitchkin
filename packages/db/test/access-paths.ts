@@ -75,7 +75,10 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
     'SEARCH gg USING INDEX guest_grants_group (group_id=?)',
   ],
-  pull: ['SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq>? AND seq<?)'],
+  pull: [
+    'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH n USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+  ],
   writeEntities: [
     'SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id=?)',
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
@@ -141,18 +144,26 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   upsertGrant: [],
   countersRead: ['SEARCH n USING INDEX sqlite_autoindex_counters_1 (bucket=? AND window_start=?)'],
   bootstrapPage: [
-    'SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)',
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH entities USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)',
+    'SEARCH n USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)',
   ],
   recentOps: [
+    'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
     'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=?)',
+    'SEARCH n USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
     'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
   ],
   seatsAndFiles: [
     'SEARCH seats USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
     'SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=?)',
   ],
-  historyPage: ['SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq<?)'],
+  historyPage: [
+    'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq<?)',
+    'SEARCH n USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+  ],
   accountEvents: [
     'SEARCH account_events USING INDEX sqlite_autoindex_account_events_1 (account_id=? AND seq>?)',
   ],

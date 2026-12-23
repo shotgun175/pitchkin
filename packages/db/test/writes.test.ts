@@ -234,8 +234,12 @@ describe('the statements of a write', () => {
   });
 
   it('pages entities by id and ops from the newest', async () => {
-    await addOps('g', 1, 12);
+    await addOps('g', 1, 9);
     const ids = ['e1', 'e2', 'e3'];
+    await run(
+      'insertOps',
+      [10, 11, 12].map((seq) => op('g', seq, { entity_id: ids[12 - seq] })),
+    );
     await run(
       'insertEntities',
       ids.map((id, i) => entity(id, { last_seq: 12 - i, deleted: i === 1 ? 1 : 0 })),

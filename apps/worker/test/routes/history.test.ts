@@ -102,8 +102,8 @@ describe('older history', () => {
     const start = await rows();
     await history(ana, g, 250);
     const added = (await rows()) - start;
-    // 100 ops, and more to add them up, but not the row where the count is.
-    expect(added).toBeGreaterThan(300);
+    // 100 ops, two rows for each, but not the row where the count is.
+    expect(added).toBeGreaterThan(200);
     expect(added).toBe((log.requests.at(-1)?.rr ?? 0) - 1);
     const budget = BUDGETS['GET /api/groups/:group/history#page'];
     const { q, rr = 9_999, rw } = log.requests.at(-1) ?? {};

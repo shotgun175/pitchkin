@@ -312,7 +312,7 @@ describe('how much a device may load', () => {
     const [day, rows, counters] = await counted(ana);
     expect([day, counters]).toEqual([TODAY, [['bootstrap', 1]]]);
     expect(rows).toBe((log.requests.at(-1)?.rr ?? 0) - 1);
-    // 10 things and their ops, 2 names, 14 latest ops and the op of the settings, and more to add them up.
+    // 10 things and their ops, 2 names, 14 latest ops and the op of the settings, most of them twice.
     expect(rows).toBeGreaterThan(2 * (20 + 14));
     const { after: none, ops } = await boot(ana, g, newId());
     expect([none, ops]).toEqual([null, []]);

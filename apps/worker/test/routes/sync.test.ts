@@ -213,7 +213,7 @@ describe('what a sync reads', () => {
       let counted = (await rowsOf(who)) as number;
       const [g = ''] = Object.keys(cursors);
       const seen: boolean[] = [];
-      for (let n = 0; n <= 10; n += 1) {
+      for (let n = 0; n <= 15; n += 1) {
         // One new op more each time, until the sync passes the 40.
         if (n > 0) await fill(g, 3 + n);
         await sync(who, { cursors });
@@ -242,8 +242,8 @@ describe('what a sync reads', () => {
     expect(idle).toBeGreaterThan(30);
     const [g = ''] = Object.keys(cursors);
     await fill(g, 103);
-    // 100 ops, three rows each, every time.
-    for (let i = 0; i < 3; i += 1) expect(await cost()).toBeGreaterThanOrEqual(idle + 300);
+    // 100 ops, two rows each, every time.
+    for (let i = 0; i < 3; i += 1) expect(await cost()).toBeGreaterThanOrEqual(idle + 200);
   });
 
   it('is counted for what is read before a write as well', async () => {
