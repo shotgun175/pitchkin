@@ -10,7 +10,7 @@ import type { GroupWork, Working } from './working';
 type Op<K extends PhoneOp['k']> = Extract<PhoneOp, { k: K }>;
 
 /** How long a deleted group can come back. */
-const KEPT_MS = 90 * DAY_MS;
+export const KEPT_MS = 90 * DAY_MS;
 
 /** Changes or deletes a bill, or deletes a comment, on the revision that is current. */
 export function changeThing(

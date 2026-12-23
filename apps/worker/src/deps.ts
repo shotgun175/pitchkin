@@ -4,6 +4,7 @@ import { CountingDb } from './db/counting';
 import { parseConfig, type Config } from './env';
 import { Usage } from './mw/usage';
 import { cloudflareAnalytics, type Analytics } from './ports/analytics';
+import type { BlobStores } from './ports/blob-store';
 import { systemClock } from './ports/clock';
 import { d1Db } from './ports/db';
 import type { IdTokenVerifier } from './ports/id-token';
@@ -39,6 +40,8 @@ export type Deps = {
   push: PushSender;
   /** Cloudflare's own numbers. */
   analytics: Analytics;
+  /** The receipt databases, by slot. */
+  blobs: BlobStores;
 };
 
 /** The settings, parsed once: they never change while an isolate lives. */
@@ -81,6 +84,8 @@ export function makeDeps(env: Env): Deps {
     passkeys: passkeyLibrary(config),
     push: webPush(config, systemClock),
     analytics: cloudflareAnalytics(config, consoleLogger),
+    // Files cannot be uploaded yet, so there is no slot to find.
+    blobs: () => null,
   };
   return __TEST_HOOKS__ ? { ...deps, ...overrides } : deps;
 }

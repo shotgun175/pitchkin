@@ -1,8 +1,13 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { LEDGER_TABLES } from '../src/rows';
-import { HOT_STATEMENTS, type HotStatement } from '../src/statements';
-import { ACCESS_PATHS } from './access-paths';
+import {
+  HOT_STATEMENTS,
+  SWEEP_STATEMENTS,
+  type HotStatement,
+  type SweepStatement,
+} from '../src/statements';
+import { ACCESS_PATHS, SWEEP_PATHS } from './access-paths';
 
 const TABLES: ReadonlySet<string> = new Set(Object.keys(LEDGER_TABLES));
 
@@ -28,7 +33,7 @@ function namesOf(sql: string): { lists: Set<string>; ctes: Set<string> } {
   const all = (pattern: RegExp): Set<string> =>
     new Set([...sql.matchAll(pattern)].map((match) => match[1] as string));
   return {
-    lists: all(/\bjson_each\(\?\d+\) AS (\w+)/g).add('json_each'),
+    lists: all(/\bjson_each\([^)]*\) AS (\w+)/g).add('json_each'),
     ctes: all(/(?:\bWITH(?: RECURSIVE)?|\),)\s+(\w+)(?: \([^)]*\))? AS\b/g),
   };
 }
@@ -126,4 +131,24 @@ describe('hot statements (spec 7.1, 12.4)', () => {
     for (const name of ['bootstrapPage', 'recentOps', 'historyPage', 'accountEvents'] as const)
       expect((await plan(HOT_STATEMENTS[name])).join(), name).not.toContain('TEMP B-TREE');
   });
+});
+
+describe('statements that page a whole table', () => {
+  it('names an access path for each of them, none of which is a hot one', () => {
+    expect(Object.keys(SWEEP_PATHS).sort()).toEqual(Object.keys(SWEEP_STATEMENTS).sort());
+    expect(Object.keys(SWEEP_STATEMENTS).filter((name) => name in HOT_STATEMENTS)).toEqual([]);
+  });
+
+  for (const [name, sql] of Object.entries(SWEEP_STATEMENTS)) {
+    it(`goes through ${name} by the primary key, a page of at most 1,000 rows at a time`, async () => {
+      const details = await plan(sql);
+      expect(tableScans(sql, details)).toEqual([]);
+      expect(clashes(sql)).toEqual([]);
+      expect(details.join()).not.toContain('TEMP B-TREE');
+      expect(searches(sql, details)).toEqual(SWEEP_PATHS[name as SweepStatement]);
+      const limits = [...sql.matchAll(/LIMIT (\d+)/g)].map(([, n]) => Number(n));
+      expect(limits.length).toBeGreaterThan(0);
+      expect(Math.max(...limits)).toBeLessThanOrEqual(1_000);
+    });
+  }
 });

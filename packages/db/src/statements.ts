@@ -567,7 +567,221 @@ SELECT substr(?1, 32 * value + 1, 32), ?2, ?3 FROM json_each('[0,1,2,3,4,5,6,7,8
     'INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
   /** Removes a meta row. */
   metaDrop: 'DELETE FROM meta WHERE key = ?1',
+
+  // Erasing a deleted group. Every step is guarded, so that none of it touches a group somebody restored.
+
+  /**
+   * Refuses to start erasing group ?1 unless it is at head ?2, as it was read, deleted, not started yet
+   * and past the days it is kept at ?3.
+   */
+  guardPurgeStart: `INSERT INTO batch_guard (ok) SELECT 0 WHERE NOT EXISTS (
+  SELECT 1 FROM groups WHERE id = ?1 AND head_seq = ?2 AND deleted_at IS NOT NULL
+    AND purge_after <= ?3 AND purging_at IS NULL)`,
+  /** Starts to erase a group. From here on nobody can read it, join it or bring it back. */
+  startPurge: 'UPDATE groups SET purging_at = ?2 WHERE id = ?1',
+  /** Refuses to erase anything of a group that was not marked for it. */
+  guardPurging: `INSERT INTO batch_guard (ok) SELECT 0 WHERE NOT EXISTS (
+  SELECT 1 FROM groups WHERE id = ?1 AND purging_at IS NOT NULL)`,
+  /** Up to ?2 files of an owner that still have parts in a receipt database. */
+  filesInSlots:
+    'SELECT id, slot FROM files WHERE owner_id = ?1 AND slot IS NOT NULL ORDER BY id LIMIT ?2',
+  /** Deletes some files of an owner, whose parts are gone. */
+  dropFilesByIds:
+    'DELETE FROM files WHERE owner_id = ?1 AND id IN (SELECT value FROM json_each(?2))',
+  /** How much is left of a group, each table counted up to ?2 rows. */
+  purgeLeft: `WITH some_grants AS (SELECT 1 FROM guest_grants WHERE group_id = ?1 LIMIT ?2),
+some_entities AS (SELECT 1 FROM entities WHERE group_id = ?1 LIMIT ?2),
+some_ops AS (SELECT 1 FROM ops WHERE group_id = ?1 LIMIT ?2),
+some_seats AS (SELECT 1 FROM seats WHERE group_id = ?1 LIMIT ?2),
+some_files AS (SELECT 1 FROM files WHERE owner_id = ?1 LIMIT ?2)
+SELECT (SELECT count(*) FROM some_grants) AS guest_grants, (SELECT count(*) FROM some_entities) AS entities,
+  (SELECT count(*) FROM some_ops) AS ops, (SELECT count(*) FROM some_seats) AS seats,
+  (SELECT count(*) FROM some_files) AS files`,
+  /** Each deletes the first ?2 rows of a group. A file that still has parts stays. */
+  dropGrants: `DELETE FROM guest_grants WHERE group_id = ?1 AND device_id IN (
+  SELECT device_id FROM guest_grants WHERE group_id = ?1 LIMIT ?2)`,
+  dropEntities: `DELETE FROM entities WHERE group_id = ?1 AND id IN (
+  SELECT id FROM entities WHERE group_id = ?1 ORDER BY id LIMIT ?2)`,
+  dropOps: `DELETE FROM ops WHERE group_id = ?1 AND seq IN (
+  SELECT seq FROM ops WHERE group_id = ?1 ORDER BY seq LIMIT ?2)`,
+  dropSeats: `DELETE FROM seats WHERE group_id = ?1 AND id IN (
+  SELECT id FROM seats WHERE group_id = ?1 ORDER BY id LIMIT ?2)`,
+  dropFiles: `DELETE FROM files WHERE owner_id = ?1 AND slot IS NULL AND id IN (
+  SELECT id FROM files WHERE owner_id = ?1 ORDER BY id LIMIT ?2)`,
+  /** Deletes contact seats by their keys, [{a, g, s}]. */
+  dropContactSeats: `DELETE FROM contact_seats WHERE (account_id, group_id, seat_id) IN (
+  SELECT c.value->>'a', c.value->>'g', c.value->>'s' FROM json_each(?1) AS c)`,
+  /** Deletes invites by id. */
+  dropInvites: 'DELETE FROM invites WHERE id IN (SELECT value FROM json_each(?1))',
+  /** Deletes counters by their keys, [{b, w}]. */
+  dropCounters: `DELETE FROM counters WHERE (bucket, window_start) IN (
+  SELECT c.value->>'b', c.value->>'w' FROM json_each(?1) AS c)`,
+  /** Deletes the row of a group that is being erased; the last thing of it to go. */
+  dropGroup: 'DELETE FROM groups WHERE id = ?1 AND purging_at IS NOT NULL',
+  /** Forgets that the check of the balances was last at a group. */
+  dropRefoldCursor: "DELETE FROM meta WHERE key = 'refold_cursor' AND value = ?1",
+
+  // Sweeping what is old. The keys come from a page of the table; what changed since then stays.
+
+  /** Takes the push subscriptions of the devices of a page that expired by ?2. */
+  clearExpiredPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+WHERE id IN (SELECT value FROM json_each(?1)) AND push_endpoint IS NOT NULL AND expires_at <= ?2`,
+  /** Deletes the devices of a page whose session ended before ?2, their grants with them. */
+  dropDevices: `DELETE FROM devices
+WHERE id IN (SELECT value FROM json_each(?1)) AND min(expires_at, coalesce(revoked_at, expires_at)) < ?2`,
+  /** Deletes events of accounts by their keys, [{a, s}]. */
+  dropEvents: `DELETE FROM account_events WHERE (account_id, seq) IN (
+  SELECT c.value->>'a', c.value->>'s' FROM json_each(?1) AS c)`,
+  /** Deletes up to ?2 counts of the days before ?1. */
+  dropUsage: `DELETE FROM usage_daily WHERE (day, metric) IN (
+  SELECT day, metric FROM usage_daily WHERE day < ?1 ORDER BY day, metric LIMIT ?2)`,
+
+  // Looking whether the balances of a group are what its log says.
+
+  /**
+   * What the live entities of a page of group ?1 after id ?2 are worth together, by currency and seat.
+   * The sums are text: a number of JavaScript may not hold them.
+   */
+  effectSums: `WITH page AS MATERIALIZED (
+  SELECT deleted, effect FROM entities WHERE group_id = ?1 AND id > ?2 ORDER BY id LIMIT 1000)
+SELECT cur.key AS cur, seat.key AS seat, CAST(sum(seat.value) AS TEXT) AS n
+FROM page CROSS JOIN json_each(page.effect) AS cur CROSS JOIN json_each(cur.value) AS seat
+WHERE page.deleted = 0 GROUP BY 1, 2`,
+  /** The size of that page, its last id, and how many of it are or were worth something. */
+  effectPage: `WITH page AS MATERIALIZED (
+  SELECT id, effect FROM entities WHERE group_id = ?1 AND id > ?2 ORDER BY id LIMIT 1000)
+SELECT count(*) AS n, max(id) AS last, count(effect) AS worth FROM page`,
+  /** Four entities of a group that are or were worth something, after the first ?2, with their states. */
+  sampleEntities: `SELECT e.id, e.kind, e.rev, e.last_seq, e.deleted, e.effect, o.state
+FROM entities e LEFT JOIN ops o ON o.group_id = e.group_id AND o.seq = e.last_seq
+WHERE e.group_id = ?1 AND e.effect IS NOT NULL ORDER BY e.id LIMIT 4 OFFSET ?2`,
+  /** The changes of some entities of group ?1, [{e, s}], each from seq s back to its first; 1,000 at most. */
+  chainDeltas: `WITH RECURSIVE chain (e, seq) AS (
+  SELECT c.value->>'e', c.value->>'s' FROM json_each(?2) AS c
+  UNION ALL
+  SELECT chain.e, o.prev_seq FROM chain CROSS JOIN ops o ON o.group_id = ?1 AND o.seq = chain.seq
+  WHERE o.prev_seq IS NOT NULL
+  LIMIT 1000)
+SELECT chain.e, o.rev, o.delta FROM chain CROSS JOIN ops o ON o.group_id = ?1 AND o.seq = chain.seq`,
 } as const;
+
+/**
+ * The reads that go through a whole table, for the jobs only: no request may run one. Each takes a page
+ * in the order of the primary key, after a key ?1 that is a JSON array. Most give last, the key to go on
+ * after or null when the table ends there, found, how many rows of the page match, and hits, a JSON list
+ * of the keys of those.
+ */
+export const SWEEP_STATEMENTS = {
+  /** The contact seats that name group ?2. */
+  contactSeatsNaming: `WITH page AS MATERIALIZED (
+  SELECT account_id, group_id, seat_id FROM contact_seats
+  WHERE (account_id, group_id, seat_id) > (?1->>0, ?1->>1, ?1->>2)
+  ORDER BY account_id, group_id, seat_id LIMIT 1000)
+SELECT (SELECT json_array(account_id, group_id, seat_id) FROM page LIMIT 1 OFFSET 999) AS last,
+  count(*) AS found, json_group_array(json_object('a', account_id, 'g', group_id, 's', seat_id)) AS hits
+FROM page WHERE group_id = ?2`,
+  /** The invites that name group ?2. */
+  invitesNaming: `WITH page AS MATERIALIZED (
+  SELECT id, group_id FROM invites WHERE id > ?1->>0 ORDER BY id LIMIT 1000)
+SELECT (SELECT json_array(id) FROM page LIMIT 1 OFFSET 999) AS last,
+  count(*) AS found, json_group_array(id) AS hits
+FROM page WHERE group_id = ?2`,
+  /** The counters whose name holds the id of group ?2. */
+  countersNaming: `WITH page AS MATERIALIZED (
+  SELECT bucket, window_start FROM counters WHERE (bucket, window_start) > (?1->>0, ?1->>1)
+  ORDER BY bucket, window_start LIMIT 1000)
+SELECT (SELECT json_array(bucket, window_start) FROM page LIMIT 1 OFFSET 999) AS last,
+  count(*) AS found, json_group_array(json_object('b', bucket, 'w', window_start)) AS hits
+FROM page WHERE instr(bucket, ?2) > 0`,
+  /** The jobs about group ?2, but for job ?3. */
+  jobsNaming: `WITH page AS MATERIALIZED (
+  SELECT id, group_id FROM jobs WHERE id > ?1->>0 ORDER BY id LIMIT 1000)
+SELECT (SELECT json_array(id) FROM page LIMIT 1 OFFSET 999) AS last,
+  count(*) AS found, json_group_array(id) AS hits
+FROM page WHERE group_id = ?2 AND id <> ?3`,
+  /** The counters whose window was over at ?2. */
+  oldCounters: `WITH page AS MATERIALIZED (
+  SELECT bucket, window_start, expires_at FROM counters WHERE (bucket, window_start) > (?1->>0, ?1->>1)
+  ORDER BY bucket, window_start LIMIT 1000)
+SELECT (SELECT json_array(bucket, window_start) FROM page LIMIT 1 OFFSET 999) AS last,
+  count(*) AS found, json_group_array(json_object('b', bucket, 'w', window_start)) AS hits
+FROM page WHERE expires_at <= ?2`,
+  /** The devices that expired by ?2 or were revoked, 200 rows a page. */
+  oldDevices: `WITH page AS MATERIALIZED (
+  SELECT id, expires_at, revoked_at FROM devices WHERE id > ?1->>0 ORDER BY id LIMIT 200)
+SELECT (SELECT json_array(id) FROM page LIMIT 1 OFFSET 199) AS last,
+  count(*) AS found, json_group_array(id) AS hits
+FROM page WHERE expires_at <= ?2 OR revoked_at IS NOT NULL`,
+  /** The invites that were used, revoked or over before ?2. */
+  oldInvites: `WITH page AS MATERIALIZED (
+  SELECT id, expires_at, used_at, revoked_at FROM invites WHERE id > ?1->>0 ORDER BY id LIMIT 1000)
+SELECT (SELECT json_array(id) FROM page LIMIT 1 OFFSET 999) AS last,
+  count(*) AS found, json_group_array(id) AS hits
+FROM page WHERE min(expires_at, coalesce(used_at, expires_at), coalesce(revoked_at, expires_at)) < ?2`,
+  /** Up to 1,000 events older than ?2 of a page of 200 accounts. */
+  oldEvents: `WITH page AS MATERIALIZED (SELECT id FROM accounts WHERE id > ?1->>0 ORDER BY id LIMIT 200),
+old AS MATERIALIZED (
+  SELECT ev.account_id, ev.seq FROM page CROSS JOIN account_events ev ON ev.account_id = page.id
+  WHERE ev.created_at < ?2 LIMIT 1000)
+SELECT (SELECT json_array(id) FROM page LIMIT 1 OFFSET 199) AS last,
+  count(*) AS found, json_group_array(json_object('a', account_id, 's', seq)) AS hits
+FROM old`,
+  /**
+   * The groups of a page of 200 that should be erased at ?2 and have no job for it; the hits are the
+   * rows of the jobs they need.
+   */
+  lostPurges: `WITH page AS MATERIALIZED (
+  SELECT id, purge_after, purging_at FROM groups WHERE id > ?1->>0 ORDER BY id LIMIT 200)
+SELECT (SELECT json_array(id) FROM page LIMIT 1 OFFSET 199) AS last,
+  count(*) AS found, json_group_array(json_object('id', 'purge_group:' || page.id, 'kind', 'purge_group',
+    'due_at', ?2, 'group_id', page.id, 'ref_id', NULL, 'payload', NULL, 'created_at', ?2)) AS hits
+FROM page WHERE (page.purging_at IS NOT NULL OR page.purge_after <= ?2)
+  AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = 'purge_group:' || page.id)`,
+  /** The key a page of 200 groups ends with; nothing when it is the last page. */
+  groupsPageEnd: 'SELECT id FROM groups WHERE id > ?1 ORDER BY id LIMIT 1 OFFSET 199',
+  /**
+   * The first 50 groups after ?1 and up to ?2 that nobody used since ?3: no account has a name there,
+   * nothing changed, and no phone with a live grant was seen.
+   */
+  dormantGroups: `SELECT g.id, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
+  g.last_activity_at, g.quota_day, g.quota_base_seq, o.state
+FROM groups g JOIN ops o ON o.group_id = g.id AND o.seq = g.last_seq
+WHERE g.id > ?1 AND g.id <= ?2 AND g.kind <> 'personal' AND g.deleted_at IS NULL
+  AND g.purging_at IS NULL AND g.bulk_job IS NULL AND g.last_activity_at < ?3
+  AND NOT EXISTS (SELECT 1 FROM seats s
+    WHERE s.group_id = g.id AND s.status = 'active' AND s.account_id IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM guest_grants gg
+    JOIN seats own ON own.group_id = gg.group_id AND own.id = gg.seat_id
+    JOIN devices d ON d.id = gg.device_id
+    WHERE gg.group_id = g.id AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epoch
+      AND own.status = 'active' AND own.account_id IS NULL AND d.last_seen_at >= ?3)
+ORDER BY g.id LIMIT 50`,
+  /** The first group after ?1 that is not being erased. */
+  nextGroup: 'SELECT id FROM groups WHERE id > ?1 AND purging_at IS NULL ORDER BY id LIMIT 1',
+} as const;
+
+/** The name of a statement of the sweeps. */
+export type SweepStatement = keyof typeof SWEEP_STATEMENTS;
+
+/** What most statements of the sweeps give. */
+export type SweepPage = { last: string | null; found: number; hits: string };
+
+/** A row of dormantGroups: a group to put away, and the state of its settings. */
+export type DormantRow = Pick<
+  GroupRow,
+  | 'id'
+  | 'name'
+  | 'head_seq'
+  | 'rev'
+  | 'last_seq'
+  | 'balances'
+  | 'link_secret'
+  | 'link_epoch'
+  | 'last_activity_at'
+  | 'quota_day'
+  | 'quota_base_seq'
+> &
+  Pick<OpRow, 'state'>;
 
 /** A hot statement's name. */
 export type HotStatement = keyof typeof HOT_STATEMENTS;

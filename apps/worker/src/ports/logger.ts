@@ -52,6 +52,10 @@ const INTERNAL_CODES = [
   'push_refused',
   /** Cloudflare's own numbers could not be had. */
   'analytics_failed',
+  /** The parts of a file are in a receipt database that the Worker does not have. */
+  'blob_store_missing',
+  /** The balances of a group are not what its log says; one line for each such group. */
+  'refold_mismatch',
 ] as const;
 
 /** A code of the Worker's own. A new one must be added here, or the log shows it as unknown. */

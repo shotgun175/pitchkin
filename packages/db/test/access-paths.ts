@@ -1,4 +1,4 @@
-import type { HotStatement } from '../src/statements';
+import type { HotStatement, SweepStatement } from '../src/statements';
 
 /**
  * Every SEARCH line of each hot statement's plan, in its order, read from SQLite's EXPLAIN QUERY PLAN on
@@ -212,4 +212,99 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   guardCode: ['SEARCH recovery_codes USING INDEX sqlite_autoindex_recovery_codes_1 (code_hash=?)'],
   useCode: ['SEARCH recovery_codes USING INDEX sqlite_autoindex_recovery_codes_1 (code_hash=?)'],
   metaPut: [],
+  guardPurgeStart: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id=?)'],
+  startPurge: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id=?)'],
+  guardPurging: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id=?)'],
+  filesInSlots: ['SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=?)'],
+  dropFilesByIds: ['SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=? AND id=?)'],
+  purgeLeft: [
+    'SEARCH guest_grants USING INDEX guest_grants_group (group_id=?)',
+    'SEARCH entities USING INDEX sqlite_autoindex_entities_1 (group_id=?)',
+    'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=?)',
+    'SEARCH seats USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
+    'SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=?)',
+  ],
+  dropGrants: [
+    'SEARCH guest_grants USING INDEX sqlite_autoindex_guest_grants_1 (device_id=? AND group_id=?)',
+    'SEARCH guest_grants USING INDEX guest_grants_group (group_id=?)',
+  ],
+  dropEntities: [
+    'SEARCH entities USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id=?)',
+    'SEARCH entities USING INDEX sqlite_autoindex_entities_1 (group_id=?)',
+  ],
+  dropOps: [
+    'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=?)',
+  ],
+  dropSeats: [
+    'SEARCH seats USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)',
+    'SEARCH seats USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
+  ],
+  dropFiles: [
+    'SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=? AND id=?)',
+    'SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=?)',
+  ],
+  dropContactSeats: [
+    'SEARCH contact_seats USING INDEX sqlite_autoindex_contact_seats_1 (account_id=? AND group_id=? AND seat_id=?)',
+  ],
+  dropInvites: ['SEARCH invites USING INDEX sqlite_autoindex_invites_1 (id=?)'],
+  dropCounters: [
+    'SEARCH counters USING INDEX sqlite_autoindex_counters_1 (bucket=? AND window_start=?)',
+  ],
+  dropGroup: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id=?)'],
+  dropRefoldCursor: ['SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)'],
+  clearExpiredPush: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  dropDevices: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  dropEvents: [
+    'SEARCH account_events USING INDEX sqlite_autoindex_account_events_1 (account_id=? AND seq=?)',
+  ],
+  dropUsage: [
+    'SEARCH usage_daily USING INDEX sqlite_autoindex_usage_daily_1 (day=? AND metric=?)',
+    'SEARCH usage_daily USING INDEX sqlite_autoindex_usage_daily_1 (day<?)',
+  ],
+  effectSums: ['SEARCH entities USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)'],
+  effectPage: ['SEARCH entities USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)'],
+  sampleEntities: [
+    'SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=?)',
+    'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?) LEFT-JOIN',
+  ],
+  chainDeltas: [
+    'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+  ],
+};
+
+/** The same for the statements that page a whole table. */
+export const SWEEP_PATHS: Readonly<Record<SweepStatement, readonly string[]>> = {
+  contactSeatsNaming: [
+    'SEARCH contact_seats USING INDEX sqlite_autoindex_contact_seats_1 ((account_id,group_id,seat_id)>(?,?,?))',
+  ],
+  invitesNaming: ['SEARCH invites USING INDEX sqlite_autoindex_invites_1 (id>?)'],
+  countersNaming: [
+    'SEARCH counters USING INDEX sqlite_autoindex_counters_1 ((bucket,window_start)>(?,?))',
+  ],
+  jobsNaming: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id>?)'],
+  oldCounters: [
+    'SEARCH counters USING INDEX sqlite_autoindex_counters_1 ((bucket,window_start)>(?,?))',
+  ],
+  oldDevices: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id>?)'],
+  oldInvites: ['SEARCH invites USING INDEX sqlite_autoindex_invites_1 (id>?)'],
+  oldEvents: [
+    'SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id>?)',
+    'SEARCH ev USING INDEX sqlite_autoindex_account_events_1 (account_id=?)',
+  ],
+  lostPurges: [
+    'SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id>?)',
+    'SEARCH j USING INDEX sqlite_autoindex_jobs_1 (id=?)',
+  ],
+  groupsPageEnd: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id>?)'],
+  dormantGroups: [
+    'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id>? AND id<?)',
+    'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
+    'SEARCH gg USING INDEX guest_grants_group (group_id=?)',
+    'SEARCH own USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)',
+    'SEARCH d USING INDEX sqlite_autoindex_devices_1 (id=?)',
+    'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+  ],
+  nextGroup: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id>?)'],
 };

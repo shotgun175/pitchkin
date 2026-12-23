@@ -34,8 +34,10 @@ export {
 } from './rows';
 export {
   HOT_STATEMENTS,
+  SWEEP_STATEMENTS,
   type AuthLinkAccountRow,
   type CodeAccountRow,
+  type DormantRow,
   type GoneRow,
   type GroupLinkRow,
   type HotStatement,
@@ -44,6 +46,8 @@ export {
   type PasskeyAccountRow,
   type SessionRow,
   type SignInRow,
+  type SweepPage,
+  type SweepStatement,
   type WriteEntityRow,
 } from './statements';
 export { epochBump } from './epoch';

@@ -1,0 +1,143 @@
+import { env } from 'cloudflare:workers';
+import { TEST_EPOCH } from '@pitchkin/testkit';
+import { expect } from 'vitest';
+import { JOBS } from '../../src/jobs/registry';
+import type { BlobStores } from '../../src/ports/blob-store';
+import { apply, visitor, type Who } from './apply';
+import { dumpAll } from './db';
+import { MINUTE, QUIET, runAt, type Ran } from './jobs';
+import { BO, CY, DAY, newId, run, shared } from './join';
+import { bill, puts, seatNo } from './plan';
+import { fill } from './sync';
+import { makeInvite } from './world';
+
+/** A minute at which a group that was deleted at the start of the tests is over its 90 days. */
+export const OVER = QUIET + 90 * DAY;
+
+/** Receipt stores that hold the parts of files in memory; a slot that was not given has none. */
+export function fakeBlobs(...slots: number[]) {
+  const held = new Map(slots.map((slot) => [slot, new Map<string, number>()]));
+  const removed: string[][] = [];
+  const blobs: BlobStores = (slot) => {
+    const parts = held.get(slot);
+    if (parts === undefined) return null;
+    return {
+      put: (id) => Promise.resolve(parts.set(id, 1).size),
+      get: () => Promise.resolve(null),
+      remove: (ids) => {
+        removed.push([...ids]);
+        const gone = ids.reduce((sum, id) => sum + (parts.get(id) ?? 0), 0);
+        for (const id of ids) parts.delete(id);
+        return Promise.resolve(gone);
+      },
+    };
+  };
+  /** The files that still have parts. */
+  const left = (): string[] => [...held.values()].flatMap((parts) => [...parts.keys()]).sort();
+  const hold = (slot: number, id: string, parts: number): void => {
+    held.get(slot)?.set(id, parts);
+  };
+  return { blobs, removed, left, hold };
+}
+
+/** Adds a file of a group, a stub without bytes unless it has a slot. */
+export async function addFile(g: string, slot: number | null = null): Promise<string> {
+  const id = newId();
+  const status = slot === null ? 'purged' : 'ready';
+  await run(
+    'INSERT INTO files (owner_id, id, status, slot, parts) VALUES (?1, ?2, ?3, ?4, 2)',
+    g,
+    id,
+    status,
+    slot,
+  );
+  return id;
+}
+
+/** A name of a group with a phone that has it as a guest. */
+export async function guest(g: string, seat = BO, endpoint: string | null = null): Promise<Who> {
+  const who = await visitor(g, seat);
+  if (endpoint !== null)
+    await run(
+      "UPDATE devices SET push_endpoint = ?2, push_p256dh = 'key', push_auth = 'auth' WHERE id = ?1",
+      who.device,
+      endpoint,
+    );
+  return who;
+}
+
+/** Everything that may name a group outside its own rows: a contact, an invite, a counter and a job. */
+export async function mentions(g: string, account: string): Promise<void> {
+  const contact = newId();
+  await run(
+    "INSERT INTO contacts (account_id, id, name, created_at, updated_at) VALUES (?1, ?2, 'Bo', 1, 1)",
+    account,
+    contact,
+  );
+  await run(
+    'INSERT INTO contact_seats (account_id, group_id, seat_id, contact_id, created_at) VALUES (?1, ?2, ?3, ?4, 1)',
+    account,
+    g,
+    BO,
+    contact,
+  );
+  await makeInvite(account, { group: g, seat: CY });
+  for (const bucket of [`join:${g}`, `bootstrap:some-device:${g}`])
+    await run(
+      'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, 5, 1, ?2)',
+      bucket,
+      OVER + DAY,
+    );
+  await run(
+    "INSERT INTO jobs (id, kind, due_at, group_id, created_at) VALUES (?1, 'later', ?2, ?3, 1)",
+    `later:${newId()}`,
+    OVER + DAY,
+    g,
+  );
+}
+
+/** A small group with a bill, two files and everything that may name it. */
+export async function small(hold?: ReturnType<typeof fakeBlobs>): Promise<{ g: string; ana: Who }> {
+  const { g, ana } = await shared();
+  const e = newId();
+  await apply(ana, [puts(e, 0, bill(e, [seatNo(0), BO]), { g })]);
+  await guest(g);
+  await mentions(g, ana.account ?? '');
+  await addFile(g);
+  if (hold !== undefined) hold.hold(0, await addFile(g, 0), 2);
+  return { g, ana };
+}
+
+/** Gives a group ops up to a number and that many bills and comments. */
+export async function grow(g: string, ops: number, entities: number): Promise<void> {
+  await fill(g, ops);
+  await env.LEDGER.prepare(
+    `INSERT INTO entities (group_id, id, kind, rev, last_seq, last_op_id, created_seq, updated_at)
+    SELECT group_id, op_id, 'comment', 1, seq, op_id, seq, ?3 FROM ops
+    WHERE group_id = ?1 AND entity_kind = 'comment' ORDER BY seq LIMIT ?2`,
+  )
+    .bind(g, entities, TEST_EPOCH)
+    .run();
+}
+
+/** The tables that hold the id of a group, but for the history of accounts. */
+export async function tablesWith(g: string): Promise<string[]> {
+  return Object.entries(await dumpAll())
+    .filter(([name, rows]) => name !== 'account_events' && JSON.stringify(rows).includes(g))
+    .map(([name]) => name);
+}
+
+/** Runs the dispatcher each minute from a time until a run has nothing to do; it must come to that. */
+export async function runOut(
+  from: number,
+  parts: Parameters<typeof runAt>[2] = {},
+): Promise<Ran[]> {
+  const runs: Ran[] = [];
+  for (let i = 0; i < 20; i += 1) {
+    const line = await runAt(from + i * MINUTE, JOBS, parts);
+    if (line.jobs.length === 0) return runs;
+    runs.push(line);
+  }
+  expect(runs).toEqual('fewer');
+  return runs;
+}
