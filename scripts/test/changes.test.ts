@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { classify, runtimeMoved, versionBumpOnly } from '../changes.mjs';
+
+const lockWith = (versions: Record<string, string>): string =>
+  JSON.stringify({
+    lockfileVersion: 3,
+    packages: Object.fromEntries(
+      Object.entries(versions).map(([name, version]) => [`node_modules/${name}`, { version }]),
+    ),
+  });
+
+describe('classify', () => {
+  it('treats handbook pages and root Markdown as documentation only', () => {
+    expect(classify(['handbook/getting-started.md', 'README.md'])).toEqual({
+      docsOnly: true,
+      compat: false,
+      routes: [],
+    });
+    expect(classify(['apps/web/README.md']).docsOnly).toBe(false);
+  });
+
+  it('marks Worker, shared package and dependency changes for the compat run', () => {
+    expect(classify(['packages/db/migrations/ledger/0002_add.sql']).compat).toBe(true);
+    expect(classify(['apps/worker/src/app.ts']).compat).toBe(true);
+    expect(classify(['package-lock.json']).compat).toBe(true);
+    expect(classify(['.github/workflows/ci.yml'])).toEqual({
+      docsOnly: false,
+      compat: false,
+      routes: [],
+    });
+  });
+
+  it('lists touched route files for the e2e scope', () => {
+    expect(classify(['apps/web/src/routes/g/+page.svelte', 'handbook/x.md']).routes).toEqual([
+      'apps/web/src/routes/g/+page.svelte',
+    ]);
+  });
+
+  it('treats an unknown diff, such as the first push to main, as everything changed (Review Focus 3)', () => {
+    expect(classify([])).toEqual({ docsOnly: false, compat: true, routes: [] });
+  });
+});
+
+describe('versionBumpOnly', () => {
+  it('recognizes the patch bump of package.json and package-lock.json', () => {
+    const before = JSON.stringify({ name: 'pitchkin', version: '0.0.1', private: true });
+    const after = JSON.stringify({ name: 'pitchkin', version: '0.0.2', private: true });
+    expect(versionBumpOnly(before, after)).toBe(true);
+    expect(
+      versionBumpOnly(
+        before,
+        JSON.stringify({ name: 'pitchkin', version: '0.0.2', private: false }),
+      ),
+    ).toBe(false);
+    const lockBefore = JSON.stringify({ version: '0.0.1', packages: { '': { version: '0.0.1' } } });
+    const lockAfter = JSON.stringify({ version: '0.0.2', packages: { '': { version: '0.0.2' } } });
+    expect(versionBumpOnly(lockBefore, lockAfter)).toBe(true);
+    expect(versionBumpOnly(null, after)).toBe(false);
+  });
+});
+
+describe('runtimeMoved (spec 12.7, 18.6)', () => {
+  it('names each worker-runtime package that moved and a new compatibility date', () => {
+    const before = lockWith({ hono: '4.13.13', jose: '6.2.12' });
+    const after = lockWith({ hono: '4.13.14', jose: '6.2.12', valibot: '1.5.0' });
+    const wranglerBefore = '{ "compatibility_date": "2026-10-01" }';
+    const wranglerAfter = '{ "compatibility_date": "2026-11-01" }';
+    expect(runtimeMoved(before, after, wranglerBefore, wranglerAfter)).toEqual([
+      'hono 4.13.13 -> 4.13.14',
+      'valibot absent -> 1.5.0',
+      'compatibility_date 2026-10-01 -> 2026-11-01',
+    ]);
+    expect(runtimeMoved(before, before, null, null)).toEqual([]);
+  });
+});
