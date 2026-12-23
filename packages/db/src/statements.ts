@@ -156,7 +156,8 @@ WHERE o.rev > chain.b`,
   /**
    * The four guards insert a 0, which the table's CHECK refuses, only when what the write was planned
    * on is no longer true; the batch then rolls back whole. They never leave a row. Heads are
-   * [{g, h, del}], where del 1 lets the write land on a deleted group; a field left out refuses too.
+   * [{g, h, del}]. Without a g or an h the guard refuses; only a del of 1 lets the write land on a
+   * deleted group, and on any other group del counts for nothing.
    */
   guardHeads: `INSERT INTO batch_guard (ok)
 SELECT 0 FROM json_each(?1) AS c LEFT JOIN groups g ON g.id = c.value->>'g'
