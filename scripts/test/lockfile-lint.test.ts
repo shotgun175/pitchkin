@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   compareVersions,
+  shrinkwrapProblems,
   lockfileProblems,
   packageName,
   type LockEntry,
@@ -16,7 +17,7 @@ const fromRegistry = (name: string, version: string): LockEntry => ({
 });
 
 describe('lockfileProblems', () => {
-  it('accepts registry packages, workspace entries, workspace links and bundled packages', () => {
+  it('accepts registry packages, workspace entries, and workspace links', () => {
     expect(
       lockfileProblems(
         'package-lock.json',
@@ -25,8 +26,8 @@ describe('lockfileProblems', () => {
           'packages/engine': { name: '@pitchkin/engine', version: '0.0.0' },
           'node_modules/@pitchkin/engine': { resolved: 'packages/engine', link: true },
           'node_modules/left': fromRegistry('left', '1.0.0'),
-          'node_modules/left/node_modules/inner': { version: '2.0.0', inBundle: true },
         }),
+        ['packages/*'],
       ),
     ).toEqual([]);
   });
@@ -48,10 +49,11 @@ describe('lockfileProblems', () => {
           version: '1.0.0',
           resolved: 'https://registry.npmjs.org/no-hash/-/no-hash-1.0.0.tgz',
         },
+        '../outside': { version: '1.0.0' },
         'node_modules/stray': { resolved: '../outside', link: true },
       }),
     );
-    expect(problems).toHaveLength(5);
+    expect(problems).toHaveLength(6);
     expect(problems.join('\n')).toMatch(/from-git comes from git\+ssh/);
     expect(problems.join('\n')).toMatch(/stray links to \.\.\/outside/);
   });
@@ -79,7 +81,7 @@ describe('lockfileProblems', () => {
 
   it('passes the repository lockfile', () => {
     const real = JSON.parse(readFileSync('package-lock.json', 'utf8')) as Lockfile;
-    expect(lockfileProblems('package-lock.json', real)).toEqual([]);
+    expect(lockfileProblems('package-lock.json', real, ['packages/*', 'apps/*'])).toEqual([]);
   });
 });
 
@@ -95,5 +97,60 @@ describe('helpers', () => {
     expect(compareVersions('5.57.10', '5.57.2')).toBeGreaterThan(0);
     expect(compareVersions('5.58.0-next.1', '5.58.0')).toBeLessThan(0);
     expect(compareVersions('6.0.0', '5.99.99')).toBeGreaterThan(0);
+  });
+});
+
+describe('entries that would slip past the lint', () => {
+  const forged: LockEntry = {
+    version: '1.0.0',
+    resolved: 'https://evil.example.com/left.tgz',
+    license: 'GPL-3.0-only',
+    inBundle: true,
+  };
+
+  it('rejects inBundle, which npm ignores when it installs', () => {
+    const problems = lockfileProblems('package-lock.json', lock({ 'node_modules/left': forged }));
+    expect(problems.join('\n')).toMatch(/left is marked inBundle/);
+    expect(problems.join('\n')).toMatch(/comes from https:\/\/evil\.example\.com/);
+    expect(problems.join('\n')).toMatch(/has no integrity hash/);
+  });
+
+  it('rejects npm-shrinkwrap.json at any depth, which npm prefers over package-lock.json', () => {
+    expect(
+      shrinkwrapProblems([
+        'package-lock.json',
+        'npm-shrinkwrap.json',
+        'apps/web/npm-shrinkwrap.json',
+      ]),
+    ).toEqual([
+      'npm-shrinkwrap.json: npm installs from it instead of package-lock.json; delete it',
+      'apps/web/npm-shrinkwrap.json: npm installs from it instead of package-lock.json; delete it',
+    ]);
+  });
+
+  it('accepts only workspaces that match the root package.json', () => {
+    const problems = lockfileProblems(
+      'package-lock.json',
+      lock({
+        'vendor/thing': { version: '1.0.0' },
+        'node_modules/thing': { resolved: 'vendor/thing', link: true },
+        'apps/..': { version: '1.0.0' },
+      }),
+      ['packages/*', 'apps/*'],
+    );
+    expect(problems).toEqual([
+      'package-lock.json: vendor/thing is not a workspace in package.json',
+      'package-lock.json: node_modules/thing links to vendor/thing, which is not a workspace of this repository',
+      'package-lock.json: apps/.. is not a workspace in package.json',
+    ]);
+  });
+
+  it('holds the Svelte floor against an alias', () => {
+    expect(
+      lockfileProblems(
+        'package-lock.json',
+        lock({ 'node_modules/ui': { ...fromRegistry('svelte', '5.40.0'), name: 'svelte' } }),
+      ),
+    ).toEqual(['package-lock.json: svelte 5.40.0 is below the floor 5.57.2 (spec 15.1)']);
   });
 });

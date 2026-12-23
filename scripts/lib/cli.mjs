@@ -18,11 +18,12 @@ export function isMain(moduleUrl) {
  *
  * @param {string} name The check's name.
  * @param {string[]} problems One line per problem.
+ * @param {string} [note] Added to the ok line, to say what a pass does not cover.
  * @returns {void}
  */
-export function report(name, problems) {
+export function report(name, problems, note = '') {
   if (problems.length === 0) {
-    console.log(`${name}: ok`);
+    console.log(`${name}: ok${note}`);
     return;
   }
   for (const problem of problems) console.error(`${name}: ${problem}`);

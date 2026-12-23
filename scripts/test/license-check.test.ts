@@ -111,3 +111,15 @@ describe('licenseProblems (spec 15.2)', () => {
     expect(licenseProblems(real, document)).toEqual([]);
   });
 });
+
+describe('bundled entries', () => {
+  it('rejects inBundle and still reads the license', () => {
+    const problems = licenseProblems(
+      lockOf({ 'node_modules/left': { ...pkg('1.0.0', 'GPL-3.0-only'), inBundle: true } }),
+      { exceptions: [] },
+    );
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toMatch(/left is marked inBundle/);
+    expect(problems[1]).toMatch(/GPL-3\.0-only/);
+  });
+});

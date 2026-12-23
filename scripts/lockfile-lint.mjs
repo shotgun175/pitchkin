@@ -19,7 +19,7 @@ export const MIN_VERSIONS = { svelte: '5.57.2' };
  * @property {string} [integrity] Subresource integrity hash.
  * @property {boolean} [link] True for a link to a workspace.
  * @property {boolean} [dev] True when only development dependencies reach it.
- * @property {boolean} [inBundle] True when it ships inside its parent's tarball.
+ * @property {boolean} [inBundle] Claims it ships inside its parent's tarball; always rejected.
  * @property {unknown} [license] The license npm recorded.
  */
 
@@ -70,13 +70,58 @@ export function compareVersions(a, b) {
 }
 
 /**
+ * Says why an inBundle entry is rejected: a lint that trusted the flag would skip the entry,
+ * while npm ignores it and installs from the entry's own "resolved".
+ *
+ * @param {string} where The file or entry.
+ * @returns {string} The problem.
+ */
+export function inBundleProblem(where) {
+  return `${where} is marked inBundle; npm ignores that and installs from "resolved", so no entry may carry it`;
+}
+
+/**
+ * Fails npm-shrinkwrap.json, which npm prefers over package-lock.json and no check here reads.
+ *
+ * @param {string[]} paths Repository paths.
+ * @returns {string[]} Problems.
+ */
+export function shrinkwrapProblems(paths) {
+  return paths
+    .filter((path) => basename(path).toLowerCase() === 'npm-shrinkwrap.json')
+    .map((path) => `${path}: npm installs from it instead of package-lock.json; delete it`);
+}
+
+/**
+ * Says whether a folder matches the workspace globs; a later "!" glob takes it out again.
+ *
+ * @param {string} folder A lockfile key or link target.
+ * @param {string[]} globs The "workspaces" list of package.json.
+ * @returns {boolean} True for a workspace.
+ */
+function isWorkspace(folder, globs) {
+  if (folder.split('/').some((part) => part === '' || part === '.' || part === '..')) return false;
+  let matched = false;
+  for (const glob of globs) {
+    const negated = glob.startsWith('!');
+    const source = glob
+      .slice(negated ? 1 : 0)
+      .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*+/g, (stars) => (stars === '*' ? '[^/]*' : '.*'));
+    if (new RegExp(`^${source}$`).test(folder)) matched = !negated;
+  }
+  return matched;
+}
+
+/**
  * Lints one parsed lockfile.
  *
  * @param {string} file The lockfile's path, for messages.
  * @param {Lockfile} lock The parsed lockfile.
+ * @param {string[]} [globs] The "workspaces" list of the package.json beside it; none when omitted.
  * @returns {string[]} Problems.
  */
-export function lockfileProblems(file, lock) {
+export function lockfileProblems(file, lock, globs = []) {
   /** @type {string[]} */
   const problems = [];
   if (lock.lockfileVersion !== 3) {
@@ -85,11 +130,15 @@ export function lockfileProblems(file, lock) {
     );
   }
   const packages = lock.packages ?? {};
-  const workspaces = new Set(
-    Object.keys(packages).filter((key) => key !== '' && !key.includes('node_modules/')),
-  );
+  const local = Object.keys(packages).filter((key) => key !== '' && !key.includes('node_modules/'));
+  const workspaces = new Set(local.filter((key) => isWorkspace(key, globs)));
   for (const [key, entry] of Object.entries(packages)) {
-    if (key === '' || workspaces.has(key) || entry.inBundle === true) continue;
+    if (entry.inBundle === true) problems.push(inBundleProblem(`${file}: ${key}`));
+    if (key === '' || workspaces.has(key)) continue;
+    if (local.includes(key)) {
+      problems.push(`${file}: ${key} is not a workspace in package.json`);
+      continue;
+    }
     if (entry.link === true) {
       if (entry.resolved === undefined || !workspaces.has(entry.resolved)) {
         problems.push(
@@ -105,7 +154,7 @@ export function lockfileProblems(file, lock) {
     }
     if (!/^sha(1|256|384|512)-/.test(entry.integrity ?? ''))
       problems.push(`${file}: ${key} has no integrity hash`);
-    const name = packageName(key);
+    const name = entry.name ?? packageName(key);
     const floor = MIN_VERSIONS[name];
     if (
       floor !== undefined &&
@@ -120,12 +169,17 @@ export function lockfileProblems(file, lock) {
 
 if (isMain(import.meta.url)) {
   const root = repoRoot();
-  const lockfiles = listFiles(root).filter((path) => basename(path) === 'package-lock.json');
-  const problems = lockfiles.includes('package-lock.json')
-    ? []
-    : ['package-lock.json: missing at the root'];
+  const paths = listFiles(root);
+  const lockfiles = paths.filter((path) => basename(path) === 'package-lock.json');
+  const { workspaces = [] } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const problems = shrinkwrapProblems(paths);
+  if (!lockfiles.includes('package-lock.json'))
+    problems.push('package-lock.json: missing at the root');
   for (const file of lockfiles) {
-    problems.push(...lockfileProblems(file, JSON.parse(readFileSync(join(root, file), 'utf8'))));
+    const lock = JSON.parse(readFileSync(join(root, file), 'utf8'));
+    // The globs are the root's; a lockfile anywhere else may hold no local packages.
+    const globs = file === 'package-lock.json' ? workspaces : [];
+    problems.push(...lockfileProblems(file, lock, globs));
   }
   report('lockfile-lint', problems);
 }

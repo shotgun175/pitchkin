@@ -9,6 +9,15 @@ import { repoRoot } from './lib/git.mjs';
 const DAY = 86_400_000;
 const SERIOUS = new Set(['high', 'critical']);
 
+/** The audit's arguments; the flags outrank an .npmrc that would turn it off or point it elsewhere. */
+export const AUDIT_ARGS = [
+  'audit',
+  '--omit=dev',
+  '--json',
+  '--offline=false',
+  '--registry=https://registry.npmjs.org/',
+];
+
 /**
  * @typedef {object} AuditVia
  * @property {string} [name] The affected package.
@@ -63,6 +72,20 @@ export function seriousAdvisories(audit) {
 }
 
 /**
+ * Returns what to add to the ok line when the lockfile holds no runtime package, so that a
+ * pass is not read as an audit of something.
+ *
+ * @param {import('./lockfile-lint.mjs').Lockfile} lock The parsed root lockfile.
+ * @returns {string} The note, or an empty string when something ships.
+ */
+export function auditNote(lock) {
+  const ships = Object.entries(lock.packages ?? {}).some(
+    ([key, entry]) => key.includes('node_modules/') && entry.dev !== true && entry.link !== true,
+  );
+  return ships ? '' : ' (nothing ships yet, so npm had no runtime package to audit)';
+}
+
+/**
  * Fails advisories that no live allowlist entry names, and allowlist entries past 30 days.
  *
  * @param {Advisory[]} advisories The serious advisories.
@@ -80,6 +103,10 @@ export function auditProblems(advisories, allowlist, now) {
     if (!entry.id || !entry.reason || Number.isNaN(added)) {
       problems.push(
         `audit-allowlist.json: the entry ${String(entry.id)} needs id, reason and an added date (YYYY-MM-DD)`,
+      );
+    } else if (added - now.getTime() > DAY) {
+      problems.push(
+        `audit-allowlist.json: ${entry.id} has an added date in the future (${entry.added}); use the day you add it`,
       );
     } else if (now.getTime() - added > 30 * DAY) {
       problems.push(
@@ -101,7 +128,6 @@ export function auditProblems(advisories, allowlist, now) {
 
 if (isMain(import.meta.url)) {
   const root = repoRoot();
-  const args = ['audit', '--omit=dev', '--json'];
   const npmCli = process.env['npm_execpath'];
   const options = {
     cwd: root,
@@ -109,8 +135,8 @@ if (isMain(import.meta.url)) {
     maxBuffer: 64 * 1024 * 1024,
   };
   const result = npmCli
-    ? spawnSync(process.execPath, [npmCli, ...args], options)
-    : spawnSync('npm', args, { ...options, shell: process.platform === 'win32' });
+    ? spawnSync(process.execPath, [npmCli, ...AUDIT_ARGS], options)
+    : spawnSync('npm', AUDIT_ARGS, { ...options, shell: process.platform === 'win32' });
   /** @type {AuditReport & { error?: unknown }} */
   let audit;
   try {
@@ -125,5 +151,6 @@ if (isMain(import.meta.url)) {
     audit.error === undefined
       ? auditProblems(seriousAdvisories(audit), allowlist, new Date())
       : [`npm audit failed: ${JSON.stringify(audit.error)}`],
+    auditNote(JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'))),
   );
 }

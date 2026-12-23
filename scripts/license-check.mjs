@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isMain, report } from './lib/cli.mjs';
 import { repoRoot } from './lib/git.mjs';
-import { packageName } from './lockfile-lint.mjs';
+import { inBundleProblem, packageName } from './lockfile-lint.mjs';
 
 /** Licenses allowed for anything that ships to phones or the Worker. */
 export const PRODUCTION_LICENSES = new Set([
@@ -142,7 +142,8 @@ export function licenseProblems(lock, document) {
     }
   }
   for (const [key, entry] of Object.entries(lock.packages ?? {})) {
-    if (entry.link === true || entry.inBundle === true) continue;
+    if (entry.inBundle === true) problems.push(inBundleProblem(`license-check: ${key}`));
+    if (entry.link === true) continue;
     const license = licenseText(entry.license);
     if (key === '' || !key.includes('node_modules/')) {
       if (license !== 'MIT')
