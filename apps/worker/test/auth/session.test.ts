@@ -279,6 +279,7 @@ describe('the levels', () => {
     expect(await outcome('owner', fresh, 'POST')).toEqual([200, null]);
     const stale = await cookieOf({ account: owner, authAt: TEST_EPOCH - 10 * MINUTE - 1 });
     expect(await outcome('owner', stale)).toEqual([200, null]);
+    expect((await send('owner', stale, 'HEAD')).status).toBe(200);
     expect(await outcome('owner', stale, 'POST')).toEqual([403, 'fresh_signin_required']);
   });
 });

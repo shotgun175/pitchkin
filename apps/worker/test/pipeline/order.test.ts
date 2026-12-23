@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers';
 import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../../src/index';
+import { CountingDb } from '../../src/db/counting';
 import { DbError } from '../../src/db/errors';
 import { overrideDeps } from '../../src/deps';
 import { parseConfig } from '../../src/env';
@@ -11,7 +12,8 @@ import { Usage } from '../../src/mw/usage';
 import { anonLimit } from '../../src/ports/rate-limit';
 import { defineRoute, type RouteDef } from '../../src/route';
 import { ROUTES } from '../../src/routes';
-import { consoleLines, fakeRateLimit, memoryLogger } from '../helpers/fakes';
+import { ledger } from '../helpers/db';
+import { consoleLines, fakeRateLimit, memoryLogger, recordingDb } from '../helpers/fakes';
 import { call, callRoutes, ORIGIN, problemOf, requestTo } from '../helpers/request';
 import { PROBES, seen, throwing } from '../helpers/routes';
 
@@ -154,9 +156,10 @@ describe('step 3, the origin and the type', () => {
     expect((await callRoutes(PROBES, JSON_PATH, { ...GOOD, headers })).status).toBe(200);
   });
 
-  it('asks nothing of the origin of a GET', async () => {
+  it('asks nothing of the origin of a GET or a HEAD', async () => {
     const headers = { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' };
-    expect((await callRoutes(PROBES, '/api/probe/1/read', { headers })).status).toBe(200);
+    for (const method of ['GET', 'HEAD'])
+      expect((await callRoutes(PROBES, '/api/probe/1/read', { method, headers })).status).toBe(200);
   });
 
   it.each([null, 'text/plain', 'application/x-www-form-urlencoded', 'application/octet-stream'])(
@@ -208,6 +211,17 @@ describe('step 5, the pre-filter', () => {
     expect(await probe(PATH, long)).toEqual([413, 'too_large']);
     expect((await callRoutes(PROBES, JSON_PATH, GOOD)).status).toBe(200);
     expect(rate.asked).toEqual([]);
+  });
+
+  it('comes before the environment pin, so that a flood asks the database nothing', async () => {
+    const recorded = recordingDb(ledger());
+    const wrong = { ...CONFIG, environment: 'staging', firebaseApiKey: 'k', vapidPublicKey: 'k' };
+    const db = new CountingDb(recorded);
+    overrideDeps({ log, rate: fakeRateLimit(false), env: wrong, db });
+    expect(await probe(PATH, GOOD)).toEqual([429, 'rate_limited']);
+    expect(recorded.calls).toEqual([]);
+    overrideDeps({ log, rate: fakeRateLimit(true), env: wrong });
+    expect(await probe(PATH, GOOD)).toEqual([503, 'misconfigured']);
   });
 
   it('passes the address to the binding only, one key for each kind, and allows without one', async () => {
@@ -389,6 +403,16 @@ describe('the log', () => {
     expect(log.requests.slice(1).map(({ cold }) => cold)).toEqual([false, false, false]);
     expect(JSON.stringify(log)).not.toContain('SENTINEL');
   });
+
+  it.each(['SENTINEL.x', 'SENTINEL x', '{"a":1}', 'S'.repeat(41)])(
+    'takes the request id %j for none',
+    async (ray) => {
+      const headers = { 'cf-ray': ray };
+      const response = await callRoutes(throwing(new Error('x')), '/api/probe/throws', { headers });
+      expect(await problemOf(response)).toEqual([500, 'internal', { rid: '' }]);
+      expect([log.requests[0]?.rid, log.errors[0]?.rid]).toEqual(['', '']);
+    },
+  );
 
   it('counts what the work after the answer costs, and logs its failure by name', async () => {
     const waiting = (after: (db: { all(sql: string): Promise<unknown> }) => Promise<unknown>) =>
