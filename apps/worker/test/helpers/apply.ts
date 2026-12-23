@@ -1,0 +1,120 @@
+import { env } from 'cloudflare:workers';
+import type { EntityRow, OpRow, SeatRow } from '@pitchkin/db';
+import type { OpRecord, PhoneOp } from '@pitchkin/engine';
+import { TEST_EPOCH } from '@pitchkin/testkit';
+import { CountingDb } from '../../src/db/counting';
+import { makeDeps } from '../../src/deps';
+import { readMemberships } from '../../src/mw/member';
+import type { Db } from '../../src/ports/db';
+import { errorLine } from '../../src/ports/logger';
+import type { Ctx } from '../../src/route';
+import { applyOps } from '../../src/write/apply';
+import { toOpRecord } from '../../src/write/read';
+import { ledger } from './db';
+import { memoryLogger } from './fakes';
+import { makeAccount, makeDevice } from './world';
+
+/** A device of the ledger and its account, or null for a guest. */
+export type Who = { device: string; account: string | null };
+
+/** What a test can change of the request it applies ops in. */
+export type Applying = {
+  db?: Db;
+  now?: number;
+  opsToday?: number;
+  maxQueries?: number;
+  capScale?: number;
+};
+
+/** A context as the pipeline makes it for a device, with its counts and its log kept. */
+export function ctxOf(
+  { device, account }: Who,
+  { db = ledger(), now = TEST_EPOCH, opsToday = 0, maxQueries, capScale = 1 }: Applying = {},
+): Ctx & {
+  counts: Record<string, number>;
+  log: ReturnType<typeof memoryLogger>;
+  /** Work that goes on after the answer; a test waits for it. */
+  waiting: Promise<void>[];
+} {
+  const counts: Record<string, number> = {};
+  const log = memoryLogger();
+  const waiting: Promise<void>[] = [];
+  const made = makeDeps(env as Env);
+  const deps = {
+    ...made,
+    env: { ...made.env, capScale },
+    db: new CountingDb(db, maxQueries),
+    log,
+  };
+  return {
+    req: new Request('http://localhost:5173/api/sync', { headers: { 'cf-ray': 'ray-1' } }),
+    params: {},
+    deps,
+    now,
+    session: {
+      deviceId: device,
+      kind: account === null ? 'guest' : 'account',
+      accountId: account,
+      role: account === null ? null : 'member',
+      authAt: null,
+      label: null,
+      locale: 'en',
+      lastSeenAt: now,
+      accountRev: account === null ? null : 1,
+      eventSeq: account === null ? null : 0,
+      subscriptionEndpoint: null,
+      opsToday,
+      rowsToday: 0,
+      cookieValue: '',
+    },
+    member: null,
+    limits: [],
+    setCookies: [],
+    wait: (work) =>
+      void waiting.push(
+        work.then(
+          () => undefined,
+          (error: unknown) => log.error(errorLine('ray-1', error)),
+        ),
+      ),
+    count: (metric, n = 1) => (counts[metric] = (counts[metric] ?? 0) + n),
+    counts,
+    log,
+    waiting,
+  };
+}
+
+/** Reads the caller's groups and applies ops, as a sync does; gives what it cost as well. */
+export async function apply(who: Who, ops: readonly PhoneOp[], applying: Applying = {}) {
+  const ctx = ctxOf(who, applying);
+  const applied = await applyOps(ctx, await readMemberships(ctx), ops);
+  await Promise.all(ctx.waiting);
+  return { ...applied, usage: ctx.deps.db.usage, counts: ctx.counts, errors: ctx.log.errors };
+}
+
+/** A new account with a device. */
+export async function person(name = 'Ana'): Promise<Who> {
+  const account = await makeAccount({ name });
+  return { device: (await makeDevice({ account })).id, account };
+}
+
+/** What the ledger holds of a group, its log as phones get it. */
+export async function stored(g: string): Promise<{
+  group: Record<string, unknown> | null;
+  seats: SeatRow[];
+  entities: EntityRow[];
+  ops: OpRecord[];
+}> {
+  const [group, seats, entities, ops] = await env.LEDGER.batch([
+    env.LEDGER.prepare('SELECT * FROM groups WHERE id = ?1').bind(g),
+    env.LEDGER.prepare('SELECT * FROM seats WHERE group_id = ?1 ORDER BY id').bind(g),
+    env.LEDGER.prepare('SELECT * FROM entities WHERE group_id = ?1 ORDER BY id').bind(g),
+    env.LEDGER.prepare('SELECT * FROM ops WHERE group_id = ?1 ORDER BY seq').bind(g),
+  ]);
+  return {
+    group: (group?.results[0] as Record<string, unknown> | undefined) ?? null,
+    seats: (seats?.results ?? []) as SeatRow[],
+    entities: (entities?.results ?? []) as EntityRow[],
+    ops: ((ops?.results ?? []) as OpRow[]).map(toOpRecord),
+  };
+}

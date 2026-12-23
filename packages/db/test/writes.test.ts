@@ -197,6 +197,16 @@ describe('the statements of a write', () => {
       schema_v: 1,
       created_op_id: 'g-op-1',
     });
+    // With the head's own columns the row holds the whole op.
+    const [whole] = await read<OpRow>('opsAt', [{ g: 'g', s: 2 }]);
+    const { op_kind, rev, last_seq, last_op_id, ...row } = rows[0] as WriteEntityRow;
+    expect({ ...row, kind: op_kind, rev, seq: last_seq, op_id: last_op_id }).toMatchObject(
+      Object.fromEntries(
+        Object.entries(whole as OpRow).filter(
+          ([key]) => !['entity_id', 'entity_kind'].includes(key),
+        ),
+      ),
+    );
   });
 
   it('reads whole ops at exact seqs, and the group op a write needs', async () => {

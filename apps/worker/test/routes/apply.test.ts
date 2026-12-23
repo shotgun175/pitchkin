@@ -1,0 +1,343 @@
+import { env } from 'cloudflare:workers';
+import { HOT_STATEMENTS } from '@pitchkin/db';
+import { newEntityId, type OpResult, type PhoneOp } from '@pitchkin/engine';
+import { NAMES, seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
+import { describe, expect, it } from 'vitest';
+import { DbError } from '../../src/db/errors';
+import type { Db, Stmt } from '../../src/ports/db';
+import { apply, person, stored, type Who } from '../helpers/apply';
+import { dumpAll, ledger } from '../helpers/db';
+import { recordingDb } from '../helpers/fakes';
+import { adds, bill, comments, creates, op, puts, seatNo } from '../helpers/plan';
+import { makeDevice, makeGrant } from '../helpers/world';
+
+const rng = seededRng(9);
+const clock = testClock(TEST_EPOCH);
+/** A new id, different in every test. */
+const newId = (): string => newEntityId(clock, rng);
+const [S0, S1] = [seatNo(0), seatNo(1)] as const;
+
+/** Ana's new group with a second name, a bill at seq 5 and a guest who holds that name. */
+async function started(): Promise<{ g: string; e: string; ana: Who; guest: Who }> {
+  const [g, e, ana] = [newId(), newId(), await person()];
+  const { results } = await apply(ana, [
+    { ...creates(g), id: newId() },
+    adds(S1, 'Bo', { g }),
+    puts(e, 0, bill(e, [S0, S1]), { g }),
+  ]);
+  expect(statuses(results)).toEqual([200, 200, 200]);
+  const guest = { device: (await makeDevice()).id, account: null };
+  await makeGrant(guest.device, g, S1);
+  return { g, e, ana, guest };
+}
+
+/** The statuses of results. */
+const statuses = (results: readonly OpResult[]): number[] => results.map(({ status }) => status);
+
+/** A database in which something happens right before each batch that writes, as often as told. */
+function interrupted(before: () => Promise<unknown>, times: number): Db {
+  const inner = ledger();
+  let left = times;
+  return {
+    ...inner,
+    batch: async (stmts) => {
+      const writes = stmts.some(({ sql }) => sql === HOT_STATEMENTS.guardHeads);
+      if (writes && left > 0) {
+        left -= 1;
+        await before();
+      }
+      return inner.batch(stmts);
+    },
+  };
+}
+
+/** The names of the statements of some calls. */
+const namesOf = (calls: readonly (readonly Stmt[])[]): string[][] => {
+  const names = new Map(Object.entries(HOT_STATEMENTS).map(([name, sql]) => [sql, name]));
+  return calls.map((stmts) => stmts.map(({ sql }) => names.get(sql as never) ?? sql));
+};
+
+describe('applying ops', () => {
+  it('reads the heads first, then what the ops need, then writes', async () => {
+    const { g, e, ana } = await started();
+    const db = recordingDb(ledger());
+    const c = newId();
+    const ops = [
+      puts(e, 1, bill(e, [S0, S1], { tot: 600 }), { g }),
+      comments(c, e, { g }),
+      op('group.delete', { g, b: 1 }),
+    ];
+    const { results, heads } = await apply(ana, ops, { db });
+    expect(statuses(results)).toEqual([200, 200, 200]);
+    const [first, second, third, ...others] = namesOf(db.calls);
+    expect(first).toEqual(['membership']);
+    expect(second).toEqual(['writeSeats', 'writeEntities', 'writeGroups']);
+    expect(third?.[0]).toBe('guardHeads');
+    expect(others).toEqual([]);
+    expect(heads.get(g)).toMatchObject({ head_seq: 8, deleted_at: TEST_EPOCH });
+    const { group, entities, ops: log } = await stored(g);
+    expect(group).toMatchObject({ head_seq: 8, rev: 2, last_seq: 8, deleted_at: TEST_EPOCH });
+    expect(entities.find(({ id }) => id === c)).toMatchObject({ parent_id: e, kind: 'comment' });
+    expect(log.map(({ seq }) => seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    const { results: jobs } = await env.LEDGER.prepare('SELECT * FROM jobs WHERE group_id = ?1')
+      .bind(g)
+      .all();
+    expect(jobs).toMatchObject([{ id: `purge_group:${g}`, due_at: TEST_EPOCH + 7_776_000_000 }]);
+  });
+
+  it('reads nothing of a group the caller is not in, and nothing at all for no op', async () => {
+    const { g, e } = await started();
+    const stranger = await person('Eve');
+    const db = recordingDb(ledger());
+    const { results } = await apply(stranger, [puts(e, 1, bill(e, [S0]), { g })], { db });
+    expect(statuses(results)).toEqual([404]);
+    expect(namesOf(db.calls)).toEqual([['membership']]);
+    expect((await apply(stranger, [])).usage.queries).toBe(1);
+  });
+
+  it('counts the ops it wrote and the groups it made, and neither for a replay', async () => {
+    const [g, ana] = [newId(), await person()];
+    const ops = [{ ...creates(g), id: newId() }, adds(S1, 'Bo', { g })];
+    const first = await apply(ana, ops);
+    expect(first.counts).toEqual({ ops: 4, groups: 1 });
+    expect(first.created).toEqual([g]);
+    expect(first.members.map((member) => [member.g, member.seatId, member.via])).toEqual([
+      [g, S0, 'account'],
+    ]);
+    const again = await apply(ana, ops);
+    expect(again.results).toEqual(first.results.map((result) => ({ ...result, replay: 1 })));
+    expect(again.counts).toEqual({});
+    // Its pull starts from the first op again, like the first time.
+    expect(again.created).toEqual([g]);
+    expect((await stored(g)).ops).toHaveLength(4);
+  });
+
+  it('takes at most 16 statements for 50 ops', async () => {
+    const { g, e, ana } = await started();
+    const ops: PhoneOp[] = Array.from({ length: 48 }, () => newId()).map((id) =>
+      puts(id, 0, bill(id, [S0, S1]), { g }),
+    );
+    ops.push(puts(e, 1, bill(e, [S0]), { g }), op('group.delete', { g, b: 1 }));
+    const { results, usage } = await apply(ana, ops);
+    expect(new Set(statuses(results))).toEqual(new Set([200]));
+    expect(usage.queries).toBeLessThanOrEqual(16);
+  });
+
+  it('finds an account that holds a name as a guest, and gives its device the caps of an account', async () => {
+    const { g } = await started();
+    const bo = await person('Bo');
+    await makeGrant(bo.device, g, S1);
+    const add = adds(seatNo(2), 'Cy', { g });
+    expect(statuses((await apply(bo, [add], { opsToday: 999 })).results)).toEqual([200]);
+    const late = await apply(bo, [adds(seatNo(3), 'Di', { g })], { opsToday: 1_000 });
+    expect(statuses(late.results)).toEqual([429]);
+    expect((await stored(g)).ops.at(-1)).toMatchObject({ actor_kind: 'guest', actor_seat_id: S1 });
+    // The setting that widens the daily caps in tests widens these too.
+    const wide = { opsToday: 1_000, capScale: 100 };
+    const more = await apply(bo, [adds(seatNo(3), 'Di', { g })], wide);
+    expect(statuses(more.results)).toEqual([200]);
+  });
+});
+
+describe('two phones at once', () => {
+  it('both land: the second is planned again on what the first left', async () => {
+    const { g, ana, guest } = await started();
+    const [a, b] = [newId(), newId()];
+    const other = (): Promise<unknown> => apply(guest, [puts(a, 0, bill(a, [S1]), { g })]);
+    const db = recordingDb(interrupted(other, 1));
+    const { results, errors } = await apply(ana, [puts(b, 0, bill(b, [S0]), { g })], { db });
+    expect(results).toMatchObject([{ status: 200, seq: 7, rev: 1 }]);
+    const names = namesOf(db.calls);
+    // The memberships are read again too, heads first.
+    expect(names.map(([name]) => name)).toEqual([
+      'membership',
+      'writeSeats',
+      'guardHeads',
+      'membership',
+      'writeSeats',
+      'guardHeads',
+    ]);
+    expect(errors).toEqual([]);
+    expect((await stored(g)).ops.map(({ entity_id }) => entity_id).slice(-2)).toEqual([a, b]);
+  });
+
+  it('are told to come back when it happens twice, and leave nothing of the second', async () => {
+    const { g, e, ana, guest } = await started();
+    const b = newId();
+    const replayed = puts(newId(), 0, {}, { g });
+    const bills = [newId(), newId()];
+    await apply(ana, [{ ...replayed, s: bill((replayed as { e: string }).e, [S0]) } as PhoneOp]);
+    const other = (): Promise<unknown> => {
+      const id = bills.pop() as string;
+      return apply(guest, [puts(id, 0, bill(id, [S1]), { g })]);
+    };
+    const ops = [
+      puts(b, 0, bill(b, [S0]), { g }),
+      adds(seatNo(5), ' ', { g }),
+      replayed,
+      puts(e, 9, bill(e, [S0]), { g }),
+    ];
+    const { results, counts, errors } = await apply(ana, ops, { db: interrupted(other, 2) });
+    expect(results).toMatchObject([
+      { status: 409, code: 'busy' },
+      { status: 422, code: 'name_invalid' },
+      { status: 200, replay: 1 },
+      { status: 409, code: 'conflict' },
+    ]);
+    expect(results[0]).toEqual({ id: ops[0]?.id, status: 409, code: 'busy' });
+    expect(counts).toEqual({});
+    // One line in the log says which of the two it was, and holds no id.
+    expect(errors).toEqual([{ rid: 'ray-1', name: 'InternalError', code: 'stale_guard' }]);
+    const { ops: log, group } = await stored(g);
+    expect(log.some(({ entity_id }) => entity_id === b)).toBe(false);
+    expect(group?.['head_seq']).toBe(log.length);
+  });
+
+  it('say in the log when a key keeps refusing the write', async () => {
+    const { g, ana } = await started();
+    const inner = ledger();
+    const db: Db = {
+      ...inner,
+      batch: (stmts) =>
+        stmts[0]?.sql === HOT_STATEMENTS.guardHeads
+          ? Promise.reject(new DbError('unique'))
+          : inner.batch(stmts),
+    };
+    const before = await dumpAll();
+    const { results, errors } = await apply(ana, [adds(seatNo(2), 'Cy', { g })], { db });
+    expect(results).toMatchObject([{ status: 409, code: 'busy' }]);
+    expect(errors).toEqual([{ rid: 'ray-1', name: 'InternalError', code: 'stale_unique' }]);
+    expect(await dumpAll()).toEqual(before);
+  });
+
+  it('that send the same op get one answer: the second is the replay of the first', async () => {
+    const { g, ana, guest } = await started();
+    const b = newId();
+    const same = puts(b, 0, bill(b, [S0]), { g });
+    const db = interrupted(() => apply(guest, [same]), 1);
+    const { results } = await apply(ana, [same], { db });
+    expect(results).toEqual([{ id: same.id, status: 200, seq: 6, rev: 1, replay: 1 }]);
+    // The same for a new group, whose key is all that guards it.
+    const first = { ...creates(newId()), id: newId() };
+    const both = await Promise.all([apply(ana, [first]), apply(ana, [first])]);
+    expect(both.map((each) => each.results[0]?.status)).toEqual([200, 200]);
+    expect(both.filter(({ results: [one] }) => one && 'replay' in one)).toHaveLength(1);
+    expect((await stored(first.g)).ops).toHaveLength(3);
+  });
+
+  it('do not plan again when that could pass the queries of one request', async () => {
+    const { g, ana, guest } = await started();
+    const a = newId();
+    const other = (): Promise<unknown> => apply(guest, [puts(a, 0, bill(a, [S1]), { g })]);
+    const late = await apply(ana, [adds(seatNo(2), 'Cy', { g })], {
+      db: interrupted(other, 1),
+      maxQueries: 20,
+    });
+    expect(late.results).toMatchObject([{ status: 409, code: 'busy' }]);
+    expect(late.usage.queries).toBeLessThan(20);
+  });
+});
+
+describe('a name that was changed very often', () => {
+  /** Adds revisions 2 to n of a seat, written as the ledger would hold them. */
+  async function renamed(g: string, seat: string, n: number): Promise<void> {
+    const { group, seats } = await stored(g);
+    const head = group?.['head_seq'] as number;
+    const last = seats.find(({ id }) => id === seat)?.last_seq as number;
+    await env.LEDGER.batch([
+      env.LEDGER.prepare(
+        `INSERT INTO ops (group_id, seq, op_id, kind, entity_kind, entity_id, rev, prev_seq, actor_kind,
+          state, patch, created_at)
+        SELECT ?1, ?2 + c.value - 1, ?1 || '-' || ?3 || '-' || c.value, 'seat.set', 'seat', ?3, c.value,
+          CASE c.value WHEN 2 THEN ?4 ELSE ?2 + c.value - 2 END, 'guest', ?5, ?6, ?7
+        FROM json_each(?8) AS c`,
+      ).bind(
+        g,
+        head,
+        seat,
+        last,
+        '{"name":"Bo","st":"active"}',
+        '{"hh":null}',
+        TEST_EPOCH,
+        JSON.stringify(Array.from({ length: n - 1 }, (_, i) => i + 2)),
+      ),
+      env.LEDGER.prepare(
+        'UPDATE seats SET rev = ?3, last_seq = ?4 WHERE group_id = ?1 AND id = ?2',
+      ).bind(g, seat, n, head + n - 1),
+      env.LEDGER.prepare('UPDATE groups SET head_seq = ?2 WHERE id = ?1').bind(g, head + n - 1),
+    ]);
+  }
+
+  it('is still found to be the one an op added, also beside another', async () => {
+    const [g, ana, S2] = [newId(), await person(), seatNo(2)];
+    const [one, two] = [adds(S1, 'Bo', { g }), adds(S2, 'Cy', { g })];
+    await apply(ana, [{ ...creates(g), id: newId() }, one, two]);
+    await renamed(g, S1, 900);
+    await renamed(g, S2, 5);
+    const before = await dumpAll();
+    const { results, usage } = await apply(ana, [one, two]);
+    expect(results).toEqual([
+      { id: one.id, status: 200, seq: 4, rev: 1, replay: 1 },
+      { id: two.id, status: 200, seq: 5, rev: 1, replay: 1 },
+    ]);
+    expect(usage.queries).toBeLessThanOrEqual(8);
+    const taken = await apply(ana, [adds(S1, 'Di', { g }), adds(S2, 'Di', { g })]);
+    expect(taken.results).toMatchObject([{ reason: 'id_taken' }, { reason: 'id_taken' }]);
+    expect(await dumpAll()).toEqual(before);
+  });
+
+  it('past every bound asks the phone to come back, and never says that the id is taken', async () => {
+    const [g, ana] = [newId(), await person()];
+    const add = adds(S1, NAMES[0] ?? 'Bo', { g });
+    await apply(ana, [{ ...creates(g), id: newId() }, add]);
+    await renamed(g, S1, 3_000);
+    const { results, usage } = await apply(ana, [add]);
+    expect(results).toEqual([{ id: add.id, status: 409, code: 'busy' }]);
+    expect(usage.queries).toBeLessThanOrEqual(8);
+  });
+});
+
+describe('what an edit reads', () => {
+  it('is the same with an old epoch, plus one row for a name', async () => {
+    const { g, e, ana } = await started();
+    const c = newId();
+    await apply(ana, [comments(c, e, { g })]);
+    const cost = async (edit: PhoneOp, ep: number): Promise<number> => {
+      // Nothing is written, so that both times see the same rows.
+      const reads: number[] = [];
+      const inner = ledger();
+      const db: Db = {
+        ...inner,
+        batch: async (stmts) => {
+          if (stmts[0]?.sql === HOT_STATEMENTS.guardHeads) throw new DbError('other');
+          const results = await inner.batch(stmts);
+          reads.push(...results.map(({ rowsRead }) => rowsRead));
+          return results;
+        },
+        all: async (sql, ...params) => {
+          const { rows, rowsRead } = await inner.run(sql, ...params);
+          reads.push(rowsRead);
+          return rows as never;
+        },
+      };
+      await apply(ana, [{ ...edit, ep }], { db }).catch(() => undefined);
+      return reads.reduce((sum, n) => sum + n, 0);
+    };
+    // A name's op is one row more, and the list that names it counts as another.
+    const edits: [PhoneOp, number][] = [
+      [puts(e, 1, bill(e, [S0]), { g }), 0],
+      [op('expense.delete', { g, e, b: 1 }), 0],
+      [op('comment.delete', { g, e: c, b: 1 }), 0],
+      [op('group.delete', { g, b: 1 }), 0],
+      [op('group.set', { g, b: 1, p: { name: 'Cabin' } }), 0],
+      [op('seat.set', { g, e: S1, b: 1, p: { name: 'Eve' } }), 2],
+      [op('undo', { g, ek: 'expense', e, b: 1, u: 5 }), 0],
+      [op('version.restore', { g, ek: 'seat', e: S1, b: 1, u: 4 }), 2],
+    ];
+    for (const [edit, more] of edits) {
+      const [right, wrong] = [await cost(edit, 1), await cost(edit, 2)];
+      expect(right, edit.k).toBeGreaterThan(0);
+      expect(wrong, edit.k).toBeLessThanOrEqual(right + more);
+    }
+  });
+});

@@ -46,6 +46,11 @@ export class CountingDb implements Db {
     this.#maxQueries = maxQueries;
   }
 
+  /** How many more queries this request may make. */
+  get left(): number {
+    return this.#maxQueries - this.usage.queries;
+  }
+
   async all<T>(sql: string, ...params: Param[]): Promise<T[]> {
     return (await this.run(sql, ...params)).rows as T[];
   }

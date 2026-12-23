@@ -127,7 +127,9 @@ FROM groups g WHERE g.id IN (SELECT value FROM json_each(?1))`,
 LIMIT ?2`,
   /** The entities a write names, [{g, e}], each with its current op and the op id that created it. */
   writeEntities: `SELECT e.group_id, e.id, e.kind, e.rev, e.last_seq, e.last_op_id, e.created_seq, e.deleted, e.effect,
-  e.file_ids, e.parent_id, o.kind AS op_kind, o.state, o.prev_seq, o.schema_v, f.op_id AS created_op_id
+  e.file_ids, e.parent_id, o.kind AS op_kind, o.state, o.patch, o.delta, o.prev_seq, o.undoes_seq, o.actor_seat_id,
+  o.actor_kind, o.device_id, o.client_at, o.created_at, o.schema_v, o.redacted_at, o.bundle_id,
+  f.op_id AS created_op_id
 FROM json_each(?1) AS c
 CROSS JOIN entities e ON e.group_id = c.value->>'g' AND e.id = c.value->>'e'
 CROSS JOIN ops o ON o.group_id = e.group_id AND o.seq = e.last_seq
@@ -413,7 +415,7 @@ export type GoneRow = {
   own_status: SeatRow['status'] | null;
 };
 
-/** A row of writeEntities: an entity head, its current op and the op id that created it. */
+/** A row of writeEntities: an entity head, all of its current op, and the op id that created it. */
 export type WriteEntityRow = Pick<
   EntityRow,
   | 'group_id'
@@ -428,7 +430,22 @@ export type WriteEntityRow = Pick<
   | 'file_ids'
   | 'parent_id'
 > &
-  Pick<OpRow, 'state' | 'prev_seq' | 'schema_v'> & {
+  Pick<
+    OpRow,
+    | 'state'
+    | 'patch'
+    | 'delta'
+    | 'prev_seq'
+    | 'undoes_seq'
+    | 'actor_seat_id'
+    | 'actor_kind'
+    | 'device_id'
+    | 'client_at'
+    | 'created_at'
+    | 'schema_v'
+    | 'redacted_at'
+    | 'bundle_id'
+  > & {
     op_kind: OpRow['kind'];
     created_op_id: OpRow['op_id'];
   };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PHONE_KINDS, SyncRequestSchema, type SyncRequest } from '../../src/api/sync';
 import { parseWith, type Issue } from '../../src/schemas/issues';
+import type { OpKind } from '../../src/schemas/op';
 
 const G = '0199f2a0-0000-7000-8000-0000000000aa';
 const [S1, S2] = ['s000000001', 's000000002'] as const;
@@ -88,7 +89,9 @@ function malformed(op: Record<string, unknown>): readonly Issue[] {
   expect(second).toEqual(BILL);
   const issues = first?.k === 'malformed' ? first.issues : [];
   const { id, g, at } = op;
-  expect(first).toEqual({ id, g, at, k: 'malformed', issues });
+  // It says the kind it was meant as, which decides who may be told about it.
+  const of = PHONE_KINDS.has(op['k'] as OpKind) ? op['k'] : null;
+  expect(first).toEqual({ id, g, at, k: 'malformed', of, issues });
   return issues;
 }
 
