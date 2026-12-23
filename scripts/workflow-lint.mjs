@@ -28,7 +28,7 @@ const NPM_SAFE = new Set(
 /** npm commands that fetch a package and run it, whatever the flags. */
 const NPM_FETCH_AND_RUN = new Set(['exec', 'x', 'init', 'create', 'innit']);
 /** Builtins whose own exit code replaces that of a $( ) in the value they are given. */
-const DECLARATIONS = new Set(['export', 'local', 'readonly', 'declare']);
+const DECLARATIONS = new Set(['export', 'local', 'readonly', 'declare', 'typeset']);
 const OTHER_PACKAGE_MANAGERS = new Set(['yarn', 'yarnpkg', 'pnpm', 'pnpx', 'bun', 'bunx']);
 
 /**
@@ -232,8 +232,8 @@ export function installProblems(file, doc) {
 
 /**
  * Refuses a command substitution inside echo or printf that writes a step output, and inside export,
- * local, readonly or declare in a script that writes one. The exit code is then that of the outer
- * command, so a crash of the inner one reads as an empty output.
+ * local, readonly, declare or typeset in a script that writes one. The exit code is then that of the
+ * outer command, so a crash of the inner one reads as an empty output.
  *
  * @param {string} file The file's path.
  * @param {WorkflowFile} doc The read file.

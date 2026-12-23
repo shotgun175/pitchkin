@@ -62,8 +62,14 @@ function hookNote(root) {
   // The folder git really uses: the setting may be relative, absolute or start with ~.
   const used = resolve(root, git(['rev-parse', '--git-path', 'hooks'], root).trim());
   const tracked = realpathSync.native(dirname(join(root, HOOK)));
-  if (existsSync(used) && realpathSync.native(used) === tracked)
-    return `core.hooksPath is ${path}, the tracked folder, so git runs any hook that a checked-out branch adds there. Unset it: git config --${scope} --unset-all core.hooksPath`;
+  if (existsSync(used) && realpathSync.native(used) === tracked) {
+    // The "command" scope is the environment, which no git config command changes.
+    const fix =
+      scope === 'command'
+        ? 'Unset the GIT_CONFIG_* variables that set it'
+        : `Unset it: git config --${scope} --unset-all core.hooksPath`;
+    return `core.hooksPath is ${path}, the tracked folder, so git runs any hook that a checked-out branch adds there. ${fix}`;
+  }
   return `core.hooksPath is ${path}, so git does not run the hook that setup installed; sign off with git commit -s.`;
 }
 

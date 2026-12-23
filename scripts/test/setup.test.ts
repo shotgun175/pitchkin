@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HOOK, setup } from '../setup.mjs';
 import { makeTempRepo, type TempRepo } from './helpers/temp-repo';
 
@@ -112,6 +112,18 @@ describe('npm run setup and the sign-off hook (T14, Review Focus 1 and 2)', () =
       expect(repo.run(['config', scope, '--get', 'core.hooksPath']).trim()).toBe(value);
     },
   );
+
+  it('names the variables when they set core.hooksPath, because git has no command for that', () => {
+    repo = freshClone();
+    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+    vi.stubEnv('GIT_CONFIG_KEY_0', 'core.hooksPath');
+    vi.stubEnv('GIT_CONFIG_VALUE_0', '.githooks');
+    const notes = setup(repo.root).join('\n');
+    expect(notes).toMatch(
+      /any hook that a checked-out branch adds.*unset the GIT_CONFIG_\* variables/i,
+    );
+    expect(notes).not.toMatch(/git config --/);
+  });
 
   it('changes nothing when it runs again', () => {
     repo = preparedRepo();

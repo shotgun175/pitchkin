@@ -387,6 +387,7 @@ describe('step outputs', () => {
     ['local', 'local tag="$(node tag.mjs)"'],
     ['readonly', 'readonly tag=$(node tag.mjs)'],
     ['declare', 'declare -r tag="$(node tag.mjs)"'],
+    ['typeset', 'typeset tag="$(node tag.mjs)"'],
     ['export after a condition', 'if true; then export tag="$(node tag.mjs)"; fi'],
     ['export that writes elsewhere', 'export tag="$(node tag.mjs)" 2> /dev/null'],
   ])('refuses a command substitution that a declaration would swallow, %s', (_name, script) => {
