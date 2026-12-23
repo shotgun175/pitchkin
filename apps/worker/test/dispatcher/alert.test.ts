@@ -203,6 +203,29 @@ describe('the alert about an account', () => {
     expect(await rowsOf('devices')).toContainEqual(expect.objectContaining({ push_failures: 1 }));
   });
 
+  it.each([
+    ['503', APPLE, 503],
+    ['429 that names no time', APPLE, { status: 429, retryAfter: null }],
+    ['429 that asks for a minute', APPLE, { status: 429, retryAfter: 60 }],
+    ['406 of Windows', 'https://db5p.notify.windows.com/w/', 406],
+  ] as const)(
+    'lives for more than two hours and a half with %s',
+    async (_name, host, answer) => {
+      const keys = { p256dh: 'key', auth: 'auth' };
+      await signedIn(null, { subs: [{ endpoint: `${host}a`, keys }] });
+      const push = fakeSender(() => answer);
+      const tried: number[] = [];
+      for (let minute = 0; minute < 170; minute += 1) {
+        const before = push.sent.length;
+        await runAt(QUIET + minute * MINUTE, undefined, { push });
+        if (push.sent.length > before) tried.push(minute);
+      }
+      expect(tried).toEqual([0, 1, 6, 36, 156]);
+      expect(await waiting()).not.toHaveProperty(`alert:${account}:3`);
+    },
+    60_000,
+  );
+
   it('stops for a service in the whole run, but only who was told to wait does so later', async () => {
     const push = fakeSender(({ endpoint }) =>
       endpoint.endsWith('a') ? { status: 429, retryAfter: 86_400 } : 201,
