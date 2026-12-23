@@ -24,7 +24,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:dashes": "node scripts/dash-check.mjs",
-    "check:repo": "node scripts/repo-lint.mjs"
+    "check:repo": "node scripts/repo-lint.mjs",
+    "check:lockfile": "node scripts/lockfile-lint.mjs",
+    "check:licenses": "node scripts/license-check.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

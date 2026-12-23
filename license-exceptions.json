@@ -1,0 +1,4 @@
+{
+  "$comment": "Dated exceptions to the license tiers of spec 15.2. Each entry: package, version, license, tier (production or development), reason, added (YYYY-MM-DD).",
+  "exceptions": []
+}
