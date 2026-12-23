@@ -37,6 +37,8 @@ function requireWeight({ deps }: Ctx, body: unknown): void {
  * session changed would otherwise post what one person queued in the name of another.
  */
 async function applied(ctx: Ctx, req: SyncRequest, tag: string): Promise<Applied> {
+  // Who signs in as a guest keeps the device and its tag, so the account has to be the same too.
+  if (req.account !== (ctx.session as Session).accountId) req = { ...req, tag: null };
   const members = await readMemberships(ctx);
   const refused = (answer: {
     code: 'busy' | 'daily_cap';

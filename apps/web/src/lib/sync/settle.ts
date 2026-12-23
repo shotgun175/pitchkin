@@ -1,0 +1,141 @@
+import type { GoneReason, OpRecord, OpResult } from '@pitchkin/engine';
+import { entityOf, isWaitingFor, ownerOf } from './outbox';
+import type { Identity, OutboxItem, OutboxReason } from './types';
+
+/** An answer that somebody else changed the same thing. */
+type Conflict = Extract<OpResult, { code: 'conflict' }>;
+
+/** Why a group left, as a reason of its items. */
+const LEFT: ReadonlySet<OutboxReason> = new Set<GoneReason>([
+  'purged',
+  'signed_out',
+  'link_reset',
+  'claimed',
+  'removed',
+  'unknown',
+]);
+
+/** The reasons that are over once the group is back on the phone. */
+const OVER_WHEN_BACK: ReadonlySet<OutboxReason> = new Set<OutboxReason>([
+  'signed_out',
+  'link_reset',
+  'unknown',
+  'not_found',
+]);
+
+/**
+ * What a conflict says about an op whose answer may have been lost: that it landed, that it landed and
+ * was taken back since, or that somebody else was first. A conflict that carries `more` does not list
+ * every op, so 'conflict' is then no proof that the op did not land.
+ */
+export function findOwnOp(
+  { head, since }: Conflict,
+  opId: string,
+): 'applied' | 'superseded' | 'conflict' {
+  const rows = head === null ? since : [...since, head];
+  const own = rows.find(({ op_id }) => op_id === opId);
+  if (own === undefined) return 'conflict';
+  return rows.some(({ undoes_seq }) => undoes_seq === own.seq) ? 'superseded' : 'applied';
+}
+
+/** Says whether an op row is the one a queued item became: its id, its group and its entity. */
+export const isOwnRow = ({ id, op }: Pick<OutboxItem, 'id' | 'op'>, row: OpRecord): boolean =>
+  row.op_id === id && row.group_id === op.g && row.entity_id === entityOf(op);
+
+/** What an answer of the server says that matters to the queue. */
+export type Answer = {
+  /** The ids of the items that were in the request. */
+  sent: ReadonlySet<string>;
+  results: readonly OpResult[];
+  /** Every op row that came, from any page. */
+  rows: readonly OpRecord[];
+  gone: ReadonlyMap<string, GoneReason>;
+  /** The groups the server lists that the phone did not have until now. */
+  back: ReadonlySet<string>;
+  /** The phone's name in each group the server lists. */
+  seats: ReadonlyMap<string, string>;
+  me: Identity;
+};
+
+/** What becomes of the queue. */
+export type Settled = {
+  put: OutboxItem[];
+  del: string[];
+  /** The items the server took, each with where its op is, and whether it had it already. */
+  landed: { item: OutboxItem; seq: number; rev: number; isReplay: boolean }[];
+  /** The groups with an item the server was too busy for. */
+  busy: Set<string>;
+  /** How many seconds nothing is to be sent, or nothing of a group. */
+  pause: { g: string | null; seconds: number }[];
+};
+
+/** An item that nobody's name is on after a wipe is nobody's: it stays, and is never sent. */
+export const unowned = (items: readonly OutboxItem[]): OutboxItem[] =>
+  items.filter(({ by }) => by.tag === null).map((item) => ({ ...item, reason: 'identity' }));
+
+/** The reason a refusal leaves on an item, null when the item still waits for something. */
+function reasonOf(result: OpResult, waits: boolean, isListed: boolean): OutboxReason {
+  if (result.status === 403) return 'forbidden';
+  if (result.status === 404) return waits || isListed ? null : 'not_found';
+  // A list that was cut proves nothing: the op may have landed, and the pull tells.
+  if (result.status === 409)
+    return result.code === 'conflict' && result.more !== 1 ? 'conflict' : null;
+  if (result.status !== 422) return null;
+  if (result.code === 'name_invalid') return 'name_invalid';
+  const { reason } = result;
+  return waits && (reason === 'seat_unknown' || reason === 'target_missing') ? null : reason;
+}
+
+/** Goes through the queue with an answer: what landed goes, what was refused is marked, the rest waits. */
+export function settle(items: readonly OutboxItem[], answer: Answer): Settled {
+  const { sent, rows, gone, back, seats, me } = answer;
+  const settled: Settled = { put: [], del: [], landed: [], busy: new Set(), pause: [] };
+  const results = new Map(
+    answer.results.filter(({ id }) => sent.has(id)).map((result) => [result.id, result]),
+  );
+  const left = items.filter((item) => {
+    const result = results.get(item.id);
+    if (result?.status === 200) {
+      const { seq, rev, replay } = result;
+      settled.landed.push({ item, seq, rev, isReplay: replay !== undefined });
+      return false;
+    }
+    if (rows.some((row) => isOwnRow(item, row))) return false;
+    return !(
+      result?.status === 409 &&
+      result.code === 'conflict' &&
+      findOwnOp(result, item.id) !== 'conflict'
+    );
+  });
+  const kept = new Set(left);
+  settled.del = items.filter((item) => !kept.has(item)).map(({ id }) => id);
+
+  for (const item of left) {
+    const next = { ...item };
+    const why = gone.get(item.g);
+    const result = results.get(item.id);
+    if (item.by.tag === null && item.reason !== 'identity')
+      next.by = { ...me, seat: seats.get(item.g) ?? item.by.seat };
+    // Who claimed the name is the one who made it, but only with that name.
+    const isOver =
+      OVER_WHEN_BACK.has(item.reason) ||
+      (item.reason === 'claimed' && ownerOf(next, me, seats) === 'mine');
+    if (back.has(item.g) && isOver) next.reason = null;
+    if (why !== undefined) {
+      if (item.reason === null || LEFT.has(item.reason)) next.reason = why;
+    } else if (result !== undefined) {
+      next.reason = reasonOf(result, isWaitingFor(item, left), seats.has(item.g));
+      if (result.status === 409 && result.code === 'busy') settled.busy.add(item.g);
+      if (result.status === 429)
+        settled.pause.push({
+          g: result.code === 'daily_cap' ? null : item.g,
+          seconds: result.retry_after,
+        });
+    }
+    if (next.reason !== item.reason) delete next.issues;
+    if (result?.status === 422 && result.issues !== undefined && next.reason !== null)
+      next.issues = result.issues;
+    if (JSON.stringify(next) !== JSON.stringify(item)) settled.put.push(next);
+  }
+  return settled;
+}

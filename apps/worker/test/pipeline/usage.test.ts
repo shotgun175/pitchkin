@@ -261,12 +261,18 @@ describe('the metrics', () => {
 
   it('count what a phone tells of its content policy, by known directives only', async () => {
     const dirs = { 'img-src': 2, 'script-src-elem': 1, SENTINEL: 5 };
-    await send(0, (ctx) => countDiag(ctx, { csp: 3, dirs }));
+    await send(0, (ctx) => countDiag(ctx, { csp: 3, dirs, sums: 0 }));
     await send(0, (ctx) => countDiag(ctx, null));
-    await send(0, (ctx) => countDiag(ctx, { csp: 0, dirs: {} }));
+    await send(0, (ctx) => countDiag(ctx, { csp: 0, dirs: {}, sums: 0 }));
     const counts = usage.take();
     expect(counts).toMatchObject({ csp: 3, 'csp:img-src': 2, 'csp:script-src-elem': 1 });
     expect(Object.keys(counts).filter((name) => name.startsWith('csp'))).toHaveLength(3);
     expect(CSP_DIRECTIVES).toContain('img-src');
+    expect(counts).not.toHaveProperty('sums_off');
+  });
+
+  it('count the groups that do not add up on a phone', async () => {
+    await send(0, (ctx) => countDiag(ctx, { csp: 0, dirs: {}, sums: 2 }));
+    expect(usage.take()).toMatchObject({ sums_off: 2 });
   });
 });

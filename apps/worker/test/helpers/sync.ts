@@ -23,10 +23,11 @@ export function given(partial: Partial<Deps> = {}, now = TEST_EPOCH): void {
   overrideDeps({ log, clock: testClock(now), usage: keepingUsage(), ...partial });
 }
 
-/** Sends a sync as a phone would, with the tag of its own session unless told, and gives the answer. */
+/** Sends a sync as a phone would, as its own session unless told, and gives the answer. */
 export async function post(who: Who, body: Partial<SyncRequest> = {}): Promise<Response> {
   const whole: SyncRequest = {
     tag: await tagOf(who.device),
+    account: who.account,
     cursors: {},
     account_seq: null,
     account_rev: null,

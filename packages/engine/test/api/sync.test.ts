@@ -47,12 +47,13 @@ const later = { ...head(20), k: 'payment.put', e: uuid(20), ep: 'x', b: 0, s: { 
 
 const REQUEST = {
   tag: 'Zk3_aB-9xQ2mN7pL',
+  account: uuid(0xc1),
   cursors: { [G]: 41, [uuid(1)]: 0 },
   account_seq: 3,
   account_rev: 0,
   client_version: '0.1.12',
   ops: EVERY_KIND as unknown[],
-  diag: { csp: 2, dirs: { 'script-src': 1, 'style-src-attr': 1 } } as unknown,
+  diag: { csp: 2, dirs: { 'script-src': 1, 'style-src-attr': 1 }, sums: 1 } as unknown,
 };
 
 /** The issues a request gets, or [] when it passes. */
@@ -107,6 +108,7 @@ describe('SyncRequestSchema', () => {
     expect(parsed({})).toEqual(REQUEST);
     const first = {
       tag: null,
+      account: null,
       cursors: {},
       account_seq: null,
       account_rev: null,
@@ -209,16 +211,20 @@ describe('SyncRequestSchema', () => {
     ['a cursor of no group', { cursors: { constructor: 1 } }, 'cursors', 'id'],
     ['cursors in a list', { cursors: [] }, 'cursors', 'type'],
     ['a tag of 15 characters', { tag: 'Zk3_aB-9xQ2mN7p' }, 'tag', 'invalid'],
+    ['no word on who is signed in', { account: undefined }, 'account', 'type'],
+    ['an account that is no id', { account: 'Zk3_aB-9xQ2mN7pL' }, 'account', 'id'],
     ['a negative account seq', { account_seq: -1 }, 'account_seq', 'amount'],
     ['an account rev that is not whole', { account_rev: 1.5 }, 'account_rev', 'amount'],
     ['no version', { client_version: '' }, 'client_version', 'invalid'],
     ['a version of 41 characters', { client_version: '1'.repeat(41) }, 'client_version', 'invalid'],
     ['a version with a line break', { client_version: '1.0\n' }, 'client_version', 'invalid'],
     ['a version with an accent', { client_version: '1.0\u{e9}' }, 'client_version', 'invalid'],
-    ['too many violations', { diag: { csp: 1_001, dirs: {} } }, 'diag.csp', 'amount'],
+    ['too many groups off', { diag: { csp: 0, dirs: {}, sums: 1_001 } }, 'diag.sums', 'amount'],
+    ['no word on the sums', { diag: { csp: 0, dirs: {} } }, 'diag.sums', 'missing'],
+    ['too many violations', { diag: { csp: 1_001, dirs: {}, sums: 0 } }, 'diag.csp', 'amount'],
     [
       'too many violations of one directive',
-      { diag: { csp: 1, dirs: { 'img-src': 1_001 } } },
+      { diag: { csp: 1, dirs: { 'img-src': 1_001 }, sums: 0 } },
       'diag.dirs',
       'amount',
     ],
@@ -341,14 +347,15 @@ describe('SyncRequestSchema', () => {
 
   it('counts the directives a browser reports for scripts and styles', () => {
     const dirs = { 'script-src-elem': 1, 'script-src-attr': 2, 'style-src-elem': 3 };
-    expect(parsed({ diag: { csp: 6, dirs } }).diag).toEqual({ csp: 6, dirs });
+    expect(parsed({ diag: { csp: 6, dirs, sums: 0 } }).diag).toEqual({ csp: 6, dirs, sums: 0 });
   });
 
   it('drops a directive it does not know, whatever its value', () => {
     const dirs = JSON.parse('{"img-src": 3, "future-src": "x", "__proto__": 9}') as unknown;
-    expect(parsed({ diag: { csp: 1_000, dirs } }).diag).toEqual({
+    expect(parsed({ diag: { csp: 1_000, dirs, sums: 1_000 } }).diag).toEqual({
       csp: 1_000,
       dirs: { 'img-src': 3 },
+      sums: 1_000,
     });
   });
 
@@ -359,8 +366,9 @@ describe('SyncRequestSchema', () => {
       { [sentinel]: 1 },
       { cursors: { [sentinel]: 1 } },
       { cursors: { [G]: sentinel } },
-      { diag: { csp: sentinel, dirs: sentinel } },
-      { diag: { csp: 1, dirs: { 'img-src': sentinel } } },
+      { diag: { csp: sentinel, dirs: sentinel, sums: 0 } },
+      { diag: { csp: 1, dirs: { 'img-src': sentinel }, sums: 0 } },
+      { diag: { csp: 1, dirs: {}, sums: sentinel } },
       ...EVERY_KIND.flatMap((op) =>
         Object.keys(op).map((key) => ({ ops: [{ ...op, [key]: sentinel }] })),
       ),

@@ -217,7 +217,7 @@ describe('what really happens', () => {
   it('21 violations of the content policy that a phone tells of', async () => {
     const who = await person();
     const one = (): Promise<unknown> =>
-      sync(who, { diag: { csp: 21, dirs: { 'script-src': 21 } } });
+      sync(who, { diag: { csp: 21, dirs: { 'script-src': 21 }, sums: 0 } });
     expect(await after(1, one)).toEqual(['csp']);
   });
 

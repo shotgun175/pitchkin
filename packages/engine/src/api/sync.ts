@@ -86,6 +86,11 @@ export type PhoneOp = { id: string; g: string; at: number; ep?: number } & (
 export type SyncRequest = {
   /** The me.tag of the last reply this phone stored; null before its first. */
   tag: string | null;
+  /**
+   * The account the phone takes to be signed in, null for a guest and before the first reply. A guest
+   * who signs in keeps the tag, so only this tells a guest's ops from those of the account.
+   */
+  account: string | null;
   /** The last seq the phone holds of each group. */
   cursors: Record<string, number>;
   account_seq: number | null;
@@ -94,10 +99,14 @@ export type SyncRequest = {
   client_version: string;
   ops: PhoneOp[];
   /** How often the page's security policy was violated since the last sync, in all and by directive. */
-  diag: { csp: number; dirs: Record<string, number> } | null;
+  /**
+   * What went wrong on the phone: violations of the content policy, in all and by directive, and in
+   * `sums` how many groups did not add up to the server's balances after they were loaded again.
+   */
+  diag: { csp: number; dirs: Record<string, number>; sums: number } | null;
 };
 
-/** The most violations one sync reports, in all and for each directive. */
+/** The most that one sync reports of anything: violations in all and by directive, groups that are off. */
 const MAX_VIOLATIONS = 1_000;
 
 /** The largest whole number JSON carries exactly. */
@@ -291,13 +300,21 @@ const directives = v.pipe(
 export const SyncRequestSchema: v.GenericSchema<unknown, SyncRequest> = v.strictObject(
   {
     tag: v.nullable(shaped(DEVICE_ALIAS)),
+    account: v.nullable(entityId),
     cursors,
     account_seq: v.nullable(wholeNumber(0, MAX, 'amount')),
     account_rev: v.nullable(wholeNumber(0, MAX, 'amount')),
     client_version: shaped(/^[ -~]{1,40}$/),
     ops,
     diag: v.nullable(
-      v.strictObject({ csp: wholeNumber(0, MAX_VIOLATIONS, 'amount'), dirs: directives }, 'type'),
+      v.strictObject(
+        {
+          csp: wholeNumber(0, MAX_VIOLATIONS, 'amount'),
+          dirs: directives,
+          sums: wholeNumber(0, MAX_VIOLATIONS, 'amount'),
+        },
+        'type',
+      ),
     ),
   },
   'type',

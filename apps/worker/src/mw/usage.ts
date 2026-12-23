@@ -31,6 +31,7 @@ export type Metric =
   | 'bad_origin'
   | 'csp'
   | `csp:${(typeof CSP_DIRECTIVES)[number]}`
+  | 'sums_off'
   | 'wa_counter_regression';
 
 /** How long an isolate counts before it writes, in milliseconds. */
@@ -137,10 +138,11 @@ export async function flushUsage(
   if (usage.pastHalf(now)) await db.batch([ownerAlertStmt('d1_rows_read', now)]);
 }
 
-/** Counts what a phone tells of violations of the content policy, by directive only. */
+/** Counts what a phone tells: violations of the content policy by directive only, and groups that are off. */
 export function countDiag(ctx: Ctx, diag: SyncRequest['diag']): void {
   if (diag === null) return;
   if (diag.csp > 0) ctx.count('csp', diag.csp);
+  if (diag.sums > 0) ctx.count('sums_off', diag.sums);
   for (const directive of CSP_DIRECTIVES) {
     const n = diag.dirs[directive] ?? 0;
     if (n > 0) ctx.count(`csp:${directive}`, n);
