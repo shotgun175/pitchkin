@@ -111,7 +111,14 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)',
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
   ],
-  recentOps: ['SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=?)'],
+  recentOps: [
+    'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=?)',
+    'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+  ],
+  seatsAndFiles: [
+    'SEARCH seats USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
+    'SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=?)',
+  ],
   historyPage: ['SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq<?)'],
   accountEvents: [
     'SEARCH account_events USING INDEX sqlite_autoindex_account_events_1 (account_id=? AND seq>?)',

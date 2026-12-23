@@ -1,5 +1,7 @@
 import { SYNC_LIMITS } from '@pitchkin/engine';
+import { bootstrap, BootstrapQuery } from './handlers/bootstrap';
 import { health } from './handlers/health';
+import { history, HistoryQuery } from './handlers/history';
 import { sync } from './handlers/sync';
 import { defineRoute, type RouteDef } from './route';
 
@@ -23,5 +25,25 @@ export const ROUTES: readonly RouteDef[] = [
     // The handler checks the body itself, once it knows that the body is not too much work to check.
     schema: null,
     handler: sync,
+  }),
+
+  // Loading a group.
+  defineRoute({
+    method: 'GET',
+    path: '/api/groups/:group/bootstrap',
+    auth: 'member',
+    body: null,
+    limits: ['bootstrap'],
+    schema: () => BootstrapQuery,
+    handler: bootstrap,
+  }),
+  defineRoute({
+    method: 'GET',
+    path: '/api/groups/:group/history',
+    auth: 'member',
+    body: null,
+    limits: ['history'],
+    schema: () => HistoryQuery,
+    handler: history,
   }),
 ];

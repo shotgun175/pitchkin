@@ -235,7 +235,8 @@ describe('the statements of a write', () => {
     const seqs = (rows: OpRow[]): number[] => rows.map((row) => row.seq);
     expect(seqs(await read<OpRow>('bootstrapPage', 'g', '', 2))).toEqual([12, 11]);
     expect(seqs(await read<OpRow>('bootstrapPage', 'g', 'e2', 2))).toEqual([10]);
-    expect(seqs(await read<OpRow>('recentOps', 'g', 3))).toEqual([12, 11, 10]);
+    expect(seqs(await read<OpRow>('recentOps', 'g', 3, 7))).toEqual([12, 11, 10, 7]);
+    expect(seqs(await read<OpRow>('recentOps', 'g', 3, 11))).toEqual([12, 11, 10, 11]);
     expect(seqs(await read<OpRow>('historyPage', 'g', 10, 3))).toEqual([9, 8, 7]);
   });
 });

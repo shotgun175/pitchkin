@@ -24,6 +24,23 @@ export function opText(row: OpRow): string {
 }
 
 /**
+ * The first of some ops as a JSON list, as many as a number of bytes of their text allows, but one at
+ * least, however large it is.
+ */
+export function opsText(rows: readonly OpRow[], bytes: number): { text: string; count: number } {
+  const encoder = new TextEncoder();
+  const parts: string[] = [];
+  let room = bytes;
+  for (const row of rows) {
+    const { state, patch, delta } = row;
+    room -= encoder.encode(`${state}${patch ?? ''}${delta ?? ''}`).byteLength;
+    if (room < 0 && parts.length > 0) break;
+    parts.push(opText(row));
+  }
+  return { text: `[${parts.join(',')}]`, count: parts.length };
+}
+
+/**
  * Checks that rows are the next ops of the groups, each in its order and none left out. A phone that got
  * them otherwise would move its cursor past an op it never saw.
  */
@@ -55,15 +72,6 @@ export async function pullPage(
   if (total === 0) return { text: '[]', more: false, rows: 0 };
   const rows = await ctx.deps.db.all<OpRow>(HOT_STATEMENTS.pull, JSON.stringify(open), limits.rows);
   requireOrder(rows, open, Math.min(total, limits.rows));
-
-  const encoder = new TextEncoder();
-  const parts: string[] = [];
-  let room = limits.bytes;
-  for (const row of rows) {
-    const { state, patch, delta } = row;
-    room -= encoder.encode(`${state}${patch ?? ''}${delta ?? ''}`).byteLength;
-    if (room < 0 && parts.length > 0) break;
-    parts.push(opText(row));
-  }
-  return { text: `[${parts.join(',')}]`, more: parts.length < total, rows: parts.length };
+  const { text, count } = opsText(rows, limits.bytes);
+  return { text, more: count < total, rows: count };
 }

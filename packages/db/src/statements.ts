@@ -288,8 +288,27 @@ CROSS JOIN counters n ON n.bucket = c.value->>'b' AND n.window_start = c.value->
   /** A bootstrap page: the current op of each entity after an id, in id order, tombstones included. */
   bootstrapPage: `SELECT o.* FROM entities e JOIN ops o ON o.group_id = e.group_id AND o.seq = e.last_seq
 WHERE e.group_id = ?1 AND e.id > ?2 ORDER BY e.id LIMIT ?3`,
-  /** A group's latest ops, newest first. */
-  recentOps: 'SELECT * FROM ops WHERE group_id = ?1 ORDER BY seq DESC LIMIT ?2',
+  /**
+   * A group's latest ?2 ops, and its op at seq ?3, the current one of its settings, which comes twice
+   * when it is one of the latest.
+   */
+  recentOps: `WITH latest AS (SELECT * FROM ops WHERE group_id = ?1 ORDER BY seq DESC LIMIT ?2)
+SELECT * FROM latest
+UNION ALL
+SELECT * FROM ops WHERE group_id = ?1 AND seq = ?3`,
+  /**
+   * The names of a group and what is known of its files, as phones keep them: t says which, j holds the
+   * row as JSON. Where the bytes are and what a scan read stay here.
+   */
+  seatsAndFiles: `SELECT 'seat' AS t, json_object('id', id, 'name', name, 'hh', household, 'acct', account_id,
+  'st', status, 'into', merged_into, 'rev', rev, 'last_seq', last_seq) AS j
+FROM seats WHERE group_id = ?1
+UNION ALL
+SELECT 'file', json_object('id', id, 'status', status, 'purpose', purpose, 'entity_id', entity_id,
+  'parts', parts, 'mime', mime, 'bytes', bytes, 'width', width, 'height', height, 'pages', pages,
+  'scan_status', scan_status, 'created_by_seat', created_by_seat, 'created_by_device', created_by_device,
+  'created_at', created_at, 'detached_at', detached_at, 'purged_at', purged_at)
+FROM files WHERE owner_id = ?1`,
   /** A group's ops before a seq, newest first. */
   historyPage: 'SELECT * FROM ops WHERE group_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3',
   /** An account's events after a seq, in order. */
