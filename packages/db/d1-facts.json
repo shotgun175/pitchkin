@@ -1,0 +1,4 @@
+{
+  "$comment": "What the smoke test found about D1 (spec 14.3), read by scripts/migration-lint.mjs. migrationApply is smoke item 14's answer: 'atomic' when D1 applies a migration file all or nothing, 'partial' when a failure can leave earlier statements applied, 'unverified' until plan 1d's step A2 records it. Until it is 'atomic', every migration statement must be safe to run twice.",
+  "migrationApply": "unverified"
+}
