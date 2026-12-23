@@ -4,3 +4,23 @@ export type { ServerFetch, SimRequest, SimResponse } from './network';
 export { Killed, makePhone, SimPhone, type Left, type PhoneOptions } from './phone';
 export { pausingDb } from './scheduler-db';
 export { Stage, StageLock, type Turns } from './stage';
+export {
+  COMMANDS,
+  doStep,
+  faultOf,
+  type Command,
+  type Step,
+  type Story,
+  type Together,
+} from './commands';
+export { Book, Broken, makeWorld, must, World, type Server, type WorldOptions } from './model';
+export {
+  claim,
+  dormant,
+  purge,
+  removeSeat,
+  revoke,
+  runJobs,
+  travel,
+  unclaim,
+} from './server-events';

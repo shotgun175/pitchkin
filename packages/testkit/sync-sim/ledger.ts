@@ -1,0 +1,213 @@
+import type { Db } from '../../../apps/worker/src/ports/db';
+
+/** A row of a group, as far as the simulator looks at it. */
+export type GroupRow = {
+  id: string;
+  name: string;
+  head_seq: number;
+  rev: number;
+  last_seq: number;
+  balances: string;
+  link_secret: string | null;
+  link_epoch: number;
+  join_epoch: number;
+  epoch: number;
+  last_activity_at: number;
+  quota_day: string;
+  quota_base_seq: number;
+  quota_bytes: number;
+  quota_guest_resets: number;
+  quota_account_resets: number;
+  quota_guest_deletes: number;
+  quota_account_deletes: number;
+  deleted_at: number | null;
+  purge_after: number | null;
+  purging_at: number | null;
+};
+
+/** A name of a group. */
+export type SeatRow = {
+  group_id: string;
+  id: string;
+  name: string;
+  account_id: string | null;
+  household: string | null;
+  status: string;
+  merged_into: string | null;
+  rev: number;
+  last_seq: number;
+  created_seq: number;
+  created_op_id: string;
+  claimed_at: number | null;
+};
+
+/** The head of a bill or a comment. */
+export type EntityRow = {
+  group_id: string;
+  id: string;
+  kind: string;
+  rev: number;
+  last_seq: number;
+  deleted: number;
+};
+
+/** The place of a phone in a group as a guest. */
+export type GrantRow = {
+  device_id: string;
+  group_id: string;
+  seat_id: string;
+  link_epoch: number;
+  revoked_at: number | null;
+};
+
+/** A phone that was let in. */
+export type DeviceRow = {
+  id: string;
+  account_id: string | null;
+  /** The hash of its secret, in hex. */
+  secret: string;
+  expires_at: number;
+  revoked_at: number | null;
+};
+
+/** One line of a log, its texts as they are stored. */
+export type OpRow = {
+  group_id: string;
+  seq: number;
+  op_id: string;
+  kind: string;
+  entity_kind: string;
+  entity_id: string;
+  rev: number;
+  prev_seq: number | null;
+  undoes_seq: number | null;
+  actor_seat_id: string | null;
+  actor_kind: string;
+  device_id: string | null;
+  state: string;
+  patch: string | null;
+};
+
+/** What the ledger holds at one moment, and the ops that came since the last look. */
+export type Snapshot = {
+  groups: GroupRow[];
+  seats: SeatRow[];
+  entities: EntityRow[];
+  grants: GrantRow[];
+  devices: DeviceRow[];
+  /** How many ops each group has, and its last seq. */
+  counts: { group_id: string; n: number; last: number }[];
+  ops: OpRow[];
+};
+
+const LOOK = [
+  'SELECT * FROM groups ORDER BY id',
+  'SELECT * FROM seats ORDER BY group_id, id',
+  'SELECT group_id, id, kind, rev, last_seq, deleted FROM entities ORDER BY group_id, id',
+  'SELECT device_id, group_id, seat_id, link_epoch, revoked_at FROM guest_grants ORDER BY device_id, group_id',
+  'SELECT id, account_id, lower(hex(secret_hash)) AS secret, expires_at, revoked_at FROM devices ORDER BY id',
+  'SELECT group_id, count(*) AS n, max(seq) AS last FROM ops GROUP BY group_id',
+] as const;
+
+/** The ops after the seqs of a list, [{g, h}]; of a group that is not in it, all. */
+const NEW_OPS = `SELECT o.group_id, o.seq, o.op_id, o.kind, o.entity_kind, o.entity_id, o.rev, o.prev_seq,
+  o.undoes_seq, o.actor_seat_id, o.actor_kind, o.device_id, o.state, o.patch
+FROM ops o LEFT JOIN json_each(?1) c ON c.value->>'g' = o.group_id
+WHERE o.seq > coalesce(c.value->>'h', 0) ORDER BY o.group_id, o.seq`;
+
+/** Looks at the whole ledger, and at the ops after the heads that are known. */
+export async function look(db: Db, heads: ReadonlyMap<string, number>): Promise<Snapshot> {
+  const known = JSON.stringify([...heads].map(([g, h]) => ({ g, h })));
+  const answers = await db.batch([
+    ...LOOK.map((sql) => ({ sql, params: [] })),
+    { sql: NEW_OPS, params: [known] },
+  ]);
+  const [groups, seats, entities, grants, devices, counts, ops] = answers.map(({ rows }) => rows);
+  return { groups, seats, entities, grants, devices, counts, ops } as unknown as Snapshot;
+}
+
+/** The statements that empty what people write, children first. */
+const EMPTY = [
+  'DELETE FROM jobs',
+  'DELETE FROM counters',
+  'DELETE FROM account_events',
+  'DELETE FROM guest_grants',
+  'DELETE FROM entities',
+  'DELETE FROM ops',
+  'DELETE FROM seats',
+  'DELETE FROM groups',
+  'DELETE FROM devices',
+  'DELETE FROM auth_links',
+  'DELETE FROM accounts',
+] as const;
+
+/** Where a backup is kept: a table beside each one that a story can change, parents first. */
+const SHELVES = [
+  'CREATE TABLE IF NOT EXISTS kept_accounts AS SELECT * FROM accounts WHERE 0',
+  'CREATE TABLE IF NOT EXISTS kept_auth_links AS SELECT * FROM auth_links WHERE 0',
+  'CREATE TABLE IF NOT EXISTS kept_devices AS SELECT * FROM devices WHERE 0',
+  'CREATE TABLE IF NOT EXISTS kept_groups AS SELECT * FROM groups WHERE 0',
+  'CREATE TABLE IF NOT EXISTS kept_seats AS SELECT * FROM seats WHERE 0',
+  'CREATE TABLE IF NOT EXISTS kept_ops AS SELECT * FROM ops WHERE 0',
+  'CREATE TABLE IF NOT EXISTS kept_entities AS SELECT * FROM entities WHERE 0',
+  'CREATE TABLE IF NOT EXISTS kept_guest_grants AS SELECT * FROM guest_grants WHERE 0',
+  'CREATE TABLE IF NOT EXISTS kept_account_events AS SELECT * FROM account_events WHERE 0',
+  'CREATE TABLE IF NOT EXISTS kept_counters AS SELECT * FROM counters WHERE 0',
+  'CREATE TABLE IF NOT EXISTS kept_jobs AS SELECT * FROM jobs WHERE 0',
+] as const;
+
+const KEEP = [
+  'DELETE FROM kept_accounts',
+  'DELETE FROM kept_auth_links',
+  'DELETE FROM kept_devices',
+  'DELETE FROM kept_groups',
+  'DELETE FROM kept_seats',
+  'DELETE FROM kept_ops',
+  'DELETE FROM kept_entities',
+  'DELETE FROM kept_guest_grants',
+  'DELETE FROM kept_account_events',
+  'DELETE FROM kept_counters',
+  'DELETE FROM kept_jobs',
+  'INSERT INTO kept_accounts SELECT * FROM accounts',
+  'INSERT INTO kept_auth_links SELECT * FROM auth_links',
+  'INSERT INTO kept_devices SELECT * FROM devices',
+  'INSERT INTO kept_groups SELECT * FROM groups',
+  'INSERT INTO kept_seats SELECT * FROM seats',
+  'INSERT INTO kept_ops SELECT * FROM ops',
+  'INSERT INTO kept_entities SELECT * FROM entities',
+  'INSERT INTO kept_guest_grants SELECT * FROM guest_grants',
+  'INSERT INTO kept_account_events SELECT * FROM account_events',
+  'INSERT INTO kept_counters SELECT * FROM counters',
+  'INSERT INTO kept_jobs SELECT * FROM jobs',
+] as const;
+
+const BRING_BACK = [
+  'INSERT INTO accounts SELECT * FROM kept_accounts',
+  'INSERT INTO auth_links SELECT * FROM kept_auth_links',
+  'INSERT INTO devices SELECT * FROM kept_devices',
+  'INSERT INTO groups SELECT * FROM kept_groups',
+  'INSERT INTO seats SELECT * FROM kept_seats',
+  'INSERT INTO ops SELECT * FROM kept_ops',
+  'INSERT INTO entities SELECT * FROM kept_entities',
+  'INSERT INTO guest_grants SELECT * FROM kept_guest_grants',
+  'INSERT INTO account_events SELECT * FROM kept_account_events',
+  'INSERT INTO counters SELECT * FROM kept_counters',
+  'INSERT INTO jobs SELECT * FROM kept_jobs',
+] as const;
+
+/** Statements without values, as one batch. */
+const all = (list: readonly string[]): { sql: string; params: [] }[] =>
+  list.map((sql) => ({ sql, params: [] }));
+
+/** Makes the ledger empty for a new story, but for the rows that say which environment it is. */
+export const emptyAll = async (db: Db): Promise<void> => void (await db.batch(all(EMPTY)));
+
+/** Makes a backup of the whole ledger; the one before it is gone. */
+export async function keep(db: Db): Promise<void> {
+  await db.batch(all(SHELVES));
+  await db.batch(all(KEEP));
+}
+
+/** Puts the last backup in the place of the ledger, as a restore of the database does. */
+export const bringBack = async (db: Db): Promise<void> =>
+  void (await db.batch(all([...EMPTY, ...BRING_BACK])));

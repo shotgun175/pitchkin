@@ -50,7 +50,11 @@ export type Fault = {
 export type Jar = { cookie: string | null };
 
 /** What the network does to one phone. */
-type Line = { isOffline: boolean; once: ('lose' | 'double' | 'fail')[]; fault: Fault | null };
+type Line = {
+  isOffline: boolean;
+  once: ('none' | 'lose' | 'double' | 'fail')[];
+  fault: Fault | null;
+};
 
 /** A page of Cloudflare's, not of the server's. */
 export const errorPage = (status: number): SimResponse => ({
@@ -106,6 +110,11 @@ export class Network {
   /** Lets the next request end in an error page, before the server sees it. */
   failNext(phone: string): void {
     this.line(phone).once.push('fail');
+  }
+
+  /** Lets one request through before whatever comes next. */
+  calmNext(phone: string): void {
+    this.line(phone).once.push('none');
   }
 
   /** Forgets what was still to happen to a phone. */

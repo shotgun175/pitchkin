@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers';
 import { seededRng, TEST_EPOCH, testClock, type TestClock } from '@pitchkin/testkit';
 import {
   pausingDb,
+  type Server,
   type ServerFetch,
   type SimRequest,
   type SimResponse,
@@ -30,10 +31,12 @@ export type ServerOptions = {
  * The real Worker with its real local database, a clock that the story moves, and everything else that
  * would reach the outside as a fake. A login is its own token, so that signing in needs no keys.
  */
-export class SimServer {
+export class SimServer implements Server {
   readonly clock: TestClock = testClock(TEST_EPOCH);
   /** What the log says went wrong, since the model last took it. */
   readonly errors: ErrorLine[] = [];
+  readonly ledger: Db = d1Db(env.LEDGER);
+  readonly paused: Db;
   private readonly lines = new Map<string, RequestLine>();
 
   /** Puts the parts of a story into the Worker, for every request that follows. */
@@ -42,7 +45,8 @@ export class SimServer {
     { capScale = 1, limits = {}, db = (inner) => inner }: ServerOptions = {},
   ) {
     const made = makeDeps(env as Env);
-    const ledger = db(pausingDb(d1Db(env.LEDGER), turns));
+    this.paused = pausingDb(this.ledger, turns);
+    const ledger = db(this.paused);
     const parts: Partial<Deps> = {
       env: { ...made.env, capScale },
       clock: this.clock,
@@ -72,6 +76,11 @@ export class SimServer {
       },
     };
     overrideDeps(parts);
+  }
+
+  /** The parts of one run of the jobs. */
+  deps(): Deps {
+    return makeDeps(env as Env);
   }
 
   /**
