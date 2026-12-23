@@ -9,14 +9,17 @@ const RESTRICTIONS = [
   'no-restricted-properties',
   'no-restricted-syntax',
 ];
+/** Pitchkin's own rules, from the plugin in the config. */
+const OWN_RULES = ['pitchkin/no-joined-sql'];
 
-/** Lints code as if it lived at `path`, using only the restriction rules the real config sets there. */
+/** Lints code as if it lived at `path`, using only the restriction and own rules the real config sets there. */
 async function ruleIds(path: string, code: string): Promise<string[]> {
   const config = (await eslint.calculateConfigForFile(path)) as {
     rules?: Record<string, Linter.RuleEntry>;
+    plugins?: Record<string, ESLint.Plugin>;
   };
   const rules: Linter.RulesRecord = {};
-  for (const name of RESTRICTIONS) {
+  for (const name of [...RESTRICTIONS, ...OWN_RULES]) {
     const entry = config.rules?.[name];
     if (entry !== undefined) rules[name] = entry;
   }
@@ -30,6 +33,7 @@ async function ruleIds(path: string, code: string): Promise<string[]> {
           parser: tseslint.parser as unknown as Linter.Parser,
           sourceType: 'module',
         },
+        plugins: config.plugins?.['pitchkin'] ? { pitchkin: config.plugins['pitchkin'] } : {},
         rules,
       },
     ],
@@ -60,6 +64,61 @@ describe('eslint.config.js (spec 12.2)', () => {
     ).toEqual([]);
   });
 
+  it('sees the clock and randomness behind globalThis and performance.now()', async () => {
+    const reads = [
+      'globalThis.crypto.randomUUID()',
+      'globalThis.crypto.getRandomValues(new Uint8Array(4))',
+      'globalThis.Math.random()',
+      'globalThis.Date.now()',
+      'new globalThis.Date()',
+      'performance.now()',
+      'globalThis.performance.now()',
+    ];
+    for (const path of [
+      'apps/worker/src/handlers/sync.ts',
+      'apps/web/src/lib/x.ts',
+      'packages/engine/src/money/x.ts',
+    ])
+      for (const read of reads)
+        expect(await ruleIds(path, `export const x = ${read};`), `${path}: ${read}`).toHaveLength(
+          1,
+        );
+    expect(
+      await ruleIds(
+        'apps/worker/src/handlers/sync.ts',
+        'export const x = globalThis.crypto.subtle; export const y = new globalThis.Date(0);',
+      ),
+    ).toEqual([]);
+  });
+
+  it('gives the clock adapter only the clock and the rng adapter only randomness', async () => {
+    const clock = [
+      'Date.now()',
+      'new Date()',
+      'performance.now()',
+      'globalThis.performance.now()',
+      'globalThis.Date.now()',
+    ];
+    const random = [
+      'Math.random()',
+      'crypto.randomUUID()',
+      'crypto.getRandomValues(new Uint8Array(4))',
+      'globalThis.crypto.randomUUID()',
+    ];
+    for (const ports of ['apps/worker/src/ports', 'apps/web/src/lib/ports']) {
+      const found = async (file: string, call: string): Promise<number> =>
+        (await ruleIds(`${ports}/${file}`, `export const x = ${call};`)).length;
+      for (const call of clock) {
+        expect(await found('clock.ts', call), `${ports}/clock.ts: ${call}`).toBe(0);
+        expect(await found('rng.ts', call), `${ports}/rng.ts: ${call}`).toBe(1);
+      }
+      for (const call of random) {
+        expect(await found('clock.ts', call), `${ports}/clock.ts: ${call}`).toBe(1);
+        expect(await found('rng.ts', call), `${ports}/rng.ts: ${call}`).toBe(0);
+      }
+    }
+  });
+
   it('allows console only in the logger adapter and the scripts', async () => {
     expect(await ruleIds('apps/worker/src/handlers/sync.ts', "console.log('x');")).toEqual([
       'no-console',
@@ -75,6 +134,29 @@ describe('eslint.config.js (spec 12.2)', () => {
       Array(5).fill('no-restricted-syntax'),
     );
     expect(await ruleIds('packages/engine/src/fold.ts', code)).toEqual([]);
+  });
+
+  it('finds the fractions that hide from a plain look in the money folder', async () => {
+    const money = (code: string): Promise<string[]> =>
+      ruleIds('packages/engine/src/money/amount.ts', code);
+    for (const code of [
+      'export const x = 1 / 3;',
+      'export const x = (n: number) => n / 100;',
+      'export const x = (n: number) => { n /= 100; return n; };',
+      "export const x = +'1.5';",
+      'export const x = (s: string) => +s;',
+      'export const x = 1_0.5;',
+      'export const x = 10.0_5;',
+      'export const x = .5;',
+      'export const x = 1_0e-1;',
+    ])
+      expect(await money(code), code).toEqual(['no-restricted-syntax']);
+    for (const code of [
+      'export const x = (n: bigint, d: bigint) => n / d;',
+      'export const x = (n: bigint) => n / 100n;',
+      'export const x = 1_000 + 2;',
+    ])
+      expect(await money(code), code).toEqual([]);
   });
 
   it('bans dynamic import() under apps/worker (T10)', async () => {
@@ -96,16 +178,75 @@ describe('eslint.config.js (spec 12.2)', () => {
     expect(await ruleIds('apps/worker/src/ports/db.ts', code)).toEqual([]);
   });
 
+  it('refuses the qualified Cloudflare types too', async () => {
+    for (const code of [
+      'export type E = Cloudflare.Env;',
+      'export const f = (env: Cloudflare.Env): Cloudflare.Env => env;',
+      'export interface E extends Cloudflare.Env { x: 1 }',
+    ]) {
+      const found = await ruleIds('apps/worker/src/handlers/sync.ts', code);
+      expect(new Set(found), code).toEqual(new Set(['no-restricted-syntax']));
+      expect(await ruleIds('apps/worker/src/ports/db.ts', code)).toEqual([]);
+    }
+  });
+
   it('flags SQL built by joining arrays (T4)', async () => {
     const joined =
       "export const sql = (ids: string[]) => `SELECT id FROM seats WHERE id IN (${ids.map(() => '?').join(',')})`;";
     const bound =
       "export const sql = 'SELECT id FROM seats WHERE id IN (SELECT value FROM json_each(?))';";
     expect(await ruleIds('apps/worker/src/handlers/seats.ts', joined)).toEqual([
-      'no-restricted-syntax',
+      'pitchkin/no-joined-sql',
     ]);
     expect(await ruleIds('apps/worker/src/handlers/seats.ts', bound)).toEqual([]);
   });
+
+  it.each([
+    [
+      'string concatenation',
+      "export const sql = (ids: string[]) => 'SELECT id FROM seats WHERE id IN (' + ids.map(() => '?').join(',') + ')';",
+    ],
+    [
+      'concatenation to a text that starts elsewhere',
+      "export const sql = (base: string, ids: string[]) => base + ' WHERE id IN (' + ids.join(',') + ')';",
+    ],
+    [
+      'a list joined into a variable and interpolated',
+      "export function sql(ids: string[]) { const list = ids.map(() => '?').join(','); return `SELECT id FROM seats WHERE id IN (${list})`; }",
+    ],
+    [
+      'a list joined into a variable and concatenated',
+      "export function sql(ids: string[]) { const list = ids.join(','); return 'DELETE FROM seats WHERE id IN (' + list + ')'; }",
+    ],
+    [
+      'a variable assigned later, behind another one',
+      "export function sql(ids: string[]) { let list = ''; list = ids.join(','); const all = `(${list})`; return `SELECT id FROM seats WHERE id IN ${all}`; }",
+    ],
+  ])('flags SQL built with %s', async (_name, code) => {
+    for (const path of ['apps/worker/src/handlers/seats.ts', 'packages/db/src/rows.ts'])
+      expect(await ruleIds(path, code), path).toEqual(['pitchkin/no-joined-sql']);
+  });
+
+  it('leaves other joins and other text in SQL alone', async () => {
+    for (const code of [
+      "export const path = (parts: string[]) => 'a/' + parts.join('/');",
+      "export const f = (ids: string[], table: string) => { const names = ids.join(','); return [`SELECT id FROM ${table}`, names]; };",
+      'export const f = ([, second]: string[]) => `SELECT ${[, second].length}`;',
+      'export const f = (ids: string[]) => { const list = JSON.stringify(ids); return [`SELECT value FROM json_each(?1)`, list]; };',
+    ])
+      expect(await ruleIds('apps/worker/src/handlers/seats.ts', code), code).toEqual([]);
+  });
+
+  it('reports a floating promise, which needs type information', async () => {
+    // The text stands in for a real file, because typed linting needs one that a tsconfig includes.
+    const [result] = await eslint.lintText(
+      'const send = async (): Promise<void> => {};\nsend();\nexport const sent = send();\n',
+      { filePath: 'packages/engine/test/manifest.test.ts' },
+    );
+    expect(result?.messages.map(({ ruleId, line }) => ({ ruleId, line }))).toEqual([
+      { ruleId: '@typescript-eslint/no-floating-promises', line: 2 },
+    ]);
+  }, 30_000);
 
   it('turns on no-floating-promises with type information (S8)', async () => {
     const config = (await eslint.calculateConfigForFile('apps/worker/src/handlers/sync.ts')) as {

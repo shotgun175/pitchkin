@@ -1,31 +1,42 @@
 // The L0 lint rules of spec 12.2. Pitchkin's own rules use no-restricted-syntax,
-// no-restricted-properties and no-restricted-imports, scoped by path. ESLint keeps the
-// last matching value of a rule, so each narrower block repeats the families it keeps.
+// no-restricted-properties and no-restricted-imports, scoped by path, and one rule of its own for
+// SQL. ESLint keeps the last matching value of a rule, so each narrower block repeats the families
+// it keeps.
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
+import { noJoinedSql } from './scripts/lib/no-joined-sql.mjs';
 
 const SOURCE = '**/*.{js,mjs,cjs,ts,mts,cts}';
 
-/** The wall clock, read only through the Clock port (spec 12.1). */
+const CLOCK_MESSAGE = 'Read the time through the Clock port.';
+const RANDOM_MESSAGE = 'Draw randomness through the Rng port.';
+
+/** The wall clock, read only through the Clock port (spec 12.1), also behind globalThis. */
 const CLOCK = [
+  { selector: "NewExpression[callee.name='Date'][arguments.length=0]", message: CLOCK_MESSAGE },
+  { selector: "CallExpression[callee.name='Date']", message: CLOCK_MESSAGE },
   {
-    selector: "NewExpression[callee.name='Date'][arguments.length=0]",
-    message: 'Read the time through the Clock port (spec 12.1).',
+    selector: "NewExpression[callee.property.name='Date'][arguments.length=0]",
+    message: CLOCK_MESSAGE,
   },
+  { selector: "CallExpression[callee.property.name='Date']", message: CLOCK_MESSAGE },
   {
-    selector: "CallExpression[callee.name='Date']",
-    message: 'Read the time through the Clock port (spec 12.1).',
+    selector: "MemberExpression[object.property.name=/^(Date|performance)$/][property.name='now']",
+    message: CLOCK_MESSAGE,
   },
 ];
 
-/** IN lists bind one JSON array through json_each, never a joined list (spec 12.2, T4). */
-const SQL = [
+/** Randomness behind globalThis; RANDOM_PROPERTIES holds the plain calls (spec 12.1). */
+const RANDOM = [
   {
     selector:
-      "TemplateLiteral[quasis.0.value.raw=/^\\s*(SELECT|INSERT|UPDATE|DELETE|WITH)\\b/i] CallExpression[callee.property.name='join']",
-    message:
-      'Do not build SQL by joining arrays; bind one JSON array and read it with json_each (spec 12.2, T4).',
+      "MemberExpression[object.property.name='crypto'][property.name=/^(getRandomValues|randomUUID)$/]",
+    message: RANDOM_MESSAGE,
+  },
+  {
+    selector: "MemberExpression[object.property.name='Math'][property.name='random']",
+    message: RANDOM_MESSAGE,
   },
 ];
 
@@ -33,18 +44,22 @@ const SQL = [
 const WORKER = [
   {
     selector: 'ImportExpression',
-    message:
-      'No dynamic import() in the Worker; use a memoized function over static imports (spec 12.2, T10).',
+    message: 'No dynamic import() in the Worker; use a memoized function over static imports.',
   },
 ];
+
+const CLOUDFLARE_MESSAGE = 'Cloudflare types belong in the adapters under apps/worker/src/ports/.';
 
 /** Cloudflare's ambient types stay in the adapters under ports/ (spec 10.1). */
 const CLOUDFLARE_TYPES = [
   {
     selector:
       'TSTypeReference[typeName.name=/^(D1Database|D1PreparedStatement|D1Result|D1ExecResult|ExecutionContext|ScheduledController|ScheduledEvent|Ai|Fetcher|R2Bucket|KVNamespace|DurableObjectNamespace|Env)$/]',
-    message: 'Cloudflare types belong in the adapters under apps/worker/src/ports/ (spec 10.1).',
+    message: CLOUDFLARE_MESSAGE,
   },
+  { selector: "TSQualifiedName[left.name='Cloudflare']", message: CLOUDFLARE_MESSAGE },
+  // "interface E extends Cloudflare.Env" names the type this way.
+  { selector: "MemberExpression[object.name='Cloudflare']", message: CLOUDFLARE_MESSAGE },
 ];
 
 /** Money is integer minor units (spec 12.2, 15.3.20). */
@@ -66,42 +81,45 @@ const MONEY = [
     message: 'Money is integer minor units: no Number().',
   },
   {
-    selector: 'Literal[raw=/^\\d*\\.\\d/]',
+    selector: 'Literal[raw=/^[\\d_]*\\.\\d/]',
     message: 'Money is integer minor units: no non-integer literal.',
   },
   {
-    selector: 'Literal[raw=/^\\d+(\\.\\d*)?e-/i]',
+    selector: 'Literal[raw=/^\\d[\\d_]*(\\.[\\d_]*)?e-/i]',
     message: 'Money is integer minor units: no non-integer literal.',
+  },
+  {
+    // A quotient of two BigInts is whole; a plain number in a division makes it a fraction.
+    selector:
+      ":matches(BinaryExpression[operator='/'], AssignmentExpression[operator='/=']):has(> Literal[raw=/^[\\d.][^n]*$/])",
+    message: 'Money is integer minor units: divide BigInts, not numbers.',
+  },
+  {
+    selector: "UnaryExpression[operator='+']",
+    message: 'Money is integer minor units: no + that turns a text into a number.',
   },
 ];
 
-/** Properties that read the clock or draw randomness (spec 12.1). */
-const CLOCK_AND_RANDOM_PROPERTIES = [
-  { object: 'Date', property: 'now', message: 'Read the time through the Clock port (spec 12.1).' },
-  {
-    object: 'Math',
-    property: 'random',
-    message: 'Draw randomness through the Rng port (spec 12.1).',
-  },
-  {
-    object: 'crypto',
-    property: 'getRandomValues',
-    message: 'Draw randomness through the Rng port (spec 12.1).',
-  },
-  {
-    object: 'crypto',
-    property: 'randomUUID',
-    message: 'Draw randomness through the Rng port (spec 12.1).',
-  },
+/** Properties that read the clock (spec 12.1). */
+const CLOCK_PROPERTIES = [
+  { object: 'Date', property: 'now', message: CLOCK_MESSAGE },
+  { object: 'performance', property: 'now', message: CLOCK_MESSAGE },
 ];
+
+/** Properties that draw randomness (spec 12.1). */
+const RANDOM_PROPERTIES = [
+  { object: 'Math', property: 'random', message: RANDOM_MESSAGE },
+  { object: 'crypto', property: 'getRandomValues', message: RANDOM_MESSAGE },
+  { object: 'crypto', property: 'randomUUID', message: RANDOM_MESSAGE },
+];
+const CLOCK_AND_RANDOM_PROPERTIES = [...CLOCK_PROPERTIES, ...RANDOM_PROPERTIES];
 
 /** Cloudflare modules stay out of handlers, auth, push and jobs (spec 10.1). */
 const CLOUDFLARE_IMPORTS = {
   patterns: [
     {
       group: ['cloudflare:*', '@cloudflare/*'],
-      message:
-        'Cloudflare modules belong in the adapters under apps/worker/src/ports/ (spec 10.1).',
+      message: 'Cloudflare modules belong in the adapters under apps/worker/src/ports/.',
     },
   ],
 };
@@ -129,7 +147,7 @@ export default defineConfig([
       'no-undef': 'off',
       'no-console': 'error',
       'no-restricted-properties': ['error', ...CLOCK_AND_RANDOM_PROPERTIES],
-      'no-restricted-syntax': ['error', ...CLOCK],
+      'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM],
     },
   },
   {
@@ -140,12 +158,13 @@ export default defineConfig([
     rules: { '@typescript-eslint/no-floating-promises': 'error' },
   },
   {
-    files: [`packages/${SOURCE}`],
-    rules: { 'no-restricted-syntax': ['error', ...CLOCK, ...SQL] },
+    files: [`packages/${SOURCE}`, `apps/worker/${SOURCE}`],
+    plugins: { pitchkin: { rules: { 'no-joined-sql': noJoinedSql } } },
+    rules: { 'pitchkin/no-joined-sql': 'error' },
   },
   {
     files: [`apps/worker/${SOURCE}`],
-    rules: { 'no-restricted-syntax': ['error', ...CLOCK, ...SQL, ...WORKER] },
+    rules: { 'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...WORKER] },
   },
   {
     files: [
@@ -155,24 +174,42 @@ export default defineConfig([
       `apps/worker/src/jobs/${SOURCE}`,
     ],
     rules: {
-      'no-restricted-syntax': ['error', ...CLOCK, ...SQL, ...WORKER, ...CLOUDFLARE_TYPES],
+      'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...WORKER, ...CLOUDFLARE_TYPES],
       'no-restricted-imports': ['error', CLOUDFLARE_IMPORTS],
     },
   },
   {
     files: [`packages/engine/src/money/${SOURCE}`],
-    rules: { 'no-restricted-syntax': ['error', ...CLOCK, ...SQL, ...MONEY] },
+    rules: { 'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...MONEY] },
   },
+  // Each adapter may do its own work only: the clock reads the time, the rng draws randomness.
   {
-    files: ['apps/worker/src/ports/clock*.ts', 'apps/worker/src/ports/rng*.ts'],
+    files: ['apps/worker/src/ports/clock*.ts'],
     rules: {
-      'no-restricted-properties': 'off',
-      'no-restricted-syntax': ['error', ...SQL, ...WORKER],
+      'no-restricted-properties': ['error', ...RANDOM_PROPERTIES],
+      'no-restricted-syntax': ['error', ...RANDOM, ...WORKER],
     },
   },
   {
-    files: ['apps/web/src/**/ports/clock*.ts', 'apps/web/src/**/ports/rng*.ts'],
-    rules: { 'no-restricted-properties': 'off', 'no-restricted-syntax': 'off' },
+    files: ['apps/worker/src/ports/rng*.ts'],
+    rules: {
+      'no-restricted-properties': ['error', ...CLOCK_PROPERTIES],
+      'no-restricted-syntax': ['error', ...CLOCK, ...WORKER],
+    },
+  },
+  {
+    files: ['apps/web/src/**/ports/clock*.ts'],
+    rules: {
+      'no-restricted-properties': ['error', ...RANDOM_PROPERTIES],
+      'no-restricted-syntax': ['error', ...RANDOM],
+    },
+  },
+  {
+    files: ['apps/web/src/**/ports/rng*.ts'],
+    rules: {
+      'no-restricted-properties': ['error', ...CLOCK_PROPERTIES],
+      'no-restricted-syntax': ['error', ...CLOCK],
+    },
   },
   {
     files: ['apps/worker/src/ports/logger*.ts', 'apps/web/src/**/ports/logger*.ts'],
