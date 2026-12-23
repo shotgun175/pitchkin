@@ -1,7 +1,7 @@
 // The L0 lint rules of spec 12.2. Pitchkin's own rules use no-restricted-syntax,
-// no-restricted-properties and no-restricted-imports, scoped by path, and one rule of its own for
-// SQL. ESLint keeps the last matching value of a rule, so each narrower block repeats the families
-// it keeps.
+// no-restricted-properties, no-restricted-globals and no-restricted-imports, scoped by path, and one
+// rule of its own for SQL. ESLint keeps the last matching value of a rule, so each narrower block
+// repeats the families it keeps.
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
@@ -124,6 +124,61 @@ const CLOUDFLARE_IMPORTS = {
   ],
 };
 
+/** The test kit is test-only: shipped code never imports it (spec 12.11). */
+const TESTKIT = {
+  group: ['@pitchkin/testkit', '@pitchkin/testkit/*'],
+  message: 'The test kit is test-only; shipped code never imports it (spec 12.11).',
+};
+
+/** Node built-ins, which the engine and the db package never use: they run on phones and in the Worker (spec 7.11). */
+const NODE_MODULES = {
+  group: [
+    'node:*',
+    'assert',
+    'buffer',
+    'child_process',
+    'crypto',
+    'events',
+    'fs',
+    'fs/*',
+    'http',
+    'https',
+    'net',
+    'os',
+    'path',
+    'process',
+    'stream',
+    'tls',
+    'url',
+    'util',
+    'worker_threads',
+    'zlib',
+  ],
+  message: 'The engine runs on phones and in the Worker: no Node APIs (spec 7.11).',
+};
+
+/** Node and browser globals the engine and the db package never use (spec 7.11). */
+const PORTABLE_GLOBALS = [
+  'process',
+  'Buffer',
+  'global',
+  'require',
+  'module',
+  '__dirname',
+  '__filename',
+  'setImmediate',
+  'window',
+  'document',
+  'navigator',
+  'location',
+  'localStorage',
+  'sessionStorage',
+  'indexedDB',
+].map((name) => ({
+  name,
+  message: 'The engine runs on phones and in the Worker: no Node or DOM APIs (spec 7.11).',
+}));
+
 export default defineConfig([
   globalIgnores([
     '**/node_modules/',
@@ -163,8 +218,19 @@ export default defineConfig([
     rules: { 'pitchkin/no-joined-sql': 'error' },
   },
   {
+    files: ['packages/engine/src/**/*.ts', 'packages/db/src/**/*.ts'],
+    rules: {
+      'no-restricted-globals': ['error', ...PORTABLE_GLOBALS],
+      'no-restricted-imports': ['error', { patterns: [NODE_MODULES, TESTKIT] }],
+    },
+  },
+  {
     files: [`apps/worker/${SOURCE}`],
     rules: { 'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...WORKER] },
+  },
+  {
+    files: [`apps/*/src/${SOURCE}`],
+    rules: { 'no-restricted-imports': ['error', { patterns: [TESTKIT] }] },
   },
   {
     files: [
@@ -175,7 +241,7 @@ export default defineConfig([
     ],
     rules: {
       'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...WORKER, ...CLOUDFLARE_TYPES],
-      'no-restricted-imports': ['error', CLOUDFLARE_IMPORTS],
+      'no-restricted-imports': ['error', { patterns: [...CLOUDFLARE_IMPORTS.patterns, TESTKIT] }],
     },
   },
   {

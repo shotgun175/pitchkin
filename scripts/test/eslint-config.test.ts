@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 const eslint = new ESLint();
 const RESTRICTIONS = [
   'no-console',
+  'no-restricted-globals',
   'no-restricted-imports',
   'no-restricted-properties',
   'no-restricted-syntax',
@@ -266,5 +267,42 @@ describe('eslint.config.js (spec 12.2)', () => {
     const entry = config.rules?.['@typescript-eslint/no-floating-promises'];
     expect([2, 'error']).toContain(Array.isArray(entry) ? entry[0] : entry);
     expect(config.languageOptions?.parserOptions?.projectService).toBe(true);
+  });
+
+  it('keeps Node and browser APIs out of the engine and db sources (spec 7.11)', async () => {
+    const nodeImport = "import { readFileSync } from 'node:fs'; export const read = readFileSync;";
+    expect(await ruleIds('packages/engine/src/fold/fold.ts', nodeImport)).toEqual([
+      'no-restricted-imports',
+    ]);
+    expect(
+      await ruleIds(
+        'packages/db/src/rows.ts',
+        "import { join } from 'path'; export const at = join;",
+      ),
+    ).toEqual(['no-restricted-imports']);
+    expect(
+      await ruleIds('packages/engine/src/money/round.ts', 'export const env = process.env;'),
+    ).toEqual(['no-restricted-globals']);
+    expect(
+      await ruleIds(
+        'packages/engine/src/text/normalize.ts',
+        'export const title = document.title;',
+      ),
+    ).toEqual(['no-restricted-globals']);
+    expect(await ruleIds('packages/engine/test/unit/round.test.ts', nodeImport)).toEqual([]);
+  });
+
+  it('keeps the test kit out of shipped code (spec 12.11)', async () => {
+    const code = "import { seededRng } from '@pitchkin/testkit'; export const rng = seededRng;";
+    expect(await ruleIds('apps/worker/src/app.ts', code)).toEqual(['no-restricted-imports']);
+    expect(await ruleIds('apps/worker/src/handlers/sync.ts', code)).toEqual([
+      'no-restricted-imports',
+    ]);
+    expect(await ruleIds('apps/web/src/lib/sync/client.ts', code)).toEqual([
+      'no-restricted-imports',
+    ]);
+    expect(await ruleIds('packages/engine/src/index.ts', code)).toEqual(['no-restricted-imports']);
+    expect(await ruleIds('packages/engine/test/unit/round.test.ts', code)).toEqual([]);
+    expect(await ruleIds('apps/worker/test/routes.test.ts', code)).toEqual([]);
   });
 });
