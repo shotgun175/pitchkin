@@ -2,10 +2,10 @@ import { newEntityId } from '@pitchkin/engine';
 import { seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import fc from 'fast-check';
 import { expect, inject, it } from 'vitest';
-import { apply, person, stored, type Who } from '../helpers/apply';
+import { apply, person, stored, visitor, type Who } from '../helpers/apply';
 import { adds, creates, seatNo } from '../helpers/plan';
 import { checkResults, checkRows, foldOf, requestOf, storyArb } from '../helpers/story';
-import { makeDevice, makeGrant } from '../helpers/world';
+import { makeGrant } from '../helpers/world';
 
 const rng = seededRng(21);
 const clock = testClock(TEST_EPOCH);
@@ -13,10 +13,8 @@ const newId = (): string => newEntityId(clock, rng);
 
 it('any requests of several people leave rows that are the fold of the log', async () => {
   const [ana, bo] = [await person('Ana'), await person('Bo')];
-  const guests: Who[] = [];
-  for (let i = 0; i < 2; i += 1) guests.push({ device: (await makeDevice()).id, account: null });
   // Bo has an account and is a guest in the group all the same.
-  const people = [ana, bo, ...guests] as [Who, Who, Who, Who];
+  const people: Who[] = [ana, bo, await visitor(), await visitor()];
   const seen: Record<string, number> = {};
 
   await fc.assert(

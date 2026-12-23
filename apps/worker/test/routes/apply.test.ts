@@ -5,11 +5,11 @@ import { NAMES, seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
 import { DbError } from '../../src/db/errors';
 import type { Db, Stmt } from '../../src/ports/db';
-import { apply, person, stored, type Who } from '../helpers/apply';
+import { apply, person, stored, visitor, type Who } from '../helpers/apply';
 import { dumpAll, ledger } from '../helpers/db';
 import { recordingDb } from '../helpers/fakes';
 import { adds, bill, comments, creates, op, puts, seatNo } from '../helpers/plan';
-import { makeDevice, makeGrant } from '../helpers/world';
+import { makeGrant } from '../helpers/world';
 
 const rng = seededRng(9);
 const clock = testClock(TEST_EPOCH);
@@ -26,9 +26,7 @@ async function started(): Promise<{ g: string; e: string; ana: Who; guest: Who }
     puts(e, 0, bill(e, [S0, S1]), { g }),
   ]);
   expect(statuses(results)).toEqual([200, 200, 200]);
-  const guest = { device: (await makeDevice()).id, account: null };
-  await makeGrant(guest.device, g, S1);
-  return { g, e, ana, guest };
+  return { g, e, ana, guest: await visitor(g, S1) };
 }
 
 /** The statuses of results. */

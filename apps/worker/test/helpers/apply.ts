@@ -12,10 +12,10 @@ import { applyOps } from '../../src/write/apply';
 import { toOpRecord } from '../../src/write/read';
 import { ledger } from './db';
 import { memoryLogger } from './fakes';
-import { makeAccount, makeDevice } from './world';
+import { makeAccount, makeDevice, makeGrant } from './world';
 
 /** A device of the ledger and its account, or null for a guest. */
-export type Who = { device: string; account: string | null };
+export type Who = { device: string; account: string | null; cookie: string };
 
 /** What a test can change of the request it applies ops in. */
 export type Applying = {
@@ -95,7 +95,15 @@ export async function apply(who: Who, ops: readonly PhoneOp[], applying: Applyin
 /** A new account with a device. */
 export async function person(name = 'Ana'): Promise<Who> {
   const account = await makeAccount({ name });
-  return { device: (await makeDevice({ account })).id, account };
+  const { id: device, cookie } = await makeDevice({ account });
+  return { device, account, cookie };
+}
+
+/** A new device of a guest, with a name in a group when one is given. */
+export async function visitor(g?: string, seat?: string): Promise<Who> {
+  const { id: device, cookie } = await makeDevice();
+  if (g !== undefined && seat !== undefined) await makeGrant(device, g, seat);
+  return { device, account: null, cookie };
 }
 
 /** What the ledger holds of a group, its log as phones get it. */

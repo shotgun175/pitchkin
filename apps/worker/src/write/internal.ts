@@ -8,6 +8,8 @@ export const INTERNAL_CODES = [
   'unguarded_write',
   /** The Worker made a state that does not fit its op. */
   'state_misfit',
+  /** The ops of a pull did not follow one another. */
+  'pull_order',
 ] as const;
 
 /** A fault of the Worker's own. It carries one of the fixed codes and nothing else. */

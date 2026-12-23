@@ -14,9 +14,9 @@ export type Budget = { queries: number; read: number; written: number };
 export const BUDGETS: Record<string, Budget> = {
   'GET /api/health#ok': { queries: 2, read: 7, written: 0 },
   'POST /api/sync#nothing-new': { queries: 3, read: 33, written: 0 },
-  'POST /api/sync#one-op': { queries: 16, read: 53, written: 9 },
-  'POST /api/sync#fifty-ops': { queries: 16, read: 500, written: 230 },
-  'POST /api/sync#full-page': { queries: 4, read: 408, written: 0 },
+  'POST /api/sync#one-op': { queries: 12, read: 40, written: 5 },
+  'POST /api/sync#fifty-ops': { queries: 11, read: 275, written: 202 },
+  'POST /api/sync#full-page': { queries: 4, read: 383, written: 0 },
   'GET /api/groups/:group/bootstrap#first': { queries: 7, read: 1_200, written: 3 },
   'GET /api/groups/:group/bootstrap#later': { queries: 4, read: 760, written: 1 },
   'GET /api/groups/:group/history#page': { queries: 4, read: 135, written: 3 },
