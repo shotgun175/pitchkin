@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +9,7 @@ import { d1Execute, type D1Target } from '../lib/wrangler.mjs';
 const FAKE = `
 const args = process.argv.slice(2);
 const { WRANGLER_HIDE_BANNER, WRANGLER_SEND_METRICS } = process.env;
+if (args.some((arg) => arg.includes('noisy'))) console.error('warning: SENTINEL');
 if (args.some((arg) => arg.includes('fail'))) {
   console.log('{"error":"near SENTINEL"}');
   console.error('SQL: SENTINEL');
@@ -85,6 +87,26 @@ describe('running SQL through wrangler', () => {
     await expect(run('toString' as D1Target)).rejects.toThrow('target');
     await expect(d1Execute('local', '--remote', sqlFile, { entry })).rejects.toThrow('database');
     await expect(run('production', sql('long.sql', 'x'.repeat(20_001)))).rejects.toThrow('long');
+  });
+
+  it('shows nothing of what wrangler writes to the terminal', () => {
+    const lib = new URL('../lib/wrangler.mjs', import.meta.url).href;
+    const call = [sql('noisy.sql', 'SELECT 1;'), sql('fail.sql', 'SELECT 1;')].map(
+      (file) =>
+        `await d1Execute('local', 'pitchkin-ledger', ${JSON.stringify(file)}, { entry }).catch(() => {});`,
+    );
+    const script = sql(
+      'caller.mjs',
+      [
+        `import { d1Execute } from ${JSON.stringify(lib)};`,
+        `const entry = ${JSON.stringify(entry)};`,
+        ...call,
+        `console.log('done');`,
+      ].join('\n'),
+    );
+    const { stdout, stderr } = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+    expect(stdout.trim()).toBe('done');
+    expect(stderr).toBe('');
   });
 
   it.each(['fail.sql', 'junk.sql'])(

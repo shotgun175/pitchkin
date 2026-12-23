@@ -108,6 +108,15 @@ describe('signing in with a recovery code', () => {
     expect((await post('/api/auth/signout', undefined, other.cookie)).status).toBe(200);
   });
 
+  it('tells them also when it is used on a device that is signed in already', async () => {
+    const known = await makeDevice({ account, authAt: TEST_EPOCH });
+    await makeDevice({ account, endpoint: 'https://push.example.com/1' });
+    await recover(CODE, known.cookie);
+    expect(await jobsNow()).toMatchObject([
+      { id: `alert:${account}:1`, payload: { e: 'code.used', subs: [{ keys: { auth: 'auth' } }] } },
+    ]);
+  });
+
   it('keeps a known device, and uses no code on a phone of another account', async () => {
     const known = await makeDevice({ account });
     expect((cookieOf(await recover(CODE, known.cookie)) ?? '').split('.')[0]).toBe(known.id);

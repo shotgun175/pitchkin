@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
+import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { firebaseTokens, googleKeys } from '../../src/auth/firebase';
 import { overrideDeps } from '../../src/deps';
@@ -125,8 +126,13 @@ describe('an ID token', () => {
   });
 
   it('is refused by its size and its parts before any key is looked up', async () => {
-    const config = parseConfig(env);
-    const verifier = firebaseTokens(config, localKeys);
+    // A verifier that works, so that nothing but the rule itself refuses.
+    const verifier = firebaseTokens(await pinned({}), localKeys);
+    expect(await verifier.verify(await makeToken(), TEST_EPOCH)).not.toBeNull();
+    const short = await makeToken({ note: 'x'.repeat(2_000) });
+    expect(await verifier.verify(short, TEST_EPOCH)).not.toBeNull();
+    expect(keyLookups.n).toBe(2);
+    keyLookups.n = 0;
     const long = await makeToken({ note: 'x'.repeat(4_096) });
     expect(long.length).toBeGreaterThan(4_096);
     // Few characters, many bytes.
@@ -138,6 +144,26 @@ describe('an ID token', () => {
     expect(await signIn(wide)).toEqual(REFUSED);
     // The schema stops a longer text before anything reads it.
     expect((await signIn(long)).slice(0, 2)).toEqual([400, 'invalid']);
+  });
+
+  it('is refused with any other algorithm, also when its signature is good', async () => {
+    const asked: unknown[] = [];
+    // Google's keys name their algorithm; without a name, only the verifier's own rule is left.
+    const nameless = { ...JWKS.keys[0], alg: undefined };
+    const keys = createLocalJWKSet({ keys: [nameless] } as unknown as JSONWebKeySet);
+    const verifier = firebaseTokens(await pinned({}), (header, token) => {
+      asked.push(header?.alg);
+      return keys(header, token);
+    });
+    expect(await verifier.verify(await makeToken(), TEST_EPOCH)).not.toBeNull();
+    for (const alg of ['RS384', 'RS512', 'PS256']) {
+      const token = await makeToken({}, { alg });
+      // The signature is good: the same token passes where its algorithm is allowed.
+      const rules = { algorithms: [alg], currentDate: new Date(TEST_EPOCH) };
+      expect((await jwtVerify(token, keys, rules)).protectedHeader.alg).toBe(alg);
+      expect(await verifier.verify(token, TEST_EPOCH), alg).toBeNull();
+    }
+    expect(asked).toEqual(['RS256']);
   });
 
   it('counts each refusal and never reaches the log', async () => {

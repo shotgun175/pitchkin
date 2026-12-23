@@ -88,6 +88,8 @@ describe('the service behind it', () => {
     expect(url).toBe('https://api.pwnedpasswords.com/range/A1B2C');
     expect(new Headers(init.headers).get('add-padding')).toBe('true');
     expect(init.method ?? 'GET').toBe('GET');
+    // Only this address learns the prefix.
+    expect(init.redirect).toBe('manual');
     expect(timeout).toHaveBeenCalledWith(3_000);
     expect(init.signal).toBe(timeout.mock.results[0]?.value);
     timeout.mockRestore();
