@@ -125,7 +125,6 @@ describe('a session', () => {
 
   /** Everything that makes a session signed out, each on its own. */
   const DEAD: [string, () => Promise<string | undefined>][] = [
-    ['no cookie', () => Promise.resolve(undefined)],
     ['a malformed cookie', () => Promise.resolve('nonsense')],
     [
       'a session that expires now',
@@ -145,8 +144,9 @@ describe('a session', () => {
     ]),
   ];
 
-  /** Cookies this Worker does not know. A sign-in may have replaced one while its request was under way. */
+  /** No cookie, and those this Worker does not know. A sign-in may have replaced one while its request was under way. */
   const UNKNOWN: typeof DEAD = [
+    ['no cookie', () => Promise.resolve(undefined)],
     ['an unknown id', async () => `AAAAAAAAAAAAAAAAAAAAAA${(await makeDevice()).cookie.slice(22)}`],
     ['a wrong secret', async () => spoiled((await makeDevice()).cookie)],
   ];
@@ -173,6 +173,13 @@ describe('a session', () => {
       expect(last).toBeNull();
     },
   );
+
+  it('is signed out beside a cookie of another name, which is left alone too', async () => {
+    const headers = { cookie: 'other=1; pk_c=2' };
+    const response = await callRoutes(LEVELS, '/api/probe/device', { headers });
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(await problemOf(response)).toEqual([401, 'signed_out']);
+  });
 
   it('that a sign-in just replaced does not take the new cookie away', async () => {
     const { id, cookie } = await makeDevice();
@@ -235,7 +242,10 @@ describe('a session', () => {
     };
     overrideDeps({ log, clock, env: prod });
     try {
-      const refused = await send('device', cookie);
+      const other = await send('device', cookie);
+      expect([other.status, other.headers.getSetCookie()]).toEqual([401, []]);
+      const malformed = { headers: { cookie: '__Host-pk_s=nonsense' } };
+      const refused = await callRoutes(LEVELS, '/api/probe/device', malformed);
       expect(refused.headers.getSetCookie()).toEqual([
         '__Host-pk_s=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict',
       ]);

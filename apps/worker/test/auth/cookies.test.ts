@@ -84,7 +84,17 @@ describe('the session cookie', () => {
     `${ID}.${SECRET.slice(1)}`,
     `${ID}.${SECRET.replace('A', '+')}`,
     `${ID}.${SECRET}.${SECRET}`,
-  ])('counts the malformed value %s as none', (value) => {
-    expect(readSessionCookie(DEV, sent(`pk_s=${value}`))).toBeNull();
+  ])('tells the malformed value %s from no cookie', (value) => {
+    expect(readSessionCookie(DEV, sent(`pk_s=${value}`))).toBe('malformed');
+  });
+
+  it('goes by the first cookie of its name', () => {
+    const [good, bad] = [`pk_s=${ID}.${SECRET}`, 'pk_s=nonsense'];
+    expect(readSessionCookie(DEV, sent(`a=1; ${bad}; ${good}`))).toBe('malformed');
+    expect(readSessionCookie(DEV, sent(`a=1; ${good}; ${bad}`))).toEqual({
+      id: ID,
+      secret: SECRET,
+    });
+    expect(readSessionCookie(DEV, sent('a=1; pk_sx=nonsense; pk_c=2'))).toBeNull();
   });
 });

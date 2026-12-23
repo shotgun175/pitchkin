@@ -47,6 +47,7 @@ export async function readSession(ctx: Ctx): Promise<SessionCheck> {
   const { deps, now } = ctx;
   const cookie = readSessionCookie(deps.env, ctx.req);
   if (cookie === null) return { ok: false, code: 'none' };
+  if (cookie === 'malformed') return { ok: false, code: 'signed_out' };
   const [row] = await deps.db.all<SessionRow>(HOT_STATEMENTS.sessionRead, cookie.id);
   if (row === undefined) return UNKNOWN;
   // D1 gives a blob as an array of numbers.

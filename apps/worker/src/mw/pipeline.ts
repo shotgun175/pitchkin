@@ -90,8 +90,10 @@ async function checkSession({ ctx, route }: Run): Promise<void> {
     return;
   }
   if (route.auth === 'none') return;
-  // The clearing cookie would delete the new cookie of a sign-in that finished meanwhile.
-  if (!('unknown' in check)) ctx.setCookies.push(clearSessionCookie(ctx.deps.env));
+  // Without a cookie, or with one that is not known, a sign-in may have finished meanwhile, and the
+  // clearing cookie would delete its new one. A malformed one goes: nothing else would ever remove it.
+  if (check.code !== 'none' && !('unknown' in check))
+    ctx.setCookies.push(clearSessionCookie(ctx.deps.env));
   // Only the phone that was signed out from elsewhere wipes what it holds.
   if (check.code === 'device_revoked')
     fail('device_revoked', { headers: { 'Clear-Site-Data': '"cookies", "storage"' } });

@@ -44,12 +44,16 @@ export function clearSessionCookie(cfg: Config): string {
   return setCookie(cfg, SESSION, '', 0);
 }
 
-/** The device id and the secret a request came with; null without a cookie or with a malformed one. */
+/**
+ * The device id and the secret a request came with; null without a cookie of the session's name, and
+ * 'malformed' when the first one of that name holds no session.
+ */
 export function readSessionCookie(
   cfg: Config,
   req: Request,
-): { id: string; secret: string } | null {
-  const parts = /^([\w-]{22})\.([\w-]{43})$/.exec(readCookie(cfg, req, SESSION) ?? '');
-  const [, id, secret] = parts ?? [];
-  return id === undefined || secret === undefined ? null : { id, secret };
+): { id: string; secret: string } | 'malformed' | null {
+  const value = readCookie(cfg, req, SESSION);
+  if (value === null) return null;
+  const [, id, secret] = /^([\w-]{22})\.([\w-]{43})$/.exec(value) ?? [];
+  return id === undefined || secret === undefined ? 'malformed' : { id, secret };
 }
