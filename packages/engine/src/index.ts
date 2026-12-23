@@ -75,3 +75,22 @@ export {
   type OpKind,
   type OpRecord,
 } from './schemas/op';
+export {
+  addEffect,
+  addUnits,
+  deltaOf,
+  expenseEffect,
+  paymentEffect,
+  type Effect,
+} from './fold/effects';
+export { applyRedaction, isTombstone, isUndoable, TOMBSTONE, undoState } from './fold/history';
+export {
+  applyOp,
+  effectOf,
+  emptyFold,
+  foldOps,
+  redactionsOf,
+  type GroupFold,
+  type Head,
+  type OpKey,
+} from './fold/fold';
