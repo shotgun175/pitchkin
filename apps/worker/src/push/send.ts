@@ -94,7 +94,7 @@ function settle(r: WaveResult, to: Target, answer: SendAnswer, o: WaveOptions): 
   const note = (list: Used[]): void => {
     if (deviceId !== null) list.push({ d: deviceId, e: sub.endpoint });
   };
-  /** The target for a later run, after a wait or the one that its tries call for. */
+  /** The target for a later run, after the wait that its tries call for or a longer one that is asked for. */
   const again = (wait?: number): Later | null => {
     const pause = BACKOFF_MS[runs - 1];
     if (pause === undefined) {
@@ -102,7 +102,7 @@ function settle(r: WaveResult, to: Target, answer: SendAnswer, o: WaveOptions): 
       return null;
     }
     const limited = wait === undefined ? {} : { tries: 1 };
-    return { target: { deviceId, sub, ...limited, runs }, at: o.now + (wait ?? pause) };
+    return { target: { deviceId, sub, ...limited, runs }, at: o.now + Math.max(wait ?? 0, pause) };
   };
 
   if (status >= 200 && status < 300) {

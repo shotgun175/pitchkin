@@ -70,42 +70,79 @@ describe('the lease of due jobs', () => {
         due_at: NOW,
         attempts: 0,
         locked_until: NOW + 120_000,
-        n: null,
+        turn_at: null,
       },
     ]);
   });
 
   it('takes the kinds in their priority, and no job that is not due', async () => {
-    const late = { ...jobs('alert', 1)[0], id: 'alert:late', due_at: NOW + 1 };
+    const late = { ...jobs('alert', 1)[0], id: 'alert:late', ref_id: 'late', due_at: NOW + 1 };
     const kinds = ['sweep', 'fx', 'recur', 'remind', 'notify', 'owner_alert', 'alert'];
-    await run('upsertJobs', [...kinds.flatMap((kind) => jobs(kind, 2)), late]);
+    const due = kinds.flatMap((kind) => jobs(kind, 2));
+    const own = due.map((job) => ({ ...job, ref_id: (job as { id: string }).id }));
+    await run('upsertJobs', [...own, late]);
     const first = ['alert:0', 'alert:1', 'notify:0', 'notify:1', 'owner_alert:0', 'owner_alert:1'];
     expect(await lease(NOW)).toEqual([...first, 'remind:0']);
     const second = ['fx:0', 'fx:1', 'recur:0', 'recur:1', 'remind:1', 'sweep:0', 'sweep:1'];
     expect(await lease(NOW)).toEqual(second);
   });
 
-  it('takes the alerts of the accounts with the fewest first, and leaves room for other kinds', async () => {
-    const of = (ref: string, n: number, age: number): object[] =>
-      jobs('alert', n).map((job, i) => ({
-        ...job,
-        id: `alert:${ref}:${i}`,
-        ref_id: ref,
-        due_at: NOW - age + i,
-      }));
-    const other = { ...jobs('alert', 1)[0], id: 'alert:c:late', ref_id: 'c', due_at: NOW + 1 };
-    await run('upsertJobs', [...of('a', 20, 900), ...of('b', 2, 90), ...of('c', 1, 9), other]);
-    await run('upsertJobs', jobs('sweep', 1));
-    const first = await read<Leased & { n: number | null }>('leaseJobs', NOW);
-    expect(first.map(({ id, n }) => [id, n]).sort()).toEqual([
-      ['alert:a:0', 20],
-      ['alert:a:1', 20],
-      ['alert:a:2', 20],
-      ['alert:b:0', 2],
-      ['alert:b:1', 2],
-      ['alert:c:0', 1],
-      ['sweep:0', null],
+  /** Alerts of an account, the oldest of which is due since a time. */
+  const alertsOf = (ref: string, n: number, age: number): object[] =>
+    jobs('alert', n).map((job, i) => ({
+      ...job,
+      id: `alert:${ref}:${i}`,
+      ref_id: ref,
+      due_at: NOW - age + i,
+    }));
+
+  it('takes the oldest alert of each account, 5 at most, and leaves room for other kinds', async () => {
+    const late = { ...jobs('alert', 1)[0], id: 'alert:c:late', ref_id: 'c', due_at: NOW + 1 };
+    await run('upsertJobs', [...alertsOf('a', 20, 900), ...alertsOf('b', 2, 90)]);
+    await run('upsertJobs', [...alertsOf('c', 1, 9), late, ...jobs('sweep', 9)]);
+    const few = await lease(NOW);
+    expect(few.filter((id) => id.startsWith('alert:'))).toEqual([
+      'alert:a:0',
+      'alert:b:0',
+      'alert:c:0',
     ]);
+    expect(few).toHaveLength(7);
+    await sql('UPDATE jobs SET locked_until = NULL');
+    for (const ref of ['d', 'e', 'f']) await run('upsertJobs', alertsOf(ref, 1, 5));
+    const many = await lease(NOW);
+    expect(many.filter((id) => id.startsWith('alert:'))).toHaveLength(5);
+    expect(many.filter((id) => id.startsWith('sweep:'))).toHaveLength(2);
+  });
+
+  it('puts accounts that had their turn behind those that wait since', async () => {
+    const refs = ['a', 'b', 'c', 'd', 'e', 'f'];
+    await sql(
+      `INSERT INTO accounts (id, display_name, created_at, updated_at)
+SELECT value, 'x', 1, 1 FROM json_each('["a","b","c","d","e","f"]')`,
+    );
+    for (const ref of refs) await run('upsertJobs', alertsOf(ref, 9, ref === 'f' ? 5 : 900));
+    expect(await lease(NOW)).toEqual(refs.slice(0, 5).map((ref) => `alert:${ref}:0`));
+    await run('alertTurns', refs.slice(0, 5), NOW + 1);
+    const next = await read<Leased & { turn_at: number | null }>('leaseJobs', NOW + 5);
+    expect(next.find(({ id }) => id === 'alert:f:0')).toMatchObject({ turn_at: null });
+    expect(next).toHaveLength(5);
+    expect(next.filter(({ turn_at }) => turn_at === NOW + 1)).toHaveLength(4);
+    await sql("DELETE FROM accounts WHERE id IN ('a', 'b', 'c', 'd', 'e', 'f')");
+  });
+
+  it('reads a few rows for each account with alerts, however many each has', async () => {
+    const cost = async (accounts: number, each: number): Promise<number> => {
+      await sql('DELETE FROM jobs');
+      for (let i = 0; i < accounts; i += 1)
+        await run('upsertJobs', alertsOf(`x${1_000 + i}`, each, 9_000));
+      const { meta } = await run('leaseJobs', NOW);
+      return meta.rows_read;
+    };
+    const one = await cost(1, 1);
+    expect(await cost(1, 1_000)).toBe(one);
+    expect(await cost(150, 1)).toBe(await cost(150, 4));
+    expect(await cost(150, 1)).toBeLessThan(1_000);
+    expect(await read('oldestDue', NOW)).toEqual([{ due_at: NOW - 9_000 }]);
   });
 
   it('reads no more rows for a thousand purges that are due', async () => {

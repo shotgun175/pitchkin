@@ -16,8 +16,8 @@ export type LeasedJob = {
   attempts: number;
   /** When the lease ends, which also tells it from any other lease of the job. */
   locked_until: number;
-  /** For an alert, how many of its account are due. */
-  n: number | null;
+  /** For an alert, when the last turn of its account counts as over. */
+  turn_at: number | null;
 };
 
 /**
@@ -37,6 +37,12 @@ export type Run = {
   budget: RunBudget;
   /** The push services that asked to wait, by origin. They get nothing more in this run. */
   limited: Set<string>;
+  /** What sending needs of the meta rows, once it was read. */
+  meta: ReadonlyMap<string, string> | null;
+  /** The accounts whose alerts had their turn in this run. */
+  served: Set<string>;
+  /** How many messages the job at hand leaves for the ones behind it, as long as it can send one itself. */
+  keep: number;
   /** Counts something for the day. */
   count(metric: Metric, n?: number): void;
 };

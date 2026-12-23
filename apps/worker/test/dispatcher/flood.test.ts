@@ -78,6 +78,10 @@ describe('one account that floods', () => {
     const push = fakeSender();
     for (let i = 0; i < 20; i += 1) await runAt(NOON + i * MINUTE, undefined, { push });
     await victim(NOON + 20 * MINUTE);
+    // Other work that waits as well takes no place from it, nor do older alerts.
+    await queue(
+      ...['alerts', 'counters'].map((n) => ({ id: `sweep:${n}`, kind: 'sweep', due_at: NOON })),
+    );
     expect(await runsUntilTold(NOON + 20 * MINUTE)).toBeLessThanOrEqual(2);
   }, 60_000);
 

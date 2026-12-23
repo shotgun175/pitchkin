@@ -62,7 +62,7 @@ describe("Cloudflare's own numbers", () => {
       account: config.cfAccountId,
       day: '2026-10-15',
       from: '2026-10-15T00:00:00.000Z',
-      to: '2026-10-15T00:30:00.000Z',
+      to: '2026-10-15T00:31:00.000Z',
     });
   });
 

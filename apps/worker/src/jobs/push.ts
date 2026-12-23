@@ -37,17 +37,20 @@ export const targetOf = ({ id, endpoint, p256dh, auth }: LiveDevice): Target => 
   sub: { endpoint, p256dh, auth },
 });
 
-/** The values of some meta rows, by key. */
-export async function metaOf({ deps }: Run, ...keys: string[]): Promise<Map<string, string>> {
-  const rows = await deps.db.all<{ key: string; value: string }>(
-    HOT_STATEMENTS.metaRead,
-    JSON.stringify(keys),
-  );
-  return new Map(rows.map(({ key, value }) => [key, value]));
-}
+/** The meta rows that say who the owner is, and when the signing key was last changed, in milliseconds. */
+export const [OWNER, ROTATED] = ['owner_setup_done', 'vapid_rotated_at'];
 
-/** The meta row that says when the signing key was last changed, in milliseconds. */
-export const ROTATED = 'vapid_rotated_at';
+/** What the meta rows say that sending needs, by key. A run reads them once. */
+export async function metaOf(run: Run): Promise<ReadonlyMap<string, string>> {
+  if (run.meta === null) {
+    const rows = await run.deps.db.all<{ key: string; value: string }>(
+      HOT_STATEMENTS.metaRead,
+      JSON.stringify([OWNER, ROTATED]),
+    );
+    run.meta = new Map(rows.map(({ key, value }) => [key, value]));
+  }
+  return run.meta;
+}
 
 /** A time that a meta row holds; null when there is none. */
 export function timeOf(text: string | undefined): number | null {
@@ -55,8 +58,8 @@ export function timeOf(text: string | undefined): number | null {
 }
 
 /**
- * Sends one message to some targets, as far as this run may, and gives what came of it with the
- * statements that store it on the devices.
+ * Sends one message to some targets, as far as this run may and with some left for those who wait, and
+ * gives what came of it with the statements that store it on the devices.
  */
 export async function pushTo(
   run: Run,
@@ -76,7 +79,7 @@ export async function pushTo(
     ...o,
     cfg: deps.env,
     // One query is left for what came of it.
-    max: Math.min(budget.pushesLeft, budget.queriesLeft() - 1),
+    max: Math.min(Math.max(1, budget.pushesLeft - run.keep), budget.queriesLeft() - 1),
     ttl: TTL_SECONDS,
     now,
     limited,

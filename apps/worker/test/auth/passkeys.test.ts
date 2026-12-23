@@ -517,6 +517,11 @@ describe('signing in with a passkey', () => {
     const answer = await phone.signIn({ challenge });
     expect((await send('signin', answer, { challenge: cookie })).status).toBe(200);
     expect((await jobsNow()).map(({ id }) => id)).toEqual([`alert:${account}:2`]);
+    // Two tries of one sign-in are one of the 20 that a day has.
+    const used = (await rowsOf('counters')).filter(({ bucket }) =>
+      String(bucket).startsWith('passkey:'),
+    );
+    expect(used).toMatchObject([{ bucket: `passkey:${account}`, n: 1 }]);
     given();
     expect(await problemOf(await send('signin', answer, { challenge: cookie }))).toEqual([
       401,

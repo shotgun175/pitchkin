@@ -11,8 +11,8 @@ import { ledger } from './db';
 import { memoryLogger } from './fakes';
 import { rowsOf } from './signin';
 
-/** A minute of a Thursday in which nothing is seeded. */
-export const QUIET = TEST_EPOCH + 30 * 60_000;
+/** A minute of a Thursday in which nothing is seeded, and the alerts come first. */
+export const QUIET = TEST_EPOCH + 31 * 60_000;
 export const MINUTE = 60_000;
 export const HOUR = 3_600_000;
 
@@ -27,7 +27,10 @@ export type Queued = {
   attempts?: number;
 };
 
-/** Queues jobs, due since a minute before the quiet one unless they say otherwise. */
+/**
+ * Queues jobs, due since a minute before the quiet one unless they say otherwise. An alert always has an
+ * account, so one that names none gets one of its own.
+ */
 export async function queue(...jobs: Queued[]): Promise<void> {
   await ledger().batch(
     jobs.map(({ id, kind, due_at, group_id, ref_id, payload, attempts }) => ({
@@ -37,7 +40,7 @@ export async function queue(...jobs: Queued[]): Promise<void> {
         kind,
         due_at ?? QUIET - MINUTE,
         group_id ?? null,
-        ref_id ?? null,
+        ref_id ?? (kind === 'alert' ? id : null),
         payload == null ? null : JSON.stringify(payload),
         attempts ?? 0,
         TEST_EPOCH,

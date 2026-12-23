@@ -8,7 +8,7 @@ import { overrideDeps, type Deps } from '../../src/deps';
 import { ROUTES } from '../../src/routes';
 import { Authenticator, storePasskey } from '../helpers/authenticator';
 import { QUIET, runAt } from '../helpers/jobs';
-import { fakeSender } from '../helpers/push';
+import { fakeSender, subscriptionAt } from '../helpers/push';
 import { call } from '../helpers/request';
 import {
   beforeBatch,
@@ -293,6 +293,22 @@ describe('a phone whose device somebody takes over by the secret that it replace
     const mine = await makeDevice({ account, endpoint: APPLE });
     await post('/api/auth/fresh', { idToken: await makeToken() }, mine.cookie);
     await signIn(mine.cookie);
+    expect(await reached()).toEqual(['victim']);
+  });
+
+  it.each([
+    ['another address', 'PUT', { ...subscriptionAt('https://web.push.apple.com/thief') }],
+    ['no address', 'DELETE', undefined],
+  ])('is told although the device has %s since', async (_, method, sub) => {
+    const mine = await makeDevice({ account, endpoint: APPLE });
+    await post('/api/auth/fresh', { idToken: await makeToken() }, mine.cookie);
+    const thief = deviceOf(await signIn(mine.cookie));
+    const body =
+      sub === undefined
+        ? undefined
+        : { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } };
+    const changed = await call('/api/push/subscription', { method, body, cookie: thief.cookie });
+    expect(changed.status).toBeLessThan(300);
     expect(await reached()).toEqual(['victim']);
   });
 
