@@ -131,11 +131,15 @@ export function beforeRead(statement: string, work: () => Promise<unknown>): Db 
 /** The parts that put a Db of a test in the place of the ledger. */
 export const withDb = (db: Db): Partial<Deps> => ({ db: new CountingDb(db) });
 
-/** Checks the cost of the one call that work makes against the row of the budget table. */
+/**
+ * Checks the cost of the one call that work makes against the row of the budget table, and how often it
+ * asks the database: at most 5 times, the check of the settings included, unless a test says why more.
+ */
 export async function expectBudget(
   scenario: string,
   put: (partial: Partial<Deps>) => void,
   work: () => Promise<Response>,
+  most = 5,
 ): Promise<void> {
   const log = memoryLogger();
   const inner = d1Db(env.LEDGER);
@@ -152,7 +156,7 @@ export async function expectBudget(
   put({ log, clock: testClock(TEST_EPOCH), ...withDb(db) });
   expect((await work()).status).toBe(200);
   // The statements of a batch are counted one by one, but the phone waits for each trip.
-  expect(trips, `${scenario} asks the database at most 5 times`).toBeLessThanOrEqual(5);
+  expect(trips, `${scenario} asks the database at most ${most} times`).toBeLessThanOrEqual(most);
   const [line] = log.requests;
   const budget = BUDGETS[scenario];
   const { q: queries, rr = 0, rw: written } = line ?? {};

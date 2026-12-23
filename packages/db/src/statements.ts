@@ -434,17 +434,26 @@ ON CONFLICT (id) DO NOTHING`,
 VALUES (?1->>'id', ?2, 'account', ?1->>'account', ?1->>'epoch', ?1->>'auth', ?1->>'label', ?1->>'locale',
   ?1->>'now', ?1->>'now', ?1->>'expires')`,
   /**
+   * The hash of the secret of device ?1 that a phone gets back when it did not hear of its last sign-in:
+   * it still sends the secret whose hash is ?2, which that sign-in replaced at ?5 or later, and it has just
+   * proven account ?3, of epoch ?4, again. Only a sign-in sets auth_at; a session that is used moves every
+   * other time of the row.
+   */
+  deviceByOldSecret: `SELECT secret_hash FROM devices WHERE id = ?1 AND old_secret_hash = ?2 AND account_id = ?3
+  AND kind = 'account' AND session_epoch = ?4 AND auth_at >= ?5 AND revoked_at IS NULL`,
+  /**
    * Signs a device that is there in to an account, with a new secret; its grants and its counts stay. Its
    * push subscription stays only on a device of the same account: another may be of whoever used the
    * browser before. ?3 is the hash it was planned on, so a device signed out or signed in anew since keeps
-   * what it has.
+   * what it has. ?4 is the hash of the secret that the phone came with, for when the answer gets lost.
    */
   adoptDevice: `UPDATE devices SET kind = 'account', account_id = ?1->>'account', session_epoch = ?1->>'epoch',
   auth_at = ?1->>'auth', secret_hash = ?2, label = ?1->>'label', locale = ?1->>'locale',
   last_seen_at = ?1->>'now', expires_at = ?1->>'expires',
   push_endpoint = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_endpoint END,
   push_p256dh = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_p256dh END,
-  push_auth = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_auth END
+  push_auth = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_auth END,
+  old_secret_hash = ?4
 WHERE id = ?1->>'id' AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Ends every session of account ?1 for a password last changed at ?2; that time never moves back. */
   bumpAccountEpoch: `UPDATE accounts SET session_epoch = session_epoch + 1,
@@ -452,11 +461,13 @@ WHERE id = ?1->>'id' AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Learns when the password of an account last changed, when it was not known. */
   fillPasswordTime:
     'UPDATE accounts SET pw_updated_at = ?2 WHERE id = ?1 AND pw_updated_at IS NULL',
-  /** Drops the push subscriptions of an account's devices, all but device ?2. */
-  clearAccountPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
-WHERE account_id = ?1 AND id <> ?2 AND push_endpoint IS NOT NULL`,
+  /** Drops the push subscriptions and the replaced secrets of an account's devices, all but device ?2. */
+  clearOtherDevices: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL,
+  old_secret_hash = NULL
+WHERE account_id = ?1 AND id <> ?2 AND (push_endpoint IS NOT NULL OR old_secret_hash IS NOT NULL)`,
   /** Signs a device out at ?2, while its secret is the one whose hash is ?3. */
-  revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+  revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL,
+  old_secret_hash = NULL
 WHERE id = ?1 AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Notes when a login was last used. */
   touchAuthLink: 'UPDATE auth_links SET last_used_at = ?3 WHERE issuer = ?1 AND subject = ?2',

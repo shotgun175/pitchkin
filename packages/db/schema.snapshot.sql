@@ -105,6 +105,7 @@ CREATE TABLE devices (
   ops_n INTEGER NOT NULL DEFAULT 0,
   rows_day TEXT NULL,
   rows_n INTEGER NOT NULL DEFAULT 0,
+  old_secret_hash BLOB NULL,
   PRIMARY KEY (id)
 );
 

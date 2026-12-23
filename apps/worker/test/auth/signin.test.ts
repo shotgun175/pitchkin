@@ -97,6 +97,7 @@ describe('signing in with a password', () => {
       ops_n: 0,
       rows_day: null,
       rows_n: 0,
+      old_secret_hash: null,
     });
     expect(secret_hash).toHaveLength(32);
     expect(await eventsOf(account)).toEqual([
@@ -132,6 +133,8 @@ describe('signing in with a password', () => {
       push_endpoint: null,
       push_p256dh: null,
       push_auth: null,
+      // For a phone that never hears of this sign-in.
+      old_secret_hash: before['secret_hash'],
     });
     expect(await rowsOf('guest_grants')).toMatchObject([
       { device_id: guest.id, seat_id: seat, revoked_at: null },
@@ -153,7 +156,7 @@ describe('signing in with a password', () => {
       const old = new Uint8Array(secret_hash as number[]);
       const row = { id: device.id, account: to, epoch: 1, now: TEST_EPOCH, expires: TEST_EPOCH };
       await env.LEDGER.prepare(HOT_STATEMENTS.adoptDevice)
-        .bind(JSON.stringify(row), new Uint8Array(32), old)
+        .bind(JSON.stringify(row), new Uint8Array(32), old, old)
         .run();
       expect(await deviceRow(device.id)).toMatchObject({
         account_id: to,
