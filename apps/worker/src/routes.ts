@@ -1,5 +1,7 @@
 import {
   FreshSchema,
+  PasskeyOptionsSchema,
+  PasskeyVerifySchema,
   PasswordChangedSchema,
   PwnedRangeSchema,
   ResetSchema,
@@ -7,6 +9,7 @@ import {
 } from '@pitchkin/engine';
 import { fresh, passwordChanged, pwnedRange, requestReset, signIn, signOut } from './handlers/auth';
 import { health } from './handlers/health';
+import { passkeyOptions, verifyPasskey } from './handlers/passkeys';
 import { defineRoute, type RouteDef } from './route';
 
 /** What a small JSON body may weigh. */
@@ -80,5 +83,27 @@ export const ROUTES: readonly RouteDef[] = [
     limits: ['pwned', 'pwned_all'],
     schema: () => PwnedRangeSchema,
     handler: pwnedRange,
+  }),
+
+  // Passkeys. The purpose of a ceremony says what session it needs, so the handler checks that.
+  defineRoute({
+    method: 'POST',
+    path: '/api/auth/passkey/options',
+    auth: 'none',
+    body: SMALL,
+    prefilter: 'passkey',
+    limits: [],
+    schema: () => PasskeyOptionsSchema,
+    handler: passkeyOptions,
+  }),
+  defineRoute({
+    method: 'POST',
+    path: '/api/auth/passkey/verify',
+    auth: 'none',
+    body: SMALL,
+    prefilter: 'passkey',
+    limits: [],
+    schema: () => PasskeyVerifySchema,
+    handler: verifyPasskey,
   }),
 ];

@@ -2,7 +2,7 @@ import { HOT_STATEMENTS, type AuthLinkAccountRow } from '@pitchkin/db';
 import type { Fresh, PasswordChanged, PwnedRange, Reset, Signin } from '@pitchkin/engine';
 import { clearSessionCookie } from '../auth/cookies';
 import { hmacSha256, serverSubkey } from '../auth/keys';
-import { deviceLabel } from '../auth/label';
+import { labelOf } from '../auth/label';
 import { guardSession, requireNoOther, signInWith, stmt, type Mint } from '../auth/sign-in';
 import type { Session } from '../auth/session';
 import { requireCap, requireLeft, takeCap } from '../limits';
@@ -20,9 +20,6 @@ const TOKEN_SECONDS = 300;
 const RESET_MS = 1_000;
 /** How long a phone waits before it asks again when Google does not answer, in seconds. */
 const UPSTREAM_SECONDS = 5;
-
-/** The label a request's device gets. */
-export const labelOf = (ctx: Ctx): string => deviceLabel(ctx.req.headers.get('user-agent'));
 
 /** Ends the request because of its token, whatever is wrong with it. */
 export function refuseToken(ctx: Ctx): never {

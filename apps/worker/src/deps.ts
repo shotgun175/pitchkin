@@ -7,6 +7,7 @@ import { systemClock } from './ports/clock';
 import { d1Db } from './ports/db';
 import type { IdTokenVerifier } from './ports/id-token';
 import { consoleLogger, type Logger } from './ports/logger';
+import { passkeyLibrary, type Passkeys } from './ports/passkeys';
 import { identityToolkit, type PasswordProvider } from './ports/password-provider';
 import { pwnedPasswords, type PwnedRange } from './ports/pwned';
 import { anonLimit, type RateLimit } from './ports/rate-limit';
@@ -32,6 +33,7 @@ export type Deps = {
   tokens: IdTokenVerifier;
   passwords: PasswordProvider;
   pwned: PwnedRange;
+  passkeys: Passkeys;
 };
 
 /** The settings, parsed once: they never change while an isolate lives. */
@@ -71,6 +73,7 @@ export function makeDeps(env: Env): Deps {
     tokens: firebaseTokens(config),
     passwords: identityToolkit(config, consoleLogger),
     pwned: pwnedPasswords(consoleLogger),
+    passkeys: passkeyLibrary(config),
   };
   return __TEST_HOOKS__ ? { ...deps, ...overrides } : deps;
 }

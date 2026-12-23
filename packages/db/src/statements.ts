@@ -5,6 +5,7 @@ import type {
   GroupRow,
   GuestGrantRow,
   OpRow,
+  PasskeyRow,
   SeatRow,
 } from './rows';
 
@@ -47,9 +48,10 @@ export const HOT_STATEMENTS = {
   authLink: `SELECT a.id AS account_id, a.display_name, a.role, a.status, a.session_epoch, a.event_seq, a.pw_updated_at
 FROM auth_links l JOIN accounts a ON a.id = l.account_id
 WHERE l.issuer = ?1 AND l.subject = ?2`,
-  /** A passkey by credential id. */
-  passkeyById:
-    'SELECT account_id, public_key, alg, sign_count FROM passkeys WHERE credential_id = ?1',
+  /** A passkey by credential id, and the account it opens, read in one step. */
+  passkeyById: `SELECT a.id AS account_id, a.display_name, a.role, a.status, a.session_epoch, a.event_seq,
+  p.public_key, p.sign_count, p.created_at
+FROM passkeys p JOIN accounts a ON a.id = p.account_id WHERE p.credential_id = ?1`,
   /** An account's passkeys, through passkeys_account. */
   passkeysOfAccount:
     'SELECT credential_id, label, backed_up, last_used_at FROM passkeys WHERE account_id = ?1',
@@ -403,6 +405,23 @@ WHERE account_id = ?1 AND id <> ?2 AND push_endpoint IS NOT NULL`,
 WHERE id = ?1 AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Notes when a login was last used. */
   touchAuthLink: 'UPDATE auth_links SET last_used_at = ?3 WHERE issuer = ?1 AND subject = ?2',
+
+  // Passkeys.
+
+  /** A new passkey: ?1 {id, account, alg, count, transports, aaguid, backed_up, label, now}, ?2 its key. */
+  insertPasskey: `INSERT INTO passkeys (credential_id, account_id, public_key, alg, sign_count, transports, aaguid,
+  backed_up, label, created_at)
+VALUES (?1->>'id', ?1->>'account', ?2, ?1->>'alg', ?1->>'count', ?1->>'transports', ?1->>'aaguid',
+  ?1->>'backed_up', ?1->>'label', ?1->>'now')`,
+  /** Notes that a passkey signed in and what its counter says now. */
+  usePasskey: 'UPDATE passkeys SET sign_count = ?2, last_used_at = ?3 WHERE credential_id = ?1',
+  /** Refuses a write whose challenge ?2 is the last one that device ?1 used. */
+  guardChallenge:
+    'INSERT INTO batch_guard (ok) SELECT 0 FROM devices WHERE id = ?1 AND challenge_hash IS ?2',
+  /** Notes the challenge a device used. */
+  setChallenge: 'UPDATE devices SET challenge_hash = ?2 WHERE id = ?1',
+  /** Notes the challenge ?1 that a phone without a device used, until ?2; a second time it fails. */
+  useChallenge: 'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, 0, 1, ?2)',
 } as const;
 
 /** A hot statement's name. */
@@ -445,6 +464,10 @@ export type SignInRow = Pick<
 
 /** A row of authLink. */
 export type AuthLinkAccountRow = SignInRow & Pick<AccountRow, 'pw_updated_at'>;
+
+/** A row of passkeyById. */
+export type PasskeyAccountRow = SignInRow &
+  Pick<PasskeyRow, 'public_key' | 'sign_count' | 'created_at'>;
 
 /** A row of membership and membershipOne: a group, the caller's seat in it, and how it got there. */
 export type MembershipRowDb = Pick<

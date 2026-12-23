@@ -57,3 +57,23 @@ export function readSessionCookie(
   const [, id, secret] = /^([\w-]{22})\.([\w-]{43})$/.exec(value) ?? [];
   return id === undefined || secret === undefined ? 'malformed' : { id, secret };
 }
+
+/** How long a passkey ceremony may take, in seconds. */
+export const CHALLENGE_SECONDS = 300;
+/** The cookie of a passkey ceremony. */
+const CHALLENGE = 'pk_c';
+
+/** The cookie that keeps a sealed challenge until the phone answers it. */
+export function challengeCookie(cfg: Config, sealed: string): string {
+  return setCookie(cfg, CHALLENGE, sealed, CHALLENGE_SECONDS);
+}
+
+/** The cookie that ends a passkey ceremony. */
+export function clearChallengeCookie(cfg: Config): string {
+  return setCookie(cfg, CHALLENGE, '', 0);
+}
+
+/** The sealed challenge a request came with, unchecked, or null. */
+export function readChallengeCookie(cfg: Config, req: Request): string | null {
+  return readCookie(cfg, req, CHALLENGE);
+}

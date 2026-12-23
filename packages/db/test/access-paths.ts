@@ -23,7 +23,10 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH l USING INDEX sqlite_autoindex_auth_links_1 (issuer=? AND subject=?)',
     'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
   ],
-  passkeyById: ['SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (credential_id=?)'],
+  passkeyById: [
+    'SEARCH p USING INDEX sqlite_autoindex_passkeys_1 (credential_id=?)',
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+  ],
   passkeysOfAccount: ['SEARCH passkeys USING INDEX passkeys_account (account_id=?)'],
   recoveryCode: [
     'SEARCH recovery_codes USING INDEX sqlite_autoindex_recovery_codes_1 (code_hash=?)',
@@ -148,4 +151,9 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   touchAuthLink: [
     'SEARCH auth_links USING INDEX sqlite_autoindex_auth_links_1 (issuer=? AND subject=?)',
   ],
+  insertPasskey: [],
+  usePasskey: ['SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (credential_id=?)'],
+  guardChallenge: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  setChallenge: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  useChallenge: [],
 };

@@ -42,3 +42,10 @@ export function checkLevel({ session, now, req }: Ctx, level: AuthLevel): void {
   const fresh = session.authAt !== null && now - session.authAt <= FRESH_MS;
   if ((level === 'fresh' || (owner && !reads(req.method))) && !fresh) fail('fresh_signin_required');
 }
+
+/** Checks, inside a handler, that the caller may do what this level guards, a session included. */
+export async function requireLevel(ctx: Ctx, level: AuthLevel): Promise<void> {
+  // Without a session it is read once more, for the reason.
+  if (ctx.session === null) await loadSession(ctx, level);
+  checkLevel(ctx, level);
+}

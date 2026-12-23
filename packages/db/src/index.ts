@@ -38,6 +38,7 @@ export {
   type GoneRow,
   type HotStatement,
   type MembershipRowDb,
+  type PasskeyAccountRow,
   type SessionRow,
   type SignInRow,
   type WriteEntityRow,
