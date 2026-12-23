@@ -139,7 +139,8 @@ if (isMain(import.meta.url)) {
   let moved = [];
   if (!all) {
     const mergeBase = git(['merge-base', base, head], root).trim();
-    paths = git(['diff', '-z', '--name-only', mergeBase, head], root)
+    // Without --no-renames a move shows only its new path, which hides the area it left.
+    paths = git(['diff', '-z', '--no-renames', '--name-only', mergeBase, head], root)
       .split('\0')
       .filter((path) => path !== '')
       .filter(

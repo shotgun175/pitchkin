@@ -1,5 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import { classify, runtimeMoved, versionBumpOnly } from '../changes.mjs';
+import { makeTempRepo, type TempRepo } from './helpers/temp-repo';
+
+let repo: TempRepo | undefined;
+afterEach(() => {
+  repo?.remove();
+  repo = undefined;
+});
 
 const lockWith = (versions: Record<string, string>): string =>
   JSON.stringify({
@@ -71,5 +80,45 @@ describe('runtimeMoved (spec 12.7, 18.6)', () => {
       'compatibility_date 2026-10-01 -> 2026-11-01',
     ]);
     expect(runtimeMoved(before, before, null, null)).toEqual([]);
+  });
+});
+
+describe('the command line', () => {
+  /** Commits one file, moves it on a branch, and returns what the changes job prints for the move. */
+  const outputsForMove = (from: string, to: string): string[] => {
+    repo = makeTempRepo();
+    repo.write(from, 'one\ntwo\nthree\n');
+    repo.write(to.replace(/[^/]*$/, 'keep.md'), 'keep\n');
+    repo.run(['add', '.']);
+    repo.run(['commit', '-q', '-m', 'chore: base']);
+    repo.run(['switch', '-q', '-c', 'feature']);
+    repo.run(['mv', from, to]);
+    repo.run(['commit', '-q', '-m', 'refactor: move']);
+    return execFileSync(
+      process.execPath,
+      [resolve('scripts/changes.mjs'), '--base', 'main', '--head', 'feature'],
+      { cwd: repo.root, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: '' } },
+    ).split('\n');
+  };
+
+  it('sees the old path of Worker code moved into the handbook', () => {
+    const outputs = outputsForMove('apps/worker/x.ts', 'handbook/x.md');
+    expect(outputs).toContain('docs_only=false');
+    expect(outputs).toContain('compat=true');
+  });
+
+  it('sees the old path of a migration moved out of packages/', () => {
+    const outputs = outputsForMove(
+      'packages/db/migrations/ledger/0002_add.sql',
+      'handbook/0002_add.md',
+    );
+    expect(outputs).toContain('docs_only=false');
+    expect(outputs).toContain('compat=true');
+  });
+
+  it('still reports a move inside the handbook as documentation only', () => {
+    const outputs = outputsForMove('handbook/x.md', 'handbook/pages/y.md');
+    expect(outputs).toContain('docs_only=true');
+    expect(outputs).toContain('compat=false');
   });
 });
