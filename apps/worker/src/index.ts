@@ -1,5 +1,6 @@
 import { buildApp, lastCatch } from './app';
-import { makeDeps, type Deps } from './deps';
+import { makeDeps } from './deps';
+import { runDispatcher } from './jobs/dispatcher';
 import { consoleLogger, errorLine } from './ports/logger';
 import { ROUTES } from './routes';
 
@@ -14,14 +15,11 @@ async function fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   }
 }
 
-/** What a cron run does, in order; nothing yet. */
-const CRON: readonly ((deps: Deps) => Promise<void>)[] = [];
-
 /** The cron run. Nothing it throws reaches the runtime either. */
 async function scheduled(_controller: ScheduledController, env: Env): Promise<void> {
   try {
     const deps = makeDeps(env);
-    for (const work of CRON) await work(deps);
+    await runDispatcher(deps, deps.clock.now());
   } catch (error) {
     consoleLogger.error(errorLine('', error));
   }

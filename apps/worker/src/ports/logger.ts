@@ -42,6 +42,10 @@ const INTERNAL_CODES = [
   'vapid_key',
   /** A push message is longer than what every one of them is padded to. */
   'payload_too_large',
+  /** A job threw something that has no code of its own. */
+  'job_threw',
+  /** A job has a kind that no part of the Worker runs. */
+  'kind_unknown',
 ] as const;
 
 /** A code of the Worker's own. A new one must be added here, or the log shows it as unknown. */

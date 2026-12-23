@@ -39,6 +39,8 @@ export class CountingDb implements Db {
   readonly usage: DbUsage = { queries: 0, rowsRead: 0, rowsWritten: 0, sizeAfter: 0 };
   readonly #inner: Db;
   readonly #maxQueries: number;
+  #fetches = 0;
+  #held = 0;
 
   /** Wraps a database for one request. */
   constructor(inner: Db, maxQueries: number = MAX_QUERIES) {
@@ -48,7 +50,23 @@ export class CountingDb implements Db {
 
   /** How many more queries this request may make. */
   get left(): number {
-    return this.#maxQueries - this.usage.queries;
+    return this.#maxQueries - this.usage.queries - this.#fetches - this.#held;
+  }
+
+  /** The calls to other services so far. */
+  get fetches(): number {
+    return this.#fetches;
+  }
+
+  /** Counts calls to other services, which share the limit, before they are made. */
+  takeFetch(n = 1): void {
+    if (n > this.left) throw new DbError('limit', 'query_budget');
+    this.#fetches += n;
+  }
+
+  /** Keeps some queries back for what must still happen after the work at hand. */
+  hold(n: number): void {
+    this.#held = n;
   }
 
   async all<T>(sql: string, ...params: Param[]): Promise<T[]> {
@@ -78,8 +96,7 @@ export class CountingDb implements Db {
   /** Checks a call and counts its statements, before it runs: calls side by side share the limit. */
   #take(stmts: readonly Stmt[]): void {
     stmts.forEach(check);
-    if (this.usage.queries + stmts.length > this.#maxQueries)
-      throw new DbError('limit', 'query_budget');
+    if (stmts.length > this.left) throw new DbError('limit', 'query_budget');
     this.usage.queries += stmts.length;
   }
 

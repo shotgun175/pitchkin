@@ -239,10 +239,20 @@ FROM json_each(?1) AS c WHERE seats.group_id = c.value->>'group_id' AND seats.id
   last_activity_at = c.value->>'last_activity_at', quota_day = c.value->>'quota_day',
   quota_base_seq = c.value->>'quota_base_seq'
 FROM json_each(?1) AS c WHERE groups.id = c.value->>'g'`,
-  /** New jobs, by column name; one already waiting stays as it is, so work coalesces. */
+  /**
+   * New jobs, by column name; one already waiting stays as it is, so work coalesces. One that a run has
+   * right now may be past what is new, so it takes the new time and runs once more: its lease ends, and
+   * nothing that run then does to the row matches it.
+   */
   upsertJobs: `INSERT INTO jobs (id, kind, due_at, group_id, ref_id, payload, created_at)
 SELECT c.value->>'id', c.value->>'kind', c.value->>'due_at', c.value->>'group_id', c.value->>'ref_id',
   c.value->>'payload', c.value->>'created_at'
+FROM json_each(?1) AS c WHERE true
+ON CONFLICT (id) DO UPDATE SET locked_until = NULL, due_at = excluded.due_at, payload = excluded.payload
+WHERE jobs.locked_until IS NOT NULL`,
+  /** New jobs, by column name, but for those there are: what needs doing once a day or an hour. */
+  insertJobs: `INSERT INTO jobs (id, kind, due_at, payload, created_at)
+SELECT c.value->>'id', c.value->>'kind', c.value->>'due_at', c.value->>'payload', c.value->>'created_at'
 FROM json_each(?1) AS c WHERE true
 ON CONFLICT (id) DO NOTHING`,
   /** Deletes the jobs a write cancels, by id. */
@@ -384,7 +394,7 @@ heavy AS MATERIALIZED (
   ORDER BY due_at LIMIT 1)
 UPDATE jobs SET locked_until = ?1 + 120000
 WHERE id IN (SELECT id FROM light UNION ALL SELECT id FROM heavy)
-RETURNING id, kind, group_id, ref_id, payload, attempts, locked_until`,
+RETURNING id, kind, due_at, group_id, ref_id, payload, attempts, locked_until`,
   /**
    * Gives back leases that a run did not start, [{id, l}] with l the lease's locked_until. A job that
    * another run leased since, or that a write put back, has another one and stays as it is.
@@ -394,6 +404,18 @@ FROM json_each(?1) AS c WHERE jobs.id = c.value->>'id' AND jobs.locked_until = c
   /** Deletes finished jobs, [{id, l}], under the same rule. */
   finishJobs: `DELETE FROM jobs WHERE (id, locked_until) IN (
   SELECT c.value->>'id', c.value->>'l' FROM json_each(?1) AS c)`,
+  /** Refuses the writes of a run whose lease of job ?1 until ?2 is over, for whatever reason. */
+  guardLease: `INSERT INTO batch_guard (ok) SELECT 0 WHERE NOT EXISTS (
+  SELECT 1 FROM jobs WHERE id = ?1 AND locked_until = ?2)`,
+  /** Has job ?1, leased until ?2, run again at ?3 with payload ?4, from its first try. */
+  repeatJob: `UPDATE jobs SET locked_until = NULL, due_at = ?3, payload = ?4, attempts = 0, last_error = NULL
+WHERE id = ?1 AND locked_until = ?2`,
+  /** Has job ?1, leased until ?2, try again at ?3 after a failure with code ?4. */
+  retryJob: `UPDATE jobs SET locked_until = NULL, due_at = ?3, attempts = attempts + 1, last_error = ?4
+WHERE id = ?1 AND locked_until = ?2`,
+  /** The rows written on day ?1, and whether heavy work waits for the next day because of them. */
+  writeBudget: `SELECT (SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1_rows_written') AS written,
+  (SELECT value FROM meta WHERE key = 'write_budget_paused') AS paused`,
   /** Adds {metric: n} to the totals of day ?1. */
   usageUpsert: `INSERT INTO usage_daily (day, metric, value) SELECT ?1, c.key, c.value FROM json_each(?2) AS c WHERE true
 ON CONFLICT (day, metric) DO UPDATE SET value = value + excluded.value`,
@@ -522,6 +544,11 @@ SELECT substr(?1, 32 * value + 1, 32), ?2, ?3 FROM json_each('[0,1,2,3,4,5,6,7,8
   useCode: 'UPDATE recovery_codes SET used_at = ?2 WHERE code_hash = ?1',
   /** A new meta row; it fails when the key exists. */
   metaPut: 'INSERT INTO meta (key, value) VALUES (?1, ?2)',
+  /** A meta row, new or not. */
+  metaSet:
+    'INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+  /** Removes a meta row. */
+  metaDrop: 'DELETE FROM meta WHERE key = ?1',
 } as const;
 
 /** A hot statement's name. */

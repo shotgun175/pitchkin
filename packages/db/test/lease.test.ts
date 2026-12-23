@@ -67,6 +67,7 @@ describe('the lease of due jobs', () => {
         group_id: 'g',
         ref_id: 'r',
         payload: '{"x":1}',
+        due_at: NOW,
         attempts: 0,
         locked_until: NOW + 120_000,
       },
@@ -134,5 +135,56 @@ describe('the lease of due jobs', () => {
     expect((await sql('SELECT due_at FROM jobs')).results).toEqual([{ due_at: NOW - 1_000 }]);
     await run('deleteJobs', ['notify:0']);
     expect((await sql('SELECT id FROM jobs')).results).toEqual([]);
+  });
+
+  it('runs a job again that a write queued while a run had it', async () => {
+    const [job] = jobs('purge_group', 1);
+    await run('upsertJobs', [job]);
+    await lease(NOW);
+    await run('upsertJobs', [{ ...job, due_at: NOW + 5, payload: '{"new":1}' }]);
+    // The first run ends: its lease is no longer the job's.
+    const mine = { id: 'purge_group:0', l: NOW + 120_000 };
+    await run('finishJobs', [mine]);
+    await run('releaseJobs', [mine]);
+    await run('repeatJob', mine.id, mine.l, NOW + 9, null);
+    await run('retryJob', mine.id, mine.l, NOW + 9, 'db_other');
+    const { results } = await sql('SELECT * FROM jobs');
+    expect(results).toEqual([
+      expect.objectContaining({ due_at: NOW + 5, payload: '{"new":1}', locked_until: null }),
+    ]);
+    expect(results).toMatchObject([{ attempts: 0, last_error: null }]);
+    expect(await lease(NOW + 5)).toEqual(['purge_group:0']);
+  });
+
+  it('repeats a job from its first try, and counts a failed one', async () => {
+    await run('upsertJobs', jobs('sweep', 2));
+    await sql("UPDATE jobs SET attempts = 3, last_error = 'db_other', payload = '{}'");
+    await lease(NOW);
+    await run('repeatJob', 'sweep:0', NOW + 120_000, NOW + 7, '{"at":1}');
+    await run('retryJob', 'sweep:1', NOW + 120_000, NOW + 8, 'job_threw');
+    expect((await sql('SELECT * FROM jobs ORDER BY id')).results).toMatchObject([
+      { due_at: NOW + 7, payload: '{"at":1}', attempts: 0, last_error: null, locked_until: null },
+      { due_at: NOW + 8, payload: '{}', attempts: 4, last_error: 'job_threw', locked_until: null },
+    ]);
+  });
+
+  it('refuses the writes of a run whose lease is over', async () => {
+    await run('upsertJobs', jobs('sweep', 1));
+    await lease(NOW);
+    await run('guardLease', 'sweep:0', NOW + 120_000);
+    await expect(run('guardLease', 'sweep:0', NOW + 120_001)).rejects.toThrow();
+    await expect(run('guardLease', 'sweep:1', NOW + 120_000)).rejects.toThrow();
+  });
+
+  it('adds a job unless there is one, even one that a run has', async () => {
+    await run('upsertJobs', jobs('sweep', 1));
+    await lease(NOW);
+    const before = (await sql('SELECT * FROM jobs')).results;
+    const job = { id: 'sweep:0', kind: 'sweep', due_at: 1, payload: null, created_at: NOW };
+    const { meta } = await run('insertJobs', [job]);
+    expect(meta.rows_written).toBe(0);
+    expect((await sql('SELECT * FROM jobs')).results).toEqual(before);
+    await run('insertJobs', [{ ...job, id: 'sweep:1' }]);
+    expect(await lease(NOW)).toEqual(['sweep:1']);
   });
 });

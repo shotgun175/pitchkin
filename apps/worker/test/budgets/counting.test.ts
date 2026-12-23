@@ -128,6 +128,19 @@ describe('CountingDb', () => {
     expect(await exists('late')).toBe(false);
   });
 
+  it('counts calls to other services with the queries, and keeps some back when asked', async () => {
+    const { db, calls } = counted();
+    db.takeFetch(4);
+    db.hold(40);
+    expect([db.left, db.fetches]).toEqual([1, 4]);
+    expect(() => db.takeFetch(2)).toThrow('query_budget');
+    await db.first('SELECT 1 AS one');
+    expect(await failure(db.run(ADD, 'late'))).toEqual(['limit', 'query_budget']);
+    expect(calls).toHaveLength(1);
+    db.hold(0);
+    expect([db.left, db.fetches, db.usage.queries]).toEqual([40, 4, 1]);
+  });
+
   it('refuses a batch that would pass the limit part way, and writes none of it', async () => {
     const { db, calls } = counted();
     for (let i = 0; i < 43; i += 1) await db.first('SELECT 1 AS one');
