@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { lintFile, lintSet } from '../migration-lint.mjs';
+import { HOT_TABLES, lintFile, lintSet } from '../migration-lint.mjs';
 
 const LEDGER = readFileSync(
   join(
@@ -138,5 +138,188 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
     expect(lintSet('ledger', [{ name: '0002_x.sql', text: bump(2) }], 'atomic')).toContain(
       'ledger/0002_x.sql: expected number 0001; numbers run from 0001 with no gap or repeat',
     );
+  });
+
+  it('knows every table with many rows (S5)', () => {
+    expect(HOT_TABLES).toEqual(['ops', 'entities', 'files', 'blobs', 'seats', 'devices']);
+  });
+
+  it.each(['ops', 'entities', 'files', 'blobs', 'seats', 'devices'])(
+    'asks for a write plan for every whole-table write to %s, however it is written (S5)',
+    (table) => {
+      for (const sql of [
+        `CREATE INDEX IF NOT EXISTS i ON ${table} (x)`,
+        `CREATE INDEX IF NOT EXISTS i ON [${table}] (x)`,
+        `CREATE INDEX IF NOT EXISTS i ON '${table}' (x)`,
+        `CREATE UNIQUE INDEX IF NOT EXISTS main.i ON ${table} (x)`,
+        `UPDATE ${table} SET x = 1`,
+        `UPDATE ${table} SET x = (SELECT y FROM notes WHERE notes.id = 1)`,
+        `UPDATE OR IGNORE main.${table.toUpperCase()} SET x = 1`,
+        `UPDATE "main"."${table}" SET x = 1`,
+        `UPDATE ${table} SET x = 1 WHERE 1 = 1`,
+        `WITH a AS (SELECT 1 AS y WHERE 1) UPDATE ${table} SET x = (SELECT y FROM a)`,
+        `DELETE FROM \`${table}\``,
+        `WITH RECURSIVE a (y) AS (SELECT 1 WHERE 1) DELETE FROM ${table}`,
+        `INSERT INTO ${table} SELECT * FROM notes WHERE id = 1`,
+        `INSERT OR REPLACE INTO ${table} SELECT * FROM ${table}`,
+        `REPLACE INTO ${table} VALUES (1) UNION ALL SELECT x FROM notes`,
+        `INSERT INTO notes (id) SELECT id FROM ${table} WHERE true ON CONFLICT DO NOTHING`,
+        `ALTER TABLE ${table} DROP COLUMN x`,
+      ]) {
+        const text = `${sql};\n${bump(2)}`;
+        const problems = lint('0002_x_contract.sql', text, 'atomic');
+        expect(problems, sql).toHaveLength(1);
+        expect(problems[0], sql).toMatch(/add "-- write-plan: YYYY-MM-DD/);
+        const planned = `-- write-plan: 2026-11-02 ran with 80,000 rows of headroom\n${text}`;
+        expect(lint('0002_x_contract.sql', planned, 'atomic'), sql).toEqual([]);
+      }
+    },
+  );
+
+  it('passes writes to a hot table that name the rows they touch', () => {
+    for (const sql of [
+      "UPDATE ops SET state = 'void' WHERE group_id = 'g' AND seq = 4",
+      'WITH a AS (SELECT 1 AS y) UPDATE main.seats SET rev = 2 WHERE rev = (SELECT y FROM a)',
+      'DELETE FROM devices WHERE (expires_at < 5)',
+      "INSERT INTO files (owner_id, id, status) VALUES ('o', 'f', 'gone')",
+    ])
+      expect(lint('0002_x.sql', `${sql};\n${bump(2)}`, 'atomic'), sql).toEqual([]);
+  });
+
+  it('refuses every statement it cannot read, planned or not, contract file or not', () => {
+    for (const sql of [
+      'SELECT 1',
+      'PRAGMA foreign_keys = OFF',
+      'VACUUM',
+      'REINDEX ops',
+      'EXPLAIN UPDATE ops SET state = 1',
+      'WITH a AS (SELECT 1) SELECT * FROM a',
+      'UPDATE temp.ops SET state = 1',
+      'CREATE TABLE IF NOT EXISTS copy AS SELECT * FROM ops',
+      'CREATE TEMP TABLE t (x TEXT)',
+      'CREATE VIEW v AS SELECT 1',
+      'CREATE VIRTUAL TABLE v USING fts5 (x)',
+      'DROP VIEW v',
+      'ALTER TABLE ops ALTER COLUMN state DROP NOT NULL',
+      'ALTER TABLE ops ADD CONSTRAINT c CHECK (seq > 0)',
+      "UPDATE notes SET body = 'never closed",
+      'UPDATE notes SET body = (1',
+    ]) {
+      const text = `${bump(2)}\n-- write-plan: 2026-11-02 checked\n${sql}`;
+      const problems = lint('0002_x_contract.sql', text, 'atomic');
+      expect(problems[0], sql).toMatch(/is not a statement the lint can read/);
+    }
+  });
+
+  it('refuses each kind of drop outside a contract file and passes it inside one', () => {
+    for (const sql of [
+      'DROP TABLE notes',
+      'DROP TABLE IF EXISTS main.notes',
+      'DROP INDEX notes_kind',
+      'DROP INDEX IF EXISTS "notes_kind"',
+      'ALTER TABLE notes DROP COLUMN body',
+      'ALTER TABLE [notes] DROP body',
+    ]) {
+      const text = `${sql};\n${bump(2)}`;
+      const problems = lint('0002_x.sql', text, 'atomic');
+      expect(problems, sql).toHaveLength(1);
+      expect(problems[0], sql).toMatch(/drops something/);
+      expect(lint('0002_x_contract.sql', text, 'atomic'), sql).toEqual([]);
+    }
+  });
+
+  it('reads a word in quotes as a name, not as a drop or a rename', () => {
+    const text = `CREATE TABLE IF NOT EXISTS notes ("drop" TEXT NULL, "rename" TEXT NULL);\n${bump(2)}`;
+    expect(lint('0002_x.sql', text)).toEqual([]);
+  });
+
+  it('refuses a new column that SQLite takes on an empty table and refuses once it has rows', () => {
+    for (const [column, why] of [
+      ['x TEXT NOT NULL DEFAULT NULL', /NOT NULL column needs a DEFAULT/],
+      ['x TEXT DEFAULT NULL NOT NULL', /NOT NULL column needs a DEFAULT/],
+      ['x TEXT DEFAULT CURRENT_TIMESTAMP', /DEFAULT must be a plain value/],
+      ['x TEXT NOT NULL DEFAULT CURRENT_DATE', /DEFAULT must be a plain value/],
+      ['x TEXT NOT NULL DEFAULT current_time', /DEFAULT must be a plain value/],
+      ["x TEXT NOT NULL DEFAULT (datetime('now'))", /DEFAULT must be a plain value/],
+      ['x INTEGER NOT NULL DEFAULT (1)', /DEFAULT must be a plain value/],
+      ["x TEXT DEFAULT 'a' REFERENCES groups (id)", /REFERENCES/],
+      ['x INTEGER NOT NULL DEFAULT 0 CHECK (x = 1)', /"CHECK"/],
+      ['x INTEGER GENERATED ALWAYS AS (seq) STORED', /"GENERATED"/],
+      ['x TEXT UNIQUE', /"UNIQUE"/],
+    ] as const) {
+      for (const name of ['0002_x.sql', '0002_x_contract.sql']) {
+        const text = `ALTER TABLE ops ADD COLUMN ${column};\n${bump(2)}`;
+        const problems = lint(name, text, 'atomic');
+        expect(problems, column).toHaveLength(1);
+        expect(problems[0], column).toMatch(why);
+      }
+    }
+  });
+
+  it('passes a new column that is nullable or has a plain default', () => {
+    for (const column of [
+      'x',
+      'x TEXT',
+      'x TEXT NULL DEFAULT NULL',
+      "x TEXT NOT NULL DEFAULT 'CURRENT_TIMESTAMP'",
+      'x INTEGER NOT NULL DEFAULT -1',
+      'x REAL DEFAULT +0.5 NOT NULL',
+      'x INTEGER NOT NULL DEFAULT TRUE',
+      "x BLOB NOT NULL DEFAULT x'00'",
+      'x VARCHAR(10, 2) COLLATE NOCASE',
+      'x TEXT NULL REFERENCES groups (id) ON DELETE SET NULL',
+    ])
+      expect(
+        lint('0002_x.sql', `ALTER TABLE main.ops ADD ${column};\n${bump(2)}`, 'atomic'),
+        column,
+      ).toEqual([]);
+  });
+
+  it('refuses inserts that change something when they run again', () => {
+    for (const sql of [
+      "INSERT INTO notes (id, n) VALUES ('a', 1) ON CONFLICT (id) DO UPDATE SET n = n + 1",
+      "INSERT INTO notes (id, n) VALUES ('a', 1) ON CONFLICT (id) DO UPDATE SET n = n + excluded.n",
+      "INSERT OR IGNORE INTO notes (id, n) VALUES ('a', 1) ON CONFLICT (id) DO UPDATE SET n = n + 1",
+      "INSERT INTO notes (id, body) VALUES ('a', ' ON CONFLICT DO NOTHING')",
+      "INSERT OR REPLACE INTO notes (id, n) VALUES ('a', 1)",
+      'INSERT INTO notes (id, n) SELECT id, n + 1 FROM notes WHERE true ON CONFLICT (id) DO UPDATE SET n = excluded.n',
+      'INSERT INTO notes (id) VALUES (random()) ON CONFLICT DO NOTHING',
+      "INSERT INTO notes (id, at) VALUES ('a', CURRENT_TIMESTAMP) ON CONFLICT (id) DO UPDATE SET at = excluded.at",
+    ])
+      expect(lint('0002_x.sql', `${sql};\n${bump(2)}`), sql).toEqual([
+        expect.stringMatching(/not safe to run twice/),
+      ]);
+  });
+
+  it('refuses two inserts that feed each other, which grow on every run', () => {
+    const text = `INSERT INTO a (k) SELECT k + 1 FROM b WHERE true ON CONFLICT DO NOTHING;\nINSERT INTO b (k) SELECT k FROM a WHERE true ON CONFLICT DO NOTHING;\n${bump(2)}`;
+    expect(lint('0002_x.sql', text)).toHaveLength(2);
+    expect(lint('0002_x.sql', text, 'atomic')).toEqual([]);
+  });
+
+  it('exempts an index on a hot table only in the file that first creates the table', () => {
+    const text = (n: number): string =>
+      `CREATE TABLE IF NOT EXISTS ops (id TEXT NULL);\nCREATE INDEX IF NOT EXISTS ops_id ON ops (id);\n${bump(n)}`;
+    const first = { name: '0001_ops.sql', text: text(1) };
+    expect(lintSet('ledger', [first], 'unverified')).toEqual([]);
+    expect(
+      lintSet('ledger', [first, { name: '0002_ops.sql', text: text(2) }], 'unverified'),
+    ).toEqual([expect.stringMatching(/^ledger\/0002_ops\.sql: .*write-plan/)]);
+  });
+
+  it('asks a receipts file for no schema_version, as those databases have no meta table (spec 7.4)', () => {
+    const receipts = [
+      'CREATE TABLE IF NOT EXISTS blobs (',
+      '  file_id TEXT NOT NULL, part INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (file_id, part)',
+      ');',
+      'CREATE TABLE IF NOT EXISTS slot_meta (',
+      '  environment TEXT NOT NULL, slot INTEGER NOT NULL, PRIMARY KEY (slot)',
+      ');',
+    ].join('\n');
+    expect(lintFile('receipts', '0001_init.sql', receipts, 'unverified')).toEqual([]);
+    expect(lintFile('receipts', '0001_init.sql', `${receipts}\n${bump(1)}`, 'unverified')).toEqual([
+      'receipts/0001_init.sql: names meta, which a receipt database does not have (spec 7.4)',
+    ]);
+    expect(lint('0002_x.sql', receipts)[0]).toMatch(/end with INSERT INTO meta/);
   });
 });

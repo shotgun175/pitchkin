@@ -19,15 +19,52 @@ const SCHEMA_VERSION =
   /^INSERT INTO meta \(key, value\) VALUES \('schema_version', '(\d+)'\) ON CONFLICT \(key\) DO UPDATE SET value = excluded\.value$/i;
 
 /**
+ * Says what is wrong with a column that ALTER TABLE adds. SQLite takes several kinds on an empty
+ * table and refuses them once the table has rows, so the tests would pass and the deploy would fail.
+ *
+ * @param {import('./lib/sql.mjs').NewColumn} column The column.
+ * @returns {string | null} The problem, or null.
+ */
+function newColumnProblem(column) {
+  if (column.unread !== null)
+    return `a new column cannot have "${column.unread}"; rows that exist could break it, so give it a type, NULL or NOT NULL, a DEFAULT and REFERENCES at most (spec 10.10)`;
+  if (column.fallback === 'expression')
+    return "a new column's DEFAULT must be a plain value; SQLite refuses CURRENT_TIMESTAMP or an expression once the table has rows (spec 10.10)";
+  if (column.notNull && column.fallback !== 'value')
+    return 'a NOT NULL column needs a DEFAULT other than NULL; new columns are nullable or defaulted (spec 10.10)';
+  if (column.references && column.fallback === 'value')
+    return 'a new column with REFERENCES cannot have a DEFAULT; SQLite refuses it once the table has rows (spec 10.10)';
+  return null;
+}
+
+/**
+ * Says whether a statement can write a row, or an index entry, per row of a table with many rows (S5).
+ *
+ * @param {import('./lib/sql.mjs').StatementInfo} statement The statement.
+ * @param {(table: string | null) => boolean} isNew Says whether this file is the first to create a table.
+ * @returns {string | null} The table with many rows, or null.
+ */
+function wholeTableWrite(statement, isNew) {
+  const { kind, table, everyRow, reads } = statement;
+  const hot = table !== null && HOT_TABLES.includes(table) ? table : null;
+  if (kind === 'create_index') return isNew(table) ? null : hot;
+  if (kind === 'drop_column') return hot;
+  if (kind === 'insert' && everyRow)
+    return hot ?? HOT_TABLES.find((name) => reads.includes(name)) ?? null;
+  return everyRow ? hot : null;
+}
+
+/**
  * Lints one migration file.
  *
  * @param {string} set The migration set, such as ledger.
  * @param {string} name The file name.
  * @param {string} text The file's text.
  * @param {'unverified' | 'atomic' | 'partial'} apply What smoke item 14 found about D1 applying a file.
+ * @param {Set<string>} [earlier] The tables that earlier files of the set create.
  * @returns {string[]} Problems, each starting with set/name.
  */
-export function lintFile(set, name, text, apply) {
+export function lintFile(set, name, text, apply, earlier = new Set()) {
   const where = `${set}/${name}`;
   /** @type {string[]} */
   const problems = [];
@@ -37,35 +74,37 @@ export function lintFile(set, name, text, apply) {
   const contract = name.endsWith('_contract.sql');
   const planned = WRITE_PLAN.test(text);
   const statements = splitStatements(text).map(classify);
-  const created = new Set(statements.filter((s) => s.kind === 'create_table').map((s) => s.table));
+  const created = createdTables(text);
+  const written = new Set(
+    statements.filter((s) => ['insert', 'update', 'delete'].includes(s.kind)).map((s) => s.table),
+  );
   for (const statement of statements) {
     const first = statement.shape.split(' ').slice(0, 4).join(' ');
-    if (/\bDROP\b/.test(statement.shape) && !contract) {
+    if (statement.kind === 'other') {
+      problems.push(
+        `${where}: "${first}" is not a statement the lint can read; write it another way, or teach scripts/lib/sql.mjs to read it (spec 10.10)`,
+      );
+      continue;
+    }
+    if (statement.kind.startsWith('drop_') && !contract) {
       problems.push(
         `${where}: "${first}" drops something; only a *_contract.sql file of a later release may (spec 10.10)`,
       );
     }
-    if (/\bRENAME\b/.test(statement.shape) && !contract) {
+    if (statement.kind === 'rename' && !contract) {
       problems.push(
         `${where}: "${first}" renames something; only a *_contract.sql file may (spec 10.10)`,
       );
     }
-    const notNull = /\bNOT NULL\b/.test(statement.shape) && !/\bDEFAULT\b/.test(statement.shape);
-    if (statement.kind === 'add_column' && notNull && !contract) {
+    const columnProblem = statement.column === null ? null : newColumnProblem(statement.column);
+    if (columnProblem !== null) problems.push(`${where}: ${columnProblem}`);
+    const manyRows = wholeTableWrite(
+      statement,
+      (table) => table !== null && created.has(table) && !earlier.has(table),
+    );
+    if (manyRows !== null && !planned) {
       problems.push(
-        `${where}: a NOT NULL column needs a DEFAULT; new columns are nullable or defaulted (spec 10.10)`,
-      );
-    }
-    const hot = statement.table !== null && HOT_TABLES.includes(statement.table);
-    const indexesOldTable =
-      statement.kind === 'create_index' && hot && !created.has(statement.table);
-    const unbounded =
-      (statement.kind === 'update' || statement.kind === 'delete') &&
-      hot &&
-      !/\bWHERE\b/.test(statement.shape);
-    if ((indexesOldTable || unbounded) && !planned) {
-      problems.push(
-        `${where}: "${first}" writes a row per ${statement.table} row; add "-- write-plan: YYYY-MM-DD <how the day's write headroom was checked>" or run it as a bulk job (S5)`,
+        `${where}: "${first}" can write a row per ${manyRows} row; add "-- write-plan: YYYY-MM-DD <how the day's write headroom was checked>" or run it as a bulk job (S5)`,
       );
     }
     if (statement.kind === 'transaction') {
@@ -75,11 +114,18 @@ export function lintFile(set, name, text, apply) {
     }
     if (statement.kind === 'trigger')
       problems.push(`${where}: triggers are not used; the Worker enforces the rules (spec 7.1)`);
-    if (apply !== 'atomic' && !statement.guarded) {
+    // A query that reads what this file also writes can find more rows on the second run.
+    const repeatable = statement.guarded && !statement.reads.some((read) => written.has(read));
+    if (apply !== 'atomic' && !repeatable) {
       problems.push(
-        `${where}: "${first}" is not safe to run twice; until smoke item 14 shows D1 applies a file all or nothing, use IF NOT EXISTS or an upsert (spec 10.10)`,
+        `${where}: "${first}" is not safe to run twice; until smoke item 14 shows D1 applies a file all or nothing, use IF NOT EXISTS, or an insert with ON CONFLICT that does nothing or only sets x = excluded.x (spec 10.10)`,
       );
     }
+  }
+  if (set === 'receipts') {
+    if (/\bmeta\b/i.test(statements.map((s) => s.text).join('\n')))
+      problems.push(`${where}: names meta, which a receipt database does not have (spec 7.4)`);
+    return problems;
   }
   const last = statements.at(-1);
   const recorded =
@@ -106,6 +152,21 @@ export function lintFile(set, name, text, apply) {
 }
 
 /**
+ * Lists the tables a migration file creates.
+ *
+ * @param {string} text The file's text.
+ * @returns {Set<string>} Their names in lower case.
+ */
+function createdTables(text) {
+  return new Set(
+    splitStatements(text)
+      .map(classify)
+      .filter((statement) => statement.kind === 'create_table')
+      .flatMap((statement) => statement.table ?? []),
+  );
+}
+
+/**
  * Lints a migration set: every file, and numbers that run 1, 2, 3 with no gap or repeat.
  *
  * @param {string} set The set's name.
@@ -116,8 +177,11 @@ export function lintFile(set, name, text, apply) {
 export function lintSet(set, files, apply) {
   /** @type {string[]} */
   const problems = [];
+  /** @type {Set<string>} */
+  const earlier = new Set();
   files.forEach((file, index) => {
-    problems.push(...lintFile(set, file.name, file.text, apply));
+    problems.push(...lintFile(set, file.name, file.text, apply, earlier));
+    for (const table of createdTables(file.text)) earlier.add(table);
     const number = MIGRATION_NAME.exec(file.name)?.[1];
     if (number !== undefined && Number.parseInt(number, 10) !== index + 1) {
       problems.push(

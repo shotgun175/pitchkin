@@ -19,6 +19,12 @@ describe('splitStatements', () => {
   });
 });
 
+describe('splitStatements and bracketed names', () => {
+  it('keeps a semicolon inside a bracketed name', () => {
+    expect(splitStatements('DROP TABLE [a;b]; SELECT 1')).toEqual(['DROP TABLE [a;b]', 'SELECT 1']);
+  });
+});
+
 describe('shapeOf', () => {
   it('hides quoted text, collapses whitespace and upper-cases the rest', () => {
     expect(shapeOf("update ops\n  set state = 'drop table'")).toBe("UPDATE OPS SET STATE = '?'");
@@ -73,6 +79,26 @@ describe('classify', () => {
       'trigger',
     );
     expect(classify('SELECT 1').kind).toBe('other');
+  });
+});
+
+describe('classify on drops', () => {
+  it('names what a drop removes', () => {
+    expect(classify('DROP TABLE IF EXISTS main."Notes"')).toMatchObject({
+      kind: 'drop_table',
+      table: 'notes',
+      guarded: true,
+    });
+    expect(classify('DROP INDEX notes_kind')).toMatchObject({
+      kind: 'drop_index',
+      name: 'notes_kind',
+      guarded: false,
+    });
+    expect(classify('ALTER TABLE notes DROP COLUMN [Body]')).toMatchObject({
+      kind: 'drop_column',
+      table: 'notes',
+      name: 'body',
+    });
   });
 });
 
