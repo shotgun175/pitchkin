@@ -115,13 +115,15 @@ export async function sync(ctx: Ctx, body: unknown): Promise<Response> {
   const rows = hasReadAll(ctx) ? SLOW_PAGE_ROWS : pageRows;
   const page = await pullPage(ctx, wants, { rows, bytes: pageBytes });
 
-  const theirs = new Set(members.map(({ g }) => g));
+  // A group that an op of this request is to make is not gone, whatever became of the op.
+  const making = req.ops.filter((op) => (op.k === 'malformed' ? op.of : op.k) === 'group.create');
+  const known = new Set([...members, ...making].map(({ g }) => g));
   const rest: Omit<SyncReply, 'ops' | 'groups'> = {
     now: ctx.now,
     me: { account: accountId, tag },
     gone: await goneFor(
       ctx,
-      Object.keys(cursors).filter((g) => !theirs.has(g)),
+      Object.keys(cursors).filter((g) => !known.has(g)),
     ),
     results,
     more: page.more,

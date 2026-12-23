@@ -558,3 +558,32 @@ describe('a comment', () => {
     expect(refused(tables, comments(fresh, E))).toMatchObject(missing);
   });
 });
+
+describe('the ops of a group that is not made yet', () => {
+  it('wait with it when it has to wait, and for the same time', () => {
+    const E1 = uuid(41);
+    const tables = startedGroup();
+    const late = [creates(H), adds(S1, 'Bo', { g: H }), puts(E1, 0, bill(E1, [S0]), { g: H })];
+    const full = tables.send(ana, late, { opsToday: 1_000 });
+    const wait = { status: 429, code: 'daily_cap', retry_after: 86_400 };
+    expect(full.results).toEqual(late.map(({ id }) => ({ id, ...wait })));
+    // With one change left, the bill before it takes that.
+    const first = puts(E, 0, bill(E, [S0]));
+    const { results } = tables.send(ana, [first, ...late], { opsToday: 999 });
+    expect(results).toEqual([
+      { id: first.id, status: 200, seq: 6, rev: 1 },
+      ...late.map(({ id }) => ({ id, ...wait })),
+    ]);
+  });
+
+  it('are about no group when it is refused for good, or when it comes after them', () => {
+    const add = adds(S1, 'Bo', { g: H });
+    const bad = creates(H, { s: { ...TRIP, name: ' ' } });
+    expect(startedGroup().send(ana, [bad, add]).results).toMatchObject([
+      { status: 422 },
+      { status: 404 },
+    ]);
+    const { results } = startedGroup().send(ana, [add, creates(H)], { opsToday: 1_000 });
+    expect(results).toMatchObject([{ status: 404 }, { status: 429 }]);
+  });
+});

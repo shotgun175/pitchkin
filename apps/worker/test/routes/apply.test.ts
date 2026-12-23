@@ -207,9 +207,10 @@ describe('two phones at once', () => {
     const { results, counts, errors } = await apply(ana, ops, { db: interrupted(other, 2) });
     expect(results).toMatchObject([
       { status: 409, code: 'busy' },
-      { status: 422, code: 'name_invalid' },
+      // Refused after an op that did not land in the end: nobody can say yet whether that was right.
+      { status: 409, code: 'busy' },
       { status: 200, replay: 1 },
-      { status: 409, code: 'conflict' },
+      { status: 409, code: 'busy' },
     ]);
     expect(results[0]).toEqual({ id: ops[0]?.id, status: 409, code: 'busy' });
     expect(counts).toEqual({});
@@ -218,6 +219,73 @@ describe('two phones at once', () => {
     const { ops: log, group } = await stored(g);
     expect(log.some(({ entity_id }) => entity_id === b)).toBe(false);
     expect(group?.['head_seq']).toBe(log.length);
+  });
+
+  /** Applies ops to Ana's groups while somebody else writes to the first of them each time. */
+  async function applyStale(
+    { g, ana, guest }: { g: string; ana: Who; guest: Who },
+    ops: PhoneOp[],
+    applying: { opsToday?: number } = {},
+  ): Promise<OpResult[]> {
+    const other = (): Promise<unknown> => {
+      const id = newId();
+      return apply(guest, [puts(id, 0, bill(id, [S1]), { g })]);
+    };
+    const { results } = await apply(ana, ops, { ...applying, db: interrupted(other, 2) });
+    return results;
+  }
+  const BUSY = { status: 409, code: 'busy' };
+
+  it('are not refused for what another op of the request would have done', async () => {
+    const { g, e, ana, guest } = await started();
+    const phones = { g, ana, guest };
+    const c = newId();
+    const bills = [newId(), newId()] as const;
+    const away = op('group.delete', { g, b: 1 });
+    const [first] = bills;
+    expect(
+      await applyStale(phones, [away, puts(first, 0, bill(first, [S0]), { g })]),
+    ).toMatchObject([BUSY, BUSY]);
+    const gone = op('expense.delete', { g, e, b: 1 });
+    expect(await applyStale(phones, [gone, comments(c, e, { g })])).toMatchObject([BUSY, BUSY]);
+    // What comes before every op that would have landed, or is of another group, stands.
+    const H = newId();
+    await apply(ana, [{ ...creates(H), id: newId() }]);
+    const noName = (group: string): PhoneOp => adds(seatNo(7), ' ', { g: group });
+    const [early, late] = [noName(g), adds(seatNo(8), ' ', { g })];
+    const other = noName(H);
+    expect(await applyStale(phones, [early, gone, late, other])).toMatchObject([
+      { status: 422, code: 'name_invalid' },
+      BUSY,
+      BUSY,
+      { status: 422, code: 'name_invalid' },
+    ]);
+    expect((await stored(g)).group).toMatchObject({ deleted_at: null });
+  });
+
+  it('do not end the day of a phone with an op that did not land', async () => {
+    const { g, ana, guest } = await started();
+    const H = newId();
+    await apply(ana, [{ ...creates(H), id: newId() }]);
+    const [here, there] = [adds(seatNo(5), 'Di', { g }), adds(seatNo(5), 'Di', { g: H })];
+    const phones = { g, ana, guest };
+    expect(await applyStale(phones, [here, there], { opsToday: 999 })).toEqual([
+      { id: here.id, ...BUSY },
+      { id: there.id, ...BUSY },
+    ]);
+    // The same for a new group and what is to be in it.
+    const N = newId();
+    const inNew = [{ ...creates(N), id: newId() }, adds(S1, 'Bo', { g: N })];
+    expect(await applyStale(phones, [here, ...inNew], { opsToday: 999 })).toMatchObject([
+      BUSY,
+      BUSY,
+      BUSY,
+    ]);
+    // A day that was over before is over.
+    expect(await applyStale(phones, [here, there], { opsToday: 1_000 })).toMatchObject([
+      { status: 429 },
+      { status: 429 },
+    ]);
   });
 
   it('say in the log when a key keeps refusing the write', async () => {

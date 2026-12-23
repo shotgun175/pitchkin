@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { newEntityId } from '@pitchkin/engine';
+import { newEntityId, type PhoneOp } from '@pitchkin/engine';
 import { seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { overrideDeps } from '../../src/deps';
@@ -95,6 +95,27 @@ const REASONS: [string, string, () => Promise<{ who: Who; g: string }>][] = [
     },
   ],
 ];
+
+describe('a group that is still to be made', () => {
+  it('is not gone when its first op was refused, for now or for good', async () => {
+    const [ana, G, H] = [await person(), newId(), newId()];
+    await change(
+      "UPDATE devices SET ops_day = '2026-10-15', ops_n = 1000 WHERE id = ?1",
+      ana.device,
+    );
+    const [make, bad] = [
+      creates(G),
+      creates(H, { s: { name: ' ', t: 'trip', cur: 'USD', simp: 0 } }),
+    ];
+    const broken = { ...creates(newId()), create: 7 };
+    const ops = [make, adds(seatNo(1), 'Bo', { g: G }), bad, broken] as PhoneOp[];
+    const cursors = { [G]: 0, [H]: 0, [broken.g]: 0, [newId()]: 0 };
+    const { results, gone } = await sync(ana, { ops, cursors });
+    expect(results.map(({ status }) => status)).toEqual([429, 429, 429, 422]);
+    // Only the one that no op of the request is to make.
+    expect(gone).toEqual([{ g: Object.keys(cursors)[3], why: 'unknown' }]);
+  });
+});
 
 describe('a group the phone holds and is no longer in', () => {
   it.each(REASONS)('%s: %s', async (_name, why, make) => {

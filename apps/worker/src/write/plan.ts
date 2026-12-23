@@ -164,9 +164,13 @@ function decide(work: Working, op: PhoneOp): Answer {
  */
 export function planOps(input: PlanInput): { results: OpResult[]; writes: WriteSet } {
   const work = new Working(input);
+  /** The groups that are to be made later, with the answer to the op that makes each. */
+  const later = new Map<string, Answer>();
   const results = input.ops.map((op): OpResult => {
-    const answer = decide(work, op);
+    // What is to be in such a group waits with it: to its phone, not found would be the end of it.
+    const answer = later.get(op.g) ?? decide(work, op);
     if (answer.status === 200 && !('replay' in answer)) work.accept();
+    if (op.k === 'group.create' && answer.status === 429) later.set(op.g, answer);
     return { id: op.id, ...answer } as OpResult;
   });
   return { results, writes: work.finish() };
