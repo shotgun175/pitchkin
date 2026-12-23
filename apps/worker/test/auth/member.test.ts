@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { overrideDeps } from '../../src/deps';
@@ -159,6 +160,9 @@ describe('membership', () => {
     const group = await makeGroup();
     await makeSeat(group, { account });
     const guest = await makeDevice();
+    await env.LEDGER.prepare('UPDATE devices SET account_id = ?2 WHERE id = ?1')
+      .bind(guest.id, account)
+      .run();
     expect(await mine(guest.cookie)).toEqual([]);
     expect((await ask(guest.cookie, group)).status).toBe(404);
   });

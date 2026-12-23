@@ -1,6 +1,7 @@
 import { HOT_STATEMENTS } from '@pitchkin/db';
-import { parseWith, type Issue } from '@pitchkin/engine';
+import { parseWith, type ErrorCode, type Issue } from '@pitchkin/engine';
 import { DAY_MS } from '../day';
+import { hostOf } from '../env';
 import { makeDeps, rememberWork, type Deps } from '../deps';
 import { clearSessionCookie, SESSION_SECONDS, sessionCookie } from '../auth/cookies';
 import { sha256 } from '../auth/keys';
@@ -29,7 +30,8 @@ const reads = (method: string): boolean => method === 'GET' || method === 'HEAD'
 
 /** Refuses a request for another host, so no preview address reaches these databases. */
 function pinHost({ ctx: { req, deps } }: Run): void {
-  const expected = new URL(deps.env.appOrigin).host;
+  const expected = hostOf(deps.env);
+  if (expected === null) fail('misconfigured');
   const named = req.headers.get('host') ?? expected;
   if (new URL(req.url).host !== expected || named !== expected) fail('misdirected');
 }
@@ -88,7 +90,10 @@ async function checkSession({ ctx, route }: Run): Promise<void> {
     return;
   }
   if (route.auth === 'none') return;
-  ctx.setCookies.push(clearSessionCookie(ctx.deps.env));
+  // Without a cookie, or with one that is not known, a sign-in may have finished meanwhile, and the
+  // clearing cookie would delete its new one. A malformed one goes: nothing else would ever remove it.
+  if (check.code !== 'none' && !('unknown' in check))
+    ctx.setCookies.push(clearSessionCookie(ctx.deps.env));
   // Only the phone that was signed out from elsewhere wipes what it holds.
   if (check.code === 'device_revoked')
     fail('device_revoked', { headers: { 'Clear-Site-Data': '"cookies", "storage"' } });
@@ -151,22 +156,30 @@ function inputOf({ ctx, route, body }: Run): unknown {
 
 /**
  * Keeps a device that is in use signed in: once a day at most, its session starts its 90 days again. A
- * handler that made, changed or ended the session has said so in its cookies, and that stands.
+ * handler that made, changed or ended the session has said so in its cookies, and that stands. The
+ * cookie goes out only when the row changed, so a late answer never brings back a secret that another
+ * request replaced. A failure is logged and costs the cookie alone: the handler has done its work.
  */
-function slide({ session, now, deps, setCookies, wait }: Ctx): void {
+async function slide({ session, now, deps, setCookies, wait }: Ctx): Promise<void> {
   if (session === null || setCookies.length > 0 || now - session.lastSeenAt <= DAY_MS) return;
   const { deviceId, cookieValue } = session;
   const [, secret = ''] = cookieValue.split('.');
   const expiresAt = now + SESSION_SECONDS * 1_000;
-  wait(deps.db.run(HOT_STATEMENTS.slide, deviceId, now, expiresAt));
-  setCookies.push(sessionCookie(deps.env, deviceId, secret));
+  const hash = await sha256(secret);
+  const work = deps.db.run(HOT_STATEMENTS.slide, deviceId, now, expiresAt, hash);
+  wait(work);
+  const changes = await work.then(
+    (result) => result.changes,
+    () => 0,
+  );
+  if (changes > 0) setCookies.push(sessionCookie(deps.env, deviceId, secret));
 }
 
 /** Takes a request through the steps and the handler. */
 async function answer(run: Run): Promise<Response> {
   for (const step of STEPS) await step(run);
   const response = await run.route.handler(run.ctx, inputOf(run));
-  if (run.route.auth !== 'none') slide(run.ctx);
+  if (run.route.auth !== 'none') await slide(run.ctx);
   return response;
 }
 
@@ -262,7 +275,7 @@ export async function handle(
   };
 
   let response: Response;
-  let code: string | null = null;
+  let code: ErrorCode | null = null;
   try {
     const route = match(routes, req.method);
     ctx.limits = route.limits;

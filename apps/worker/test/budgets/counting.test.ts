@@ -74,6 +74,12 @@ describe('CountingDb', () => {
       ['\u{e9}'.repeat(1_000_001)],
       'value',
     ],
+    [
+      'a text of 700,000 letters of three bytes',
+      'SELECT ?1',
+      ['\u{20ac}'.repeat(700_000)],
+      'value',
+    ],
     ['a blob of 2,000,001 bytes', 'SELECT ?1', [new Uint8Array(2_000_001)], 'value'],
   ])('refuses %s and runs nothing', async (_name, sql, params, code) => {
     const { db, calls } = counted();

@@ -1,3 +1,5 @@
+import type { InternalCode } from '../ports/logger';
+
 /** What went wrong in the database: a guard or a key refused a write, a limit was met, or anything else. */
 export type DbErrorKind = 'guard' | 'unique' | 'quota' | 'limit' | 'other';
 
@@ -5,10 +7,10 @@ export type DbErrorKind = 'guard' | 'unique' | 'quota' | 'limit' | 'other';
 export class DbError extends Error {
   readonly kind: DbErrorKind;
   /** The stable code, which logs and a job's last error may show. */
-  readonly code: string;
+  readonly code: InternalCode;
 
   /** Creates the error; without a code of its own it takes that of its kind. */
-  constructor(kind: DbErrorKind, code: string = `db_${kind}`) {
+  constructor(kind: DbErrorKind, code: InternalCode = `db_${kind}`) {
     super(code);
     this.name = 'DbError';
     this.kind = kind;

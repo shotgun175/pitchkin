@@ -28,7 +28,12 @@ export type Session = {
 export type SessionCheck =
   | { ok: true; session: Session }
   | { ok: false; code: 'signed_out' | 'device_revoked' }
+  /** Not a cookie this Worker knows, or no longer: a sign-in may have replaced it a moment ago. */
+  | { ok: false; code: 'signed_out'; unknown: true }
   | { ok: false; code: 'none' };
+
+/** The answer for an id that has no row and for a secret that is not its own; the two look the same. */
+const UNKNOWN: SessionCheck = { ok: false, code: 'signed_out', unknown: true };
 
 /** Says whether a device's session is over, apart from having been revoked. */
 function isOver(row: SessionRow, now: number): boolean {
@@ -42,11 +47,12 @@ export async function readSession(ctx: Ctx): Promise<SessionCheck> {
   const { deps, now } = ctx;
   const cookie = readSessionCookie(deps.env, ctx.req);
   if (cookie === null) return { ok: false, code: 'none' };
+  if (cookie === 'malformed') return { ok: false, code: 'signed_out' };
   const [row] = await deps.db.all<SessionRow>(HOT_STATEMENTS.sessionRead, cookie.id);
-  if (row === undefined) return { ok: false, code: 'signed_out' };
+  if (row === undefined) return UNKNOWN;
   // D1 gives a blob as an array of numbers.
   const stored = new Uint8Array(row.secret_hash);
-  if (!sameBytes(await sha256(cookie.secret), stored)) return { ok: false, code: 'signed_out' };
+  if (!sameBytes(await sha256(cookie.secret), stored)) return UNKNOWN;
   if (row.revoked_at !== null) return { ok: false, code: 'device_revoked' };
   if (isOver(row, now)) return { ok: false, code: 'signed_out' };
   const account = row.kind !== 'guest';

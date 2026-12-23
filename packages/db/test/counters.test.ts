@@ -1,4 +1,6 @@
+import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import { HOT_STATEMENTS } from '../src/statements';
 import { addDevice, NOW, read, run, sql } from './ledger';
 
 describe('the counters', () => {
@@ -61,9 +63,20 @@ describe('the counters', () => {
   });
 
   it('keeps a device signed in', async () => {
-    await run('slide', 'd', NOW + 1, NOW + 2);
-    expect((await sql('SELECT last_seen_at, expires_at FROM devices')).results).toEqual([
-      { last_seen_at: NOW + 1, expires_at: NOW + 2 },
-    ]);
+    const times = async (): Promise<unknown> =>
+      (await sql('SELECT last_seen_at, expires_at FROM devices')).results;
+    /** Slides with the secret whose hash is one byte, and says how many rows changed. */
+    const slide = async (hash: number, at: number): Promise<number> => {
+      const statement = env.LEDGER.prepare(HOT_STATEMENTS.slide);
+      const { meta } = await statement.bind('d', at, at + 1, new Uint8Array([hash])).run();
+      return meta.changes;
+    };
+    expect(await slide(1, NOW + 1)).toBe(1);
+    expect(await times()).toEqual([{ last_seen_at: NOW + 1, expires_at: NOW + 2 }]);
+    // Not with a secret that was replaced, nor once the device is revoked.
+    expect(await slide(2, NOW + 5)).toBe(0);
+    await sql('UPDATE devices SET revoked_at = 1');
+    expect(await slide(1, NOW + 5)).toBe(0);
+    expect(await times()).toEqual([{ last_seen_at: NOW + 1, expires_at: NOW + 2 }]);
   });
 });

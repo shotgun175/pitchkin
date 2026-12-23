@@ -1,3 +1,38 @@
+import { ERROR_STATUS, type ErrorCode } from '@pitchkin/engine';
+
+/** What the Worker itself calls a failure that no answer names. */
+const INTERNAL_CODES = [
+  'db_guard',
+  'db_unique',
+  'db_quota',
+  'db_limit',
+  'db_other',
+  'query_budget',
+  'params',
+  'statement',
+  'value',
+  'cap_not_listed',
+  /** A write was refused twice by a guard: others changed the group again and again. */
+  'stale_guard',
+  /** A write was refused twice by a key that exists, which no change of others explains for long. */
+  'stale_unique',
+  /** A write touched a group without a guard. */
+  'unguarded_write',
+  /** The Worker made a state that does not fit its op. */
+  'state_misfit',
+  /** The ops of a pull did not follow one another. */
+  'pull_order',
+] as const;
+
+/** A code of the Worker's own. A new one must be added here, or the log shows it as unknown. */
+export type InternalCode = (typeof INTERNAL_CODES)[number];
+
+/** A code the log can show: one of a fixed list, or a word for none and for any other. */
+export type LogCode = ErrorCode | InternalCode | 'none' | 'unknown';
+
+/** Every code there is. */
+const CODES: ReadonlySet<unknown> = new Set([...Object.keys(ERROR_STATUS), ...INTERNAL_CODES]);
+
 /** The line of one request. A field that is not here is never printed. */
 export type RequestLine = {
   /** The request's id. */
@@ -7,7 +42,7 @@ export type RequestLine = {
   method: string;
   status: number;
   /** The error code, or null. */
-  code: string | null;
+  code: ErrorCode | null;
   /** Queries, rows read, rows written and calls to other services. */
   q: number;
   rr: number;
@@ -39,7 +74,7 @@ export type RunLine = {
 };
 
 /** The line of a failure: its name and its stable code, never its message, which can quote the input. */
-export type ErrorLine = { rid: string; name: string; code: string };
+export type ErrorLine = { rid: string; name: string; code: LogCode };
 
 /** Where the Worker writes its log. */
 export interface Logger {
@@ -107,17 +142,14 @@ export const consoleLogger: Logger = {
   error: (line) => console.log(lineOf('error', line)),
 };
 
-/** A name or a code: one short word. No id is one, because ids have hyphens. */
-const WORD = /^\w{1,60}$/;
-
-/** A property of a thrown value when it is one short word, else the word given. */
-function wordOf(error: unknown, key: 'name' | 'code', otherwise: string): string {
-  if (!(error instanceof Error)) return otherwise;
-  const value: unknown = (error as unknown as Record<string, unknown>)[key];
-  return typeof value === 'string' && WORD.test(value) ? value : otherwise;
+/** The code of an error when it is one of the list: whatever else is there may be of the input. */
+function codeOf(error: Error): LogCode {
+  if (!('code' in error)) return 'none';
+  return CODES.has(error.code) ? (error.code as LogCode) : 'unknown';
 }
 
-/** The line of anything that was thrown. */
+/** The line of anything that was thrown. A name is one short word, and comes from the error's class. */
 export function errorLine(rid: string, error: unknown): ErrorLine {
-  return { rid, name: wordOf(error, 'name', 'unknown'), code: wordOf(error, 'code', 'none') };
+  if (!(error instanceof Error)) return { rid, name: 'unknown', code: 'none' };
+  return { rid, name: /^\w{1,60}$/.test(error.name) ? error.name : 'unknown', code: codeOf(error) };
 }

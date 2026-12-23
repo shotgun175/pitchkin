@@ -1,5 +1,6 @@
 import type { Issue } from '@pitchkin/engine';
 import type { RouteDef } from '../route';
+import { trimOws } from './ows';
 import { fail } from './problem';
 
 /** The type a body must have. */
@@ -18,7 +19,7 @@ function invalid(path: string, code: Issue['code']): never {
 export function checkType(req: Request, body: RouteDef['body']): void {
   if (body === null) return;
   const [type = ''] = (req.headers.get('content-type') ?? '').split(';');
-  if (type.trim().toLowerCase() !== MIME[body.type]) fail('bad_type');
+  if (trimOws(type).toLowerCase() !== MIME[body.type]) fail('bad_type');
 }
 
 /** Reads a body of exactly length bytes, and no further than that. */

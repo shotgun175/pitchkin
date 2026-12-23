@@ -1,12 +1,17 @@
 import { env } from 'cloudflare:workers';
-import { TEST_EPOCH, testClock, type TestClock } from '@pitchkin/testkit';
+import { HOT_STATEMENTS } from '@pitchkin/db';
+import { seededRng, TEST_EPOCH, testClock, type TestClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { newSecret } from '../../src/auth/mint';
+import { CountingDb } from '../../src/db/counting';
+import { DbError } from '../../src/db/errors';
 import { overrideDeps } from '../../src/deps';
 import { parseConfig } from '../../src/env';
 import { reply } from '../../src/mw/problem';
+import type { Db } from '../../src/ports/db';
 import { defineRoute, type AuthLevel, type Ctx, type RouteDef } from '../../src/route';
 import { ROUTES } from '../../src/routes';
-import { dumpAll } from '../helpers/db';
+import { dumpAll, ledger } from '../helpers/db';
 import { memoryLogger } from '../helpers/fakes';
 import { callRoutes, problemOf } from '../helpers/request';
 import { makeAccount, makeDevice, makeGroup, type DeviceOptions } from '../helpers/world';
@@ -120,16 +125,7 @@ describe('a session', () => {
 
   /** Everything that makes a session signed out, each on its own. */
   const DEAD: [string, () => Promise<string | undefined>][] = [
-    ['no cookie', () => Promise.resolve(undefined)],
     ['a malformed cookie', () => Promise.resolve('nonsense')],
-    [
-      'an unknown id',
-      async () => {
-        const { cookie } = await makeDevice();
-        return `AAAAAAAAAAAAAAAAAAAAAA${cookie.slice(22)}`;
-      },
-    ],
-    ['a wrong secret', async () => spoiled((await makeDevice()).cookie)],
     [
       'a session that expires now',
       async () => (await makeDevice({ expiresAt: TEST_EPOCH })).cookie,
@@ -142,28 +138,68 @@ describe('a session', () => {
       'a newer epoch',
       async () => (await makeDevice({ account: await makeAccount(), epoch: 2 })).cookie,
     ],
-    [
-      'a deactivated account',
-      async () =>
-        (await makeDevice({ account: await makeAccount({ status: 'deactivated' }) })).cookie,
-    ],
+    ...['deactivated', 'merged', 'deleting'].map((status): (typeof DEAD)[number] => [
+      `a ${status} account`,
+      async () => (await makeDevice({ account: await makeAccount({ status }) })).cookie,
+    ]),
   ];
 
-  it.each(DEAD)('with %s is signed out, and its cookie cleared', async (_name, make) => {
+  /** No cookie, and those this Worker does not know. A sign-in may have replaced one while its request was under way. */
+  const UNKNOWN: typeof DEAD = [
+    ['no cookie', () => Promise.resolve(undefined)],
+    ['an unknown id', async () => `AAAAAAAAAAAAAAAAAAAAAA${(await makeDevice()).cookie.slice(22)}`],
+    ['a wrong secret', async () => spoiled((await makeDevice()).cookie)],
+  ];
+
+  it.each([
+    ...DEAD.map(([name, make]) => [name, 'cleared', make, [CLEARED]] as const),
+    ...UNKNOWN.map(([name, make]) => [name, 'left alone', make, []] as const),
+  ])('with %s is signed out, and its cookie %s', async (_name, _what, make, cookies) => {
     const cookie = await make();
     for (const auth of ['device', 'account', 'fresh', 'owner'] as const) {
       const response = await send(auth, cookie);
-      expect(response.headers.getSetCookie(), auth).toEqual([CLEARED]);
+      expect(response.headers.getSetCookie(), auth).toEqual(cookies);
       expect(response.headers.get('clear-site-data')).toBeNull();
       expect(await problemOf(response), auth).toEqual([401, 'signed_out']);
     }
     expect(last).toBeUndefined();
   });
 
-  it.each(DEAD)('with %s is no session on a route that needs none', async (_name, make) => {
-    const response = await send('none', await make());
-    expect([response.status, response.headers.getSetCookie()]).toEqual([200, []]);
-    expect(last).toBeNull();
+  it.each([...DEAD, ...UNKNOWN])(
+    'with %s is no session on a route that needs none',
+    async (_name, make) => {
+      const response = await send('none', await make());
+      expect([response.status, response.headers.getSetCookie()]).toEqual([200, []]);
+      expect(last).toBeNull();
+    },
+  );
+
+  it('is signed out beside a cookie of another name, which is left alone too', async () => {
+    const headers = { cookie: 'other=1; pk_c=2' };
+    const response = await callRoutes(LEVELS, '/api/probe/device', { headers });
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(await problemOf(response)).toEqual([401, 'signed_out']);
+  });
+
+  it('that a sign-in just replaced does not take the new cookie away', async () => {
+    const { id, cookie } = await makeDevice();
+    const { secret, hash } = await newSecret(seededRng(9));
+    await env.LEDGER.prepare('UPDATE devices SET secret_hash = ?2 WHERE id = ?1')
+      .bind(id, hash)
+      .run();
+    const late = await send('device', cookie);
+    expect([late.status, late.headers.get('set-cookie')]).toEqual([401, null]);
+    expect((await send('device', `${id}.${secret}`)).status).toBe(200);
+  });
+
+  it('is not even looked for in the database of another environment', async () => {
+    const wrong = { ...parseConfig(env), firebaseProjectId: 'other' };
+    overrideDeps({ log, clock, env: wrong });
+    for (const cookie of ['nonsense', (await makeDevice({ expiresAt: 1 })).cookie]) {
+      const response = await send('device', cookie);
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(await problemOf(response)).toEqual([503, 'misconfigured']);
+    }
   });
 
   it('without its account is signed out', async () => {
@@ -189,6 +225,7 @@ describe('a session', () => {
     expect(await problemOf(response)).toEqual([401, 'device_revoked']);
     const wrong = await send('device', spoiled(cookie));
     expect(wrong.headers.get('clear-site-data')).toBeNull();
+    expect(wrong.headers.getSetCookie()).toEqual([]);
     expect(await problemOf(wrong)).toEqual([401, 'signed_out']);
     const open = await send('none', cookie);
     expect([open.status, open.headers.get('clear-site-data')]).toEqual([200, null]);
@@ -205,7 +242,10 @@ describe('a session', () => {
     };
     overrideDeps({ log, clock, env: prod });
     try {
-      const refused = await send('device', cookie);
+      const other = await send('device', cookie);
+      expect([other.status, other.headers.getSetCookie()]).toEqual([401, []]);
+      const malformed = { headers: { cookie: '__Host-pk_s=nonsense' } };
+      const refused = await callRoutes(LEVELS, '/api/probe/device', malformed);
       expect(refused.headers.getSetCookie()).toEqual([
         '__Host-pk_s=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict',
       ]);
@@ -249,6 +289,7 @@ describe('the levels', () => {
     expect(await outcome('owner', fresh, 'POST')).toEqual([200, null]);
     const stale = await cookieOf({ account: owner, authAt: TEST_EPOCH - 10 * MINUTE - 1 });
     expect(await outcome('owner', stale)).toEqual([200, null]);
+    expect((await send('owner', stale, 'HEAD')).status).toBe(200);
     expect(await outcome('owner', stale, 'POST')).toEqual([403, 'fresh_signin_required']);
   });
 });
@@ -314,6 +355,74 @@ describe('the slide', () => {
     const response = await callRoutes([route], '/api/probe/rotates', { cookie });
     expect(response.headers.getSetCookie()).toEqual(['pk_s=new; Path=/']);
     expect(await times(id)).toMatchObject({ last_seen_at: TEST_EPOCH - 2 * DAY });
+  });
+});
+
+describe('a slide that comes late', () => {
+  const DAYS = 2 * DAY;
+
+  /** Answers a device last seen two days ago, while a change is made to its row. */
+  async function during(
+    change: (id: string) => Promise<unknown>,
+  ): Promise<{ response: Response; row: unknown }> {
+    const { id, cookie } = await makeDevice({ lastSeenAt: TEST_EPOCH - DAYS });
+    const route = defineRoute({
+      method: 'GET',
+      path: '/api/probe/slow',
+      auth: 'device',
+      body: null,
+      limits: [],
+      schema: null,
+      handler: async (ctx) => {
+        await change(id);
+        return reply(ctx, { ok: true });
+      },
+    });
+    const response = await callRoutes([route], '/api/probe/slow', { cookie });
+    const row = await env.LEDGER.prepare(
+      'SELECT last_seen_at, expires_at FROM devices WHERE id = ?1',
+    )
+      .bind(id)
+      .first();
+    return { response, row };
+  }
+
+  it('does not bring back a secret that a sign-in has replaced', async () => {
+    const { hash } = await newSecret(seededRng(10));
+    const { response, row } = await during((id) =>
+      env.LEDGER.prepare(
+        'UPDATE devices SET secret_hash = ?2, last_seen_at = 5, expires_at = 6 WHERE id = ?1',
+      )
+        .bind(id, hash)
+        .run(),
+    );
+    expect([response.status, response.headers.getSetCookie()]).toEqual([200, []]);
+    expect(row).toEqual({ last_seen_at: 5, expires_at: 6 });
+  });
+
+  it('does not keep a device that was signed out from elsewhere', async () => {
+    const { response, row } = await during((id) =>
+      env.LEDGER.prepare('UPDATE devices SET revoked_at = 5, expires_at = 6 WHERE id = ?1')
+        .bind(id)
+        .run(),
+    );
+    expect([response.status, response.headers.getSetCookie()]).toEqual([200, []]);
+    expect(row).toEqual({ last_seen_at: TEST_EPOCH - DAYS, expires_at: 6 });
+  });
+
+  it('that fails costs the cookie, not the answer', async () => {
+    const inner = ledger();
+    const db: Db = {
+      ...inner,
+      run: (sql, ...params) =>
+        sql === HOT_STATEMENTS.slide
+          ? Promise.reject(new DbError('other'))
+          : inner.run(sql, ...params),
+    };
+    overrideDeps({ log, clock, db: new CountingDb(db) });
+    const { response } = await during(() => Promise.resolve());
+    expect([response.status, response.headers.getSetCookie()]).toEqual([200, []]);
+    expect(log.errors).toEqual([{ rid: '', name: 'DbError', code: 'db_other' }]);
   });
 });
 

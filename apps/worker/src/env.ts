@@ -23,6 +23,13 @@ export type Config = {
   cfAnalyticsToken: string;
 };
 
+/** The host of the app's origin; null when the setting is not exactly an http or https origin. */
+export function hostOf({ appOrigin }: Config): string | null {
+  if (!/^https?:/.test(appOrigin) || !URL.canParse(appOrigin)) return null;
+  const { origin, host } = new URL(appOrigin);
+  return origin === appOrigin ? host : null;
+}
+
 /** The bindings by name, whatever their values: a var can be missing whatever its type says. */
 type Vars = { readonly [Name in keyof Env]?: unknown };
 
