@@ -14,3 +14,22 @@ export {
   normalizeText,
   type TextKind,
 } from './text/normalize';
+export { isObject } from './json';
+export { ENGINE_VERSION, ENGINE_VERSIONS, SCHEMA_VERSION } from './version';
+export {
+  ISSUE_CODES,
+  parseWith,
+  toIssues,
+  type Issue,
+  type IssueCode,
+  type Result,
+} from './schemas/issues';
+export {
+  CATEGORIES,
+  CATEGORY_CODES,
+  DEFAULT_CATEGORY,
+  isCategory,
+  parentCategory,
+  shownCategory,
+} from './schemas/categories';
+export { DEVICE_ALIAS, isDay, SHORT_ID, UUID } from './schemas/common';
