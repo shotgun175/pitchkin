@@ -1,0 +1,32 @@
+# Spec 13.8: every text file is LF in the index and in the working tree,
+# whatever core.autocrlf says (the eol attribute overrides it).
+* text=auto eol=lf
+
+# Binary files: never converted, never diffed as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.wasm binary
+*.traineddata binary
+*.zst binary
+*.age binary
+
+# SVG is text with LF endings.
+*.svg text eol=lf
+
+# A PowerShell helper, if one is ever added, keeps CRLF.
+*.ps1 text eol=crlf
+
+# Deliberate CRLF import fixtures (spec 12.11) are stored exactly as written.
+packages/testkit/files/**/*.crlf.csv -text
+
+# Generated files tracked so a reviewer sees their diff.
+package-lock.json linguist-generated=true
+tools/firebase-emulator/package-lock.json linguist-generated=true
+packages/db/schema.snapshot.sql linguist-generated=true

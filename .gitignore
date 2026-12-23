@@ -1,0 +1,70 @@
+# A fresh clone holds everything needed to install, build, test and run, and nothing else (spec 13.8).
+
+# Private and tool folders: the design log and agent files stay on the owner's computer.
+.claude/
+/docs/
+.cursor/
+.copilot/
+.playwright-mcp/
+
+# Secrets and local config. The age identity never lives here; these names are a safety net.
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.age
+age-identity*
+key.txt
+
+# Wrangler and local state: local D1, e2e state and wrangler's own log files (S15).
+.wrangler/
+worker-configuration.d.ts
+
+# Local script output. Restore drills run only in the backup folder, outside the repository (P3).
+/.local/
+backups/
+*.sql.zst
+*.sql.gz
+export*.sql
+backup/*
+!backup/recipients.txt
+
+# Dependencies and build output.
+node_modules/
+apps/web/build/
+apps/web/.svelte-kit/
+**/dist/
+*.tsbuildinfo
+vite.config.*.timestamp-*
+
+# Test output. Browser-mode failure shots are never committed baselines.
+coverage/
+test-results/
+playwright-report/
+blob-report/
+reports/
+.stryker-tmp/
+**/__screenshots__/
+
+# Emulator and logs.
+firebase-debug.log
+firebase-debug.*.log
+ui-debug.log
+.firebase/
+*.log
+npm-debug.log*
+
+# Editors and OS.
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+*.swp
+.vscode/*
+!.vscode/extensions.json
+scratch/
+
+# Never ignore *.sql here: the migrations are tracked.
