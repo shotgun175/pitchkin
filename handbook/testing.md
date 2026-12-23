@@ -22,7 +22,7 @@ The engine (`packages/engine`) turns bills into what each person owes. The phone
 - Money is compared with the oracle, an invariant or a value worked out by hand, never with a value the test saved from an earlier run.
 - People in tests have invented names, such as those in `@pitchkin/testkit`. Emails use only example.com, example.org or example.net, and there are no phone numbers.
 - Shipped code never imports `@pitchkin/testkit`, by its name, by a path or with `import()`; a lint enforces it.
-- Every SQL statement in `packages` and `apps/worker` is one whole literal: nothing is added to it or put into it, not even a second literal. Bind values, and bind a list as one JSON array read with `json_each`. A lint enforces it.
+- Every SQL statement in `packages` and `apps/worker` is one whole literal: nothing is added to it or put into it, not even a second literal. Bind values, and bind a list as one JSON array read with `json_each`. A lint catches the usual ways to break it.
 
 ## The rounding rule
 

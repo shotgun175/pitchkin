@@ -20,9 +20,11 @@ const INVISIBLE: readonly (readonly [number, number])[] = [
   [0x115f, 0x1160],
   [0x17b4, 0x17b5],
   [0x2061, 0x2064],
+  [0x2065, 0x2065],
   [0x206a, 0x206f],
   [0x3164, 0x3164],
   [0xffa0, 0xffa0],
+  [0xfff0, 0xfff8],
   [0xfff9, 0xfffb],
   [0x1bca0, 0x1bca3],
   [0x1d173, 0x1d17a],
@@ -59,13 +61,20 @@ describe('normalizeText (spec 7.11)', () => {
   });
 
   it('strips every other invisible character, so two people cannot look the same', () => {
-    expect(invisible).toHaveLength(3761);
+    expect(invisible).toHaveLength(3771);
     for (const char of invisible) {
       expect(line(`Sa${char}m`), hex(char)).toBe('Sam');
       expect(multi(`Sam${char}`), hex(char)).toBe('Sam');
       expect(line(char), hex(char)).toBe('');
     }
   });
+
+  it.each([0x2065, 0xfff0, 0xfff1, 0xfff2, 0xfff3, 0xfff4, 0xfff5, 0xfff6, 0xfff7, 0xfff8])(
+    'strips the unassigned invisible code point %i',
+    (code) => {
+      expect(line(`Sa${String.fromCodePoint(code)}m`)).toBe('Sam');
+    },
+  );
 
   it('reads the blank braille pattern as a space', () => {
     expect(line('\u{2800}Sam \u{2800}\u{2800} Lee\u{2800}')).toBe('Sam Lee');

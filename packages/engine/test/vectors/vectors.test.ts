@@ -41,6 +41,8 @@ describe('cross-runtime vectors (spec 7.11, 12.2; Review Focus 1)', () => {
       ['Sa\u{206A}\u{206F}m', 'Sam', 'Sam'],
       ['Sa\u{3164}m', 'Sam', 'Sam'],
       ['Sa\u{FFA0}m', 'Sam', 'Sam'],
+      ['Sa\u{2065}m', 'Sam', 'Sam'],
+      ['Sa\u{FFF0}\u{FFF4}\u{FFF8}m', 'Sam', 'Sam'],
       ['Sa\u{FFF9}\u{FFFB}m', 'Sam', 'Sam'],
       ['Sa\u{1BCA0}\u{1BCA3}m', 'Sam', 'Sam'],
       ['Sa\u{1D173}\u{1D17A}m', 'Sam', 'Sam'],

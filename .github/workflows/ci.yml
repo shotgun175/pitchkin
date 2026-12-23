@@ -1,5 +1,5 @@
 # Pitchkin CI (spec 12.8). Every job runs in parallel and ci-ok, the one required check, sums them
-# up. Pull request CI holds no secrets. Later piece 1 sub-plans add steps inside these jobs.
+# up. Pull request CI holds no secrets. Later work adds steps inside these jobs.
 name: ci
 
 on:

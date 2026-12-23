@@ -33,13 +33,14 @@ export type TextKind = 'line' | 'multiline';
  * controls (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C), then U+200B, U+2060,
  * U+FEFF and U+180E, the soft hyphen, the grapheme joiner, the Hangul fillers, two Khmer vowel
  * signs that are never drawn, invisible math and deprecated format characters, annotation,
- * shorthand and musical controls, and the rest of the tag block. Variation selectors (U+FE00 to
+ * shorthand and musical controls, the code points Unicode keeps free for more of these (U+2065,
+ * U+FFF0 to U+FFF8), and the rest of the tag block. Variation selectors (U+FE00 to
  * U+FE0F, U+E0100 to U+E01EF), U+200C and U+200D stay, because emoji and several scripts need
  * them. NFC neither makes any of these nor takes one apart, so removing them once, before it, is
  * enough.
  */
 const STRIPPED =
-  /[\u{34F}\u{17B4}\u{17B5}\u{AD}\u{61C}\u{115F}\u{1160}\u{180E}\u{200B}\u{200E}\u{200F}\u{202A}-\u{202E}\u{2060}-\u{2064}\u{2066}-\u{206F}\u{3164}\u{FEFF}\u{FFA0}\u{FFF9}-\u{FFFB}\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0080}-\u{E00FF}\u{E01F0}-\u{E0FFF}]/gu;
+  /[\u{34F}\u{17B4}\u{17B5}\u{AD}\u{61C}\u{115F}\u{1160}\u{180E}\u{200B}\u{200E}\u{200F}\u{202A}-\u{202E}\u{2060}-\u{206F}\u{3164}\u{FEFF}\u{FFA0}\u{FFF0}-\u{FFFB}\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0080}-\u{E00FF}\u{E01F0}-\u{E0FFF}]/gu;
 
 /** Half a UTF-16 pair without its other half; in a pattern with the u flag, whole pairs never match. */
 const LONE_SURROGATE = /[\u{D800}-\u{DFFF}]/gu;

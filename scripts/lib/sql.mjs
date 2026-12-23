@@ -288,7 +288,7 @@ function insertsOnce(tokens, from, ignores) {
  * @property {string} shape Its shape (shapeOf).
  * @property {'create_table' | 'create_index' | 'add_column' | 'drop_table' | 'drop_index' | 'drop_column' | 'rename' | 'insert' | 'update' | 'delete' | 'transaction' | 'trigger' | 'other'} kind What it does; other is anything this file cannot read.
  * @property {string | null} table The table it creates, changes or indexes, in lower case.
- * @property {string | null} name The index or column it drops, in lower case.
+ * @property {string | null} name The index or column it drops, or the new name it gives a table, in lower case.
  * @property {boolean} guarded True when running it twice leaves the same result (IF [NOT] EXISTS, or an insert that insertsOnce passes).
  * @property {boolean} unique True for a UNIQUE index.
  * @property {boolean} oneKey True for an UPDATE of the one row that key = 'a string' names (namesOneKey).
@@ -384,6 +384,10 @@ export function classify(text) {
     const target = readName(tokens, 2);
     if (target === null) return other;
     const table = target.name;
+    if (has(tokens, target.next, 'RENAME', 'TO')) {
+      const name = tokens[target.next + 2]?.name ?? null;
+      return name === null ? other : { ...other, kind: 'rename', table, name };
+    }
     if (has(tokens, target.next, 'RENAME')) return { ...other, kind: 'rename', table };
     const at = target.next + (has(tokens, target.next + 1, 'COLUMN') ? 2 : 1);
     const name = tokens[at]?.name ?? null;

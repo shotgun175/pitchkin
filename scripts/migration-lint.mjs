@@ -43,7 +43,8 @@ function newColumnProblem(column) {
  * back. A migration otherwise only adds tables, columns, indexes and meta rows (spec 10.10), so
  * every UPDATE, DELETE, REPLACE and DROP TABLE counts, and every INSERT into a table that earlier
  * files created. SQLite deletes a table's rows before it drops the table, and REPLACE deletes each
- * row it conflicts with; with either, foreign keys can delete the rows of other tables too.
+ * row it conflicts with; with either, foreign keys can delete the rows of other tables too. A
+ * renamed table takes its rows to a name that the last release's code does not read.
  *
  * @param {import('./lib/sql.mjs').StatementInfo} statement The statement.
  * @param {boolean} isNew True when this file is the first to create the statement's table.
@@ -51,6 +52,7 @@ function newColumnProblem(column) {
  */
 function plannedWrite(statement, isNew) {
   const { kind, table, copies, reads } = statement;
+  if (kind === 'rename') return statement.name === null ? null : `renames the table ${table}`;
   const hot = table !== null && HOT_TABLES.includes(table);
   if ((kind === 'create_index' && !isNew) || kind === 'drop_column')
     return hot ? `can write a row per ${table} row` : null;
@@ -70,7 +72,7 @@ function plannedWrite(statement, isNew) {
  * @param {string} name The file name.
  * @param {string} text The file's text.
  * @param {'unverified' | 'atomic' | 'partial'} apply How D1 applies a file (migrationApply).
- * @param {Set<string>} [earlier] The tables that earlier files of the set create; without it, none do.
+ * @param {Set<string>} [earlier] The tables that earlier files of the set create or rename to; without it, none do.
  * @returns {string[]} Problems, each starting with set/name.
  */
 export function lintFile(set, name, text, apply, earlier = new Set()) {
@@ -84,6 +86,7 @@ export function lintFile(set, name, text, apply, earlier = new Set()) {
   const planned = WRITE_PLAN.test(text);
   const statements = splitStatements(text).map(classify);
   const created = createdTables(text);
+  const renamed = renamedTables(text);
   const written = new Set(
     statements.filter((s) => ['insert', 'update', 'delete'].includes(s.kind)).map((s) => s.table),
   );
@@ -108,7 +111,8 @@ export function lintFile(set, name, text, apply, earlier = new Set()) {
     const columnProblem = statement.column === null ? null : newColumnProblem(statement.column);
     if (columnProblem !== null) problems.push(`${where}: ${columnProblem}`);
     const { table } = statement;
-    const isNew = table !== null && created.has(table) && !earlier.has(table);
+    const isNew =
+      table !== null && created.has(table) && !renamed.has(table) && !earlier.has(table);
     const write = plannedWrite(statement, isNew);
     if (write !== null && !planned) {
       problems.push(
@@ -180,6 +184,22 @@ function createdTables(text) {
 }
 
 /**
+ * Lists the new names a migration file gives tables. Rows may stand behind each, so it counts as a
+ * table that exists, also when the file names it in a CREATE TABLE IF NOT EXISTS.
+ *
+ * @param {string} text The file's text.
+ * @returns {Set<string>} The names in lower case.
+ */
+function renamedTables(text) {
+  return new Set(
+    splitStatements(text)
+      .map(classify)
+      .filter((statement) => statement.kind === 'rename')
+      .flatMap((statement) => statement.name ?? []),
+  );
+}
+
+/**
  * Lints a migration set: every file, and numbers that run 1, 2, 3 with no gap or repeat.
  *
  * @param {string} set The set's name.
@@ -194,7 +214,8 @@ export function lintSet(set, files, apply) {
   const earlier = new Set();
   files.forEach((file, index) => {
     problems.push(...lintFile(set, file.name, file.text, apply, earlier));
-    for (const table of createdTables(file.text)) earlier.add(table);
+    for (const table of [...createdTables(file.text), ...renamedTables(file.text)])
+      earlier.add(table);
     const number = MIGRATION_NAME.exec(file.name)?.[1];
     if (number !== undefined && Number.parseInt(number, 10) !== index + 1) {
       problems.push(
