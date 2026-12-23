@@ -92,6 +92,8 @@ describe('a session', () => {
       account,
       epoch: 3,
       authAt: TEST_EPOCH - 1,
+      opsDay: '2026-10-14',
+      opsN: 4,
       endpoint: 'https://push.example/x',
       rowsDay: '2026-10-15',
       rowsN: 9,
@@ -105,6 +107,7 @@ describe('a session', () => {
       accountRev: 1,
       eventSeq: 0,
       subscriptionEndpoint: 'https://push.example/x',
+      opsToday: 0,
       rowsToday: 9,
     });
     expect(log.requests.map(({ kind }) => kind)).toEqual(['guest', 'account']);

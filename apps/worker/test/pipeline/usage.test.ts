@@ -10,6 +10,7 @@ import { reply } from '../../src/mw/problem';
 import { countDiag, flushUsage, Usage, type Metric } from '../../src/mw/usage';
 import type { Db } from '../../src/ports/db';
 import { defineRoute, type Ctx, type RouteDef } from '../../src/route';
+import { ROUTES as HEALTH } from '../../src/routes';
 import { dumpAll, ledger } from '../helpers/db';
 import { memoryLogger } from '../helpers/fakes';
 import { callRoutes } from '../helpers/request';
@@ -125,6 +126,16 @@ describe('the usage of a day', () => {
     await send();
     await send(16 * MINUTE);
     expect(await totals()).toMatchObject({ requests: 4 });
+  });
+
+  it('is not written by health while frozen, which has passed the environment pin', async () => {
+    given({ env: { ...parseConfig(env), maintenance: true } });
+    const before = await dumpAll();
+    for (const after of [0, 16 * MINUTE, 16 * MINUTE]) {
+      clock.advance(after);
+      expect((await callRoutes(HEALTH, '/api/health')).status).toBe(200);
+    }
+    expect(await dumpAll()).toEqual(before);
   });
 
   it('is kept when it cannot be written, and tried again 15 minutes later', async () => {

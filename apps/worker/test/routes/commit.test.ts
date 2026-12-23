@@ -289,6 +289,8 @@ describe('a write', () => {
     ]);
     const idle = recordingDb(ledger());
     expect(await commitWrites(idle, NOW, emptyWriteSet())).toBe('ok');
+    const none = { id: 'device', day: '2026-10-15', n: 0 };
+    expect(await commitWrites(idle, NOW, { ...emptyWriteSet(), deviceOps: none })).toBe('ok');
     expect(idle.calls.flat()).toEqual([]);
   });
 

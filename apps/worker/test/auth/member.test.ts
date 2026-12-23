@@ -27,6 +27,15 @@ const ROUTES: readonly RouteDef[] = [
   }),
   defineRoute({
     method: 'GET',
+    path: '/api/probe/open',
+    auth: 'none',
+    body: null,
+    limits: [],
+    schema: null,
+    handler: async (ctx) => reply(ctx, { groups: await readMemberships(ctx) }),
+  }),
+  defineRoute({
+    method: 'GET',
     path: '/api/probe/mine',
     auth: 'device',
     body: null,
@@ -138,6 +147,11 @@ describe('membership', () => {
     expect(await mine(device.cookie)).toEqual(
       [`${both} ${own} account`, `${only} ${guest} guest`].sort(),
     );
+  });
+
+  it('is none without a session', async () => {
+    const response = await callRoutes(ROUTES, '/api/probe/open');
+    expect(await response.json()).toEqual({ groups: [] });
   });
 
   it('is never read for the account a guest device once had', async () => {
