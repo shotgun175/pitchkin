@@ -3,12 +3,13 @@ import { MAX_ITEM_LINES, type ExpenseState } from '../../src/schemas/expense';
 import { MAX_ISSUES } from '../../src/schemas/issues';
 import type { OpKind, OpRecord } from '../../src/schemas/op';
 import {
+  MAX_STATE_BYTES,
   parseOpRecord,
   SUPPORTED_KINDS,
   validateOpState,
   type OpStateInput,
 } from '../../src/schemas/validate';
-import { MAX_GROUP_SEATS } from '../../src/text/normalize';
+import { MAX_GROUP_SEATS, utf8Length } from '../../src/text/normalize';
 
 const [S1, S2, S3] = ['s000000001', 's000000002', 's000000003'] as const;
 const GROUP_ID = '0199f2a0-0000-7000-8000-0000000000aa';
@@ -358,6 +359,53 @@ describe('validateOpState (spec 7.11)', () => {
     } finally {
       includes.mockRestore();
     }
+  });
+
+  it('takes the largest honest bill, and no state of more than 65,536 bytes', () => {
+    const seat = (n: number): string => `s${String(n).padStart(9, '0')}`;
+    const each = (n: number, from: number, value: number): Record<string, number> =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [seat(from + i), value]));
+    const itemized = (people: number, notes: string): Record<string, unknown> => ({
+      ...BILL,
+      notes,
+      split: { m: 'items', in: null },
+      owed: each(MAX_GROUP_SEATS, 0, 61_728),
+      items: {
+        claimOpen: 0,
+        lines: Array.from({ length: MAX_ITEM_LINES }, (_, i) => ({
+          id: seat(i),
+          name: 'Twenty letters here.',
+          a: 123_456,
+          qty: 1_000,
+          kind: 'item',
+          alloc: 'claims',
+          taxable: 1,
+          claims: each(people, i % 50, 1_000),
+          scanRef: 12,
+        })),
+      },
+    });
+    const issuesFor = (state: Record<string, unknown>): unknown => {
+      const result = validateOpState(op('expense.put', 'expense', E1, state));
+      return result.ok ? [] : result.issues;
+    };
+    const size = (state: object): number => utf8Length(JSON.stringify(state));
+    // 200 people, 200 lines with 4 people each, and as many bytes of notes as there may be. The money
+    // recheck does not know itemized bills yet, and gets to say so.
+    const honest = itemized(4, '\u{4E2D}'.repeat(2_000));
+    expect(size(honest)).toBeGreaterThan(49_152);
+    expect(issuesFor(honest)).toEqual([{ path: 'split.m', code: 'method_not_supported' }]);
+
+    const left = MAX_STATE_BYTES - size(itemized(8, ''));
+    const most = itemized(8, '\u{1F600}'.repeat(Math.floor(left / 4)) + 'x'.repeat(left % 4));
+    expect([MAX_STATE_BYTES, size(most)]).toEqual([65_536, 65_536]);
+    expect(issuesFor(most)).toEqual([{ path: 'split.m', code: 'method_not_supported' }]);
+    const tooLarge = [{ path: '', code: 'too_large' }];
+    expect(issuesFor({ ...most, d: `${BILL.d}x` })).toEqual(tooLarge);
+    // Bytes count, not letters: one letter of two bytes in place of one of one.
+    expect(issuesFor({ ...most, d: '\u{DF}roceries' })).toEqual(tooLarge);
+    // The text that is stored counts, not the one that was typed.
+    expect(issuesFor({ ...most, d: `  ${BILL.d}\n` })).toEqual(issuesFor(most));
   });
 
   it('runs the money recheck on every expense state', () => {
