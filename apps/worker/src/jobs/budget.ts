@@ -14,7 +14,7 @@ export const JOB_END = { queries: 6, written: 12 };
 export const RUN_END = { queries: 4, written: 60 };
 /** What a run did at least before its first job: the pin, the seeding and the lease of 8 jobs. */
 const RUN_START = { queries: 3, written: 8 };
-/** The look at the rows written today, and the note that heavy work waits. */
+/** The look at the rows of today, and the note that heavy work waits. */
 const PAUSE_CHECK = 2;
 
 /** What a job may take of a budget: its worst case and all that must follow it. */
@@ -54,8 +54,7 @@ export class RunBudget {
   }
 
   /** Says whether the worst case of a job still fits, and what must follow it. */
-  covers(job: Pick<JobDef, 'worst' | 'pausable' | 'sends'>): boolean {
-    if (job.sends === true && this.pushesLeft < 1) return false;
+  covers(job: Pick<JobDef, 'worst' | 'pausable'>): boolean {
     const { queries, written } = needs(job);
     return queries <= this.queriesLeft() && written <= this.writtenLeft;
   }

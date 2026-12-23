@@ -85,7 +85,7 @@ describe('the ledger schema (spec 7.1, 7.3, 12.4)', () => {
     }
   });
 
-  it('has exactly the six secondary indexes of spec 7.1', async () => {
+  it('has exactly the secondary indexes that are declared', async () => {
     const indexes = await rows<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> 'd1_migrations' ORDER BY name",
     );

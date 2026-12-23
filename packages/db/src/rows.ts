@@ -130,6 +130,7 @@ export const LEDGER_TABLES = {
     push_p256dh: opt('TEXT'),
     push_auth: opt('TEXT'),
     push_failures: req('INTEGER', { default: '0' }),
+    push_failed_at: opt('INTEGER'),
     ops_day: opt('TEXT'),
     ops_n: req('INTEGER', { default: '0' }),
     ops_bytes: req('INTEGER', { default: '0' }),
@@ -327,14 +328,16 @@ export const LEDGER_TABLES = {
   batch_guard: { ok: req('INTEGER') },
 } as const;
 
-/** The ledger's six secondary indexes (spec 7.1); every other lookup uses a primary key. */
+/** The ledger's eight secondary indexes; every other lookup uses a primary key. */
 export const LEDGER_INDEXES = {
   passkeys_account: { table: 'passkeys', columns: ['account_id'], partial: false },
   devices_account: { table: 'devices', columns: ['account_id'], partial: true },
   guest_grants_group: { table: 'guest_grants', columns: ['group_id'], partial: false },
   invites_creator: { table: 'invites', columns: ['created_by'], partial: false },
   seats_account: { table: 'seats', columns: ['account_id'], partial: true },
-  jobs_due: { table: 'jobs', columns: ['due_at'], partial: false },
+  jobs_group: { table: 'jobs', columns: ['group_id'], partial: true },
+  jobs_heavy: { table: 'jobs', columns: ['due_at'], partial: true },
+  jobs_light: { table: 'jobs', columns: ['due_at'], partial: true },
 } as const;
 
 /** A ledger table's name. */

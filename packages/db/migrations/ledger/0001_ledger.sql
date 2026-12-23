@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS devices (
   push_p256dh TEXT NULL,
   push_auth TEXT NULL,
   push_failures INTEGER NOT NULL DEFAULT 0,
+  push_failed_at INTEGER NULL,
   ops_day TEXT NULL,
   ops_n INTEGER NOT NULL DEFAULT 0,
   ops_bytes INTEGER NOT NULL DEFAULT 0,
@@ -294,7 +295,9 @@ CREATE TABLE IF NOT EXISTS jobs (
   PRIMARY KEY (id)
 );
 
-CREATE INDEX IF NOT EXISTS jobs_due ON jobs (due_at);
+CREATE INDEX IF NOT EXISTS jobs_group ON jobs (group_id) WHERE group_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS jobs_heavy ON jobs (due_at) WHERE kind IN ('purge_group', 'purge_account', 'bulk', 'filepurge');
+CREATE INDEX IF NOT EXISTS jobs_light ON jobs (due_at) WHERE kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge');
 
 CREATE TABLE IF NOT EXISTS fx_rates (
   day TEXT NOT NULL,

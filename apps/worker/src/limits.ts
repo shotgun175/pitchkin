@@ -53,6 +53,9 @@ export const CAPS = {
   forget: { n: 3, code: 'daily_cap' },
 } as const satisfies Record<CapName, Cap>;
 
+/** The caps that count by group. The group's id comes first, so that they can be found and erased by it. */
+export const GROUP_CAPS = ['join', 'rejoin', 'bootstrap'] as const satisfies readonly CapName[];
+
 /** The caps that answer with a code; the others are taken with takeCap alone. */
 export type RefusingCap = Exclude<CapName, 'reset'>;
 

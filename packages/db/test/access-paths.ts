@@ -3,7 +3,7 @@ import type { HotStatement, SweepStatement } from '../src/statements';
 /**
  * Every SEARCH line of each hot statement's plan, in its order, read from SQLite's EXPLAIN QUERY PLAN on
  * migration 0001 and named by the statement's own aliases. A key search through an automatic index is
- * sqlite_autoindex_<table>_1; the six named indexes are the schema's. An insert that only reads its
+ * sqlite_autoindex_<table>_1; the named indexes are the schema's. An insert that only reads its
  * list has none; the foreign key checks of insertGroups stay out.
  */
 export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
@@ -104,11 +104,12 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   guardLease: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
   repeatJob: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
   retryJob: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
-  writeBudget: [
+  dayRows: [
+    'SEARCH usage_daily USING INDEX sqlite_autoindex_usage_daily_1 (day=? AND metric=?)',
     'SEARCH usage_daily USING INDEX sqlite_autoindex_usage_daily_1 (day=? AND metric=?)',
     'SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)',
   ],
-  oldestDue: ['SEARCH jobs USING INDEX jobs_due (due_at<?)'],
+  oldestDue: ['SEARCH jobs USING INDEX jobs_light (due_at<?)'],
   openAlert: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id>? AND id<?)'],
   usageOfDays: ['SEARCH usage_daily USING INDEX sqlite_autoindex_usage_daily_1 (day=?)'],
   metaSet: [],
@@ -163,8 +164,8 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   slide: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   leaseJobs: [
     'SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)',
-    'SEARCH jobs USING INDEX jobs_due (due_at<?)',
-    'SEARCH jobs USING INDEX jobs_due (due_at<?)',
+    'SEARCH jobs USING INDEX jobs_light (due_at<?)',
+    'SEARCH jobs USING INDEX jobs_heavy (due_at<?)',
   ],
   releaseJobs: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
   finishJobs: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
@@ -244,6 +245,10 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=? AND id=?)',
     'SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=?)',
   ],
+  groupMentions: [
+    'SEARCH counters USING INDEX sqlite_autoindex_counters_1 (bucket>? AND bucket<?)',
+    'SEARCH jobs USING INDEX jobs_group (group_id=?)',
+  ],
   dropContactSeats: [
     'SEARCH contact_seats USING INDEX sqlite_autoindex_contact_seats_1 (account_id=? AND group_id=? AND seat_id=?)',
   ],
@@ -280,10 +285,6 @@ export const SWEEP_PATHS: Readonly<Record<SweepStatement, readonly string[]>> = 
     'SEARCH contact_seats USING INDEX sqlite_autoindex_contact_seats_1 ((account_id,group_id,seat_id)>(?,?,?))',
   ],
   invitesNaming: ['SEARCH invites USING INDEX sqlite_autoindex_invites_1 (id>?)'],
-  countersNaming: [
-    'SEARCH counters USING INDEX sqlite_autoindex_counters_1 ((bucket,window_start)>(?,?))',
-  ],
-  jobsNaming: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id>?)'],
   oldCounters: [
     'SEARCH counters USING INDEX sqlite_autoindex_counters_1 ((bucket,window_start)>(?,?))',
   ],

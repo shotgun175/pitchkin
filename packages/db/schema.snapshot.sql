@@ -101,6 +101,7 @@ CREATE TABLE devices (
   push_p256dh TEXT NULL,
   push_auth TEXT NULL,
   push_failures INTEGER NOT NULL DEFAULT 0,
+  push_failed_at INTEGER NULL,
   ops_day TEXT NULL,
   ops_n INTEGER NOT NULL DEFAULT 0,
   ops_bytes INTEGER NOT NULL DEFAULT 0,
@@ -319,7 +320,11 @@ CREATE INDEX guest_grants_group ON guest_grants (group_id);
 
 CREATE INDEX invites_creator ON invites (created_by);
 
-CREATE INDEX jobs_due ON jobs (due_at);
+CREATE INDEX jobs_group ON jobs (group_id) WHERE group_id IS NOT NULL;
+
+CREATE INDEX jobs_heavy ON jobs (due_at) WHERE kind IN ('purge_group', 'purge_account', 'bulk', 'filepurge');
+
+CREATE INDEX jobs_light ON jobs (due_at) WHERE kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge');
 
 CREATE INDEX passkeys_account ON passkeys (account_id);
 

@@ -93,7 +93,7 @@ async function rowsOf(bucket: string): Promise<unknown[]> {
 /** Every cap: what it is taken for, its bucket, its limit in a UTC day and what a refusal says. */
 const TABLE: [CapName, string[], string, number, string | null][] = [
   ['join', ['g1', '1'], 'join:g1:1', 30, 'rate_limited'],
-  ['rejoin', ['d1', 'g1'], 'rejoin:d1:g1', 10, 'rate_limited'],
+  ['rejoin', ['g1', 'd1'], 'rejoin:g1:d1', 10, 'rate_limited'],
   ['join_fail', ['d1'], 'join_fail:d1', 10, 'rate_limited'],
   ['invite_fail', ['d1'], 'invite_fail:d1', 10, 'rate_limited'],
   ['signin', ['s1'], 'signin:s1', 20, 'rate_limited'],
@@ -104,7 +104,7 @@ const TABLE: [CapName, string[], string, number, string | null][] = [
   ['recovery_fail', ['d1'], 'recovery_fail:d1', 10, 'rate_limited'],
   ['pwned', ['d1'], 'pwned:d1', 10, 'rate_limited'],
   ['pwned_all', [], 'pwned:*', 300, 'rate_limited'],
-  ['bootstrap', ['d1', 'g1'], 'bootstrap:d1:g1', 3, 'daily_cap'],
+  ['bootstrap', ['g1', 'd1'], 'bootstrap:g1:d1', 3, 'daily_cap'],
   ['history', ['d1'], 'history:d1', 300, 'daily_cap'],
   ['forget', ['d1'], 'forget:d1', 3, 'daily_cap'],
 ];

@@ -13,8 +13,8 @@ import { seedStmts } from './seed';
 import { ownerAlertStmt } from './thresholds';
 import type { JobDef, JobResult, LeasedJob, Run } from './types';
 
-/** The rows written in a day above which what can wait does: half of D1's Free plan. */
-const PAUSE_ABOVE = 50_000;
+/** The rows written and read in a day above which what can wait does: half of D1's Free plan. */
+const PAUSE_ABOVE = { written: 50_000, read: 2_500_000 };
 
 /** The code of what a job threw, one of the fixed list. Its own words may quote anything. */
 function codeOf(error: unknown): InternalCode {
@@ -103,25 +103,37 @@ async function work(run: Run, job: LeasedJob, def: JobDef | undefined): Promise<
   }
 }
 
-/** Says, once in a run, whether so many rows were written today that heavy work waits. */
-function pauseCheck({ deps, now }: Run): () => Promise<boolean> {
-  let answer: Promise<boolean> | null = null;
+/**
+ * Says, once in a run, whether so many rows were written or read today that heavy work waits; null when
+ * the database does not tell.
+ */
+function pauseCheck({ deps, now }: Run): () => Promise<boolean | null> {
+  let answer: Promise<boolean | null> | null = null;
   const look = async (): Promise<boolean> => {
     const { db } = deps;
-    const row = await db.first<{ written: number | null; paused: string | null }>(
-      HOT_STATEMENTS.writeBudget,
-      utcDay(now),
-    );
-    const pause = (row?.written ?? 0) > PAUSE_ABOVE;
+    const row = await db.first<{
+      written: number | null;
+      read: number | null;
+      paused: string | null;
+    }>(HOT_STATEMENTS.dayRows, utcDay(now));
+    const { written, read } = PAUSE_ABOVE;
+    const pause = (row?.written ?? 0) > written || (row?.read ?? 0) > read;
     const noted = row?.paused === '1';
     if (pause && !noted) await db.run(HOT_STATEMENTS.metaSet, 'write_budget_paused', '1');
     if (!pause && noted) await db.run(HOT_STATEMENTS.metaDrop, 'write_budget_paused');
     return pause;
   };
-  return () => (answer ??= look());
+  return () =>
+    (answer ??= look().catch((error: unknown) => {
+      deps.log.error(errorLine('', error));
+      return null;
+    }));
 }
 
-/** Does the jobs of a run in order, for as long as its budget covers the next one. */
+/**
+ * Does the jobs of a run in order, for as long as its budget covers the next one. One that sends when no
+ * message is left to send goes back alone: those behind it may have nothing to send.
+ */
 async function workAll(
   run: Run,
   jobs: readonly LeasedJob[],
@@ -130,15 +142,27 @@ async function workAll(
   const { deps, now, budget } = run;
   const mustWait = pauseCheck(run);
   const outcomes: string[] = [];
+  const back: LeasedJob[] = [];
+  const giveBack = (...some: LeasedJob[]): void => {
+    back.push(...some);
+    outcomes.push(...some.map(() => 'released'));
+  };
   for (const [at, job] of jobs.entries()) {
     const def = defs.get(job.id) ?? defs.get(job.kind);
     if (!budget.covers(def ?? { worst: { queries: 0, written: 0 }, pausable: false })) {
-      const rest = jobs.slice(at);
-      deps.db.hold(0);
-      await deps.db.batch([release(rest)]);
-      return [...outcomes, ...rest.map(() => 'released')];
+      giveBack(...jobs.slice(at));
+      break;
     }
-    if (def?.pausable === true && (await mustWait())) {
+    if (def?.sends === true && budget.pushesLeft < 1) {
+      giveBack(job);
+      continue;
+    }
+    const paused = def?.pausable === true && (await mustWait());
+    if (paused === null) {
+      giveBack(...jobs.slice(at));
+      break;
+    }
+    if (def !== undefined && paused) {
       const later: JobResult = { r: 'again', dueAt: now + HOUR_MS, payload: job.payload };
       const outcome = await work(run, job, {
         ...def,
@@ -148,6 +172,8 @@ async function workAll(
     } else outcomes.push(await work(run, job, def));
     deps.db.hold(0);
   }
+  deps.db.hold(0);
+  if (back.length > 0) await deps.db.batch([release(back)]);
   return outcomes;
 }
 

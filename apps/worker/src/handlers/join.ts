@@ -247,7 +247,7 @@ async function writesOf(
  */
 async function requireJoin(ctx: Ctx, { row, own, grant }: Found): Promise<void> {
   if (own !== null) return;
-  if (grant !== null) return requireCap(ctx, 'rejoin', grant.device_id, row.id);
+  if (grant !== null) return requireCap(ctx, 'rejoin', row.id, grant.device_id);
   if (await takeCap(ctx, 'join', row.id, String(row.link_epoch))) return;
   ctx.count('join_cap');
   await ctx.deps.db.batch([ownerAlertStmt('join_cap', ctx.now)]);

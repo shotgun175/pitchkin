@@ -341,7 +341,7 @@ describe('how much a device may load', () => {
       const [g = ''] = ids;
       await run(
         'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, ?2, 3, ?3)',
-        `bootstrap:${who.device}:${g}`,
+        `bootstrap:${g}:${who.device}`,
         Date.UTC(2026, 9, 15),
         Date.UTC(2026, 9, 16),
       );

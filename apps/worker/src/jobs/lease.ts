@@ -9,7 +9,7 @@ export const BACKOFF_MS = [60_000, 300_000, 1_800_000, 7_200_000, 43_200_000];
 export const MAX_FAILURES = 5;
 
 /** The kinds in the order in which the lease prefers them. The ones it does not name come after. */
-const PRIORITY = ['notify', 'remind', 'recur', 'owner_alert', 'fx'];
+const PRIORITY = ['alert', 'owner_alert', 'notify', 'remind', 'recur', 'fx'];
 /** The kinds that do a lot at once. The lease takes one of them, and it comes last. */
 const HEAVY: ReadonlySet<string> = new Set(['purge_group', 'purge_account', 'bulk', 'filepurge']);
 

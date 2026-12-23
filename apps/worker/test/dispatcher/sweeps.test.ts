@@ -104,6 +104,20 @@ describe('the sweep of the devices', () => {
     expect((await rowsOf('guest_grants')).map((row) => row['device_id'])).toEqual([live]);
   });
 
+  it('takes the notices of a page of 200 at a time', async () => {
+    await run(
+      `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 250)
+      INSERT INTO devices (id, secret_hash, kind, created_at, last_seen_at, expires_at,
+        push_endpoint, push_p256dh, push_auth)
+      SELECT printf('d%05d', i), x'00', 'guest', 1, 1, ?1, 'https://push.example.com/' || i, 'p', 'a' FROM n`,
+      QUIET,
+    );
+    await sweep('devices');
+    await runAt(QUIET);
+    const left = (await rowsOf('devices')).filter((row) => row['push_endpoint'] !== null);
+    expect(left).toHaveLength(50);
+  });
+
   it('goes through 450 of them in three runs', async () => {
     await run(
       `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 450)

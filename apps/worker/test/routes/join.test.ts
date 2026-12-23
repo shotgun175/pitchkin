@@ -466,7 +466,7 @@ describe('how many may join', () => {
     // The place of the first phone ended with the old link.
     await join(g, { seat: BO, secret: next }, phone);
     expect([await counter(joins(g)), await counter(joins(g, 2))]).toEqual([30, 30]);
-    expect(await counter(`rejoin:${phone.device}:${g}`)).toBe(2);
+    expect(await counter(`rejoin:${g}:${phone.device}`)).toBe(2);
   });
 
   it('is 10 a day for a phone that was there before, in each group', async () => {

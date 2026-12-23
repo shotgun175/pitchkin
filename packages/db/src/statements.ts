@@ -16,7 +16,7 @@ import type {
  * bootstrap, sign-in and dispatcher run makes. Each binds numbered parameters, a set of ids as one
  * JSON array read through json_each, so neither the statement count nor the parameter count grows
  * with groups, people or items (T4). The Worker runs them; the EXPLAIN QUERY PLAN test proves
- * each reaches its rows through a key or one of the six indexes, never a scan of a table.
+ * each reaches its rows through a key or one of the named indexes, never a scan of a table.
  */
 export const HOT_STATEMENTS = {
   /** A group's head for the write guard and the sync response. */
@@ -437,13 +437,14 @@ WHERE id = ?1 AND secret_hash = ?4 AND revoked_at IS NULL`,
   /**
    * Leases due jobs for 2 minutes at ?1: at most 7 light ones by priority and 1 heavy one. A lease
    * never touches attempts. The rows come back in no order, each with the locked_until that names its
-   * lease.
+   * lease. Each part repeats the words of its index, which SQLite only uses for a condition that is
+   * the same, so that a thousand heavy jobs that wait cost a run nothing.
    */
   leaseJobs: `WITH light AS MATERIALIZED (
   SELECT id FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
     AND kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge')
-  ORDER BY CASE kind WHEN 'notify' THEN 0 WHEN 'remind' THEN 1 WHEN 'recur' THEN 2
-    WHEN 'owner_alert' THEN 3 WHEN 'fx' THEN 4 ELSE 5 END, due_at LIMIT 7),
+  ORDER BY CASE kind WHEN 'alert' THEN 0 WHEN 'owner_alert' THEN 1 WHEN 'notify' THEN 2
+    WHEN 'remind' THEN 3 WHEN 'recur' THEN 4 WHEN 'fx' THEN 5 ELSE 6 END, due_at LIMIT 7),
 heavy AS MATERIALIZED (
   SELECT id FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
     AND kind IN ('purge_group', 'purge_account', 'bulk', 'filepurge')
@@ -469,11 +470,17 @@ WHERE id = ?1 AND locked_until = ?2`,
   /** Has job ?1, leased until ?2, try again at ?3 after a failure with code ?4. */
   retryJob: `UPDATE jobs SET locked_until = NULL, due_at = ?3, attempts = attempts + 1, last_error = ?4
 WHERE id = ?1 AND locked_until = ?2`,
-  /** The rows written on day ?1, and whether heavy work waits for the next day because of them. */
-  writeBudget: `SELECT (SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1_rows_written') AS written,
+  /** The rows written and read on day ?1, and whether heavy work waits because of them. */
+  dayRows: `SELECT (SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1_rows_written') AS written,
+  (SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1_rows_read') AS read,
   (SELECT value FROM meta WHERE key = 'write_budget_paused') AS paused`,
-  /** When the job that has been due longest at ?1 was due, whether a run has it or not. */
-  oldestDue: 'SELECT due_at FROM jobs WHERE due_at <= ?1 ORDER BY due_at LIMIT 1',
+  /**
+   * When the light job that has been due longest at ?1 was due, whether a run has it or not. Heavy ones
+   * are done one after the other, so one that waits for hours is no sign of a fault.
+   */
+  oldestDue: `SELECT due_at FROM jobs
+WHERE due_at <= ?1 AND kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge')
+ORDER BY due_at LIMIT 1`,
   /** A row when an alert to the owner is open: ';' is the character after ':'. */
   openAlert: `SELECT 1 AS open FROM jobs WHERE id >= 'owner_alert:' AND id < 'owner_alert;'
   AND json_extract(payload, '$.s') IS NULL LIMIT 1`,
@@ -674,6 +681,17 @@ SELECT (SELECT count(*) FROM some_grants) AS guest_grants, (SELECT count(*) FROM
   SELECT id FROM seats WHERE group_id = ?1 ORDER BY id LIMIT ?2)`,
   dropFiles: `DELETE FROM files WHERE owner_id = ?1 AND slot IS NULL AND id IN (
   SELECT id FROM files WHERE owner_id = ?1 ORDER BY id LIMIT ?2)`,
+  /**
+   * What names group ?1 in a key or an index, up to 500 of each: the counters whose name starts with one
+   * of ?2 and the id of the group, and the jobs about it but for ?3. ';' is the character after ':'.
+   */
+  groupMentions: `WITH c AS MATERIALIZED (
+  SELECT counters.bucket, counters.window_start FROM json_each(?2) AS n CROSS JOIN counters
+  WHERE counters.bucket >= n.value || ?1 AND counters.bucket < n.value || ?1 || ';' LIMIT 500),
+j AS MATERIALIZED (SELECT id FROM jobs WHERE group_id = ?1 AND id <> ?3 LIMIT 500)
+SELECT (SELECT count(*) FROM c) AS counters, (SELECT count(*) FROM j) AS jobs,
+  (SELECT json_group_array(json_object('b', bucket, 'w', window_start)) FROM c) AS buckets,
+  (SELECT json_group_array(id) FROM j) AS ids`,
   /** Deletes contact seats by their keys, [{a, g, s}]. */
   dropContactSeats: `DELETE FROM contact_seats WHERE (account_id, group_id, seat_id) IN (
   SELECT c.value->>'a', c.value->>'g', c.value->>'s' FROM json_each(?1) AS c)`,
@@ -754,19 +772,6 @@ FROM page WHERE group_id = ?2`,
 SELECT (SELECT json_array(id) FROM page LIMIT 1 OFFSET 999) AS last,
   count(*) AS found, json_group_array(id) AS hits
 FROM page WHERE group_id = ?2`,
-  /** The counters whose name holds the id of group ?2. */
-  countersNaming: `WITH page AS MATERIALIZED (
-  SELECT bucket, window_start FROM counters WHERE (bucket, window_start) > (?1->>0, ?1->>1)
-  ORDER BY bucket, window_start LIMIT 1000)
-SELECT (SELECT json_array(bucket, window_start) FROM page LIMIT 1 OFFSET 999) AS last,
-  count(*) AS found, json_group_array(json_object('b', bucket, 'w', window_start)) AS hits
-FROM page WHERE instr(bucket, ?2) > 0`,
-  /** The jobs about group ?2, but for job ?3. */
-  jobsNaming: `WITH page AS MATERIALIZED (
-  SELECT id, group_id FROM jobs WHERE id > ?1->>0 ORDER BY id LIMIT 1000)
-SELECT (SELECT json_array(id) FROM page LIMIT 1 OFFSET 999) AS last,
-  count(*) AS found, json_group_array(id) AS hits
-FROM page WHERE group_id = ?2 AND id <> ?3`,
   /** The counters whose window was over at ?2. */
   oldCounters: `WITH page AS MATERIALIZED (
   SELECT bucket, window_start, expires_at FROM counters WHERE (bucket, window_start) > (?1->>0, ?1->>1)

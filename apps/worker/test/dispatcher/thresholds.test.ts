@@ -156,6 +156,13 @@ describe('a limit of the day', () => {
     };
     expect(await alone(NOON - 15 * MINUTE)).toEqual([]);
     expect(await alone(NOON - 15 * MINUTE - 1)).toEqual(['job_lag']);
+    // Groups are erased one after the other, so many of them wait for hours, which is no fault.
+    await env.LEDGER.prepare('DELETE FROM jobs').run();
+    await queue({ id: 'purge_group:g', kind: 'purge_group', due_at: 5 });
+    await queue({ id: 'purge_group:h', kind: 'purge_group', due_at: 6 });
+    await queue({ id: 'sweep:alerts', kind: 'sweep', due_at: NOON });
+    expect((await runAt(NOON)).outcomes).toHaveLength(2);
+    expect(Object.keys(await waiting())).not.toContain(`owner_alert:job_lag:${TODAY}`);
   });
 
   it('raises each metric that passed, and each once a day', async () => {

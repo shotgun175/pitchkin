@@ -53,7 +53,7 @@ export async function bootstrap(
   const member = ctx.member as Membership;
   const { g, row } = member;
   requireRowBudget(ctx);
-  if (after === undefined) await requireCap(ctx, 'bootstrap', deviceId, g);
+  if (after === undefined) await requireCap(ctx, 'bootstrap', g, deviceId);
 
   // One more than a page holds tells whether something is left.
   const page: Stmt = {
