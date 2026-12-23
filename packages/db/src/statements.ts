@@ -98,15 +98,15 @@ JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
 WHERE gg.device_id = ?1 AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epoch
   AND s.status = 'active' AND s.account_id IS NULL AND g.purging_at IS NULL`,
   /**
-   * The same for one group, ?3, at the cost of that group alone. The unary + keeps SQLite from the
-   * index on accounts, through which it would read every name the account has in any group.
+   * The same for one group, ?3, at the cost of one name: the index on accounts has the group as well,
+   * so neither the names of the group nor the groups of the account are gone through.
    */
   membershipOne: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
   g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
   g.quota_bytes, g.quota_guest_resets, g.quota_account_resets,
   g.quota_guest_deletes, g.quota_account_deletes, g.bulk_job, s.id AS seat_id, 'account' AS via
 FROM seats s JOIN groups g ON g.id = s.group_id
-WHERE +s.account_id = ?2 AND s.group_id = ?3 AND g.id = ?3 AND s.status = 'active' AND g.purging_at IS NULL
+WHERE s.account_id = ?2 AND s.group_id = ?3 AND g.id = ?3 AND s.status = 'active' AND g.purging_at IS NULL
 UNION ALL
 SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
   g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
@@ -119,7 +119,8 @@ WHERE gg.device_id = ?1 AND gg.group_id = ?3 AND g.id = ?3 AND gg.revoked_at IS 
   AND g.purging_at IS NULL`,
   /**
    * Why each of some groups is no longer the caller's: ?1 group ids, ?2 the device, ?3 its account or
-   * null. One row for each id, also for a group that does not exist. The unary + is membershipOne's.
+   * null. One row for each id, also for a group that does not exist. The account's name is found as in
+   * membershipOne, so a group that is not the caller's costs the same few rows however many names it has.
    */
   goneReasons: `SELECT c.value AS group_id, g.purging_at, g.link_epoch, gg.seat_id, gg.link_epoch AS grant_epoch,
   gg.revoked_at, s.status AS seat_status, s.account_id AS seat_account, own.status AS own_status
@@ -128,15 +129,18 @@ LEFT JOIN groups g ON g.id = c.value
 LEFT JOIN guest_grants gg ON gg.device_id = ?2 AND gg.group_id = c.value
 LEFT JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
 LEFT JOIN seats own ON own.group_id = c.value AND own.id = (
-  SELECT id FROM seats WHERE group_id = c.value AND +account_id = ?3 LIMIT 1)`,
+  SELECT id FROM seats WHERE account_id = ?3 AND group_id = c.value LIMIT 1)`,
   /** The heads of some groups, each with its creator and the op id that created it. */
   groupsByIds: `SELECT g.id, g.head_seq, g.rev, g.deleted_at, g.purging_at, g.created_by, o.op_id AS first_op_id
 FROM groups g LEFT JOIN ops o ON o.group_id = g.id AND o.seq = 1
 WHERE g.id IN (SELECT value FROM json_each(?1))`,
-  /** How many grants of the current link each of some groups has. */
+  /**
+   * How many grants of the current link each of some groups has. It goes to them by the group and the
+   * link, so that the guests of the links before, who stay as long as their phones, cost nothing.
+   */
   grantCounts: `SELECT g.id AS group_id, (
   SELECT count(*) FROM guest_grants gg
-  WHERE gg.group_id = g.id AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epoch) AS n
+  WHERE gg.group_id = g.id AND gg.link_epoch = g.link_epoch AND gg.revoked_at IS NULL) AS n
 FROM groups g WHERE g.id IN (SELECT value FROM json_each(?1))`,
   /**
    * A pull page over [{g, lo, hi}]: each group's ops above lo and up to hi, at most ?2 in all, the
@@ -173,6 +177,9 @@ CROSS JOIN ops o ON o.group_id = e.group_id AND o.seq = e.last_seq
 CROSS JOIN ops f ON f.group_id = e.group_id AND f.seq = e.created_seq`,
   /** Every seat of some groups. */
   writeSeats: 'SELECT s.* FROM json_each(?1) AS c CROSS JOIN seats s ON s.group_id = c.value',
+  /** Single seats, [{g, e}], for an op that needs to know of its own name only. */
+  writeSeatsAt: `SELECT s.* FROM json_each(?1) AS c
+CROSS JOIN seats s ON s.group_id = c.value->>'g' AND s.id = c.value->>'e'`,
   /** The current op of some groups, [{g, s}] with s the group's last_seq. */
   writeGroups: `SELECT o.* FROM json_each(?1) AS c
 CROSS JOIN ops o ON o.group_id = c.value->>'g' AND o.seq = c.value->>'s' AND o.entity_kind = 'group'`,
@@ -318,10 +325,30 @@ FROM json_each(?1) AS c CROSS JOIN accounts a ON a.id = c.value->>'a'`,
   bumpEventSeq: `WITH added (a, k) AS MATERIALIZED (
   SELECT c.value->>'a', max(c.value->>'k') FROM json_each(?1) AS c GROUP BY 1)
 UPDATE accounts SET event_seq = event_seq + added.k FROM added WHERE accounts.id = added.a`,
-  /** Drops the notice settings of the grants that a link reset ended in some groups. */
+  /**
+   * Drops the notice settings of the grants that a link reset ended in some groups: those of the link
+   * before the current one. A reset moves the link by one and runs this in the same write, so the
+   * grants of older links were ended by the resets before it, and are not read again.
+   */
   endGrants: `UPDATE guest_grants SET notify = NULL
-WHERE group_id IN (SELECT value FROM json_each(?1)) AND notify IS NOT NULL
-  AND link_epoch < (SELECT g.link_epoch FROM groups g WHERE g.id = guest_grants.group_id)`,
+WHERE (group_id, link_epoch) IN (
+    SELECT g.id, g.link_epoch - 1 FROM json_each(?1) AS c CROSS JOIN groups g ON g.id = c.value)
+  AND notify IS NOT NULL`,
+  /**
+   * Clears the push subscription of the guest devices whose grant a link reset ended in some groups,
+   * and that have no live grant left anywhere: live is what membership counts. Like endGrants it looks
+   * at the grants of the link before the current one only.
+   */
+  clearEndedPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+WHERE id IN (
+    SELECT gg.device_id FROM json_each(?1) AS c CROSS JOIN groups ended ON ended.id = c.value
+    CROSS JOIN guest_grants gg ON gg.group_id = ended.id AND gg.link_epoch = ended.link_epoch - 1)
+  AND account_id IS NULL AND push_endpoint IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM guest_grants live JOIN groups g ON g.id = live.group_id
+    JOIN seats s ON s.group_id = live.group_id AND s.id = live.seat_id
+    WHERE live.device_id = devices.id AND live.revoked_at IS NULL AND live.link_epoch = g.link_epoch
+      AND s.status = 'active' AND s.account_id IS NULL AND g.purging_at IS NULL)`,
   /**
    * Clears the push subscription of the guest devices with a grant in some groups that have no live
    * grant left, there or anywhere: live is what membership counts.
@@ -395,6 +422,8 @@ CROSS JOIN counters n ON n.bucket = c.value->>'b' AND n.window_start = c.value->
 SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
   actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
 FROM page`,
+  /** Whether a group has an entity after an id: what a bootstrap page that ends there has left out. */
+  entityAfter: 'SELECT 1 AS left FROM entities WHERE group_id = ?1 AND id > ?2 LIMIT 1',
   /**
    * A group's latest ops, at most ?2 and about ?4 bytes, and as the last row its op at seq ?3, the
    * current one of its settings, which comes twice when it is one of the latest.

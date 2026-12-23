@@ -53,7 +53,7 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   ],
   membershipOne: [
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
-    'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
+    'SEARCH s USING INDEX seats_account (account_id=? AND group_id=?)',
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
     'SEARCH gg USING INDEX sqlite_autoindex_guest_grants_1 (device_id=? AND group_id=?)',
     'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)',
@@ -63,7 +63,7 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH gg USING INDEX sqlite_autoindex_guest_grants_1 (device_id=? AND group_id=?) LEFT-JOIN',
     'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?) LEFT-JOIN',
     'SEARCH own USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?) LEFT-JOIN',
-    'SEARCH seats USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
+    'SEARCH seats USING INDEX seats_account (account_id=? AND group_id=?)',
   ],
   accountsByIds: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
   guardNewGroups: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
@@ -73,7 +73,7 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   ],
   grantCounts: [
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
-    'SEARCH gg USING INDEX guest_grants_group (group_id=?)',
+    'SEARCH gg USING INDEX guest_grants_group (group_id=? AND link_epoch=?)',
   ],
   pull: [
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
@@ -84,7 +84,9 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
     'SEARCH f USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
   ],
+  entityAfter: ['SEARCH entities USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)'],
   writeSeats: ['SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=?)'],
+  writeSeatsAt: ['SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)'],
   writeGroups: ['SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],
   opsAt: ['SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],
   sinceBase: [
@@ -123,7 +125,15 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   insertEvents: ['SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
   bumpEventSeq: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
   endGrants: [
-    'SEARCH guest_grants USING INDEX guest_grants_group (group_id=?)',
+    'SEARCH guest_grants USING INDEX guest_grants_group (group_id=? AND link_epoch=?)',
+    'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
+  ],
+  clearEndedPush: [
+    'SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)',
+    'SEARCH ended USING INDEX sqlite_autoindex_groups_1 (id=?)',
+    'SEARCH gg USING INDEX guest_grants_group (group_id=? AND link_epoch=?)',
+    'SEARCH live USING INDEX sqlite_autoindex_guest_grants_1 (device_id=?)',
+    'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)',
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
   ],
   clearOrphanPush: [
@@ -329,7 +339,7 @@ export const SWEEP_PATHS: Readonly<Record<SweepStatement, readonly string[]>> = 
   dormantGroups: [
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id>? AND id<?)',
     'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
-    'SEARCH gg USING INDEX guest_grants_group (group_id=?)',
+    'SEARCH gg USING INDEX guest_grants_group (group_id=? AND link_epoch=?)',
     'SEARCH own USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)',
     'SEARCH d USING INDEX sqlite_autoindex_devices_1 (id=?)',
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',

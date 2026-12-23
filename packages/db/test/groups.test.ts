@@ -118,7 +118,7 @@ describe('the reads of groups and their callers', () => {
     }
   });
 
-  it('reads one group at a cost that does not grow with the other groups of an account', async () => {
+  it('reads one group at a cost that grows neither with the other groups of an account nor with its names', async () => {
     await addAccount('busy');
     const ids = Array.from({ length: 40 }, (_, i) => `busy-${i}`);
     await addGroups(...ids);
@@ -128,9 +128,16 @@ describe('the reads of groups and their callers', () => {
       expect(results).toHaveLength(1);
       return meta.rows_read;
     };
+    // With a second group the search sees where the names of the first one end, which is a row.
+    await addSeat('busy-1', 's1', { account_id: 'busy' });
     const alone = await cost();
-    for (const id of ids.slice(1)) await addSeat(id, 's1', { account_id: 'busy' });
+    for (const id of ids.slice(2)) await addSeat(id, 's1', { account_id: 'busy' });
+    for (let i = 0; i < 100; i += 1) await addSeat('busy-0', `other-${i}`);
     expect(await cost()).toBe(alone);
+    // Somebody who is not in the group pays no more for asking.
+    await addAccount('stranger');
+    const refused = await run('membershipOne', 'phone', 'stranger', 'busy-0');
+    expect([refused.results, refused.meta.rows_read <= alone]).toEqual([[], true]);
   });
 
   it('gives one row for each group that is gone, with what tells why', async () => {
@@ -227,12 +234,15 @@ describe('the reads of groups and their callers', () => {
       await addGrant(device, 'reset', 's2');
     await addGrant('elsewhere-too', 'home', 's2');
     await addGrant('rejoined', 'reset', 's2', 2);
+    // One of a link before the last: the reset that ended that link dealt with it.
+    await addDevice('long-gone');
+    await addGrant('long-gone', 'reset', 's2', 0);
     await sql("UPDATE groups SET link_epoch = 2 WHERE id = 'reset'");
-    // Of the four, the one that joined by the new link is as it was.
+    // Of the five, the one that joined by the new link is as it was, and the old one is not looked at.
     expect((await run('endGrants', ['reset'])).meta.changes).toBe(3);
     // What was ended before is not written again.
     expect((await run('endGrants', ['reset'])).meta.changes).toBe(0);
-    await run('clearOrphanPush', ['reset']);
+    await run('clearEndedPush', ['reset']);
     const quiet = await sql(
       "SELECT device_id, group_id FROM guest_grants WHERE notify IS NULL AND group_id IN ('reset', 'home') ORDER BY device_id",
     );

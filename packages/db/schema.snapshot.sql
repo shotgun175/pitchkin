@@ -319,7 +319,7 @@ CREATE TABLE usage_daily (
 
 CREATE INDEX devices_account ON devices (account_id) WHERE account_id IS NOT NULL;
 
-CREATE INDEX guest_grants_group ON guest_grants (group_id);
+CREATE INDEX guest_grants_group ON guest_grants (group_id, link_epoch);
 
 CREATE INDEX invites_creator ON invites (created_by);
 
@@ -331,4 +331,4 @@ CREATE INDEX jobs_light ON jobs (due_at) WHERE kind NOT IN ('purge_group', 'purg
 
 CREATE INDEX passkeys_account ON passkeys (account_id);
 
-CREATE INDEX seats_account ON seats (account_id) WHERE account_id IS NOT NULL;
+CREATE INDEX seats_account ON seats (account_id, group_id) WHERE account_id IS NOT NULL;
