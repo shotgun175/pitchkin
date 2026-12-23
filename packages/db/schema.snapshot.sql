@@ -30,6 +30,7 @@ CREATE TABLE accounts (
   event_seq INTEGER NOT NULL DEFAULT 0,
   rev INTEGER NOT NULL DEFAULT 1,
   pw_updated_at INTEGER NULL,
+  alerted_at INTEGER NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (id)
@@ -323,11 +324,13 @@ CREATE INDEX guest_grants_group ON guest_grants (group_id);
 
 CREATE INDEX invites_creator ON invites (created_by);
 
+CREATE INDEX jobs_alert ON jobs (ref_id, due_at) WHERE kind = 'alert';
+
 CREATE INDEX jobs_group ON jobs (group_id) WHERE group_id IS NOT NULL;
 
 CREATE INDEX jobs_heavy ON jobs (due_at) WHERE kind IN ('purge_group', 'purge_account', 'bulk', 'filepurge');
 
-CREATE INDEX jobs_light ON jobs (due_at) WHERE kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge');
+CREATE INDEX jobs_light ON jobs (due_at) WHERE kind NOT IN ('alert', 'purge_group', 'purge_account', 'bulk', 'filepurge');
 
 CREATE INDEX passkeys_account ON passkeys (account_id);
 

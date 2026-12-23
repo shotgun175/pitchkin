@@ -22,7 +22,7 @@ afterEach(() => overrideDeps(null));
 const LATER = QUIET + 366 * DAY;
 const YEAR_AGO = LATER - 365 * DAY;
 /** 00:05 UTC of the Sunday after. */
-const SUNDAY = LATER - 25 * MINUTE + DAY;
+const SUNDAY = LATER - 26 * MINUTE + DAY;
 
 /** A group that nobody with an account has a name in, last used at the start of the tests. */
 async function idle(): Promise<string> {

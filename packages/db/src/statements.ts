@@ -472,28 +472,42 @@ WHERE id = ?1 AND secret_hash = ?4 AND revoked_at IS NULL`,
   /**
    * Leases due jobs for 2 minutes at ?1: at most 7 light ones by priority and 1 heavy one. A lease
    * never touches attempts. The rows come back in no order, each with the locked_until that names its
-   * lease. An account with many alerts comes after one with few, whatever waits longer, and more than 5
-   * alerts are taken only when nothing else is due: nobody holds up others by being told a lot. For
-   * that an alert has n, how many of its account are due. Each part repeats the words of its index, which SQLite only uses for a condition that is
-   * the same, so that a thousand heavy jobs that wait cost a run nothing.
+   * lease.
+   *
+   * Up to 5 of the light ones are alerts, by turns: the oldest due alert of an account, and first the
+   * account that was not served for the longest time. So an account neither holds up others by having many
+   * alerts nor falls behind by it. An alert always names its account, by which it is found, however many
+   * wait: 100 accounts are looked at. Of the other light kinds the 100 oldest are. Each part repeats the words of its
+   * index, which SQLite only uses for a condition that is the same, so that a thousand heavy jobs that
+   * wait cost a run nothing.
    */
-  leaseJobs: `WITH light AS MATERIALIZED (
-  SELECT id FROM (
-    SELECT id, kind, due_at, n, row_number() OVER (PARTITION BY kind ORDER BY n, due_at) AS nth FROM (
-      SELECT id, kind, due_at, CASE kind WHEN 'alert' THEN count(*) OVER (PARTITION BY kind, ref_id) END AS n
-      FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
-        AND kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge')))
-  ORDER BY kind = 'alert' AND nth > 5, CASE kind WHEN 'alert' THEN 0 WHEN 'owner_alert' THEN 1 WHEN 'notify' THEN 2
-    WHEN 'remind' THEN 3 WHEN 'recur' THEN 4 WHEN 'fx' THEN 5 ELSE 6 END, n, due_at LIMIT 7),
+  leaseJobs: `WITH RECURSIVE who (ref) AS (
+  SELECT min(ref_id) FROM jobs WHERE kind = 'alert'
+  UNION ALL
+  SELECT (SELECT min(j.ref_id) FROM jobs j WHERE j.kind = 'alert' AND j.ref_id > who.ref) FROM who
+  WHERE who.ref IS NOT NULL LIMIT 100),
+firsts AS MATERIALIZED (
+  SELECT ref, (SELECT f.id FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = who.ref AND f.due_at <= ?1
+    AND (f.locked_until IS NULL OR f.locked_until < ?1) ORDER BY f.due_at LIMIT 1) AS id FROM who),
+turns AS MATERIALIZED (
+  SELECT t.id FROM firsts CROSS JOIN jobs t ON t.id = firsts.id LEFT JOIN accounts a ON a.id = firsts.ref
+  ORDER BY max(t.due_at, coalesce(a.alerted_at, 0)), t.id LIMIT 5),
+others AS MATERIALIZED (
+  SELECT id, kind, due_at FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
+    AND kind NOT IN ('alert', 'purge_group', 'purge_account', 'bulk', 'filepurge')
+  ORDER BY due_at LIMIT 100),
+light AS MATERIALIZED (
+  SELECT id FROM others ORDER BY CASE kind WHEN 'owner_alert' THEN 1 WHEN 'notify' THEN 2
+    WHEN 'remind' THEN 3 WHEN 'recur' THEN 4 WHEN 'fx' THEN 5 ELSE 6 END, due_at
+  LIMIT 7 - (SELECT count(*) FROM turns)),
 heavy AS MATERIALIZED (
   SELECT id FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
     AND kind IN ('purge_group', 'purge_account', 'bulk', 'filepurge')
   ORDER BY due_at LIMIT 1)
 UPDATE jobs SET locked_until = ?1 + 120000
-WHERE id IN (SELECT id FROM light UNION ALL SELECT id FROM heavy)
+WHERE id IN (SELECT id FROM turns UNION ALL SELECT id FROM light UNION ALL SELECT id FROM heavy)
 RETURNING id, kind, due_at, group_id, ref_id, payload, attempts, locked_until,
-  CASE kind WHEN 'alert' THEN (SELECT count(*) FROM jobs w WHERE w.due_at <= ?1
-    AND w.id >= 'alert:' || jobs.ref_id || ':' AND w.id < 'alert:' || jobs.ref_id || ';') END AS n`,
+  CASE kind WHEN 'alert' THEN (SELECT a.alerted_at FROM accounts a WHERE a.id = jobs.ref_id) END AS turn_at`,
   /**
    * Gives back leases that a run did not start, [{id, l}] with l the lease's locked_until. A job that
    * another run leased since, or that a write put back, has another one and stays as it is.
@@ -520,9 +534,19 @@ WHERE id = ?1 AND locked_until = ?2`,
    * When the light job that has been due longest at ?1 was due, whether a run has it or not. Heavy ones
    * are done one after the other, so one that waits for hours is no sign of a fault.
    */
-  oldestDue: `SELECT due_at FROM jobs
-WHERE due_at <= ?1 AND kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge')
-ORDER BY due_at LIMIT 1`,
+  oldestDue: `WITH RECURSIVE who (ref) AS (
+  SELECT min(ref_id) FROM jobs WHERE kind = 'alert'
+  UNION ALL
+  SELECT (SELECT min(j.ref_id) FROM jobs j WHERE j.kind = 'alert' AND j.ref_id > who.ref) FROM who
+  WHERE who.ref IS NOT NULL LIMIT 100),
+firsts AS MATERIALIZED (
+  SELECT (SELECT min(f.due_at) FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = who.ref) AS due_at FROM who
+  UNION ALL
+  SELECT (SELECT min(l.due_at) FROM jobs l
+    WHERE l.kind NOT IN ('alert', 'purge_group', 'purge_account', 'bulk', 'filepurge')))
+SELECT min(due_at) AS due_at FROM firsts WHERE due_at <= ?1 HAVING count(*) > 0`,
+  /** Notes that some accounts had their turn: whoever waits since before ?2 goes before them. */
+  alertTurns: 'UPDATE accounts SET alerted_at = ?2 WHERE id IN (SELECT value FROM json_each(?1))',
   /** A row when an alert to the owner is open: ';' is the character after ':'. */
   openAlert: `SELECT 1 AS open FROM jobs WHERE id >= 'owner_alert:' AND id < 'owner_alert;'
   AND json_extract(payload, '$.s') IS NULL LIMIT 1`,

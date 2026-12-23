@@ -254,7 +254,8 @@ describe('the alert about an account', () => {
         payload: { e: 'device.signin', l: 'x' },
       });
     const push = fakeSender();
-    await runAt(QUIET, undefined, { push });
+    // One of an account has its turn in a run.
+    for (const at of [QUIET, QUIET + MINUTE]) await runAt(at, undefined, { push });
     expect(new Set(push.sent.map(({ topic }) => topic)).size).toBe(2);
   });
 
@@ -327,7 +328,7 @@ describe('the addresses in an alert', () => {
   });
 
   it('are not stored for a payload that cannot be read, which ends', async () => {
-    await queue({ id: 'alert:x:1', kind: 'alert', ref_id: null, payload: { subs } });
+    await queue({ id: 'alert:x:1', kind: 'alert', payload: { subs } });
     expect((await runAt(QUIET)).outcomes).toEqual(['final']);
     expect(JSON.stringify(await rowsOf('jobs'))).not.toContain('https:');
   });

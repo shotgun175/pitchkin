@@ -1,13 +1,11 @@
 import { DAY_MS, HOUR_MS } from '../day';
-import { liveDevices, metaOf, pushTo, ROTATED, targetOf, timeOf } from './push';
+import { liveDevices, metaOf, OWNER, pushTo, ROTATED, targetOf, timeOf } from './push';
 import type { OwnerMetric } from './thresholds';
 import type { JobDef, JobResult } from './types';
 
 /** What an alert to the owner is about, when it was raised, and how it was closed. */
 type OwnerAlert = { m: OwnerMetric; s?: 'sent' | 'late'; at: number };
 
-/** The account of the owner, which the first sign-up of an environment stores. */
-const OWNER = 'owner_setup_done';
 /** How lately a phone was seen for its push service's word to count, in milliseconds. */
 const SEEN_MS = 7 * DAY_MS;
 /** How long an alert that reaches no phone stays open. */
@@ -31,7 +29,7 @@ function read(text: string | null): OwnerAlert | null {
 export const ownerAlert: JobDef = {
   kind: 'owner_alert',
   heavy: false,
-  worst: { queries: 8, written: 40 },
+  worst: { queries: 4, written: 40 },
   pausable: false,
   sends: true,
   run: async (job, run) => {
@@ -48,7 +46,7 @@ export const ownerAlert: JobDef = {
     if (about.s !== undefined)
       return { result: now >= gone ? { r: 'done' } : close(about.s), writes: [] };
 
-    const meta = await metaOf(run, OWNER, ROTATED);
+    const meta = await metaOf(run);
     const owner = meta.get(OWNER);
     const devices = owner === undefined ? [] : await liveDevices(run, owner, null);
     const { result, writes } = await pushTo(

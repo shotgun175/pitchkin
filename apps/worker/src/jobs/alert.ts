@@ -85,8 +85,8 @@ function keep({ target: { deviceId, sub, tries, runs }, at }: Later): Left {
 export const alert: JobDef = {
   kind: 'alert',
   heavy: false,
-  // Two reads, what came of the sends, and the sends of a usual run; more go only as far as they fit.
-  worst: { queries: 8, written: 40 },
+  // Two reads, one message and what came of it. More are sent only as far as they fit.
+  worst: { queries: 4, written: 40 },
   pausable: false,
   sends: true,
   run: async (job, run) => {
@@ -97,7 +97,7 @@ export const alert: JobDef = {
     const targets = await targetsOf(run, job, about);
     const later = targets.filter(({ at }) => at !== undefined && at > now);
     const due = targets.filter((each) => !later.includes(each)).map(({ target }) => target);
-    const meta = await metaOf(run, ROTATED);
+    const meta = await metaOf(run);
     const { result, writes } = await pushTo(
       run,
       due,
@@ -109,6 +109,7 @@ export const alert: JobDef = {
         maxWait: MAX_WAIT,
       },
     );
+    if (job.ref_id !== null) run.served.add(job.ref_id);
     const left = [...result.left, ...later];
     if (left.length === 0) return { result: { r: 'done' }, writes };
     const dueAt = Math.min(...left.map(({ at }) => at ?? now + NEXT_MS));

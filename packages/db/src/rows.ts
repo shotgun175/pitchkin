@@ -82,6 +82,7 @@ export const LEDGER_TABLES = {
     event_seq: req('INTEGER', { default: '0' }),
     rev: req('INTEGER', { default: '1' }),
     pw_updated_at: opt('INTEGER'),
+    alerted_at: opt('INTEGER'),
     created_at: req('INTEGER'),
     updated_at: req('INTEGER'),
   },
@@ -339,6 +340,7 @@ export const LEDGER_INDEXES = {
   invites_creator: { table: 'invites', columns: ['created_by'], partial: false },
   seats_account: { table: 'seats', columns: ['account_id'], partial: true },
   jobs_group: { table: 'jobs', columns: ['group_id'], partial: true },
+  jobs_alert: { table: 'jobs', columns: ['ref_id', 'due_at'], partial: true },
   jobs_heavy: { table: 'jobs', columns: ['due_at'], partial: true },
   jobs_light: { table: 'jobs', columns: ['due_at'], partial: true },
 } as const;

@@ -7,7 +7,16 @@ import { flushUsage } from '../mw/usage';
 import type { Stmt } from '../ports/db';
 import { errorLine, type InternalCode, type LogCode, type RunLine } from '../ports/logger';
 import { JOB_END, RUN_END, RunBudget } from './budget';
-import { finish, guardLease, leaseJobs, MAX_FAILURES, release, repeat, retry } from './lease';
+import {
+  finish,
+  guardLease,
+  leaseJobs,
+  MAX_FAILURES,
+  release,
+  repeat,
+  retry,
+  turnsOver,
+} from './lease';
 import { JOBS } from './registry';
 import { seedStmts } from './seed';
 import { ownerAlertStmt } from './thresholds';
@@ -132,7 +141,8 @@ function pauseCheck({ deps, now }: Run): () => Promise<boolean | null> {
 
 /**
  * Does the jobs of a run in order, for as long as its budget covers the next one. One that sends when no
- * message is left to send goes back alone: those behind it may have nothing to send.
+ * message is left to send goes back alone: those behind it may have nothing to send. One that sends
+ * leaves a message for each account that waits behind it, and for the owner.
  */
 async function workAll(
   run: Run,
@@ -147,13 +157,21 @@ async function workAll(
     back.push(...some);
     outcomes.push(...some.map(() => 'released'));
   };
+  const defOf = ({ id, kind }: LeasedJob): JobDef | undefined => defs.get(id) ?? defs.get(kind);
+  const sendsOf = (job: LeasedJob): boolean => defOf(job)?.sends === true;
   for (const [at, job] of jobs.entries()) {
-    const def = defs.get(job.id) ?? defs.get(job.kind);
+    const def = defOf(job);
     if (!budget.covers(def ?? { worst: { queries: 0, written: 0 }, pausable: false })) {
       giveBack(...jobs.slice(at));
       break;
     }
-    if (def?.sends === true && budget.pushesLeft < 1) {
+    const behind = jobs
+      .slice(at + 1)
+      .filter(({ ref_id: ref }) => ref === null || ref !== job.ref_id);
+    run.keep = new Set(behind.filter(sendsOf).map(({ id, ref_id: ref }) => ref ?? id)).size;
+    // The message kept for the owner is not taken by the last alert before it.
+    const kept = job.kind === 'alert' && behind.some(({ kind }) => kind === 'owner_alert') ? 1 : 0;
+    if (def?.sends === true && budget.pushesLeft <= kept) {
       giveBack(job);
       continue;
     }
@@ -173,7 +191,11 @@ async function workAll(
     deps.db.hold(0);
   }
   deps.db.hold(0);
-  if (back.length > 0) await deps.db.batch([release(back)]);
+  const last = [
+    ...(back.length > 0 ? [release(back)] : []),
+    ...(run.served.size > 0 ? [turnsOver([...run.served], now)] : []),
+  ];
+  if (last.length > 0) await deps.db.batch(last);
   return outcomes;
 }
 
@@ -202,6 +224,9 @@ export async function runDispatcher(
     now,
     budget,
     limited: new Set(),
+    meta: null,
+    served: new Set(),
+    keep: 0,
     count: (metric, n = 1) => usage.add(metric, n),
   };
   let jobs: LeasedJob[] = [];
