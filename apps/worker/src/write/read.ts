@@ -15,6 +15,8 @@ import type { Membership } from '../mw/member';
 import type { Stmt } from '../ports/db';
 import type { Ctx } from '../route';
 import type { EntityHead, PlanInput } from './input';
+import { isWayOut } from './plan';
+import { isDeviceSpent, isGroupFull, limitOf } from './quota';
 import { keyOf } from './working';
 
 /** An op as phones get it, from its row. */
@@ -131,8 +133,43 @@ async function readChains(
   };
 }
 
-/** The first read: what the ops are about. Nothing is read of a group the caller is not in. */
-function firstReads(ops: readonly PhoneOp[], members: ReadonlyMap<string, Membership>): Wanted {
+/**
+ * The ops of a request that are refused whatever they are about, since their device or their group has
+ * no room for them today, or their group is deleted and stays so. The session and the rows of the
+ * groups say that before anything is read, and nothing that a request does makes room again. So of what
+ * such an op is about only so much is read as tells whether it is there, and whether it landed before:
+ * a few rows, however large or old its group is.
+ */
+function withoutRoom(
+  ops: readonly PhoneOp[],
+  members: ReadonlyMap<string, Membership>,
+  session: Session,
+  caps: PlanInput['caps'],
+  now: number,
+): ReadonlySet<PhoneOp> {
+  const spent = isDeviceSpent(caps, session.opsToday, session.bytesToday);
+  const restored = new Set(ops.filter(({ k }) => k === 'group.restore').map(({ g }) => g));
+  return new Set(
+    ops.filter((op) => {
+      const member = members.get(op.g);
+      if (spent || member === undefined) return spent;
+      const { row, via } = member;
+      if (row.deleted_at !== null && !isWayOut(op) && !restored.has(op.g)) return true;
+      return isGroupFull(caps, now, row, via, limitOf(op));
+    }),
+  );
+}
+
+/**
+ * The first read: what the ops are about. Nothing is read of a group the caller is not in.
+ *
+ * @param noRoom - The ops that are refused anyway, of which only what tells a replay is read.
+ */
+function firstReads(
+  ops: readonly PhoneOp[],
+  members: ReadonlyMap<string, Membership>,
+  noRoom: ReadonlySet<PhoneOp>,
+): Wanted {
   const wanted = new Wanted();
   for (const op of ops) {
     if (op.k === 'group.create') {
@@ -142,10 +179,14 @@ function firstReads(ops: readonly PhoneOp[], members: ReadonlyMap<string, Member
     const row = members.get(op.g)?.row;
     const reads = readsOf(op);
     if (row === undefined || reads === null) continue;
-    if (needsSeats(op)) wanted.add(H.writeSeats, op.g);
+    const refused = noRoom.has(op);
+    if (needsSeats(op) && !refused) wanted.add(H.writeSeats, op.g);
+    else if (reads === 'seat' && 'e' in op) wanted.add(H.writeSeatsAt, { g: op.g, e: op.e });
     if (reads === 'group' && op.k !== 'group.create')
       wanted.add(H.writeGroups, { g: op.g, s: row.last_seq });
     if (reads === 'entity' && 'e' in op) wanted.add(H.writeEntities, { g: op.g, e: op.e });
+    // The rest is what an op needs to land, or to show what it ran into.
+    if (refused) continue;
     if (op.k === 'comment.add') {
       const { on } = (op.s ?? {}) as { on?: unknown };
       if (typeof on === 'string' && UUID.test(on)) wanted.add(H.writeEntities, { g: op.g, e: on });
@@ -163,6 +204,7 @@ type Place = { rev: number; seq: number; opId?: string; parentId?: string | null
 /**
  * The second read: what happened since the revisions that are behind, and the ops of names.
  *
+ * @param noRoom - The ops that are refused anyway, which never get as far as a conflict.
  * @param isBrief - Leaves out what happened, for a device that may read no more today.
  */
 function laterReads(
@@ -170,6 +212,7 @@ function laterReads(
   members: ReadonlyMap<string, Membership>,
   placeOf: (op: PhoneOp, reads: string) => Place | undefined,
   targets: ReadonlyMap<string, OpRecord>,
+  noRoom: ReadonlySet<PhoneOp>,
   isBrief: boolean,
 ): Wanted {
   const wanted = new Wanted();
@@ -181,6 +224,11 @@ function laterReads(
     if (place === undefined) continue;
     const { g } = op;
     if (!('b' in op) || place.opId === op.id || (op.k === 'expense.put' && op.b === 0)) continue;
+    if (noRoom.has(op)) {
+      // Whether it is the op that made a name what it is, only that op tells.
+      if (reads === 'seat') wanted.add(H.opsAt, { g, s: place.seq });
+      continue;
+    }
     const current = op.ep === row.epoch;
     if (current && op.b < place.rev) {
       if (!isBrief) wanted.add(H.sinceBase, { g, s: place.seq, b: op.b });
@@ -226,8 +274,11 @@ export async function readInput(
   const { deps, now } = ctx;
   const session = ctx.session as Session;
   const members = new Map(memberships.map((member) => [member.g, member]));
-  const rowsOf = await firstReads(ops, members).read(ctx, [
+  const caps = capsOf(deps, session.kind);
+  const noRoom = withoutRoom(ops, members, session, caps, now);
+  const rowsOf = await firstReads(ops, members, noRoom).read(ctx, [
     H.writeSeats,
+    H.writeSeatsAt,
     H.writeEntities,
     H.writeGroups,
     H.opsAt,
@@ -239,6 +290,10 @@ export async function readInput(
   const seats = new Map<string, SeatRow[]>();
   for (const seat of rowsOf<SeatRow>(H.writeSeats))
     seats.set(seat.group_id, [...(seats.get(seat.group_id) ?? []), seat]);
+  for (const seat of rowsOf<SeatRow>(H.writeSeatsAt)) {
+    const known = seats.get(seat.group_id) ?? [];
+    if (!known.some(({ id }) => id === seat.id)) seats.set(seat.group_id, [...known, seat]);
+  }
   const entities = new Map<string, EntityHead>();
   const putHeads = (rows: readonly WriteEntityRow[]): void => {
     for (const row of rows) entities.set(keyOf(row.group_id, row.id), toHead(row));
@@ -275,7 +330,7 @@ export async function readInput(
   };
   const { chains, at, bills } = await readChains(
     ctx,
-    laterReads(ops, members, placeOf, targets, hasReadAll(ctx)),
+    laterReads(ops, members, placeOf, targets, noRoom, hasReadAll(ctx)),
   );
   putHeads(bills);
   putTargets(at);
@@ -314,7 +369,7 @@ export async function readInput(
       rowsOf<{ group_id: string; n: number }>(H.grantCounts).map((row) => [row.group_id, row.n]),
     ),
     targets,
-    caps: capsOf(deps, session.kind),
+    caps,
     ops,
   };
 }

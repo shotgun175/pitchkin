@@ -64,7 +64,7 @@ const WRITES = [
   'takeOps',
   'updateGroups',
   'endGrants',
-  'clearOrphanPush',
+  'clearEndedPush',
 ] as const;
 
 /** A request that needs every statement there is, and the groups it is about. */

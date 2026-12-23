@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS guest_grants (
   PRIMARY KEY (device_id, group_id)
 );
 
-CREATE INDEX IF NOT EXISTS guest_grants_group ON guest_grants (group_id);
+CREATE INDEX IF NOT EXISTS guest_grants_group ON guest_grants (group_id, link_epoch);
 
 CREATE TABLE IF NOT EXISTS invites (
   id TEXT NOT NULL,
@@ -207,7 +207,7 @@ CREATE TABLE IF NOT EXISTS seats (
   PRIMARY KEY (group_id, id)
 );
 
-CREATE INDEX IF NOT EXISTS seats_account ON seats (account_id) WHERE account_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS seats_account ON seats (account_id, group_id) WHERE account_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS ops (
   group_id TEXT NOT NULL REFERENCES groups (id),

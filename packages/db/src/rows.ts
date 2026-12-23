@@ -335,9 +335,13 @@ export const LEDGER_TABLES = {
 export const LEDGER_INDEXES = {
   passkeys_account: { table: 'passkeys', columns: ['account_id'], partial: false },
   devices_account: { table: 'devices', columns: ['account_id'], partial: true },
-  guest_grants_group: { table: 'guest_grants', columns: ['group_id'], partial: false },
+  guest_grants_group: {
+    table: 'guest_grants',
+    columns: ['group_id', 'link_epoch'],
+    partial: false,
+  },
   invites_creator: { table: 'invites', columns: ['created_by'], partial: false },
-  seats_account: { table: 'seats', columns: ['account_id'], partial: true },
+  seats_account: { table: 'seats', columns: ['account_id', 'group_id'], partial: true },
   jobs_group: { table: 'jobs', columns: ['group_id'], partial: true },
   jobs_heavy: { table: 'jobs', columns: ['due_at'], partial: true },
   jobs_light: { table: 'jobs', columns: ['due_at'], partial: true },
