@@ -1,0 +1,107 @@
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { env } from 'cloudflare:workers';
+import { seededRng, TEST_EPOCH, testClock, type TestClock } from '@pitchkin/testkit';
+import {
+  pausingDb,
+  type ServerFetch,
+  type SimRequest,
+  type SimResponse,
+  type Turns,
+} from '@pitchkin/testkit/sync-sim';
+import { CountingDb } from '../../src/db/counting';
+import { makeDeps, overrideDeps, type Deps } from '../../src/deps';
+import worker from '../../src/index';
+import { d1Db, type Db } from '../../src/ports/db';
+import type { ErrorLine, RequestLine } from '../../src/ports/logger';
+import { fakeRateLimit, keepingUsage } from '../helpers/fakes';
+import { requestTo } from '../helpers/request';
+import { ISSUER } from '../helpers/tokens';
+
+/** What a story may change of the server. */
+export type ServerOptions = {
+  /** How often the limits of a day fit into it. */
+  capScale?: number;
+  limits?: Partial<Deps['limits']>;
+  /** Puts something between the server and its database, such as a fault. */
+  db?: (inner: Db) => Db;
+};
+
+/**
+ * The real Worker with its real local database, a clock that the story moves, and everything else that
+ * would reach the outside as a fake. A login is its own token, so that signing in needs no keys.
+ */
+export class SimServer {
+  readonly clock: TestClock = testClock(TEST_EPOCH);
+  /** What the log says went wrong, since the model last took it. */
+  readonly errors: ErrorLine[] = [];
+  private readonly lines = new Map<string, RequestLine>();
+
+  /** Puts the parts of a story into the Worker, for every request that follows. */
+  constructor(
+    turns: Turns,
+    { capScale = 1, limits = {}, db = (inner) => inner }: ServerOptions = {},
+  ) {
+    const made = makeDeps(env as Env);
+    const ledger = db(pausingDb(d1Db(env.LEDGER), turns));
+    const parts: Partial<Deps> = {
+      env: { ...made.env, capScale },
+      clock: this.clock,
+      rng: seededRng(24),
+      limits: { ...made.limits, ...limits },
+      rate: fakeRateLimit(true),
+      usage: keepingUsage(),
+      log: {
+        request: (line) => void this.lines.set(line.rid, line),
+        run: () => undefined,
+        error: (line) => void this.errors.push(line),
+      },
+      tokens: {
+        verify: (login, now) => {
+          const seconds = Math.floor(now / 1_000);
+          const token = { iss: ISSUER, sub: login, email: 'ana@example.com', emailVerified: true };
+          return Promise.resolve({ ...token, authTime: seconds, iat: seconds });
+        },
+      },
+      passwords: {
+        passwordUpdatedAt: () => Promise.resolve({ at: TEST_EPOCH - 1 }),
+        sendReset: () => Promise.resolve('sent'),
+      },
+      // Read anew for every request, so that each counts its own queries.
+      get db() {
+        return new CountingDb(ledger);
+      },
+    };
+    overrideDeps(parts);
+  }
+
+  /**
+   * Hands a request to the Worker, and waits until its work is done, also what it does after the answer.
+   * It calls the Worker's own handler, not its address: the requests that wait for each other in a story
+   * may not be of different contexts, for the runtime lets none of them wake another one's.
+   */
+  readonly fetch: ServerFetch = async (r: SimRequest): Promise<SimResponse> => {
+    const { ray, method, path, body, cookie: sent } = r;
+    const request = requestTo(path, {
+      method,
+      body,
+      cookie: sent ?? undefined,
+      headers: { 'cf-ray': ray },
+    });
+    const context = createExecutionContext();
+    const response = await worker.fetch(request, env as Env, context);
+    await waitOnExecutionContext(context);
+    const text = await response.text();
+    const queries = this.lines.get(ray)?.q ?? null;
+    this.lines.delete(ray);
+    const [cookie] = response.headers.getSetCookie();
+    const value = cookie === undefined ? undefined : (/^pk_s=([^;]*)/.exec(cookie)?.[1] ?? '');
+    return {
+      status: response.status,
+      type: response.headers.get('content-type') ?? '',
+      retryAfter: response.headers.get('retry-after'),
+      cookie: value === '' ? null : value,
+      text,
+      queries,
+    };
+  };
+}
