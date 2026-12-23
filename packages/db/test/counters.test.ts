@@ -21,6 +21,16 @@ describe('the counters', () => {
     ]);
   });
 
+  it('starts a watch, or makes one that runs last longer', async () => {
+    await run('startCounters', ['watch:a', 'watch:b'], 500);
+    await run('startCounters', ['watch:b'], 900);
+    const watches = "SELECT * FROM counters WHERE bucket LIKE 'watch:%' ORDER BY bucket";
+    expect((await sql(watches)).results).toEqual([
+      { bucket: 'watch:a', window_start: 0, n: 1, expires_at: 500 },
+      { bucket: 'watch:b', window_start: 0, n: 1, expires_at: 900 },
+    ]);
+  });
+
   it("starts a device's daily counts again on a new day", async () => {
     await addDevice('d');
     const counts = async (): Promise<unknown> =>

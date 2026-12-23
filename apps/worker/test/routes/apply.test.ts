@@ -5,10 +5,10 @@ import { NAMES, seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
 import { DbError } from '../../src/db/errors';
 import type { Db, Stmt } from '../../src/ports/db';
-import { apply, person, stored, visitor, type Who } from '../helpers/apply';
+import { apply, interrupted, person, stored, visitor, type Who } from '../helpers/apply';
 import { dumpAll, ledger } from '../helpers/db';
 import { recordingDb } from '../helpers/fakes';
-import { adds, bill, comments, creates, op, puts, seatNo } from '../helpers/plan';
+import { adds, bill, comments, creates, op, puts, renames, seatNo } from '../helpers/plan';
 import { makeGrant } from '../helpers/world';
 
 const rng = seededRng(9);
@@ -31,23 +31,6 @@ async function started(): Promise<{ g: string; e: string; ana: Who; guest: Who }
 
 /** The statuses of results. */
 const statuses = (results: readonly OpResult[]): number[] => results.map(({ status }) => status);
-
-/** A database in which something happens right before each batch that writes, as often as told. */
-function interrupted(before: () => Promise<unknown>, times: number): Db {
-  const inner = ledger();
-  let left = times;
-  return {
-    ...inner,
-    batch: async (stmts) => {
-      const writes = stmts.some(({ sql }) => sql === HOT_STATEMENTS.guardHeads);
-      if (writes && left > 0) {
-        left -= 1;
-        await before();
-      }
-      return inner.batch(stmts);
-    },
-  };
-}
 
 /** The names of the statements of some calls. */
 const namesOf = (calls: readonly (readonly Stmt[])[]): string[][] => {
@@ -282,6 +265,30 @@ describe('a name that was changed very often', () => {
     const taken = await apply(ana, [adds(S1, 'Di', { g }), adds(S2, 'Di', { g })]);
     expect(taken.results).toMatchObject([{ reason: 'id_taken' }, { reason: 'id_taken' }]);
     expect(await dumpAll()).toEqual(before);
+  });
+
+  it('is not merged into when part of what happened is out of sight, also beside another', async () => {
+    const [g, ana, S2] = [newId(), await person(), seatNo(2)];
+    await apply(ana, [
+      { ...creates(g), id: newId() },
+      adds(S1, 'Bo', { g }),
+      adds(S2, 'Cy', { g }),
+    ]);
+    await renamed(g, S1, 900);
+    await renamed(g, S2, 5);
+    // Nobody touched a name since, but only of the second one is that known.
+    const { results } = await apply(ana, [
+      renames(S1, 1, { name: 'Eve' }, { g }),
+      renames(S2, 1, { name: 'Di' }, { g }),
+    ]);
+    expect(results).toMatchObject([
+      { status: 409, code: 'conflict', more: 1, head: { rev: 900 } },
+      { status: 200, rev: 6 },
+    ]);
+    const { since } = results[0] as { since: { rev: number }[] };
+    expect(since).toHaveLength(100);
+    expect(since[0]?.rev).toBeGreaterThan(2);
+    expect((await stored(g)).seats.map(({ name }) => name)).toEqual(['Ana', 'Bo', 'Di']);
   });
 
   it('past every bound asks the phone to come back, and never says that the id is taken', async () => {

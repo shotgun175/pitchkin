@@ -1,4 +1,4 @@
-import type { MembershipRowDb, SeatRow } from '@pitchkin/db';
+import { HOT_STATEMENTS, type MembershipRowDb, type SeatRow } from '@pitchkin/db';
 import {
   deltaOf,
   effectOf,
@@ -11,7 +11,7 @@ import {
   type OpRecord,
   type SeatState,
 } from '@pitchkin/engine';
-import { utcDay } from '../day';
+import { DAY_MS, utcDay } from '../day';
 import { balancesWith, capReason, countsAfter, countsOf, type GroupCounts } from './group-caps';
 import type { EntityHead, PlanInput } from './input';
 import { InternalError } from './internal';
@@ -52,6 +52,9 @@ export type Change = {
 
 /** Why a change that is right in itself does not land. */
 export type CapReason = 'balance_cap' | 'seat_cap' | 'currency_cap';
+
+/** How long joins are watched after a link was reset, in milliseconds. */
+const WATCH_MS = 7 * DAY_MS;
 
 /** The key of a thing of a group. */
 export const keyOf = (g: string, e: string | number): string => `${g}/${e}`;
@@ -180,6 +183,11 @@ export class Working {
   /** Takes a job back. */
   cancelJob(id: string): void {
     this.#writes.jobsDel.push(id);
+  }
+
+  /** Ends the places of the guests of a group whose link was reset, and watches who joins after it. */
+  endGrants(g: string): void {
+    this.#writes.endGrants.push(g);
   }
 
   /**
@@ -372,6 +380,13 @@ export class Working {
         writes.seatUpdates.push(row);
         writes.seatRevs.push({ g, e, r: start });
       }
+    }
+    if (writes.endGrants.length > 0) {
+      const watches = JSON.stringify(writes.endGrants.map((g) => `reset_watch:${g}`));
+      writes.last.push({
+        sql: HOT_STATEMENTS.startCounters,
+        params: [watches, now + WATCH_MS],
+      });
     }
     if (this.#accepted > 0)
       writes.deviceOps = { id: actor.deviceId, day: utcDay(now), n: this.#accepted };

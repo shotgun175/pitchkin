@@ -105,6 +105,7 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   takeOps: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   takeRows: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   counterTake: [],
+  startCounters: [],
   countersRead: ['SEARCH n USING INDEX sqlite_autoindex_counters_1 (bucket=? AND window_start=?)'],
   bootstrapPage: [
     'SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)',

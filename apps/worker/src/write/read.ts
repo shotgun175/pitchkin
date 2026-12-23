@@ -114,13 +114,13 @@ class Wanted {
 
 const H = HOT_STATEMENTS;
 
-/** Reads the chains asked for, oldest op first, and the ops at some seqs. */
+/** Reads the chains asked for, oldest op first, the ops at some seqs, and the bills of comments. */
 async function readChains(
   ctx: Ctx,
   wanted: Wanted,
   adding: readonly { g: string; e: string }[],
-): Promise<{ chains: Map<string, OpRecord[]>; at: OpRecord[] }> {
-  const rowsOf = await wanted.read(ctx, [H.sinceBase, H.opsAt]);
+): Promise<{ chains: Map<string, OpRecord[]>; at: OpRecord[]; bills: WriteEntityRow[] }> {
+  const rowsOf = await wanted.read(ctx, [H.sinceBase, H.opsAt, H.writeEntities]);
   const chains = new Map<string, OpRecord[]>();
   const take = (rows: OpRow[]): void => {
     for (const row of rows) {
@@ -140,7 +140,11 @@ async function readChains(
     if (cut.length === 0) break;
     take(await ctx.deps.db.all<OpRow>(H.sinceBase, JSON.stringify(cut)));
   }
-  return { chains, at: rowsOf<OpRow>(H.opsAt).map(toOpRecord) };
+  return {
+    chains,
+    at: rowsOf<OpRow>(H.opsAt).map(toOpRecord),
+    bills: rowsOf<WriteEntityRow>(H.writeEntities),
+  };
 }
 
 /** The first read: what the ops are about. Nothing is read of a group the caller is not in. */
@@ -160,18 +164,20 @@ function firstReads(ops: readonly PhoneOp[], members: ReadonlyMap<string, Member
       if (typeof on === 'string' && UUID.test(on)) wanted.add(H.writeEntities, { g: op.g, e: on });
     }
     if ('u' in op) wanted.add(H.opsAt, { g: op.g, s: op.u });
+    if (op.k === 'link.reset') wanted.add(H.grantCounts, op.g);
   }
   return wanted;
 }
 
 /** Where a thing is now: its revision, the seq of its last op, and that op's id when it is known. */
-type Place = { rev: number; seq: number; opId?: string };
+type Place = { rev: number; seq: number; opId?: string; parentId?: string | null };
 
 /** The second read: what happened since the revisions that are behind, and the ops of names. */
 function laterReads(
   ops: readonly PhoneOp[],
   members: ReadonlyMap<string, Membership>,
   placeOf: (op: PhoneOp, reads: string) => Place | undefined,
+  targets: ReadonlyMap<string, OpRecord>,
 ): { wanted: Wanted; adding: { g: string; e: string }[] } {
   const wanted = new Wanted();
   const adding: { g: string; e: string }[] = [];
@@ -189,9 +195,13 @@ function laterReads(
     if (!('b' in op) || place.opId === op.id || (op.k === 'expense.put' && op.b === 0)) continue;
     const current = op.ep === row.epoch;
     if (current && op.b < place.rev) wanted.add(H.sinceBase, { g, s: place.seq, b: op.b });
-    // A name's row does not hold its op, which an answer to a phone that is not up to date shows.
-    else if (reads === 'seat' && (!current || op.b > place.rev))
-      wanted.add(H.opsAt, { g, s: place.seq });
+    // A name's row does not hold its op, whose state the new one is made from.
+    else if (reads === 'seat') wanted.add(H.opsAt, { g, s: place.seq });
+    if (!('u' in op)) continue;
+    const before = targets.get(keyOf(g, op.u))?.prev_seq ?? null;
+    if (op.k === 'undo' && before !== null) wanted.add(H.opsAt, { g, s: before });
+    // A comment that comes back needs its bill.
+    if (place.parentId) wanted.add(H.writeEntities, { g, e: place.parentId });
   }
   return { wanted, adding };
 }
@@ -214,17 +224,22 @@ export async function readInput(
     H.writeGroups,
     H.opsAt,
     H.groupsByIds,
+    H.grantCounts,
   ]);
 
   const seats = new Map<string, SeatRow[]>();
   for (const seat of rowsOf<SeatRow>(H.writeSeats))
     seats.set(seat.group_id, [...(seats.get(seat.group_id) ?? []), seat]);
-  const entities = new Map(
-    rowsOf<WriteEntityRow>(H.writeEntities).map((row) => [
-      keyOf(row.group_id, row.id),
-      toHead(row),
-    ]),
-  );
+  const entities = new Map<string, EntityHead>();
+  const putHeads = (rows: readonly WriteEntityRow[]): void => {
+    for (const row of rows) entities.set(keyOf(row.group_id, row.id), toHead(row));
+  };
+  putHeads(rowsOf<WriteEntityRow>(H.writeEntities));
+  const targets = new Map<string, OpRecord>();
+  const putTargets = (ops: readonly OpRecord[]): void => {
+    for (const each of ops) targets.set(keyOf(each.group_id, each.seq), each);
+  };
+  putTargets(rowsOf<OpRow>(H.opsAt).map(toOpRecord));
   const groupOps = new Map(
     rowsOf<OpRow>(H.writeGroups).map((row) => [row.group_id, toOpRecord(row)]),
   );
@@ -240,10 +255,19 @@ export async function readInput(
       return seat && { rev: seat.rev, seq: seat.last_seq };
     }
     const head = entities.get(keyOf(op.g, op.e));
-    return head && { rev: head.rev, seq: head.lastSeq, opId: head.lastOpId };
+    return (
+      head && {
+        rev: head.rev,
+        seq: head.lastSeq,
+        opId: head.lastOpId,
+        parentId: head.parentId,
+      }
+    );
   };
-  const { wanted, adding } = laterReads(ops, members, placeOf);
-  const { chains, at } = await readChains(ctx, wanted, adding);
+  const { wanted, adding } = laterReads(ops, members, placeOf, targets);
+  const { chains, at, bills } = await readChains(ctx, wanted, adding);
+  putHeads(bills);
+  putTargets(at);
 
   const groups = [...new Set(ops.map(({ g }) => g))];
   const aliases = await Promise.all(
@@ -270,12 +294,10 @@ export async function readInput(
     entities,
     groupOps,
     chains,
-    targets: new Map(
-      [...rowsOf<OpRow>(H.opsAt).map(toOpRecord), ...at].map((each) => [
-        keyOf(each.group_id, each.seq),
-        each,
-      ]),
+    grants: new Map(
+      rowsOf<{ group_id: string; n: number }>(H.grantCounts).map((row) => [row.group_id, row.n]),
     ),
+    targets,
     caps: {
       deviceOps: ofDevice * capScale,
       groupOps: DAILY.groupOps * capScale,

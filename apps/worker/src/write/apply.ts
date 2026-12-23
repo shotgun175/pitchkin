@@ -35,17 +35,20 @@ async function attempt(
 /** Says whether an op was written by this request. */
 const isNew = (result: OpResult): boolean => result.status === 200 && !('replay' in result);
 
-/** The caller's groups after a write, with those it made. */
+/** The caller's groups after a write, with those it made and without those it ended their own place in. */
 function membersAfter(
   members: readonly Membership[],
-  { groups, seatInserts }: WriteSet,
+  { groups, seatInserts, endGrants }: WriteSet,
   heads: ReadonlyMap<string, GroupAfter>,
 ): Membership[] {
   const after = (head: GroupAfter) => omit(head, 'g', 'last_activity_at');
-  const changed = members.map((member) => {
-    const head = heads.get(member.g);
-    return head ? { ...member, row: { ...member.row, ...after(head) } } : member;
-  });
+  const ended = ({ g, via }: Membership): boolean => via === 'guest' && endGrants.includes(g);
+  const changed = members
+    .filter((member) => !ended(member))
+    .map((member) => {
+      const head = heads.get(member.g);
+      return head ? { ...member, row: { ...member.row, ...after(head) } } : member;
+    });
   const made = groups.flatMap(({ g, kind }): Membership[] => {
     const head = heads.get(g);
     const seat = seatInserts.find((row) => row.group_id === g && row.account_id !== null);

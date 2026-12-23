@@ -34,7 +34,7 @@ it('any requests of several people leave rows that are the fold of the log', asy
       for (const steps of story) {
         const who = steps[0]?.who ?? 0;
         const before = log.length;
-        const ops = requestOf(cast, foldOf(g, log), steps);
+        const ops = requestOf(cast, foldOf(g, log), log, steps);
         const { results, errors } = await apply(people[who] as Who, ops);
         expect(errors).toEqual([]);
         ({ ops: log } = await stored(g));
@@ -78,6 +78,16 @@ it('any requests of several people leave rows that are the fold of the log', asy
     'seat.add id_taken',
     'group.delete 200',
     'group.restore 200',
+    'seat.set 200',
+    'seat.set 403',
+    'seat.set 409',
+    'group.set 200',
+    'group.set 409',
+    'undo 200',
+    'undo 409',
+    'undo not_undoable',
+    'version.restore 200',
+    'version.restore invalid',
   ])
     expect(seen[what] ?? 0, what).toBeGreaterThan(0);
 }, 120_000);

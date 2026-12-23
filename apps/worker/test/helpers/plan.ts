@@ -78,6 +78,18 @@ export function bill(e: string, seats: string[], more: Partial<BillInput> = {}):
 export const puts = (e: string, b: number, s: object, fields: object = {}): PhoneOp =>
   op('expense.put', { e, b, s, ...fields });
 
+/** An op that changes some fields of a name. */
+export const renames = (e: string, b: number, p: object, fields: object = {}): PhoneOp =>
+  op('seat.set', { e, b, p, ...fields });
+
+/** An op that undoes the op at a seq, the current one of a thing at revision b. */
+export const undoes = (ek: string, e: string, b: number, u: number): PhoneOp =>
+  op('undo', { ek, e, b, u });
+
+/** An op that brings back what a thing was at a seq. */
+export const restores = (ek: string, e: string, b: number, u: number): PhoneOp =>
+  op('version.restore', { ek, e, b, u });
+
 /** An op that comments on a bill. */
 export const comments = (e: string, on: string, fields: object = {}): PhoneOp =>
   op('comment.add', { e, s: { on, text: 'Thanks for dinner' }, ...fields });
@@ -115,6 +127,8 @@ export class Tables {
   readonly seats = new Map<string, SeatRow[]>();
   readonly ops = new Map<string, OpRecord[]>();
   readonly entities = new Map<string, EntityHead>();
+  /** How many phones of guests each group has. */
+  readonly grants = new Map<string, number>();
   now = TEST_EPOCH;
 
   /** The memberships of a caller; an account's name counts before a guest's. */
@@ -166,6 +180,7 @@ export class Tables {
       entities: this.entities,
       groupOps: new Map([...this.groups].map(([g, row]) => [g, this.at(g, row.last_seq)])),
       chains,
+      grants: this.grants,
       targets: new Map(all.map((each) => [`${each.group_id}/${each.seq}`, each])),
       caps: { ...CAPS, ...caps },
       ops,

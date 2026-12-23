@@ -5,10 +5,21 @@ import {
   type OpResult,
   type PhoneOp,
 } from '@pitchkin/engine';
-import { BUSY, conflictAt, invalid, NOT_FOUND, rejected, replayed, type Answer } from './answers';
+import {
+  BUSY,
+  conflictAt,
+  FORBIDDEN,
+  invalid,
+  NOT_FOUND,
+  rejected,
+  replayed,
+  type Answer,
+} from './answers';
 import { changeThing, moveGroup } from './changes';
 import { createGroup, createThing } from './creates';
+import { isClaimed, planPatch, planRestore, planUndo } from './edits';
 import type { PlanInput } from './input';
+import { linkedBefore, planLink } from './links';
 import { capAnswer } from './quota';
 import type { WriteSet } from './types';
 import { keyOf, Working, type GroupWork } from './working';
@@ -69,6 +80,18 @@ function editedBefore(
   return same ? replayed(head.seq, head.rev) : rejected('id_taken');
 }
 
+/** The answer to an op that did already what it asks for, or null when it is to be planned. */
+function donePreviously(
+  work: Working,
+  group: GroupWork,
+  subject: Subject,
+  op: GroupOp,
+): Answer | null {
+  if (op.k === 'link.set' || op.k === 'link.reset') return linkedBefore(group, op);
+  if (subject.base === null) return createdBefore(work, group, subject, op.id);
+  return editedBefore(work, group, subject, op);
+}
+
 /** Says whether the thing an edit is about is there, and of the kind the op says. */
 function isThere(work: Working, { g, seats }: GroupWork, { kind, e }: Subject): boolean {
   if (kind === 'group') return e === g;
@@ -89,8 +112,16 @@ function planOne(work: Working, group: GroupWork, op: GroupOp): Answer {
     case 'group.delete':
     case 'group.restore':
       return moveGroup(work, group, op);
-    default:
-      return rejected('kind_not_supported');
+    case 'group.set':
+    case 'seat.set':
+      return planPatch(work, group, op);
+    case 'undo':
+      return planUndo(work, group, op);
+    case 'version.restore':
+      return planRestore(work, group, op);
+    case 'link.set':
+    case 'link.reset':
+      return planLink(work, group, op);
   }
 }
 
@@ -106,17 +137,14 @@ function decide(work: Working, op: PhoneOp): Answer {
 
   const subject = subjectOf(op);
   const { kind, e, base } = subject;
-  const before =
-    base === null
-      ? kind === 'event'
-        ? null
-        : createdBefore(work, group, subject, op.id)
-      : editedBefore(work, group, subject, op);
+  const before = donePreviously(work, group, subject, op);
   if (before !== null) return before;
   if (base !== null && !isThere(work, group, subject)) return rejected('target_missing');
   if (group.row.deleted_at !== null && op.k !== 'group.restore') return rejected('group_deleted');
   const full = capAnswer(work, group, 1);
   if (full !== null) return full;
+  // Whatever revision it is made on: nobody renames somebody who has an account.
+  if (op.k === 'seat.set' && Object.hasOwn(op.p, 'name') && isClaimed(group, e)) return FORBIDDEN;
   // The copy the phone read was replaced by a restored one, so its revisions mean nothing here.
   if (base !== null && op.ep !== group.row.epoch) return conflictAt(work.headOf(group, kind, e));
   return planOne(work, group, op);

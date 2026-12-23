@@ -3,7 +3,7 @@ import type { OpResult, PhoneOp, SeatState } from '@pitchkin/engine';
 import fc from 'fast-check';
 import { expect } from 'vitest';
 import type { stored } from './apply';
-import { adds, bill, comments, op, puts, seatNo } from './plan';
+import { adds, bill, comments, op, puts, renames, restores, seatNo, undoes } from './plan';
 
 /** One thing a person does: who, what, to which of a few things, and how far behind their phone is. */
 export type Step = {
@@ -29,6 +29,12 @@ const WHATS = [
   'comment',
   'comment',
   'uncomment',
+  'rename',
+  'settings',
+  'undo',
+  'undo',
+  'restore',
+  'restore',
   'away or back',
 ] as const;
 
@@ -57,7 +63,7 @@ export const storyArb: fc.Arbitrary<Step[][]> = fc.array(
 export type Cast = { g: string; bills: string[]; comments: string[] };
 
 /** The op a step stands for on what the log says now. Most are possible, and some are not. */
-export function opOf(cast: Cast, fold: GroupFold, step: Step): PhoneOp {
+export function opOf(cast: Cast, fold: GroupFold, log: readonly OpRecord[], step: Step): PhoneOp {
   const { g } = cast;
   const { what, n, m, cur, tot, behind } = step;
   const base = (rev: number | undefined): number =>
@@ -82,6 +88,40 @@ export function opOf(cast: Cast, fold: GroupFold, step: Step): PhoneOp {
     const e = pick(cast.bills);
     return op('expense.delete', { g, e, b: base(fold.entities.get(e)?.rev) });
   }
+  if (what === 'rename')
+    return renames(
+      seatNo(m),
+      base(fold.seats.get(seatNo(m))?.rev),
+      [{ name: `Other ${tot}` }, { hh: `House ${n}` }, { hh: null }, { name: 'B', hh: 'x' }, {}][
+        n
+      ] ?? {},
+      { g },
+    );
+  if (what === 'settings')
+    return op('group.set', {
+      g,
+      b: base(fold.group?.rev),
+      p: [
+        { name: `Trip ${tot}` },
+        { cur },
+        { simp: 1 },
+        { defSplit: { m: 'shares', w: { [seatNo(m)]: tot } } },
+        { defSplit: null, t: 'home' },
+      ][n],
+    });
+  if (what === 'undo' || what === 'restore') {
+    // Of one of the last things that changed, or of one that changed long ago.
+    const target = log.filter(({ entity_kind }) => entity_kind !== 'event').at(-1 - n * m);
+    if (target !== undefined) {
+      const { entity_kind: ek, entity_id: id } = target;
+      const own = log.filter(({ entity_id }) => entity_id === id);
+      const { rev = 0, seq = 0 } = own.at(-1) ?? {};
+      const older = own.at(-1 - (tot % own.length))?.seq ?? seq;
+      const made =
+        what === 'undo' ? undoes(ek, id, base(rev), seq) : restores(ek, id, base(rev), older);
+      return { ...made, g };
+    }
+  }
   const e = cast.bills[n] as string;
   const [one, two] = [seatNo(m), seatNo((m + n) % 6)];
   const s = bill(e, [...new Set([one, two])], { tot, cur, pay: [{ s: two, a: tot }] });
@@ -89,10 +129,15 @@ export function opOf(cast: Cast, fold: GroupFold, step: Step): PhoneOp {
 }
 
 /** The ops of one request: one for each entity at most, as a phone sends them. */
-export function requestOf(cast: Cast, fold: GroupFold, steps: readonly Step[]): PhoneOp[] {
+export function requestOf(
+  cast: Cast,
+  fold: GroupFold,
+  log: readonly OpRecord[],
+  steps: readonly Step[],
+): PhoneOp[] {
   const ops = new Map<string, PhoneOp>();
   for (const step of steps) {
-    const made = opOf(cast, fold, step);
+    const made = opOf(cast, fold, log, step);
     const e = 'e' in made ? made.e : made.g;
     if (!ops.has(e)) ops.set(e, made);
   }

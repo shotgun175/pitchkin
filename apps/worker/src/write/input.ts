@@ -42,6 +42,8 @@ export type PlanInput = {
   groupOps: ReadonlyMap<string, OpRecord>;
   /** The ops of a thing since the revision an op was made on, oldest first; the oldest may be missing. */
   chains: ReadonlyMap<string, OpRecord[]>;
+  /** How many places of guests a reset of each group's link would end. */
+  grants: ReadonlyMap<string, number>;
   /** Ops at the seqs that were asked for. */
   targets: ReadonlyMap<string, OpRecord>;
   caps: {

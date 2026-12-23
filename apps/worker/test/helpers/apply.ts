@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import type { EntityRow, OpRow, SeatRow } from '@pitchkin/db';
+import { HOT_STATEMENTS, type EntityRow, type OpRow, type SeatRow } from '@pitchkin/db';
 import type { OpRecord, PhoneOp } from '@pitchkin/engine';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { CountingDb } from '../../src/db/counting';
@@ -124,5 +124,22 @@ export async function stored(g: string): Promise<{
     seats: (seats?.results ?? []) as SeatRow[],
     entities: (entities?.results ?? []) as EntityRow[],
     ops: ((ops?.results ?? []) as OpRow[]).map(toOpRecord),
+  };
+}
+
+/** A database in which something happens right before each batch that writes, as often as told. */
+export function interrupted(before: () => Promise<unknown>, times: number): Db {
+  const inner = ledger();
+  let left = times;
+  return {
+    ...inner,
+    batch: async (stmts) => {
+      const writes = stmts.some(({ sql }) => sql === HOT_STATEMENTS.guardHeads);
+      if (writes && left > 0) {
+        left -= 1;
+        await before();
+      }
+      return inner.batch(stmts);
+    },
   };
 }

@@ -275,6 +275,13 @@ WHERE id IN (
    */
   counterTake: `INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, ?2, 1, ?3)
 ON CONFLICT (bucket, window_start) DO UPDATE SET n = n + 1 WHERE counters.n < ?4 RETURNING n`,
+  /**
+   * Marks that something is being watched until ?2: one row each for the buckets in the list ?1, from
+   * window 0. One that is there already lasts until then instead.
+   */
+  startCounters: `INSERT INTO counters (bucket, window_start, n, expires_at)
+SELECT value, 0, 1, ?2 FROM json_each(?1) WHERE true
+ON CONFLICT (bucket, window_start) DO UPDATE SET expires_at = excluded.expires_at`,
   /** Several counters, [{b, w}]. */
   countersRead: `SELECT n.bucket, n.window_start, n.n FROM json_each(?1) AS c
 CROSS JOIN counters n ON n.bucket = c.value->>'b' AND n.window_start = c.value->>'w'`,
