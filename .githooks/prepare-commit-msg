@@ -1,0 +1,19 @@
+#!/bin/sh
+# Adds a Developer Certificate of Origin sign-off to every commit message (spec 13.2, T14).
+# npm run setup installs it through core.hooksPath. git commit -s adds the same line,
+# and this hook never adds it twice.
+set -eu
+
+message_file="$1"
+identity="$(git var GIT_COMMITTER_IDENT | sed 's/> .*$/>/')"
+
+case "$identity" in
+  *'<'*'@'*'>') ;;
+  *)
+    echo "prepare-commit-msg: set user.name and user.email for this repository (see CONTRIBUTING.md)" >&2
+    exit 1
+    ;;
+esac
+
+git interpret-trailers --in-place --if-exists addIfDifferent \
+  --trailer "Signed-off-by: $identity" "$message_file"

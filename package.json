@@ -29,7 +29,8 @@
     "check:licenses": "node scripts/license-check.mjs",
     "check:audit": "node scripts/audit-check.mjs",
     "check:fixtures": "node scripts/fixture-check.mjs",
-    "check:security-txt": "node scripts/security-txt-check.mjs"
+    "check:security-txt": "node scripts/security-txt-check.mjs",
+    "setup": "node scripts/setup.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
