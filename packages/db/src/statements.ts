@@ -422,6 +422,8 @@ CROSS JOIN counters n ON n.bucket = c.value->>'b' AND n.window_start = c.value->
 SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
   actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
 FROM page`,
+  /** Whether a group has an entity after an id: what a bootstrap page that ends there has left out. */
+  entityAfter: 'SELECT 1 AS left FROM entities WHERE group_id = ?1 AND id > ?2 LIMIT 1',
   /**
    * A group's latest ops, at most ?2 and about ?4 bytes, and as the last row its op at seq ?3, the
    * current one of its settings, which comes twice when it is one of the latest.
