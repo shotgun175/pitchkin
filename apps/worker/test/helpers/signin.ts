@@ -23,7 +23,7 @@ const EMPTY = [
   'DELETE FROM recovery_codes',
   'DELETE FROM auth_links',
   'DELETE FROM accounts',
-  "DELETE FROM meta WHERE key IN ('owner_invite_hash', 'owner_setup_done')",
+  "DELETE FROM meta WHERE key IN ('owner_invite_hash', 'owner_invite_until', 'owner_setup_done')",
 ];
 
 /** Empties the ledger but for the meta rows of its environment. */

@@ -177,12 +177,11 @@ export async function makeInvite(
 }
 
 /** Stores the hash of the invite that starts an environment, as the owner's script does. */
-export async function makeOwnerInvite(): Promise<Invite> {
+export async function makeOwnerInvite(until: number | null = TEST_EPOCH + 1): Promise<Invite> {
   const { secret } = await newSecret(rng);
-  await run(
-    "INSERT INTO meta (key, value) VALUES ('owner_invite_hash', ?1)",
-    toB64url(await sha256(secret)),
-  );
+  const put = 'INSERT INTO meta (key, value) VALUES (?1, ?2)';
+  await run(put, 'owner_invite_hash', toB64url(await sha256(secret)));
+  if (until !== null) await run(put, 'owner_invite_until', String(until));
   return { id: 'owner', secret };
 }
 
