@@ -162,6 +162,12 @@ export default defineConfig({
           name: 'app-node',
           include: ['apps/web/test/node/**/*.test.ts'],
           environment: 'node',
+          // Each run is a whole story of several phones, so fewer of them than the engine's.
+          provide: {
+            runtime: 'node',
+            fcRuns: fromEnvironment('PITCHKIN_FC_RUNS', 100, 1),
+            fcSeed: SEED,
+          },
         },
       },
       {

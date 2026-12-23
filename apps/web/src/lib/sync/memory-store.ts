@@ -73,70 +73,65 @@ function applyPuts(tables: Tables, c: Commit): void {
 }
 
 /**
- * A whole store in memory, for tests and simulations. It works on a copy and swaps that in as text, so
- * a commit is there whole or not at all, and a test can stop the phone between any two of them.
+ * A whole store in memory, for tests and simulations. It works on a copy and swaps that in, so a
+ * commit is there whole or not at all, and a test can stop the phone between any two of them.
  */
 export class MemoryStore implements LocalStore {
-  private text: string;
+  private tables: Tables;
 
   /** Creates an empty store, or one from what another one held. */
   constructor(dump?: string) {
-    this.text = dump ?? JSON.stringify(emptyTables());
+    this.tables = dump === undefined ? emptyTables() : (JSON.parse(dump) as Tables);
   }
 
   /** Everything the store holds as text: what a restart finds, and where a test looks for a word. */
   dump(): string {
-    return this.text;
-  }
-
-  /** The tables as they are now, in a copy. */
-  private read(): Tables {
-    return JSON.parse(this.text) as Tables;
+    return JSON.stringify(this.tables);
   }
 
   meta(): Promise<SyncMeta> {
-    return Promise.resolve(this.read().meta);
+    return Promise.resolve(copy(this.tables.meta));
   }
 
   groups(): Promise<LocalGroup[]> {
-    return Promise.resolve(Object.values(this.read().groups));
+    return Promise.resolve(copy(Object.values(this.tables.groups)));
   }
 
   group(id: string): Promise<LocalGroup | null> {
-    return Promise.resolve(this.read().groups[id] ?? null);
+    return Promise.resolve(copy(this.tables.groups[id] ?? null));
   }
 
   seats(g: string): Promise<SeatView[]> {
-    return Promise.resolve(this.read().seats[g] ?? []);
+    return Promise.resolve(copy(this.tables.seats[g] ?? []));
   }
 
   entity(g: string, id: string): Promise<LocalEntity | null> {
-    return Promise.resolve(this.read().entities[g]?.[id] ?? null);
+    return Promise.resolve(copy(this.tables.entities[g]?.[id] ?? null));
   }
 
   entities(g: string): Promise<LocalEntity[]> {
-    return Promise.resolve(Object.values(this.read().entities[g] ?? {}));
+    return Promise.resolve(copy(Object.values(this.tables.entities[g] ?? {})));
   }
 
   ops(g: string, o: { before?: number; limit: number }): Promise<OpRecord[]> {
     const { before = Number.POSITIVE_INFINITY, limit } = o;
-    const rows = Object.values(this.read().ops[g] ?? {}).filter(({ seq }) => seq < before);
-    return Promise.resolve(rows.sort((a, b) => b.seq - a.seq).slice(0, limit));
+    const rows = Object.values(this.tables.ops[g] ?? {}).filter(({ seq }) => seq < before);
+    return Promise.resolve(copy(rows.sort((a, b) => b.seq - a.seq).slice(0, limit)));
   }
 
   opsOf(g: string, entityId: string): Promise<OpRecord[]> {
-    const rows = Object.values(this.read().ops[g] ?? {}).filter((op) => op.entity_id === entityId);
-    return Promise.resolve(rows.sort((a, b) => a.seq - b.seq));
+    const rows = Object.values(this.tables.ops[g] ?? {}).filter((op) => op.entity_id === entityId);
+    return Promise.resolve(copy(rows.sort((a, b) => a.seq - b.seq)));
   }
 
   outbox(): Promise<OutboxItem[]> {
-    return Promise.resolve(Object.values(this.read().outbox).sort((a, b) => a.n - b.n));
+    return Promise.resolve(copy(Object.values(this.tables.outbox).sort((a, b) => a.n - b.n)));
   }
 
   /** Without a pause between reading and writing, so that no other commit comes in between. */
   async commit(c: Commit): Promise<void> {
     const change = copy(c);
-    let tables = this.read();
+    let tables = copy(this.tables);
     if (change.wipe !== undefined) {
       const { outbox } = tables;
       tables = { ...emptyTables(), ...(change.wipe === 'keepOutbox' ? { outbox } : {}) };
@@ -144,7 +139,7 @@ export class MemoryStore implements LocalStore {
     applyDrops(tables, change);
     applyPuts(tables, change);
     tables.meta = { ...tables.meta, ...change.meta };
-    this.text = JSON.stringify(tables);
+    this.tables = tables;
   }
 }
 

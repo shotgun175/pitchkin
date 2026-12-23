@@ -1,0 +1,293 @@
+import { balancesOf, type PhoneOp } from '@pitchkin/engine';
+import fc from 'fast-check';
+import { describe, expect, inject, it } from 'vitest';
+import { isWaitingFor, ownerOf } from '../../../src/lib/sync/outbox';
+import type { Identity } from '../../../src/lib/sync/types';
+import { viewGroup } from '../../../src/lib/sync/view';
+import { addBill, addComment, addSeat, bill, createGroup, G, seat, uuid } from './helpers/make';
+import { copyOf, Killed, Phone, truthOf, type } from './helpers/phone';
+import { LedgerServer, problem, type Copy, type Session } from './helpers/server';
+
+/** What goes wrong in a round, at its nth request or commit. */
+const FAULTS = ['none', 'lost', 'offline', 'error', 'kill', 'late', 'restore'] as const;
+type Fault = (typeof FAULTS)[number];
+
+/** One thing that happens. `a` and `b` choose among whatever there is to choose from. */
+type Step =
+  | { do: 'bill' | 'seat' | 'comment' | 'group'; phone: number; a: number }
+  | { do: 'edit' | 'other' | 'remove' | 'redact' | 'rename'; phone: number; a: number }
+  | { do: 'sync'; phone: number; a: number; fault: Fault }
+  | { do: 'copy' | 'restore' | 'signOut' | 'signIn'; phone: number; a: number };
+
+const at = { phone: fc.nat(2), a: fc.nat(99) };
+const stepArb: fc.Arbitrary<Step> = fc.oneof(
+  {
+    weight: 6,
+    arbitrary: fc.record({ do: fc.constantFrom('bill', 'seat', 'comment', 'group'), ...at }),
+  },
+  {
+    weight: 5,
+    arbitrary: fc.record({
+      do: fc.constantFrom('edit', 'other', 'remove', 'redact', 'rename'),
+      ...at,
+    }),
+  },
+  {
+    weight: 9,
+    arbitrary: fc.record({
+      do: fc.constant('sync' as const),
+      fault: fc.constantFrom(...FAULTS),
+      ...at,
+    }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({ do: fc.constantFrom('copy', 'restore', 'signOut', 'signIn'), ...at }),
+  },
+);
+
+/** The nth of some things, whatever n is. */
+const pick = <T>(list: readonly T[], n: number): T | undefined => list[n % list.length];
+
+/** What was typed on a phone, and as whom. */
+type Typed = { op: PhoneOp; phone: number; by: Identity | null };
+
+/** Three phones, one server, and everything that was typed. */
+class World {
+  readonly server = new LedgerServer();
+  readonly phones: Phone[];
+  readonly typed: Typed[] = [];
+  private copy: Copy;
+  private n = 0;
+  private tags = 0;
+
+  constructor() {
+    // Small pages and little patience, so that every way to catch up is taken.
+    Object.assign(this.server.limits, { rows: 4, boot: 2, recent: 3, history: 3, farBehind: 9 });
+    const names = { [seat(1)]: 'Ana', [seat(2)]: 'Bruno', [seat(3)]: 'Chandra' };
+    this.server.addGroup(G, names, {
+      [`a:${this.account(1)}`]: seat(1),
+      [`a:${this.account(2)}`]: seat(2),
+    });
+    this.phones = [1, 2, 0].map((person) => new Phone(this.server, this.session(person)));
+    this.copy = this.server.copy();
+  }
+
+  /** The account of a person. */
+  account(person: number): string {
+    return uuid('account', person);
+  }
+
+  /** A new session of a person, 0 for the guest Chandra. */
+  session(person: number): Session {
+    this.tags += 1;
+    const tag = `tag-of-session-${this.tags}`;
+    if (person !== 0) return { tag, account: this.account(person) };
+    if (this.server.groups.has(G)) this.server.enter(G, `d:${tag}`, seat(3));
+    return { tag, account: null };
+  }
+
+  /** Runs one step. */
+  async run(step: Step): Promise<void> {
+    const phone = this.phones[step.phone] as Phone;
+    if (step.do === 'sync') return this.sync(phone, step.fault, step.a % 6);
+    if (step.do === 'copy') this.copy = this.server.copy();
+    if (step.do === 'restore') this.server.restore(this.copy);
+    if (step.do === 'signOut') phone.session = null;
+    if (step.do === 'signIn') {
+      phone.session = this.session(step.a % 3);
+      phone.signIns += 1;
+    }
+    if (step.do === 'other' || step.do === 'remove' || step.do === 'redact' || step.do === 'rename')
+      this.elsewhere(step.do, step.a);
+    if (step.do === 'edit') await this.edit(phone, step.a);
+    if (step.do === 'bill' || step.do === 'seat' || step.do === 'comment' || step.do === 'group')
+      await this.type(phone, step);
+  }
+
+  /** Changes the first group from a phone that is not in the story. */
+  private elsewhere(what: 'other' | 'remove' | 'redact' | 'rename', a: number): void {
+    const fold = this.server.fold(G);
+    const live = [...fold.entities].filter(([, { deleted }]) => !deleted);
+    const [id, head] = pick(live, a) ?? [];
+    const seats = [seat(1), seat(2)];
+    this.n += 1;
+    if (what === 'rename') this.server.rename(G, seat(1 + (a % 3)), `Name ${this.n}`);
+    else if (what === 'other' || id === undefined || head === undefined) {
+      const e =
+        id !== undefined && head?.kind === 'expense' && a % 2 === 0
+          ? id
+          : uuid('thing', 5_000 + this.n);
+      this.server.putBill(G, e, bill(e, seats, 100 + a, `Else ${this.n}`));
+    } else if (what === 'remove') this.server.remove(G, id);
+    else this.server.redact(G, id, head.kind === 'comment' ? { text: 'removed' } : { d: '' });
+  }
+
+  /** Types something new into a phone's queue, on what its screens show. */
+  private async type(phone: Phone, { do: what, phone: index, a }: Step): Promise<void> {
+    this.n += 1;
+    const { n } = this;
+    const { memory } = phone;
+    const items = await memory.outbox();
+    const making = items.filter(({ op }) => op.k === 'group.create').map(({ g }) => g);
+    const groups = [...(await memory.groups()).map(({ id }) => id), ...making];
+    const g = pick(groups, a);
+    const { identity } = await memory.meta();
+    let op: PhoneOp;
+    if (what === 'group') op = createGroup(n, uuid('group', 100 + n), seat(500 + n));
+    else {
+      const view = g === undefined ? null : await viewGroup(memory, g);
+      if (g === undefined || view === null) return;
+      const seats = view.seats.map(({ id }) => id);
+      if (what === 'seat') op = addSeat(n, seat(500 + n), { g });
+      else if (what === 'bill' && seats.length > 0) {
+        const two = [...new Set([pick(seats, a) as string, pick(seats, a * 7 + 1) as string])];
+        op = addBill(n, two, { g, tot: 100 + a, d: `Typed ${n}` });
+      } else {
+        const on = pick(
+          view.entities.filter(({ kind }) => kind === 'expense'),
+          a,
+        );
+        if (on === undefined) return;
+        op = addComment(n, on.id, `Typed ${n}`, g);
+      }
+    }
+    await type(phone, op);
+    this.typed.push({ op, phone: index, by: identity });
+  }
+
+  /** Changes a bill at once, as the edit screen does: on the revision and the epoch it shows. */
+  private async edit(phone: Phone, a: number): Promise<void> {
+    const view = await viewGroup(phone.memory, G);
+    const bills = view?.entities.filter(
+      ({ kind, item, deleted }) => kind === 'expense' && !item && !deleted,
+    );
+    const target = pick(bills ?? [], a);
+    if (target === undefined) return;
+    this.n += 1;
+    await phone.client.sendNow({
+      ...addBill(this.n, [seat(1), seat(2)], { tot: 200 + a, d: `Edited ${this.n}` }),
+      e: target.id,
+      b: target.rev,
+      s: bill(target.id, [seat(1), seat(2)], 200 + a, `Edited ${this.n}`),
+      ...(view?.epoch == null ? {} : { ep: view.epoch }),
+    } as PhoneOp);
+  }
+
+  /** Runs one round in which something may go wrong at a request, or at a commit. */
+  private async sync(phone: Phone, fault: Fault, when: number): Promise<void> {
+    let count = -1;
+    const isNow = (): boolean => count === when;
+    phone.before = () => {
+      count += 1;
+      if (!isNow()) return null;
+      if (fault === 'restore') this.server.restore(this.copy);
+      if (fault === 'offline') return { kind: 'offline' };
+      return fault === 'error' ? problem(500, 'internal') : null;
+    };
+    phone.after = (_r, reply) => {
+      // The answer is on its way while somebody else changes the group.
+      if (isNow() && fault === 'late') this.elsewhere('other', when);
+      return isNow() && fault === 'lost' ? { kind: 'offline' } : reply;
+    };
+    if (fault === 'kill') phone.commitsLeft = when;
+    try {
+      await phone.client.sync();
+    } catch (error) {
+      if (!(error instanceof Killed)) throw error;
+      phone.start();
+    }
+    phone.commitsLeft = null;
+    phone.before = () => null;
+    phone.after = (_r, reply) => reply;
+    phone.clock.advance(2_000);
+  }
+
+  /** Lets every phone catch up without any trouble. */
+  async settle(): Promise<void> {
+    for (let n = 0; n < 4; n += 1) {
+      for (const phone of this.phones) {
+        phone.clock.advance(3_600_000);
+        const outcome = await phone.client.sync();
+        expect(outcome.status).toBe(phone.session === null ? 'signed_out' : 'done');
+      }
+    }
+  }
+}
+
+/** What has to be true of a phone once it caught up. */
+async function checkPhone(world: World, index: number): Promise<void> {
+  const { server } = world;
+  const phone = world.phones[index] as Phone;
+  const { session, memory } = phone;
+  const items = await memory.outbox();
+  const groups = await memory.groups();
+  if (session === null) {
+    expect(groups).toEqual([]);
+    expect((await memory.meta()).identity).toBeNull();
+  } else {
+    // It has the groups of whoever is here now, whole, and no others.
+    const { identity, set } = await memory.meta();
+    expect(identity).toEqual(session);
+    expect(set?.profile.id ?? null).toBe(session.account);
+    const mine = server.memberships(session).map(({ g }) => g);
+    expect(groups.map(({ id }) => id).sort()).toEqual(mine);
+    const seats = new Map(groups.map(({ id, member }) => [id, member.seat]));
+    for (const g of mine) {
+      expect(await copyOf(phone, g)).toEqual(truthOf(server, g));
+      const view = await viewGroup(memory, g);
+      expect(view).toMatchObject({ loading: false });
+      if (!items.some((item) => item.g === g))
+        expect(view?.balances).toEqual(balancesOf(server.fold(g)));
+    }
+    // Whatever is left in the queue has a reason, waits for something that has, or is of a guest who
+    // is not in the group now.
+    for (const item of items)
+      if (item.reason === null && !isWaitingFor(item, items))
+        expect(ownerOf(item, session, seats)).toBe('unknown');
+  }
+
+  // Everything typed landed, is still in the queue, or was given up as somebody else's.
+  const queue = new Set(items.map(({ id }) => id));
+  for (const { op, phone: on } of world.typed) {
+    if (on !== index || server.landed.has(op.id) || queue.has(op.id)) continue;
+    const drop = phone.dropped.find(({ item }) => item.id === op.id);
+    expect(drop && drop.me && ownerOf(drop.item, drop.me, drop.seats)).toBe('other');
+  }
+}
+
+describe('phones that go through anything', () => {
+  it('end with what the server has, and lose nothing on the way', async () => {
+    // Most phones are in use when the story starts; the others have never synced.
+    const story = fc.record({
+      inUse: fc.array(fc.nat(3), { minLength: 3, maxLength: 3 }),
+      steps: fc.array(stepArb, { minLength: 10, maxLength: 60 }),
+    });
+    await fc.assert(
+      fc.asyncProperty(story, async ({ inUse, steps }) => {
+        const world = new World();
+        for (const [index, phone] of world.phones.entries())
+          if (inUse[index] !== 0) await phone.client.sync();
+        for (const step of steps) await world.run(step);
+        await world.settle();
+        for (const index of world.phones.keys()) await checkPhone(world, index);
+
+        for (const [g, { ops }] of world.server.groups) {
+          // Nothing landed twice.
+          expect(new Set(ops.map(({ op_id }) => op_id)).size).toBe(ops.length);
+          const texts = [...world.server.fold(g).entities.values()]
+            .map(({ state }) => JSON.stringify(state).match(/Typed \d+/)?.[0])
+            .filter((text) => text !== undefined);
+          expect(new Set(texts).size).toBe(texts.length);
+        }
+        // Nothing landed in the name of somebody else.
+        for (const { op, by } of world.typed) {
+          const lander = world.server.landed.get(op.id);
+          if (lander !== undefined && by !== null && by.account !== null)
+            expect(lander.account).toBe(by.account);
+        }
+      }),
+      { numRuns: inject('fcRuns'), seed: inject('fcSeed') },
+    );
+  }, 600_000);
+});

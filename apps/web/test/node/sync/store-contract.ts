@@ -169,6 +169,30 @@ export function storeContract(makeStore: MakeStore): void {
       expect((await store.group(G))?.cursor).toBe(0);
     });
 
+    it('answers every question with copies', async () => {
+      const { store } = await filled();
+      const questions: (() => Promise<unknown>)[] = [
+        () => store.meta(),
+        () => store.groups(),
+        () => store.group(G),
+        () => store.seats(G),
+        () => store.entities(G),
+        () => store.entity(G, uuid('thing', 1)),
+        () => store.ops(G, { limit: 100 }),
+        () => store.opsOf(G, seat(1)),
+        () => store.outbox(),
+      ];
+      for (const question of questions) {
+        const before = JSON.stringify(await question());
+        const answer = (await question()) as object;
+        const rows = Array.isArray(answer) ? (answer as object[]) : [answer];
+        expect(rows.length).toBeGreaterThan(0);
+        for (const row of rows)
+          for (const key of Object.keys(row)) Reflect.set(row, key, 'changed');
+        expect(JSON.stringify(await question())).toBe(before);
+      }
+    });
+
     it.each([
       ['a middle range', uuid('thing', 1), uuid('thing', 5), [], [1]],
       ['a range that keeps some', uuid('thing', 1), uuid('thing', 5), [5], [1, 5]],

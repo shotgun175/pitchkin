@@ -1,0 +1,89 @@
+import type { HistoryReply } from '@pitchkin/engine';
+import { describe, expect, it } from 'vitest';
+import { G, G2, seat } from './helpers/make';
+import { answers, type Phone, world } from './helpers/phone';
+import { problem, type LedgerServer } from './helpers/server';
+
+/** A phone with the newest 5 ops of a group of 20, and pages of 6. */
+async function synced(): Promise<{ server: LedgerServer; phone: Phone }> {
+  const { server, phone } = world();
+  for (let n = 4; n <= 20; n += 1) server.addName(G, seat(n), 'Chandra');
+  server.limits.recent = 5;
+  server.limits.history = 6;
+  await phone.client.sync();
+  phone.requests.length = 0;
+  return { server, phone };
+}
+
+const seqs = async (phone: Phone): Promise<number[]> =>
+  (await phone.memory.ops(G, { limit: 100 })).map(({ seq }) => seq);
+const down = (from: number, to: number): number[] =>
+  Array.from({ length: from - to + 1 }, (_, i) => from - i);
+
+describe('older history', () => {
+  it('goes on below what the phone has, down to the first op', async () => {
+    const { phone } = await synced();
+    expect(await seqs(phone)).toEqual(down(20, 16));
+    expect(await phone.client.history(G)).toEqual({ more: true });
+    expect(await seqs(phone)).toEqual(down(20, 10));
+    expect(await phone.client.history(G)).toEqual({ more: true });
+    expect(await phone.client.history(G)).toEqual({ more: false });
+    expect(await seqs(phone)).toEqual(down(20, 1));
+    expect(await phone.client.history(G)).toEqual({ more: false });
+    expect(phone.reads.map((path) => path.split('?')[1])).toEqual([
+      'before=16',
+      'before=10',
+      'before=4',
+    ]);
+  });
+
+  it('fills a hole before it goes further back', async () => {
+    const { phone } = await synced();
+    const [oldest] = (await phone.memory.ops(G, { limit: 100 })).slice(-1);
+    await phone.memory.commit({ ops: [{ ...(oldest as NonNullable<typeof oldest>), seq: 3 }] });
+    await phone.client.history(G);
+    expect(phone.reads[0]).toContain('before=16');
+  });
+
+  it('stores only what joins on', async () => {
+    const { phone } = await synced();
+    phone.after = (_r, reply) => {
+      if (reply.kind !== 'ok') return reply;
+      const body = JSON.parse(JSON.stringify(reply.body)) as HistoryReply;
+      body.ops.splice(2, 1);
+      return { kind: 'ok', body };
+    };
+    expect(await phone.client.history(G)).toEqual({ more: true });
+    expect(await seqs(phone)).toEqual(down(20, 14));
+  });
+
+  it.each([
+    [{ kind: 'offline' } as const, 'offline'],
+    [problem(429, 'daily_cap', { retryAfter: 60 }), 'daily_cap'],
+    [{ kind: 'blocked', status: 503 } as const, 'blocked'],
+  ])('says why it cannot', async (reply, code) => {
+    const { phone } = await synced();
+    phone.before = answers(reply);
+    expect(await phone.client.history(G)).toEqual({ problem: code });
+    expect(await seqs(phone)).toEqual(down(20, 16));
+  });
+
+  it('knows no group it does not have', async () => {
+    const { phone } = await synced();
+    expect(await phone.client.history(G2)).toEqual({ problem: 'not_found' });
+    expect(phone.requests).toEqual([]);
+  });
+
+  it('stores nothing it cannot read', async () => {
+    const { phone } = await synced();
+    phone.after = (_r, reply) => {
+      if (reply.kind !== 'ok') return reply;
+      const body = JSON.parse(JSON.stringify(reply.body)) as HistoryReply;
+      Object.assign(body.ops[0] as object, { kind: 'poll.add' });
+      return { kind: 'ok', body };
+    };
+    expect(await phone.client.history(G)).toEqual({ problem: 'refresh' });
+    expect(await seqs(phone)).toEqual(down(20, 16));
+    expect((await phone.memory.meta()).refresh).toBe(true);
+  });
+});

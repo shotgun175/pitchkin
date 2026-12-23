@@ -1,0 +1,974 @@
+import {
+  isObject,
+  SYNC_LIMITS,
+  type Clock,
+  type GoneReason,
+  type GroupFold,
+  type MembershipRow,
+  type OpRecord,
+  type OpResult,
+  type PhoneOp,
+  type Rng,
+  type SyncReply,
+  type SyncRequest,
+} from '@pitchkin/engine';
+import { addTo, agrees, canRead, foldOf, pull, typedEntity, typedSeats } from './apply';
+import { loadPage, pagePath, rowsOn } from './bootstrap';
+import { historyPath, lowestCached, olderPage } from './history';
+import { BATCH_LIMITS, nextBatch, utf8Bytes } from './outbox';
+import { OUTBOX_LOCK, SYNC_LOCK, type Lock, type Reply, type Transport } from './ports';
+import { isOlder, readHistory, readPage, readSync, rowsIn } from './reply';
+import { afterMidnight, busyWait, GAP, waitAfter } from './schedule';
+import { settle, unowned, type Answer, type Settled } from './settle';
+import type { Commit, Identity, LocalGroup, LocalStore, OutboxItem, SyncMeta } from './types';
+
+/** What the client needs of the world around it. */
+export type SyncPorts = {
+  store: LocalStore;
+  lock: Lock;
+  transport: Transport;
+  clock: Clock;
+  rng: Rng;
+  /** The app's own version. */
+  version: string;
+  /** Takes the violations of the page's security policy since it was last asked. */
+  diag?: () => SyncRequest['diag'];
+  /**
+   * How many sign-ins and joins have finished on this phone, in any tab. The app raises it once the
+   * answer to one is in and before it syncs. An answer to a question asked before the last of them is
+   * thrown away: a late 401 must not end the session that has just begun.
+   */
+  signIns?: () => number;
+  /** Waits. Without it a change the server was too busy for is sent again at once. */
+  pause?: (ms: number) => Promise<void>;
+};
+
+/** How a round ended and what the app has to say about it. */
+export type SyncOutcome = {
+  status:
+    | 'done'
+    | 'offline'
+    | 'waiting'
+    | 'busy'
+    | 'refresh'
+    | 'maintenance'
+    | 'signed_out'
+    | 'device_revoked';
+  /** How many queued changes were given up because somebody else had made them. */
+  discarded: number;
+  /** How many ops the pulls brought. */
+  newOps: number;
+  /** Every group the server said has left, once each. */
+  gone: { g: string; why: GoneReason }[];
+};
+
+/** The answer to a change that was sent at once. */
+export type SendAnswer = { result: OpResult } | { offline: true } | { problem: string };
+
+/** The most requests of one round. */
+const MOST_REQUESTS = 50;
+/** How often a round tries what the server is too busy for. */
+const BUSY_TRIES = 5;
+/** How many loads in a row may fail before the round takes it for a failure of the server. */
+const FAILED_LOADS = 3;
+/** The first time something that failed by itself is left alone, and the longest. */
+const [REST, LONGEST_REST] = [60_000, 3_600_000];
+/** The most violations a sync may report, in all and by directive. */
+const MOST_VIOLATIONS = 1_000;
+/** The wait during maintenance when the server names none, in seconds. */
+const MAINTENANCE = 300;
+
+/** The end of a round, with what it says about the next. */
+type End = {
+  status: SyncOutcome['status'];
+  wait: 'gap' | 'backoff' | 'midnight' | 'told' | 'none';
+  /** The least wait the server asks for, in seconds. */
+  retryAfter?: number;
+};
+
+const DONE: End = { status: 'done', wait: 'gap' };
+const FAILED: End = { status: 'waiting', wait: 'backoff' };
+
+/** What one round knows. */
+type Round = {
+  outcome: Omit<SyncOutcome, 'status'>;
+  requests: number;
+  /** Says that an answer of this round named the person who is here. */
+  isConfirmed: boolean;
+  /** The sets of groups still to be pulled, each a request; null when that is to be worked out. */
+  asks: string[][] | null;
+  /** Set for a change sent at once: its group is the only one the round is about. */
+  only: string | null;
+  /** Groups to ask for although their copy is to be loaded, to learn whether they left. */
+  inDoubt: Set<string>;
+  /** The groups that were loaded, to be pulled once more for what happened while the pages came. */
+  loaded: string[];
+  /** Says that the account has more events. */
+  hasMoreEvents: boolean;
+  weight: number;
+  bytes: number;
+  /** The batch that failed, until a request without ops tells whether the server works at all. */
+  failed: OutboxItem[] | null;
+  /** Looks for the group that makes a pull fail: first a pull of none, then halves. */
+  hunt: 'none' | 'control' | 'halves';
+  busy: number;
+  busyTries: Map<string, number>;
+  failedLoads: number;
+};
+
+/** What was sent, to read the answer by. */
+type Sent = {
+  round: Round;
+  meta: SyncMeta;
+  stored: ReadonlyMap<string, LocalGroup>;
+  ask: string[];
+  body: SyncRequest;
+  batch: OutboxItem[];
+};
+
+/** Something left alone until a time, and how often in a row that was. */
+type Rest = { until: number; times: number };
+
+/** Says whether the person who is here now may finish what the one before began. */
+const isSamePerson = (before: Identity, now: Identity | null): boolean =>
+  now !== null &&
+  now.tag === before.tag &&
+  (before.account === null || before.account === now.account);
+
+/** Cuts a count to what the server takes. */
+const capped = (n: number): number => Math.min(Math.max(Math.trunc(n), 0), MOST_VIOLATIONS);
+
+/** Says whether a group's own create still waits in the queue. */
+const isQueuedCreate =
+  (g: string) =>
+  ({ op, reason }: OutboxItem): boolean =>
+    op.k === 'group.create' && op.g === g && reason === null;
+
+/**
+ * Keeps the phone's copy and the server's ledger the same: it sends what waits in the queue, folds in
+ * what others did, and loads a group again when its copy cannot be trusted. Every answer becomes one
+ * commit, so the app may be stopped at any point.
+ */
+export class SyncClient {
+  private readonly p: SyncPorts;
+  /** How many ops a batch may hold: halved when requests with ops fail, doubled when they work. */
+  private mostOps = BATCH_LIMITS.ops;
+  private failedBatches = 0;
+  private failedPulls = 0;
+  /** Items that failed alone: the others go on without them. */
+  private readonly aside = new Map<string, Rest>();
+  /** Groups whose pages failed. */
+  private readonly rests = new Map<string, Rest>();
+  /** Until when nothing is sent, by group, '' for all of them. */
+  private readonly paused = new Map<string, number>();
+  /** The head of each group whose balances were compared, so each is compared once. */
+  private readonly compared = new Map<string, string>();
+  /** What the page reported and no answer has acknowledged yet. */
+  private diag: SyncRequest['diag'] = null;
+
+  /** Creates a client that remembers nothing; what matters is in the store. */
+  constructor(p: SyncPorts) {
+    this.p = p;
+  }
+
+  /** One full round: sends what waits, pulls every page, and loads what has to be loaded. */
+  async sync(): Promise<SyncOutcome> {
+    const work = async (): Promise<SyncOutcome> => {
+      const round = this.newRound(null);
+      const end = await this.run(round);
+      await this.close(end);
+      return { status: end.status, ...round.outcome };
+    };
+    const outcome = await this.p.lock.run(SYNC_LOCK, work, { ifFree: true });
+    return outcome === 'taken' ? { status: 'busy', discarded: 0, newOps: 0, gone: [] } : outcome;
+  }
+
+  /**
+   * Sends one change that cannot wait in the queue, and pulls its group, so that the copy has what the
+   * answer speaks of. The change goes out only for the person who was here when it was made.
+   */
+  async sendNow(op: PhoneOp): Promise<SendAnswer> {
+    const before = (await this.p.store.meta()).identity;
+    const signIns = this.signIns();
+    const answer = await this.p.lock.run(SYNC_LOCK, () => this.sendAlone(op, before, signIns));
+    return answer === 'taken' ? { problem: 'busy' } : answer;
+  }
+
+  /** Brings the next older page of a group's ops; `more` says whether there are older ones still. */
+  async history(g: string): Promise<{ more: boolean } | { problem: string }> {
+    const answer = await this.p.lock.run(SYNC_LOCK, () => this.older(g));
+    return answer === 'taken' ? { problem: 'busy' } : answer;
+  }
+
+  /** The number of sign-ins so far. */
+  private signIns(): number {
+    return this.p.signIns?.() ?? 0;
+  }
+
+  /** The state of a round at its start. */
+  private newRound(only: string | null): Round {
+    return {
+      outcome: { discarded: 0, newOps: 0, gone: [] },
+      requests: 0,
+      isConfirmed: false,
+      asks: null,
+      only,
+      inDoubt: new Set(),
+      loaded: [],
+      hasMoreEvents: false,
+      weight: BATCH_LIMITS.weight,
+      bytes: BATCH_LIMITS.bytes,
+      failed: null,
+      hunt: 'none',
+      busy: 0,
+      busyTries: new Map(),
+      failedLoads: 0,
+    };
+  }
+
+  /** Asks and stores until nothing is left to do, or the round has to end. */
+  private async run(round: Round): Promise<End> {
+    while (round.requests < MOST_REQUESTS) {
+      const end = await this.step(round);
+      if (end !== null) return end;
+    }
+    return DONE;
+  }
+
+  /** The next request of a round: ops and a pull in one, else a page of a load. */
+  private async step(round: Round): Promise<End | null> {
+    if (round.isConfirmed) await this.discard(round);
+    const batch = await this.nextOps(round);
+    round.asks ??= await this.asksOf(round);
+    const ask = await this.nextAsk(round, batch);
+    if (ask !== null) return (await this.exchange(round, ask, batch, null)).end;
+    if (round.hunt !== 'none') {
+      round.hunt = 'none';
+      return null;
+    }
+    const load = (await this.p.store.groups()).find(
+      ({ id, loading }) => loading !== null && !this.isResting(this.rests.get(id)),
+    );
+    if (load !== undefined) return this.load(round, load);
+    if (round.loaded.length === 0) return DONE;
+    round.asks = [round.loaded];
+    round.loaded = [];
+    return null;
+  }
+
+  /** The groups the next request asks for, null when no request is needed. */
+  private async nextAsk(round: Round, batch: readonly OutboxItem[]): Promise<string[] | null> {
+    const asks = round.asks ?? [];
+    if (round.hunt === 'control') return [];
+    const askable = await this.askable(round);
+    while (asks.length > 0) {
+      const ask = (asks[0] as string[]).filter((g) => askable.has(g));
+      if (ask.length > 0 || !round.isConfirmed) return ask;
+      asks.shift();
+    }
+    // Its own groups come with a batch, so that what lands is on the phone at once.
+    const own = new Set([...batch, ...(round.failed ?? [])].map(({ g }) => g));
+    if (own.size > 0) return [...own].filter((g) => askable.has(g));
+    return !round.isConfirmed || round.hasMoreEvents ? [] : null;
+  }
+
+  /**
+   * The groups whose cursor may be sent. A group that is to be loaded has a cursor of rows that will be
+   * replaced, and one whose create is still queued is new to the server.
+   */
+  private async askable(round: Round): Promise<Set<string>> {
+    const [groups, items] = await Promise.all([this.p.store.groups(), this.p.store.outbox()]);
+    const usable = groups.filter(
+      ({ id, loading }) =>
+        round.inDoubt.has(id) || (loading !== '' && !items.some(isQueuedCreate(id))),
+    );
+    return new Set(usable.map(({ id }) => id));
+  }
+
+  /** All groups in requests of 500 at most, the ones that failed lately each by itself at the end. */
+  private async asksOf({ only }: Round): Promise<string[][]> {
+    if (only !== null) return [[only]];
+    const ids = (await this.p.store.groups()).map(({ id }) => id);
+    const well = ids.filter((id) => !this.rests.has(id));
+    const asks: string[][] = [];
+    for (let at = 0; at < well.length; at += SYNC_LIMITS.groupsPerRequest)
+      asks.push(well.slice(at, at + SYNC_LIMITS.groupsPerRequest));
+    const back = ids.filter((id) => this.rests.has(id) && !this.isResting(this.rests.get(id)));
+    return [...asks, ...back.map((id) => [id])];
+  }
+
+  /** Says whether something is still to be left alone. */
+  private isResting(rest: Rest | undefined): boolean {
+    return rest !== undefined && this.p.clock.now() < rest.until;
+  }
+
+  /** Leaves something alone, longer each time in a row, or for as long as the server says. */
+  private leaveAlone(rests: Map<string, Rest>, id: string, seconds?: number): void {
+    const times = (rests.get(id)?.times ?? 0) + 1;
+    const wait = Math.min(REST * 2 ** (times - 1), LONGEST_REST);
+    const ms = seconds === undefined ? wait : seconds * 1_000;
+    rests.set(id, { until: this.p.clock.now() + ms, times });
+  }
+
+  /** The ops the next request takes. */
+  private async nextOps(round: Round): Promise<OutboxItem[]> {
+    const { identity } = await this.p.store.meta();
+    if (identity === null || round.failed !== null || round.hunt !== 'none') return [];
+    const now = this.p.clock.now();
+    const isPaused = (g: string): boolean => now < (this.paused.get(g) ?? 0);
+    if (isPaused('')) return [];
+    const items = (await this.p.store.outbox())
+      .filter(({ g }) => !isPaused(g) && (round.busyTries.get(g) ?? 0) < BUSY_TRIES)
+      // As if it were refused, so that what needs it waits too.
+      .map((item): OutboxItem =>
+        this.isResting(this.aside.get(item.id)) ? { ...item, reason: 'invalid' } : item,
+      );
+    const seats = await this.ownSeats();
+    const limits = {
+      ...BATCH_LIMITS,
+      ops: this.mostOps,
+      weight: round.weight,
+      bytes: round.bytes,
+    };
+    const { send } = nextBatch(items, identity, seats, limits);
+    if (round.busy < 2) return send;
+    // Whatever keeps the server busy, one group at a time gets past it.
+    const first = send[0]?.g;
+    return nextBatch(
+      items.filter(({ g }) => g === first),
+      identity,
+      seats,
+      limits,
+    ).send;
+  }
+
+  /** The name the phone has in each of its groups. */
+  private async ownSeats(): Promise<Map<string, string>> {
+    return new Map((await this.p.store.groups()).map(({ id, member }) => [id, member.seat]));
+  }
+
+  /** Gives up what somebody else left in the queue, once the server said who is here. */
+  private async discard(round: Round): Promise<void> {
+    const { identity } = await this.p.store.meta();
+    if (identity === null) return;
+    const seats = await this.ownSeats();
+    await this.withQueue((items) => {
+      const { discard } = nextBatch(items, identity, seats, BATCH_LIMITS);
+      round.outcome.discarded += discard.length;
+      return discard.length === 0 ? null : { outboxDel: discard.map(({ id }) => id) };
+    });
+  }
+
+  /**
+   * Commits a change that depends on the queue, or changes it. Everybody who changes the queue reads it
+   * under this lock, so nothing typed meanwhile is written over.
+   */
+  private async withQueue(
+    make: (items: OutboxItem[]) => Commit | null | Promise<Commit | null>,
+  ): Promise<void> {
+    await this.p.lock.run(OUTBOX_LOCK, async () => {
+      const commit = await make(await this.p.store.outbox());
+      if (commit !== null) await this.p.store.commit(commit);
+    });
+  }
+
+  /** Sends a request; null when somebody signed in meanwhile, so that the answer is void. */
+  private async ask(
+    round: Round | null,
+    r: { method: string; path: string; body?: unknown },
+  ): Promise<Reply | null> {
+    if (round !== null) round.requests += 1;
+    const before = this.signIns();
+    const reply = await this.p.transport.send(r);
+    if (this.signIns() === before) return reply;
+    if (round !== null) this.startOver(round);
+    return null;
+  }
+
+  /** Forgets what the round knows of who is here and what is to be asked. */
+  private startOver(round: Round): void {
+    round.isConfirmed = false;
+    round.asks = null;
+    round.failed = null;
+    round.hunt = 'none';
+    round.inDoubt.clear();
+    round.loaded = [];
+    round.hasMoreEvents = false;
+  }
+
+  /** What the page has to report, cut to what the server takes; one number too many is refused whole. */
+  private report(): SyncRequest['diag'] {
+    this.diag ??= this.p.diag?.() ?? null;
+    if (this.diag === null) return null;
+    const dirs = Object.entries(this.diag.dirs).map(([name, n]) => [name, capped(n)] as const);
+    return { csp: capped(this.diag.csp), dirs: Object.fromEntries(dirs) };
+  }
+
+  /** One sync request: a batch of the queue or one change made at once, and the cursors of some groups. */
+  private async exchange(
+    round: Round,
+    ask: string[],
+    batch: OutboxItem[],
+    op: PhoneOp | null,
+  ): Promise<{ end: End | null; result: OpResult | null; reply: Reply | null }> {
+    const { store } = this.p;
+    const meta = await store.meta();
+    const stored = new Map((await store.groups()).map((group) => [group.id, group]));
+    const { identity, set } = meta;
+    const cursors = ask.flatMap((g) => {
+      const group = stored.get(g);
+      return group === undefined ? [] : [[g, group.cursor] as const];
+    });
+    const body: SyncRequest = {
+      tag: identity?.tag ?? null,
+      cursors: Object.fromEntries(cursors),
+      account_seq: identity === null ? null : meta.accountSeq,
+      account_rev: set === null ? null : meta.accountRev,
+      client_version: this.p.version,
+      ops: op === null ? batch.map((item) => item.op) : [op],
+      diag: this.report(),
+    };
+    const reply = await this.ask(round, { method: 'POST', path: '/api/sync', body });
+    if (reply === null) return { end: null, result: null, reply };
+    const answer = reply.kind === 'ok' ? readSync(reply.body) : null;
+    if (answer === null) {
+      const end =
+        (await this.exit(reply)) ??
+        (op === null ? await this.failed(round, ask, batch, reply) : FAILED);
+      return { end, result: null, reply };
+    }
+    this.diag = null;
+    const end = await this.take({ round, meta, stored, ask, body, batch }, answer);
+    const isMine = identity !== null && isSamePerson(identity, answer.me);
+    const result = answer.results.find(({ id }) => id === op?.id);
+    return { end, result: isMine ? (result ?? null) : null, reply };
+  }
+
+  /** Ends the session on the phone when the server says that it is over. No other code does. */
+  private async exit(reply: Reply): Promise<End | null> {
+    if (reply.kind !== 'problem' || reply.status !== 401) return null;
+    if (reply.code === 'device_revoked') {
+      await this.withQueue(() => ({ wipe: 'all' }));
+      this.forget();
+      return { status: 'device_revoked', wait: 'none' };
+    }
+    if (reply.code !== 'signed_out') return null;
+    await this.wipe();
+    return { status: 'signed_out', wait: 'none' };
+  }
+
+  /** Empties the store but for the queue. */
+  private async wipe(): Promise<void> {
+    await this.withQueue((items) => ({ wipe: 'keepOutbox', outboxPut: unowned(items) }));
+    this.forget();
+  }
+
+  /** Forgets what was remembered of the last person's groups and items. */
+  private forget(): void {
+    for (const memory of [this.aside, this.rests, this.paused, this.compared]) memory.clear();
+    this.failedPulls = 0;
+    this.failedBatches = 0;
+    this.mostOps = BATCH_LIMITS.ops;
+  }
+
+  /** Reads an answer: first whose it is, then whether this app can read it, then what it says. */
+  private async take(sent: Sent, reply: SyncReply): Promise<End | null> {
+    const { round, meta, batch } = sent;
+    const { identity } = meta;
+    const { me, config } = reply;
+    if (identity !== null && !isSamePerson(identity, me)) {
+      await this.wipe();
+      round.outcome = { discarded: 0, newOps: 0, gone: [] };
+      this.startOver(round);
+      return null;
+    }
+    if (isOlder(this.p.version, config.min_version) || !canRead(rowsIn(reply))) {
+      await this.p.store.commit({ meta: { config, refresh: true } });
+      return { status: 'refresh', wait: 'gap' };
+    }
+
+    const { commit, groups, compared, back, newOps } = await this.fold(sent, reply);
+    const gone = new Map(
+      reply.gone.filter(({ g }) => !groups.has(g)).map(({ g, why }) => [g, why] as const),
+    );
+    addTo(commit, { dropGroups: [...gone.keys()].map((g) => ({ g, keepOutbox: true })) });
+    const { account } = reply;
+    if (account !== null) addTo(commit, { events: account.events });
+    commit.meta = {
+      identity: { tag: me.tag, account: me.account },
+      config,
+      refresh: false,
+      ...(account === null ? {} : { accountSeq: account.seq }),
+      ...(account === null || account.set === null
+        ? {}
+        : { set: account.set, accountRev: account.rev }),
+    };
+    const answer: Answer = {
+      sent: new Set(batch.map(({ id }) => id)),
+      results: reply.results,
+      rows: reply.ops,
+      gone,
+      back,
+      seats: new Map(reply.groups.map(({ g, seat }) => [g, seat])),
+      me: { tag: me.tag, account: me.account },
+    };
+    const settled = await this.store(commit, answer, groups);
+
+    for (const [g, key] of compared) this.compared.set(g, key);
+    round.outcome.newOps += newOps;
+    for (const [g, why] of gone) {
+      for (const memory of [this.rests, this.paused, this.compared]) memory.delete(g);
+      if (!round.outcome.gone.some((group) => group.g === g)) round.outcome.gone.push({ g, why });
+    }
+    this.plan(sent, reply, groups, gone);
+    await this.afterOps(round, batch, settled);
+    return null;
+  }
+
+  /** Folds the ops of an answer into the groups it lists. */
+  private async fold(
+    { stored, body }: Sent,
+    reply: SyncReply,
+  ): Promise<{
+    commit: Commit;
+    groups: Map<string, LocalGroup>;
+    compared: Map<string, string>;
+    back: Set<string>;
+    newOps: number;
+  }> {
+    const commit: Commit = {};
+    const groups = new Map<string, LocalGroup>();
+    const compared = new Map<string, string>();
+    const back = new Set<string>();
+    let newOps = 0;
+    for (const { boot, ...member } of reply.groups) {
+      const had = stored.get(member.g);
+      const isAsked = had === undefined || Object.hasOwn(body.cursors, member.g);
+      let group = had === undefined ? newGroup(member, boot === 1) : { ...had, member };
+      if (had === undefined) back.add(member.g);
+      // The flag alone says nothing of a group whose cursor was not sent.
+      const { cursor, epoch } = group;
+      if (member.epoch !== epoch || cursor > member.head_seq || (isAsked && boot === 1))
+        group.loading = '';
+
+      let fold: GroupFold | null = null;
+      if (isAsked && group.loading !== '') {
+        const rows = rowsOf(reply.ops, member.g);
+        const pulled = rows.length === 0 ? null : await pull(this.p.store, group, rows);
+        if (pulled !== null) {
+          ({ group, fold } = pulled);
+          addTo(commit, pulled.part);
+          newOps += rows.length;
+        } else if (rows.length > 0 || (!reply.more && cursor < member.head_seq)) {
+          group.loading = '';
+        }
+      }
+
+      const head = `${member.epoch}/${member.head_seq}`;
+      const isAtHead = group.loading === null && group.cursor === member.head_seq;
+      if (isAtHead && this.compared.get(member.g) !== head) {
+        fold ??= await foldOf(this.p.store, group);
+        if (!agrees(fold, member.balances)) group.loading = '';
+        compared.set(member.g, head);
+      }
+      groups.set(member.g, group);
+    }
+    addTo(commit, { groups: [...groups.values()] });
+    return { commit, groups, compared, back, newOps };
+  }
+
+  /** Commits what an answer brought together with what it does to the queue. */
+  private async store(
+    commit: Commit,
+    answer: Answer,
+    groups: ReadonlyMap<string, LocalGroup>,
+  ): Promise<Settled> {
+    let settled = settle([], answer);
+    await this.withQueue(async (items) => {
+      settled = settle(items, answer);
+      await this.addLanded(commit, settled.landed, groups);
+      addTo(commit, { outboxPut: settled.put, outboxDel: settled.del });
+      return commit;
+    });
+    return settled;
+  }
+
+  /**
+   * Gives a row to what the server took and has not sent back yet, as when a page was full: without one
+   * it would be in neither the queue nor the copy. Its seq is one too low, so its op replaces it.
+   */
+  private async addLanded(
+    commit: Commit,
+    landed: Settled['landed'],
+    groups: ReadonlyMap<string, LocalGroup>,
+  ): Promise<void> {
+    const { store } = this.p;
+    for (const { item, seq, rev } of landed) {
+      const group = groups.get(item.g);
+      if (group === undefined || (seq <= group.cursor && group.loading !== '')) continue;
+      const entity = typedEntity(item.op, rev, seq - 1);
+      const isThere =
+        entity !== null &&
+        (commit.entities?.some(({ id }) => id === entity.id) === true ||
+          (await store.entity(item.g, entity.id)) !== null);
+      if (entity !== null && !isThere) addTo(commit, { entities: [entity] });
+
+      const names = typedSeats(item.op, rev, seq - 1);
+      if (names.length === 0) continue;
+      const changed = commit.seats?.findLast(({ g }) => g === item.g)?.rows;
+      const rows = changed ?? (await store.seats(item.g));
+      const more = names.filter((name) => !rows.some(({ id }) => id === name.id));
+      if (more.length > 0) addTo(commit, { seats: [{ g: item.g, rows: [...rows, ...more] }] });
+    }
+  }
+
+  /** Works out what is still to be asked after an answer. */
+  private plan(
+    { round, stored, ask }: Sent,
+    reply: SyncReply,
+    groups: ReadonlyMap<string, LocalGroup>,
+    gone: ReadonlyMap<string, GoneReason>,
+  ): void {
+    round.isConfirmed = true;
+    round.hasMoreEvents = reply.account?.more === true && reply.account.events.length > 0;
+    for (const g of ask) this.rests.delete(g);
+    if (round.hunt === 'control') round.hunt = 'halves';
+    else {
+      const asks = (round.asks ??= []);
+      const isListed = asks[0] !== undefined && ask.every((g) => asks[0]?.includes(g));
+      const hasMore = reply.more && reply.ops.length > 0;
+      if (isListed && !hasMore) asks.shift();
+      if (!isListed && hasMore) asks.unshift(ask);
+      if (asks.length === 0 && round.hunt === 'halves') round.hunt = 'none';
+      if (round.hunt === 'none') this.failedPulls = 0;
+    }
+    // A group made just now, whose ops the page had no room for.
+    const cut = [...groups.values()].filter(
+      ({ id, loading, cursor, member }) =>
+        !stored.has(id) && loading === null && cursor < member.head_seq,
+    );
+    if (cut.length > 0) round.asks?.push(cut.map(({ id }) => id));
+    if (round.only !== null) return;
+    // A group the phone holds and the server did not list, without saying why, because it was not asked.
+    for (const g of stored.keys()) {
+      if (groups.has(g) || gone.has(g) || ask.includes(g) || round.inDoubt.has(g)) continue;
+      round.inDoubt.add(g);
+      round.asks?.push([g]);
+    }
+  }
+
+  /** What an answer says about how much to send next, and when. */
+  private async afterOps(round: Round, batch: OutboxItem[], settled: Settled): Promise<void> {
+    const now = this.p.clock.now();
+    for (const { g, seconds } of settled.pause) this.paused.set(g ?? '', now + seconds * 1_000);
+    if (round.failed !== null) this.countFailure(round.failed, settled);
+    round.failed = null;
+    if (batch.length === 0) return;
+    this.failedBatches = 0;
+    this.mostOps = Math.min(this.mostOps * 2, BATCH_LIMITS.ops);
+    for (const { id } of batch) this.aside.delete(id);
+    if (settled.busy.size === 0) return;
+    round.busy += 1;
+    for (const g of settled.busy) round.busyTries.set(g, (round.busyTries.get(g) ?? 0) + 1);
+    await this.p.pause?.(busyWait(this.p.rng));
+  }
+
+  /**
+   * Counts a batch that failed while the server answers everything else. The second time in a row half
+   * as many ops go out, and one that failed twice by itself is left alone for a while.
+   */
+  private countFailure(batch: readonly OutboxItem[], { del }: Settled): void {
+    const left = batch.filter(({ id }) => !del.includes(id));
+    // It landed after all, and only its answer was lost.
+    if (left.length === 0) return;
+    this.failedBatches += 1;
+    if (this.failedBatches < 2) return;
+    const [alone] = batch;
+    if (batch.length > 1) {
+      this.mostOps = Math.max(1, batch.length >> 1);
+      if (this.mostOps === 1) this.failedBatches = 0;
+    } else if (alone !== undefined) {
+      this.leaveAlone(this.aside, alone.id);
+      this.failedBatches = 0;
+    }
+  }
+
+  /** Decides what a request that brought no answer to read means for the round. */
+  private async failed(
+    round: Round,
+    ask: string[],
+    batch: OutboxItem[],
+    reply: Reply,
+  ): Promise<End | null> {
+    if (reply.kind === 'problem') {
+      const { status, code, retryAfter, details } = reply;
+      if (status === 503 && code === 'maintenance')
+        return { status: 'maintenance', wait: 'told', retryAfter: retryAfter ?? MAINTENANCE };
+      if (status === 429) return { ...FAILED, retryAfter: retryAfter ?? 0 };
+      if (batch.length > 0 && status === 413)
+        return this.shrink(round, batch, code === 'too_heavy' ? details : null);
+      if (batch.length > 0 && status === 400 && (await this.refuseListed(batch, details)))
+        return null;
+    }
+    if (reply.kind === 'blocked' && (reply.status === 429 || reply.status === 403))
+      return { ...FAILED, wait: 'midnight' };
+
+    const end: End = reply.kind === 'offline' ? { status: 'offline', wait: 'gap' } : FAILED;
+    if (batch.length > 0) {
+      await this.withQueue((items) => {
+        const ids = new Set(batch.map(({ id }) => id));
+        const tried = items.filter(({ id }) => ids.has(id));
+        return { outboxPut: tried.map((item) => ({ ...item, tries: item.tries + 1 })) };
+      });
+      round.failed = batch;
+      return null;
+    }
+    if (reply.kind === 'offline' || round.failed !== null) return end;
+    return this.huntDown(round, ask, end);
+  }
+
+  /** Makes the next batches smaller, or marks the one item that is too much by itself. */
+  private async shrink(round: Round, batch: OutboxItem[], details: unknown): Promise<null> {
+    const [first] = batch;
+    if (batch.length === 1 && first !== undefined) {
+      await this.refuse([first.id]);
+      return null;
+    }
+    const allowed = isObject(details) ? details['allowed'] : null;
+    const weight = batch.reduce((sum, item) => sum + item.weight, 0);
+    if (typeof allowed === 'number') round.weight = Math.min(allowed, weight - 1);
+    else round.bytes = utf8Bytes(JSON.stringify(batch.map(({ op }) => op))) >> 1;
+    return null;
+  }
+
+  /** Marks the ops an error names as invalid; false when it names none. */
+  private async refuseListed(batch: readonly OutboxItem[], details: unknown): Promise<boolean> {
+    const issues = isObject(details) && Array.isArray(details['issues']) ? details['issues'] : [];
+    const ids = (issues as unknown[]).flatMap((issue) => {
+      const path = isObject(issue) ? issue['path'] : null;
+      const at = typeof path === 'string' ? /^ops\.(\d+)/.exec(path)?.[1] : undefined;
+      const item = at === undefined ? undefined : batch[Number.parseInt(at, 10)];
+      return item === undefined ? [] : [item.id];
+    });
+    if (ids.length > 0) await this.refuse(ids);
+    return ids.length > 0;
+  }
+
+  /** Marks items as invalid. */
+  private refuse(ids: readonly string[]): Promise<void> {
+    return this.withQueue((items) => {
+      const listed = items.filter(({ id }) => ids.includes(id));
+      const outboxPut = listed.map((item): OutboxItem => ({
+        ...item,
+        tries: item.tries + 1,
+        reason: 'invalid',
+      }));
+      return { outboxPut };
+    });
+  }
+
+  /**
+   * After a pull failed: the second time in a row it asks for no group at all, and when that works looks
+   * for the group that is to blame by halves, so that the others go on.
+   */
+  private huntDown(round: Round, ask: string[], end: End): End | null {
+    const [alone] = ask;
+    // The pull of no group fails too, so no group is to blame.
+    if (alone === undefined) return end;
+    const asks = (round.asks ??= []);
+    if (round.hunt === 'none' && !this.rests.has(alone)) {
+      this.failedPulls += 1;
+      if (this.failedPulls < 2) return end;
+      round.hunt = 'control';
+      return null;
+    }
+    asks.shift();
+    if (ask.length === 1) this.leaveAlone(this.rests, alone);
+    else {
+      const half = ask.length >> 1;
+      asks.unshift(ask.slice(0, half), ask.slice(half));
+    }
+    if (asks.length === 0) round.hunt = 'none';
+    return null;
+  }
+
+  /** Loads the next page of a group. */
+  private async load(round: Round, group: LocalGroup): Promise<End | null> {
+    const { id: g } = group;
+    const reply = await this.ask(round, { method: 'GET', path: pagePath(group) });
+    if (reply === null) return null;
+    if (reply.kind !== 'ok') return (await this.exit(reply)) ?? this.failedLoad(round, g, reply);
+    const page = readPage(reply.body);
+    if (page === 'newer') {
+      await this.p.store.commit({ meta: { refresh: true } });
+      return { status: 'refresh', wait: 'gap' };
+    }
+    const commit = page === 'broken' ? null : await loadPage(this.p.store, group, page.ok);
+    if (page === 'broken' || commit === null) {
+      this.leaveAlone(this.rests, g);
+      return null;
+    }
+    const { identity } = await this.p.store.meta();
+    const after = new Map((commit.groups ?? []).map((row) => [row.id, row]));
+    await this.store(
+      commit,
+      {
+        sent: new Set(),
+        results: [],
+        rows: rowsOn(page.ok),
+        gone: new Map(),
+        back: new Set(),
+        seats: await this.ownSeats(),
+        me: identity ?? { tag: '', account: null },
+      },
+      after,
+    );
+    round.failedLoads = 0;
+    this.rests.delete(g);
+    if (after.get(g)?.loading === null) round.loaded.push(g);
+    return null;
+  }
+
+  /** Decides what a page that did not come means: mostly that this group waits and the others go on. */
+  private failedLoad(round: Round, g: string, reply: Reply): End | null {
+    if (reply.kind === 'offline') return { status: 'offline', wait: 'gap' };
+    if (reply.kind === 'blocked' && (reply.status === 429 || reply.status === 403))
+      return { ...FAILED, wait: 'midnight' };
+    if (reply.kind === 'problem') {
+      const { status, code } = reply;
+      const retryAfter = reply.retryAfter ?? undefined;
+      if (status === 503 && code === 'maintenance')
+        return { status: 'maintenance', wait: 'told', retryAfter: retryAfter ?? MAINTENANCE };
+      if (code === 'rate_limited') return { ...FAILED, retryAfter: retryAfter ?? 0 };
+      if (status === 429) {
+        this.leaveAlone(this.rests, g, retryAfter);
+        return null;
+      }
+      if (status === 404 && !round.inDoubt.has(g)) {
+        round.inDoubt.add(g);
+        (round.asks ??= []).push([g]);
+        return null;
+      }
+    }
+    this.leaveAlone(this.rests, g);
+    round.failedLoads += 1;
+    return round.failedLoads < FAILED_LOADS ? null : FAILED;
+  }
+
+  /** Stores when the next round may start. */
+  private async close({ status, wait, retryAfter = 0 }: End): Promise<void> {
+    if (wait === 'none') return;
+    const { clock, rng, store } = this.p;
+    const now = clock.now();
+    const { backoff } = await store.meta();
+    const told = now + retryAfter * 1_000;
+    if (wait === 'backoff') {
+      const nextAt = Math.max(told, now + waitAfter(backoff, rng));
+      await store.commit({ meta: { nextAt, backoff: backoff + 1 } });
+    } else if (wait === 'midnight')
+      await store.commit({ meta: { nextAt: afterMidnight(now, rng) } });
+    else if (wait === 'told') await store.commit({ meta: { nextAt: told } });
+    else
+      await store.commit({
+        meta: { nextAt: now + GAP, ...(status === 'done' ? { backoff: 0 } : {}) },
+      });
+  }
+
+  /** Sends one change under the lock, for the person who made it. */
+  private async sendAlone(
+    op: PhoneOp,
+    before: Identity | null,
+    signIns: number,
+  ): Promise<SendAnswer> {
+    const round = this.newRound(op.g);
+    let tries = 0;
+    while (round.requests < MOST_REQUESTS) {
+      const { identity } = await this.p.store.meta();
+      const isSame = before === null ? signIns === this.signIns() : isSamePerson(before, identity);
+      if (!isSame) return { problem: 'identity' };
+      const isKnown = identity !== null;
+      const askable = await this.askable(round);
+      const ask = [op.g].filter((g) => askable.has(g));
+      const { end, result, reply } = await this.exchange(round, ask, [], isKnown ? op : null);
+      if (end !== null) return problemOf(end, reply);
+      if (result === null) continue;
+      if (result.status !== 409 || result.code !== 'busy') return this.settled(round, op, result);
+      tries += 1;
+      if (tries === BUSY_TRIES) return { result };
+      await this.p.pause?.(busyWait(this.p.rng));
+    }
+    return { problem: 'busy' };
+  }
+
+  /** Brings the group of a change up to date before its answer is shown. */
+  private async settled(round: Round, op: PhoneOp, result: OpResult): Promise<SendAnswer> {
+    while (round.requests < MOST_REQUESTS) {
+      const ask = await this.nextAsk(round, []);
+      if (ask !== null) {
+        if ((await this.exchange(round, ask, [], null)).end !== null) break;
+        continue;
+      }
+      const group = await this.p.store.group(op.g);
+      if (group === null || group.loading === null || this.isResting(this.rests.get(op.g))) break;
+      if ((await this.load(round, group)) !== null) break;
+      if (round.loaded.length > 0) round.asks = [round.loaded.splice(0)];
+    }
+    if (result.status !== 409 || result.code !== 'conflict' || result.more !== 1) return { result };
+    // The list was cut, so its silence proves nothing; the copy may know.
+    const entity = 'e' in op ? op.e : op.g;
+    const cached = await this.p.store.opsOf(op.g, entity);
+    const own = cached.find(({ op_id }) => op_id === op.id);
+    if (own === undefined) return { result };
+    return { result: { id: op.id, status: 200, seq: own.seq, rev: own.rev, replay: 1 } };
+  }
+
+  /** Brings the next older page under the lock. */
+  private async older(g: string): Promise<{ more: boolean } | { problem: string }> {
+    const { store } = this.p;
+    const group = await store.group(g);
+    if (group === null) return { problem: 'not_found' };
+    const before = await lowestCached(store, group);
+    if (before <= 1) return { more: false };
+    const reply = await this.ask(null, { method: 'GET', path: historyPath(g, before) });
+    if (reply === null) return { problem: 'identity' };
+    if (reply.kind !== 'ok') {
+      await this.exit(reply);
+      return { problem: reply.kind === 'problem' ? reply.code : reply.kind };
+    }
+    const page = readHistory(reply.body);
+    if (page === 'newer') {
+      await store.commit({ meta: { refresh: true } });
+      return { problem: 'refresh' };
+    }
+    const older = page === 'broken' ? null : await olderPage(store, group, before, page.ok);
+    if (older === null) return { problem: 'invalid' };
+    await store.commit(older.commit);
+    return { more: older.more };
+  }
+}
+
+/** A group the phone did not have: to be loaded, or made just now and pulled from its first op. */
+const newGroup = (member: MembershipRow, isToLoad: boolean): LocalGroup => ({
+  id: member.g,
+  member,
+  cursor: 0,
+  epoch: member.epoch,
+  group: null,
+  groupAt: null,
+  loading: isToLoad ? '' : null,
+  redactions: [],
+});
+
+/** The part of a page from a group's first op to its last, with whatever is wrongly between them. */
+const rowsOf = (ops: readonly OpRecord[], g: string): OpRecord[] => {
+  const first = ops.findIndex(({ group_id }) => group_id === g);
+  const last = ops.findLastIndex(({ group_id }) => group_id === g);
+  return first < 0 ? [] : ops.slice(first, last + 1);
+};
+
+/** Why a change could not be sent, as its caller hears it. */
+function problemOf(end: End, reply: Reply | null): SendAnswer {
+  if (end.status === 'offline' || reply?.kind === 'offline') return { offline: true };
+  if (reply?.kind === 'problem') return { problem: reply.code };
+  return { problem: reply?.kind === 'blocked' ? 'blocked' : end.status };
+}
