@@ -46,6 +46,14 @@ export function planLink(work: Working, group: GroupWork, op: LinkOp): Answer {
   if (reason !== null) return rejected(reason);
   row.link_secret = to;
   row.link_epoch = epoch;
-  if (isReset) work.endGrants(g);
+  if (isReset) {
+    work.endGrants(g);
+    if (group.via === 'guest') row.quota_guest_resets += 1;
+    else {
+      row.quota_account_resets += 1;
+      // After a guest's reset the old count goes on: the guest may be the one who lets them all in.
+      row.join_epoch = epoch;
+    }
+  }
   return { status: 200, seq: row.head_seq, rev: 0 };
 }

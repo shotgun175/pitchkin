@@ -10,15 +10,12 @@ import {
 } from '@pitchkin/engine';
 import { deviceAlias } from '../auth/alias';
 import type { Session } from '../auth/session';
-import { DAILY } from '../limits';
+import { DAILY, hasReadAll } from '../limits';
 import type { Membership } from '../mw/member';
 import type { Stmt } from '../ports/db';
 import type { Ctx } from '../route';
 import type { EntityHead, PlanInput } from './input';
 import { keyOf } from './working';
-
-/** How often a chain that was cut is read on, to find the op that added a name. */
-const MORE_CHAINS = 4;
 
 /** An op as phones get it, from its row. */
 export function toOpRecord(row: OpRow): OpRecord {
@@ -103,10 +100,11 @@ class Wanted {
   /** Reads everything in one batch, each statement only when something is on its list. */
   async read(ctx: Ctx, order: readonly string[]): Promise<<T>(sql: string) => T[]> {
     const wanted = order.filter((sql) => this.#lists.has(sql));
-    const statements: Stmt[] = wanted.map((sql) => ({
-      sql,
-      params: [JSON.stringify(this.#lists.get(sql))],
-    }));
+    const statements: Stmt[] = wanted.map((sql) => {
+      const list = JSON.stringify(this.#lists.get(sql));
+      const bounded = sql === HOT_STATEMENTS.sinceBase;
+      return { sql, params: bounded ? [list, ctx.deps.limits.conflictBytes] : [list] };
+    });
     const results = await ctx.deps.db.batch(statements);
     return <T>(sql: string) => (results[wanted.indexOf(sql)]?.rows ?? []) as T[];
   }
@@ -118,28 +116,14 @@ const H = HOT_STATEMENTS;
 async function readChains(
   ctx: Ctx,
   wanted: Wanted,
-  adding: readonly { g: string; e: string }[],
 ): Promise<{ chains: Map<string, OpRecord[]>; at: OpRecord[]; bills: WriteEntityRow[] }> {
   const rowsOf = await wanted.read(ctx, [H.sinceBase, H.opsAt, H.writeEntities]);
   const chains = new Map<string, OpRecord[]>();
-  const take = (rows: OpRow[]): void => {
-    for (const row of rows) {
-      const key = keyOf(row.group_id, row.entity_id);
-      chains.set(key, [...(chains.get(key) ?? []), toOpRecord(row)]);
-    }
-    for (const chain of chains.values()) chain.sort((a, b) => a.rev - b.rev);
-  };
-  take(rowsOf<OpRow>(H.sinceBase));
-
-  // Only the first op of a name says which op added it, and a read leaves out the oldest first.
-  for (let round = 0; round < MORE_CHAINS; round += 1) {
-    const cut = adding.flatMap(({ g, e }) => {
-      const prev = chains.get(keyOf(g, e))?.[0]?.prev_seq ?? null;
-      return prev === null ? [] : [{ g, s: prev, b: 0 }];
-    });
-    if (cut.length === 0) break;
-    take(await ctx.deps.db.all<OpRow>(H.sinceBase, JSON.stringify(cut)));
+  for (const row of rowsOf<OpRow>(H.sinceBase)) {
+    const key = keyOf(row.group_id, row.entity_id);
+    chains.set(key, [...(chains.get(key) ?? []), toOpRecord(row)]);
   }
+  for (const chain of chains.values()) chain.sort((a, b) => a.rev - b.rev);
   return {
     chains,
     at: rowsOf<OpRow>(H.opsAt).map(toOpRecord),
@@ -151,7 +135,10 @@ async function readChains(
 function firstReads(ops: readonly PhoneOp[], members: ReadonlyMap<string, Membership>): Wanted {
   const wanted = new Wanted();
   for (const op of ops) {
-    if (op.k === 'group.create') wanted.add(H.groupsByIds, op.g);
+    if (op.k === 'group.create') {
+      wanted.add(H.groupsByIds, op.g);
+      wanted.add(H.accountsByIds, op.g);
+    }
     const row = members.get(op.g)?.row;
     const reads = readsOf(op);
     if (row === undefined || reads === null) continue;
@@ -164,7 +151,8 @@ function firstReads(ops: readonly PhoneOp[], members: ReadonlyMap<string, Member
       if (typeof on === 'string' && UUID.test(on)) wanted.add(H.writeEntities, { g: op.g, e: on });
     }
     if ('u' in op) wanted.add(H.opsAt, { g: op.g, s: op.u });
-    if (op.k === 'link.reset') wanted.add(H.grantCounts, op.g);
+    // One that names another link than there is changes nothing, so nobody has to be counted for it.
+    if (op.k === 'link.reset' && op.link.from === row.link_secret) wanted.add(H.grantCounts, op.g);
   }
   return wanted;
 }
@@ -172,15 +160,19 @@ function firstReads(ops: readonly PhoneOp[], members: ReadonlyMap<string, Member
 /** Where a thing is now: its revision, the seq of its last op, and that op's id when it is known. */
 type Place = { rev: number; seq: number; opId?: string; parentId?: string | null };
 
-/** The second read: what happened since the revisions that are behind, and the ops of names. */
+/**
+ * The second read: what happened since the revisions that are behind, and the ops of names.
+ *
+ * @param isBrief - Leaves out what happened, for a device that may read no more today.
+ */
 function laterReads(
   ops: readonly PhoneOp[],
   members: ReadonlyMap<string, Membership>,
   placeOf: (op: PhoneOp, reads: string) => Place | undefined,
   targets: ReadonlyMap<string, OpRecord>,
-): { wanted: Wanted; adding: { g: string; e: string }[] } {
+  isBrief: boolean,
+): Wanted {
   const wanted = new Wanted();
-  const adding: { g: string; e: string }[] = [];
   for (const op of ops) {
     const row = members.get(op.g)?.row;
     const reads = readsOf(op);
@@ -188,13 +180,11 @@ function laterReads(
     const place = placeOf(op, reads);
     if (place === undefined) continue;
     const { g } = op;
-    if (op.k === 'seat.add') {
-      wanted.add(H.sinceBase, { g, s: place.seq, b: 0 });
-      adding.push({ g, e: op.e });
-    }
     if (!('b' in op) || place.opId === op.id || (op.k === 'expense.put' && op.b === 0)) continue;
     const current = op.ep === row.epoch;
-    if (current && op.b < place.rev) wanted.add(H.sinceBase, { g, s: place.seq, b: op.b });
+    if (current && op.b < place.rev) {
+      if (!isBrief) wanted.add(H.sinceBase, { g, s: place.seq, b: op.b });
+    }
     // A name's row does not hold its op, whose state the new one is made from.
     else if (reads === 'seat') wanted.add(H.opsAt, { g, s: place.seq });
     if (!('u' in op)) continue;
@@ -203,7 +193,7 @@ function laterReads(
     // A comment that comes back needs its bill.
     if (place.parentId) wanted.add(H.writeEntities, { g, e: place.parentId });
   }
-  return { wanted, adding };
+  return wanted;
 }
 
 /** What a device of a kind and a group may do, with the settings of this environment. */
@@ -211,9 +201,16 @@ export function capsOf({ env, limits }: Ctx['deps'], kind: Session['kind']): Pla
   return {
     deviceOps: (kind === 'account' ? DAILY.accountOps : DAILY.guestOps) * env.capScale,
     groupOps: DAILY.groupOps * env.capScale,
+    deviceBytes: DAILY.deviceBytes * env.capScale,
+    groupBytes: DAILY.groupBytes * env.capScale,
+    guestResets: DAILY.guestResets * env.capScale,
+    accountResets: DAILY.accountResets * env.capScale,
+    guestDeletes: DAILY.guestDeletes * env.capScale,
+    accountDeletes: DAILY.accountDeletes * env.capScale,
     seats: MAX_GROUP_SEATS,
     currencies: MAX_GROUP_CURRENCIES,
     guestSeatMargin: limits.guestSeatMargin,
+    conflictBytes: limits.conflictBytes,
   };
 }
 
@@ -235,6 +232,7 @@ export async function readInput(
     H.writeGroups,
     H.opsAt,
     H.groupsByIds,
+    H.accountsByIds,
     H.grantCounts,
   ]);
 
@@ -275,8 +273,10 @@ export async function readInput(
       }
     );
   };
-  const { wanted, adding } = laterReads(ops, members, placeOf, targets);
-  const { chains, at, bills } = await readChains(ctx, wanted, adding);
+  const { chains, at, bills } = await readChains(
+    ctx,
+    laterReads(ops, members, placeOf, targets, hasReadAll(ctx)),
+  );
   putHeads(bills);
   putTargets(at);
 
@@ -291,14 +291,21 @@ export async function readInput(
       accountId: session.accountId,
       deviceId: session.deviceId,
       opsToday: session.opsToday,
+      bytesToday: session.bytesToday,
     },
     members,
     aliases: new Map(aliases),
-    taken: new Map(
-      rowsOf<{ id: string; created_by: string | null; first_op_id: string | null }>(
+    taken: new Map([
+      // The id of an account is taken as well, and by nobody's op.
+      ...rowsOf<{ id: string }>(H.accountsByIds).map(
+        ({ id }) => [id, { createdBy: null, firstOpId: '' }] as const,
+      ),
+      ...rowsOf<{ id: string; created_by: string | null; first_op_id: string | null }>(
         H.groupsByIds,
-      ).map((row) => [row.id, { createdBy: row.created_by, firstOpId: row.first_op_id ?? '' }]),
-    ),
+      ).map(
+        (row) => [row.id, { createdBy: row.created_by, firstOpId: row.first_op_id ?? '' }] as const,
+      ),
+    ]),
     seats,
     entities,
     groupOps,

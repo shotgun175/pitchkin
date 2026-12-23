@@ -28,7 +28,7 @@ const EMPTY = [
   'DELETE FROM recovery_codes',
   'DELETE FROM auth_links',
   'DELETE FROM accounts',
-  "DELETE FROM meta WHERE key IN ('owner_invite_hash', 'owner_setup_done')",
+  "DELETE FROM meta WHERE key IN ('owner_invite_hash', 'owner_invite_until', 'owner_setup_done')",
 ];
 
 /** Empties the ledger but for the meta rows of its environment. */
@@ -66,6 +66,15 @@ export async function jobsNow(): Promise<{ id: unknown; payload: unknown }[]> {
     id,
     payload: JSON.parse(payload as string) as unknown,
   }));
+}
+
+/** Sets how many of a daily limit are used up on the day of the tests. */
+export async function setCounter(bucket: string, n: number): Promise<void> {
+  await env.LEDGER.prepare(
+    'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, ?2, ?3, ?4)',
+  )
+    .bind(bucket, TEST_EPOCH, n, TEST_EPOCH + 86_400_000)
+    .run();
 }
 
 /** What a ledger holds without the counters, which a refused call may move. */
@@ -127,11 +136,15 @@ export function beforeRead(statement: string, work: () => Promise<unknown>): Db 
 /** The parts that put a Db of a test in the place of the ledger. */
 export const withDb = (db: Db): Partial<Deps> => ({ db: new CountingDb(db) });
 
-/** Checks the cost of the one call that work makes against the row of the budget table. */
+/**
+ * Checks the cost of the one call that work makes against the row of the budget table, and how often it
+ * asks the database: at most 5 times, the check of the settings included, unless a test says why more.
+ */
 export async function expectBudget(
   scenario: string,
   put: (partial: Partial<Deps>) => void,
   work: () => Promise<Response>,
+  most = 5,
 ): Promise<void> {
   const log = memoryLogger();
   const inner = d1Db(env.LEDGER);
@@ -148,7 +161,7 @@ export async function expectBudget(
   put({ log, clock: testClock(TEST_EPOCH), ...withDb(db) });
   expect((await work()).status).toBe(200);
   // The statements of a batch are counted one by one, but the phone waits for each trip.
-  expect(trips, `${scenario} asks the database at most 5 times`).toBeLessThanOrEqual(5);
+  expect(trips, `${scenario} asks the database at most ${most} times`).toBeLessThanOrEqual(most);
   const [line] = log.requests;
   const budget = BUDGETS[scenario];
   const { q: queries, rr = 0, rw: written } = line ?? {};

@@ -1,11 +1,19 @@
 import { env } from 'cloudflare:workers';
 import { TEST_EPOCH } from '@pitchkin/testkit';
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from 'jose';
+import {
+  createLocalJWKSet,
+  exportJWK,
+  generateKeyPair,
+  importJWK,
+  SignJWT,
+  type JWTVerifyGetKey,
+} from 'jose';
 import { firebaseTokens } from '../../src/auth/firebase';
 import { overrideDeps, type Deps } from '../../src/deps';
 import { parseConfig, type Config } from '../../src/env';
 import type { PasswordProvider } from '../../src/ports/password-provider';
 import type { PwnedRange } from '../../src/ports/pwned';
+import { keepingUsage } from './fakes';
 
 /** The issuer of the project the tests are configured for. */
 export const ISSUER = 'https://securetoken.google.com/demo-pitchkin';
@@ -50,15 +58,16 @@ export function claims(changes: Claims = {}): Claims {
   };
 }
 
-/** A signed token, by Google's key unless a test says otherwise. */
-export function makeToken(
+/** A signed token, by Google's key and with its algorithm unless a test says otherwise. */
+export async function makeToken(
   changes: Claims = {},
-  options: { kid?: string; by?: 'google' | 'stranger' } = {},
+  options: { kid?: string; by?: 'google' | 'stranger'; alg?: string } = {},
 ): Promise<string> {
+  const { alg = 'RS256', kid = 'key-1' } = options;
   const { privateKey } = options.by === 'stranger' ? stranger : pair;
-  return new SignJWT(claims(changes))
-    .setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid: options.kid ?? 'key-1' })
-    .sign(privateKey);
+  // A key signs with one algorithm only, so for another one it is read anew.
+  const key = alg === 'RS256' ? privateKey : await importJWK(await exportJWK(privateKey), alg);
+  return new SignJWT(claims(changes)).setProtectedHeader({ alg, typ: 'JWT', kid }).sign(key);
 }
 
 /** Text as base64url, for tokens made by hand. */
@@ -99,7 +108,13 @@ export function fakePwned(text: string | null): PwnedRange & { asked: string[] }
 /** Puts in a verifier with the local keys, for the settings of the tests or others, and other parts. */
 export function withTokens(partial: Partial<Deps> = {}): Config {
   const config = partial.env ?? parseConfig(env);
-  overrideDeps({ env: config, tokens: firebaseTokens(config, localKeys), ...partial });
+  overrideDeps({
+    env: config,
+    tokens: firebaseTokens(config, localKeys),
+    // A refusal is stored right away, which would make every test that nothing is written fail.
+    usage: keepingUsage(),
+    ...partial,
+  });
   return config;
 }
 

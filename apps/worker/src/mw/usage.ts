@@ -19,6 +19,7 @@ export type Metric =
   | 'receipt_bytes'
   | 'push_sent'
   | 'push_auth_errors'
+  | 'push_lost'
   | 'purge_rows'
   | 'job_failed'
   | 'join'
@@ -35,6 +36,19 @@ export type Metric =
 
 /** How long an isolate counts before it writes, in milliseconds. */
 const FLUSH_MS = 15 * 60_000;
+/**
+ * What stands for somebody who tries to get in. An isolate can end before it writes, and nothing else
+ * would tell of these, so they are written right away, but at most once a minute.
+ */
+const ATTACKS = [
+  'signin_fail',
+  'recovery_fail',
+  'wa_counter_regression',
+  'join_cap',
+  'join_fail',
+] as const satisfies readonly Metric[];
+/** How long an isolate waits between two writes of those, in milliseconds. */
+const ATTACKS_MS = 60_000;
 /** Half of the rows that D1's Free plan reads in a day. */
 const HALF_OF_READS = 2_500_000;
 
@@ -42,6 +56,7 @@ const HALF_OF_READS = 2_500_000;
 export class Usage {
   #counts: Record<string, number> = {};
   #flushedAt: number | null = null;
+  #attacksAt: number | null = null;
   /** The rows read that the database had for a day when this isolate last wrote. */
   #stored = { day: '', rowsRead: 0 };
 
@@ -50,19 +65,29 @@ export class Usage {
     this.#counts[metric] = (this.#counts[metric] ?? 0) + n;
   }
 
-  /** Says whether it is time to write; it says so once, and an isolate's first 15 minutes are quiet. */
-  flushDue(now: number): boolean {
+  /**
+   * Says whether it is time to write, and what; it says so once. Everything is due after 15 minutes, of
+   * which an isolate's first are quiet too, and signs of an attack are due at once.
+   */
+  flushDue(now: number): 'all' | 'attacks' | false {
     this.#flushedAt ??= now;
-    if (now - this.#flushedAt <= FLUSH_MS) return false;
-    this.#flushedAt = now;
-    return true;
+    if (now - this.#flushedAt > FLUSH_MS) {
+      this.#flushedAt = now;
+      this.#attacksAt = now;
+      return 'all';
+    }
+    if (!ATTACKS.some((metric) => metric in this.#counts)) return false;
+    if (this.#attacksAt !== null && now - this.#attacksAt <= ATTACKS_MS) return false;
+    this.#attacksAt = now;
+    return 'attacks';
   }
 
-  /** Gives the counts and starts again from nothing. */
-  take(): Record<string, number> {
-    const counts = this.#counts;
-    this.#counts = {};
-    return counts;
+  /** Gives the counts, all or those of attacks alone, and starts them again from nothing. */
+  take(what: 'all' | 'attacks' = 'all'): Record<string, number> {
+    const wanted: readonly string[] = what === 'all' ? Object.keys(this.#counts) : ATTACKS;
+    const entries = Object.entries(this.#counts);
+    this.#counts = Object.fromEntries(entries.filter(([metric]) => !wanted.includes(metric)));
+    return Object.fromEntries(entries.filter(([metric]) => wanted.includes(metric)));
   }
 
   /** Puts back counts that could not be written. */
@@ -93,15 +118,18 @@ const ROWS_READ = "SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1
 export async function flushUsage(
   { db, usage }: Pick<Deps, 'db' | 'usage'>,
   now: number,
+  what: 'all' | 'attacks' = 'all',
 ): Promise<void> {
-  const counts = usage.take();
+  const counts = usage.take(what);
   if (Object.keys(counts).length === 0) return;
   const day = utcDay(now);
+  const add = { sql: HOT_STATEMENTS.usageUpsert, params: [day, JSON.stringify(counts)] };
   try {
-    const [, total] = await db.batch([
-      { sql: HOT_STATEMENTS.usageUpsert, params: [day, JSON.stringify(counts)] },
-      { sql: ROWS_READ, params: [day] },
-    ]);
+    if (what === 'attacks') {
+      await db.batch([add]);
+      return;
+    }
+    const [, total] = await db.batch([add, { sql: ROWS_READ, params: [day] }]);
     usage.stored(day, Number(total?.rows[0]?.['value'] ?? 0));
   } catch (error) {
     usage.restore(counts);

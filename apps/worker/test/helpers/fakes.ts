@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { Usage } from '../../src/mw/usage';
 import type { Db, Stmt } from '../../src/ports/db';
 import type { ErrorLine, Logger, RequestLine, RunLine } from '../../src/ports/logger';
 import type { RateLimit } from '../../src/ports/rate-limit';
@@ -17,6 +18,10 @@ export function recordingDb(inner: Db): Db & { readonly calls: Stmt[][] } {
     batch: (stmts) => (calls.push([...stmts]), inner.batch(stmts)),
   };
 }
+
+/** Counts that no request stores, so that a test finds all of them here and nothing of them in the ledger. */
+export const keepingUsage = (): Usage =>
+  Object.assign(new Usage(), { flushDue: () => false as const });
 
 /** A logger that keeps its lines. */
 export function memoryLogger(): Logger & {

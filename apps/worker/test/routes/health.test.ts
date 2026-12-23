@@ -23,11 +23,11 @@ beforeEach(async () => {
 afterEach(() => overrideDeps(null));
 
 /** Adds a job due at a time. */
-async function addJob(id: string, due: number): Promise<void> {
+async function addJob(id: string, due: number, kind = 'sweep'): Promise<void> {
   await env.LEDGER.prepare(
-    "INSERT INTO jobs (id, kind, due_at, group_id, created_at) VALUES (?1, 'purge_group', ?2, 'SENTINEL', 0)",
+    "INSERT INTO jobs (id, kind, due_at, group_id, created_at) VALUES (?1, ?3, ?2, 'SENTINEL', 0)",
   )
-    .bind(id, due)
+    .bind(id, due, kind)
     .run();
 }
 
@@ -54,6 +54,8 @@ describe('GET /api/health', () => {
     await addJob('SENTINEL-now', TEST_EPOCH);
     await addJob('SENTINEL-late', TEST_EPOCH - 61_999);
     await addJob('SENTINEL-less', TEST_EPOCH - 5_000);
+    // Groups are erased one after the other, so many of them may wait for long.
+    await addJob('SENTINEL-group', TEST_EPOCH - 9_000_000, 'purge_group');
     const text = await (await call('/api/health')).text();
     expect(JSON.parse(text)).toEqual({ ...QUIET, lag_s: 61 });
     expect(text).not.toContain('SENTINEL');

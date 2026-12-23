@@ -46,6 +46,7 @@ export type DeviceOptions = {
   endpoint?: string | null;
   opsDay?: string;
   opsN?: number;
+  opsBytes?: number;
   rowsDay?: string;
   rowsN?: number;
 };
@@ -58,10 +59,11 @@ export async function makeDevice(
   const { account = null, epoch = 1, authAt = null, lastSeenAt = TEST_EPOCH } = options;
   await run(
     `INSERT INTO devices (id, secret_hash, kind, account_id, session_epoch, auth_at, label, locale, created_at,
-      last_seen_at, expires_at, revoked_at, push_endpoint, push_p256dh, push_auth, ops_day, ops_n, rows_day, rows_n)
+      last_seen_at, expires_at, revoked_at, push_endpoint, push_p256dh, push_auth, ops_day, ops_n, rows_day, rows_n,
+      ops_bytes)
     VALUES (?1, ?2, CASE WHEN ?3 IS NULL THEN 'guest' ELSE 'account' END, ?3, CASE WHEN ?3 IS NULL THEN NULL ELSE ?4 END,
       ?5, 'Safari on iPhone', 'en', ?6, ?6, ?7, ?8, ?9, CASE WHEN ?9 IS NULL THEN NULL ELSE 'key' END,
-      CASE WHEN ?9 IS NULL THEN NULL ELSE 'auth' END, ?10, ?11, ?12, ?13)`,
+      CASE WHEN ?9 IS NULL THEN NULL ELSE 'auth' END, ?10, ?11, ?12, ?13, ?14)`,
     id,
     hash,
     account,
@@ -75,6 +77,7 @@ export async function makeDevice(
     options.opsN ?? 0,
     options.rowsDay ?? null,
     options.rowsN ?? 0,
+    options.opsBytes ?? 0,
   );
   return { id, cookie: `${id}.${secret}` };
 }
@@ -110,7 +113,7 @@ export async function makeSeat(
 ): Promise<string> {
   const id = newShortId(rng);
   await run(
-    'INSERT INTO seats (group_id, id, name, account_id, status, last_seq, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6)',
+    "INSERT INTO seats (group_id, id, name, account_id, status, last_seq, created_seq, created_op_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 1, 1, 'op-1', ?6)",
     group,
     id,
     options.name ?? 'Bo',
@@ -177,12 +180,11 @@ export async function makeInvite(
 }
 
 /** Stores the hash of the invite that starts an environment, as the owner's script does. */
-export async function makeOwnerInvite(): Promise<Invite> {
+export async function makeOwnerInvite(until: number | null = TEST_EPOCH + 1): Promise<Invite> {
   const { secret } = await newSecret(rng);
-  await run(
-    "INSERT INTO meta (key, value) VALUES ('owner_invite_hash', ?1)",
-    toB64url(await sha256(secret)),
-  );
+  const put = 'INSERT INTO meta (key, value) VALUES (?1, ?2)';
+  await run(put, 'owner_invite_hash', toB64url(await sha256(secret)));
+  if (until !== null) await run(put, 'owner_invite_until', String(until));
   return { id: 'owner', secret };
 }
 

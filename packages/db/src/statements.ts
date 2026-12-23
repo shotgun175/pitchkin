@@ -16,12 +16,12 @@ import type {
  * bootstrap, sign-in and dispatcher run makes. Each binds numbered parameters, a set of ids as one
  * JSON array read through json_each, so neither the statement count nor the parameter count grows
  * with groups, people or items (T4). The Worker runs them; the EXPLAIN QUERY PLAN test proves
- * each reaches its rows through a key or one of the six indexes, never a scan of a table.
+ * each reaches its rows through a key or one of the named indexes, never a scan of a table.
  */
 export const HOT_STATEMENTS = {
   /** A group's head for the write guard and the sync response. */
   groupHead:
-    'SELECT id, kind, name, head_seq, rev, last_seq, balances, link_secret, link_epoch, epoch, deleted_at, purge_after, purging_at, quota_day, quota_base_seq, bulk_job, receipt_bytes FROM groups WHERE id = ?1',
+    'SELECT id, kind, name, head_seq, rev, last_seq, balances, link_secret, link_epoch, join_epoch, epoch, deleted_at, purge_after, purging_at, quota_day, quota_base_seq, quota_bytes, quota_guest_resets, quota_account_resets, quota_guest_deletes, quota_account_deletes, bulk_job, receipt_bytes FROM groups WHERE id = ?1',
   /** A group's seats, for membership and the removal guard. */
   seatsOfGroup:
     'SELECT id, name, account_id, household, status, merged_into, rev, last_seq FROM seats WHERE group_id = ?1',
@@ -72,9 +72,9 @@ WHERE i.id = ?1`,
   /** The meta facts the Worker checks at start. */
   metaRead: 'SELECT key, value FROM meta WHERE key IN (SELECT value FROM json_each(?1))',
   /** The device a cookie names, with what the session check needs of its account. */
-  sessionRead: `SELECT d.id, d.secret_hash, d.kind, d.account_id, d.session_epoch, d.auth_at, d.challenge_hash, d.label,
-  d.locale, d.last_seen_at, d.expires_at, d.revoked_at, d.push_endpoint, d.ops_day, d.ops_n, d.rows_day,
-  d.rows_n, a.status, a.role, a.display_name, a.session_epoch AS account_epoch, a.rev AS account_rev,
+  sessionRead: `SELECT d.id, d.secret_hash, d.kind, d.account_id, d.session_epoch, d.auth_at, d.label,
+  d.locale, d.last_seen_at, d.expires_at, d.revoked_at, d.push_endpoint, d.ops_day, d.ops_n,
+  d.ops_bytes, d.rows_day, d.rows_n, a.status, a.role, a.display_name, a.session_epoch AS account_epoch, a.rev AS account_rev,
   a.event_seq
 FROM devices d LEFT JOIN accounts a ON a.id = d.account_id
 WHERE d.id = ?1`,
@@ -83,12 +83,16 @@ WHERE d.id = ?1`,
    * claimed; a guest has the grants of the current link whose name is active and unclaimed.
    */
   membership: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq, g.bulk_job, s.id AS seat_id, 'account' AS via
+  g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
+  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets,
+  g.quota_guest_deletes, g.quota_account_deletes, g.bulk_job, s.id AS seat_id, 'account' AS via
 FROM seats s JOIN groups g ON g.id = s.group_id
 WHERE s.account_id = ?2 AND s.status = 'active' AND g.purging_at IS NULL
 UNION ALL
 SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq, g.bulk_job, s.id, 'guest'
+  g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
+  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets,
+  g.quota_guest_deletes, g.quota_account_deletes, g.bulk_job, s.id, 'guest'
 FROM guest_grants gg JOIN groups g ON g.id = gg.group_id
 JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
 WHERE gg.device_id = ?1 AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epoch
@@ -98,12 +102,16 @@ WHERE gg.device_id = ?1 AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epo
    * index on accounts, through which it would read every name the account has in any group.
    */
   membershipOne: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq, g.bulk_job, s.id AS seat_id, 'account' AS via
+  g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
+  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets,
+  g.quota_guest_deletes, g.quota_account_deletes, g.bulk_job, s.id AS seat_id, 'account' AS via
 FROM seats s JOIN groups g ON g.id = s.group_id
 WHERE +s.account_id = ?2 AND s.group_id = ?3 AND g.id = ?3 AND s.status = 'active' AND g.purging_at IS NULL
 UNION ALL
 SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq, g.bulk_job, s.id, 'guest'
+  g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
+  g.quota_bytes, g.quota_guest_resets, g.quota_account_resets,
+  g.quota_guest_deletes, g.quota_account_deletes, g.bulk_job, s.id, 'guest'
 FROM guest_grants gg JOIN groups g ON g.id = gg.group_id
 JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
 WHERE gg.device_id = ?1 AND gg.group_id = ?3 AND g.id = ?3 AND gg.revoked_at IS NULL
@@ -131,13 +139,29 @@ WHERE g.id IN (SELECT value FROM json_each(?1))`,
   WHERE gg.group_id = g.id AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epoch) AS n
 FROM groups g WHERE g.id IN (SELECT value FROM json_each(?1))`,
   /**
-   * A pull page over [{g, lo, hi}]: each group's ops above lo and up to hi, at most ?2 in all. The
-   * list is the outer loop, so groups come in its order and seqs ascending; an ORDER BY would read
-   * every match before the limit.
+   * A pull page over [{g, lo, hi}]: each group's ops above lo and up to hi, at most ?2 in all, the
+   * groups in the order of the list and the seqs ascending. Every hi has to be above its lo.
+   *
+   * This page and the three below also end by the bytes of state, patch and delta: the op that passes
+   * the limit, here ?3, is the last one, so nobody can make a page too large to be read, and a reader
+   * still sees that there are more. Each goes from one op to the next by its key and stops there, so a
+   * page of a few large ops costs a few rows. That needs a history without gaps: the ops of a group
+   * have the seqs from 1 to its head. A sum over the whole page would read all of it first.
    */
-  pull: `SELECT o.* FROM json_each(?1) AS c CROSS JOIN ops AS o
-  ON o.group_id = c.value->>'g' AND o.seq > c.value->>'lo' AND o.seq <= c.value->>'hi'
-LIMIT ?2`,
+  pull: `WITH RECURSIVE page AS (
+  SELECT 0 AS before, 0 AS k, o.* FROM ops o
+  WHERE o.group_id = ?1->0->>'g' AND o.seq = (?1->0->>'lo') + 1
+  UNION ALL
+  SELECT page.before + octet_length(page.state) + coalesce(octet_length(page.patch), 0)
+    + coalesce(octet_length(page.delta), 0), page.k + (page.seq = ?1->page.k->>'hi'), n.*
+  FROM page CROSS JOIN ops n ON n.group_id = ?1->(page.k + (page.seq = ?1->page.k->>'hi'))->>'g'
+    AND n.seq = 1 + CASE page.seq WHEN ?1->page.k->>'hi' THEN ?1->(page.k + 1)->>'lo' ELSE page.seq END
+  WHERE page.before + octet_length(page.state) + coalesce(octet_length(page.patch), 0)
+    + coalesce(octet_length(page.delta), 0) <= ?3
+  LIMIT ?2)
+SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
+  actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
+FROM page`,
   /** The entities a write names, [{g, e}], each with its current op and the op id that created it. */
   writeEntities: `SELECT e.group_id, e.id, e.kind, e.rev, e.last_seq, e.last_op_id, e.created_seq, e.deleted, e.effect,
   e.file_ids, e.parent_id, o.kind AS op_kind, o.state, o.patch, o.delta, o.prev_seq, o.undoes_seq, o.actor_seat_id,
@@ -157,17 +181,26 @@ CROSS JOIN ops o ON o.group_id = c.value->>'g' AND o.seq = c.value->>'s' AND o.e
 CROSS JOIN ops o ON o.group_id = c.value->>'g' AND o.seq = c.value->>'s'`,
   /**
    * The ops of some entities since a revision, [{g, s, b}]: the prev_seq chain from seq s down to
-   * revision b + 1, at most 400 rows in all, the entities taking turns.
+   * revision b + 1, at most 400 rows and about ?2 bytes in all, the entities taking turns. The op at s
+   * always comes. Of too many rows the oldest are left out, because the chain is walked from its head;
+   * of too many bytes the newest, because a phone looks for its own op next to its base.
    */
-  sinceBase: `WITH RECURSIVE chain (g, seq, b) AS (
-  SELECT c.value->>'g', c.value->>'s', c.value->>'b' FROM json_each(?1) AS c
+  sinceBase: `WITH RECURSIVE chain (g, seq, b, own) AS (
+  SELECT c.value->>'g', c.value->>'s', c.value->>'b', 1 FROM json_each(?1) AS c
   UNION ALL
-  SELECT chain.g, o.prev_seq, chain.b FROM chain
+  SELECT chain.g, o.prev_seq, chain.b, 0 FROM chain
   CROSS JOIN ops o ON o.group_id = chain.g AND o.seq = chain.seq
   WHERE o.prev_seq IS NOT NULL AND o.rev > chain.b + 1
-  LIMIT 400)
-SELECT o.* FROM chain CROSS JOIN ops o ON o.group_id = chain.g AND o.seq = chain.seq
-WHERE o.rev > chain.b`,
+  LIMIT 400),
+sized (g, seq, own, before) AS (
+  SELECT g, seq, own, sum(bytes) OVER (
+    ORDER BY steps, g, seq ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+  FROM (
+    SELECT chain.g, chain.seq, chain.own, o.rev - chain.b AS steps, octet_length(o.state)
+      + coalesce(octet_length(o.patch), 0) + coalesce(octet_length(o.delta), 0) AS bytes
+    FROM chain CROSS JOIN ops o ON o.group_id = chain.g AND o.seq = chain.seq WHERE o.rev > chain.b))
+SELECT p.* FROM sized CROSS JOIN ops p ON p.group_id = sized.g AND p.seq = sized.seq
+WHERE sized.own = 1 OR coalesce(sized.before, 0) <= ?2`,
   /**
    * The four guards insert a 0, which the table's CHECK refuses, only when what the write was planned
    * on is no longer true; the batch then rolls back whole. They never leave a row. Heads are
@@ -190,6 +223,14 @@ LEFT JOIN seats s ON s.group_id = c.value->>'g' AND s.id = c.value->>'e'
 WHERE s.rev IS NOT c.value->>'r'`,
   /** A meta key that must not exist yet, for what happens only once. */
   guardOnce: 'INSERT INTO batch_guard (ok) SELECT 0 FROM meta WHERE key = ?1',
+  /** Which of some ids are those of accounts. */
+  accountsByIds: 'SELECT id FROM accounts WHERE id IN (SELECT value FROM json_each(?1))',
+  /**
+   * Refuses new groups whose ids, a list, are those of accounts: a phone chooses the id of a group, and
+   * files and counters are kept under the id of their owner, which is a group or an account.
+   */
+  guardNewGroups: `INSERT INTO batch_guard (ok) SELECT 0 FROM accounts
+WHERE id IN (SELECT value FROM json_each(?1))`,
   /** New groups, [{g, kind, name, link_secret, created_by, created_at}]; updateGroups sets the rest. */
   insertGroups: `INSERT INTO groups (id, kind, name, link_secret, created_by, created_at, last_activity_at)
 SELECT c.value->>'g', c.value->>'kind', c.value->>'name', c.value->>'link_secret',
@@ -222,22 +263,30 @@ FROM json_each(?1) AS c
 WHERE entities.group_id = c.value->>'group_id' AND entities.id = c.value->>'id'`,
   /** New seats, by column name. */
   insertSeats: `INSERT INTO seats (group_id, id, name, account_id, household, status, merged_into, rev, last_seq,
-  claimed_at, created_at)
+  created_seq, created_op_id, claimed_at, created_at)
 SELECT c.value->>'group_id', c.value->>'id', c.value->>'name', c.value->>'account_id',
   c.value->>'household', c.value->>'status', c.value->>'merged_into', c.value->>'rev',
-  c.value->>'last_seq', c.value->>'claimed_at', c.value->>'created_at'
+  c.value->>'last_seq', c.value->>'created_seq', c.value->>'created_op_id', c.value->>'claimed_at',
+  c.value->>'created_at'
 FROM json_each(?1) AS c`,
-  /** Changed seats, by column name. A seat's account, status and merge are not this statement's to change. */
+  /**
+   * Changed seats, by column name. A seat's account, status and merge, and the op that made it, are not
+   * this statement's to change.
+   */
   updateSeats: `UPDATE seats SET name = c.value->>'name', household = c.value->>'household', rev = c.value->>'rev',
   last_seq = c.value->>'last_seq'
 FROM json_each(?1) AS c WHERE seats.group_id = c.value->>'group_id' AND seats.id = c.value->>'id'`,
   /** Written groups, by column name but g for the group, last in a batch. */
   updateGroups: `UPDATE groups SET head_seq = c.value->>'head_seq', name = c.value->>'name', rev = c.value->>'rev',
   last_seq = c.value->>'last_seq', balances = c.value->>'balances',
-  link_secret = c.value->>'link_secret', link_epoch = c.value->>'link_epoch',
+  link_secret = c.value->>'link_secret', link_epoch = c.value->>'link_epoch', join_epoch = c.value->>'join_epoch',
   deleted_at = c.value->>'deleted_at', purge_after = c.value->>'purge_after',
   last_activity_at = c.value->>'last_activity_at', quota_day = c.value->>'quota_day',
-  quota_base_seq = c.value->>'quota_base_seq'
+  quota_base_seq = c.value->>'quota_base_seq', quota_bytes = c.value->>'quota_bytes',
+  quota_guest_resets = c.value->>'quota_guest_resets',
+  quota_account_resets = c.value->>'quota_account_resets',
+  quota_guest_deletes = c.value->>'quota_guest_deletes',
+  quota_account_deletes = c.value->>'quota_account_deletes'
 FROM json_each(?1) AS c WHERE groups.id = c.value->>'g'`,
   /**
    * New jobs, by column name; one already waiting stays as it is, so work coalesces. One that a run has
@@ -271,7 +320,7 @@ FROM json_each(?1) AS c CROSS JOIN accounts a ON a.id = c.value->>'a'`,
 UPDATE accounts SET event_seq = event_seq + added.k FROM added WHERE accounts.id = added.a`,
   /** Drops the notice settings of the grants that a link reset ended in some groups. */
   endGrants: `UPDATE guest_grants SET notify = NULL
-WHERE group_id IN (SELECT value FROM json_each(?1))
+WHERE group_id IN (SELECT value FROM json_each(?1)) AND notify IS NOT NULL
   AND link_epoch < (SELECT g.link_epoch FROM groups g WHERE g.id = guest_grants.group_id)`,
   /**
    * Clears the push subscription of the guest devices with a grant in some groups that have no live
@@ -286,9 +335,13 @@ WHERE id IN (
     JOIN seats s ON s.group_id = live.group_id AND s.id = live.seat_id
     WHERE live.device_id = devices.id AND live.revoked_at IS NULL AND live.link_epoch = g.link_epoch
       AND s.status = 'active' AND s.account_id IS NULL AND g.purging_at IS NULL)`,
-  /** Adds ?3 changes to a device's count of day ?2, which starts again at 0 on a new day. */
-  takeOps:
-    'UPDATE devices SET ops_n = CASE WHEN ops_day = ?2 THEN ops_n ELSE 0 END + ?3, ops_day = ?2 WHERE id = ?1',
+  /**
+   * Adds ?3 changes of ?4 stored bytes to a device's counts of day ?2, which start again at 0 on a new
+   * day.
+   */
+  takeOps: `UPDATE devices SET ops_n = CASE WHEN ops_day = ?2 THEN ops_n ELSE 0 END + ?3,
+  ops_bytes = CASE WHEN ops_day = ?2 THEN ops_bytes ELSE 0 END + ?4, ops_day = ?2
+WHERE id = ?1`,
   /** The same for the rows a device read. */
   takeRows:
     'UPDATE devices SET rows_n = CASE WHEN rows_day = ?2 THEN rows_n ELSE 0 END + ?3, rows_day = ?2 WHERE id = ?1',
@@ -324,15 +377,41 @@ ON CONFLICT (device_id, group_id) DO UPDATE SET
   /** Several counters, [{b, w}]. */
   countersRead: `SELECT n.bucket, n.window_start, n.n, n.expires_at FROM json_each(?1) AS c
 CROSS JOIN counters n ON n.bucket = c.value->>'b' AND n.window_start = c.value->>'w'`,
-  /** A bootstrap page: the current op of each entity after an id, in id order, tombstones included. */
-  bootstrapPage: `SELECT o.* FROM entities e JOIN ops o ON o.group_id = e.group_id AND o.seq = e.last_seq
-WHERE e.group_id = ?1 AND e.id > ?2 ORDER BY e.id LIMIT ?3`,
   /**
-   * A group's latest ?2 ops, and its op at seq ?3, the current one of its settings, which comes twice
-   * when it is one of the latest.
+   * A bootstrap page: the current op of each entity after an id, in id order, tombstones included, at
+   * most ?3 and about ?4 bytes. The op of an entity names it, so the next one is looked for from there.
    */
-  recentOps: `WITH latest AS (SELECT * FROM ops WHERE group_id = ?1 ORDER BY seq DESC LIMIT ?2)
-SELECT * FROM latest
+  bootstrapPage: `WITH RECURSIVE page AS (
+  SELECT 0 AS before, o.* FROM ops o
+  WHERE o.group_id = ?1 AND o.seq = (SELECT last_seq FROM entities WHERE group_id = ?1 AND id > ?2 ORDER BY id LIMIT 1)
+  UNION ALL
+  SELECT page.before + octet_length(page.state) + coalesce(octet_length(page.patch), 0)
+    + coalesce(octet_length(page.delta), 0), n.*
+  FROM page CROSS JOIN ops n ON n.group_id = ?1 AND n.seq = (
+    SELECT e.last_seq FROM entities e WHERE e.group_id = ?1 AND e.id > page.entity_id ORDER BY e.id LIMIT 1)
+  WHERE page.before + octet_length(page.state) + coalesce(octet_length(page.patch), 0)
+    + coalesce(octet_length(page.delta), 0) <= ?4
+  LIMIT ?3)
+SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
+  actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
+FROM page`,
+  /**
+   * A group's latest ops, at most ?2 and about ?4 bytes, and as the last row its op at seq ?3, the
+   * current one of its settings, which comes twice when it is one of the latest.
+   */
+  recentOps: `WITH RECURSIVE page AS (
+  SELECT 0 AS before, o.* FROM ops o
+  WHERE o.group_id = ?1 AND o.seq = (SELECT max(seq) FROM ops WHERE group_id = ?1)
+  UNION ALL
+  SELECT page.before + octet_length(page.state) + coalesce(octet_length(page.patch), 0)
+    + coalesce(octet_length(page.delta), 0), n.*
+  FROM page CROSS JOIN ops n ON n.group_id = ?1 AND n.seq = page.seq - 1
+  WHERE page.before + octet_length(page.state) + coalesce(octet_length(page.patch), 0)
+    + coalesce(octet_length(page.delta), 0) <= ?4
+  LIMIT ?2)
+SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
+  actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
+FROM page
 UNION ALL
 SELECT * FROM ops WHERE group_id = ?1 AND seq = ?3`,
   /**
@@ -348,8 +427,20 @@ SELECT 'file', json_object('id', id, 'status', status, 'purpose', purpose, 'enti
   'scan_status', scan_status, 'created_by_seat', created_by_seat, 'created_by_device', created_by_device,
   'created_at', created_at, 'detached_at', detached_at, 'purged_at', purged_at)
 FROM files WHERE owner_id = ?1`,
-  /** A group's ops before a seq, newest first. */
-  historyPage: 'SELECT * FROM ops WHERE group_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3',
+  /** A group's ops before a seq, newest first, at most ?3 and about ?4 bytes. */
+  historyPage: `WITH RECURSIVE page AS (
+  SELECT 0 AS before, o.* FROM ops o
+  WHERE o.group_id = ?1 AND o.seq = (SELECT max(seq) FROM ops WHERE group_id = ?1 AND seq < ?2)
+  UNION ALL
+  SELECT page.before + octet_length(page.state) + coalesce(octet_length(page.patch), 0)
+    + coalesce(octet_length(page.delta), 0), n.*
+  FROM page CROSS JOIN ops n ON n.group_id = ?1 AND n.seq = page.seq - 1
+  WHERE page.before + octet_length(page.state) + coalesce(octet_length(page.patch), 0)
+    + coalesce(octet_length(page.delta), 0) <= ?4
+  LIMIT ?3)
+SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
+  actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
+FROM page`,
   /** An account's events after a seq, in order. */
   accountEvents:
     'SELECT seq, kind, payload, created_at FROM account_events WHERE account_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3',
@@ -381,20 +472,28 @@ WHERE id = ?1 AND secret_hash = ?4 AND revoked_at IS NULL`,
   /**
    * Leases due jobs for 2 minutes at ?1: at most 7 light ones by priority and 1 heavy one. A lease
    * never touches attempts. The rows come back in no order, each with the locked_until that names its
-   * lease.
+   * lease. An account with many alerts comes after one with few, whatever waits longer, and more than 5
+   * alerts are taken only when nothing else is due: nobody holds up others by being told a lot. For
+   * that an alert has n, how many of its account are due. Each part repeats the words of its index, which SQLite only uses for a condition that is
+   * the same, so that a thousand heavy jobs that wait cost a run nothing.
    */
   leaseJobs: `WITH light AS MATERIALIZED (
-  SELECT id FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
-    AND kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge')
-  ORDER BY CASE kind WHEN 'notify' THEN 0 WHEN 'remind' THEN 1 WHEN 'recur' THEN 2
-    WHEN 'owner_alert' THEN 3 WHEN 'fx' THEN 4 ELSE 5 END, due_at LIMIT 7),
+  SELECT id FROM (
+    SELECT id, kind, due_at, n, row_number() OVER (PARTITION BY kind ORDER BY n, due_at) AS nth FROM (
+      SELECT id, kind, due_at, CASE kind WHEN 'alert' THEN count(*) OVER (PARTITION BY kind, ref_id) END AS n
+      FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
+        AND kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge')))
+  ORDER BY kind = 'alert' AND nth > 5, CASE kind WHEN 'alert' THEN 0 WHEN 'owner_alert' THEN 1 WHEN 'notify' THEN 2
+    WHEN 'remind' THEN 3 WHEN 'recur' THEN 4 WHEN 'fx' THEN 5 ELSE 6 END, n, due_at LIMIT 7),
 heavy AS MATERIALIZED (
   SELECT id FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
     AND kind IN ('purge_group', 'purge_account', 'bulk', 'filepurge')
   ORDER BY due_at LIMIT 1)
 UPDATE jobs SET locked_until = ?1 + 120000
 WHERE id IN (SELECT id FROM light UNION ALL SELECT id FROM heavy)
-RETURNING id, kind, due_at, group_id, ref_id, payload, attempts, locked_until`,
+RETURNING id, kind, due_at, group_id, ref_id, payload, attempts, locked_until,
+  CASE kind WHEN 'alert' THEN (SELECT count(*) FROM jobs w WHERE w.due_at <= ?1
+    AND w.id >= 'alert:' || jobs.ref_id || ':' AND w.id < 'alert:' || jobs.ref_id || ';') END AS n`,
   /**
    * Gives back leases that a run did not start, [{id, l}] with l the lease's locked_until. A job that
    * another run leased since, or that a write put back, has another one and stays as it is.
@@ -413,11 +512,17 @@ WHERE id = ?1 AND locked_until = ?2`,
   /** Has job ?1, leased until ?2, try again at ?3 after a failure with code ?4. */
   retryJob: `UPDATE jobs SET locked_until = NULL, due_at = ?3, attempts = attempts + 1, last_error = ?4
 WHERE id = ?1 AND locked_until = ?2`,
-  /** The rows written on day ?1, and whether heavy work waits for the next day because of them. */
-  writeBudget: `SELECT (SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1_rows_written') AS written,
+  /** The rows written and read on day ?1, and whether heavy work waits because of them. */
+  dayRows: `SELECT (SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1_rows_written') AS written,
+  (SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1_rows_read') AS read,
   (SELECT value FROM meta WHERE key = 'write_budget_paused') AS paused`,
-  /** When the job that has been due longest at ?1 was due, whether a run has it or not. */
-  oldestDue: 'SELECT due_at FROM jobs WHERE due_at <= ?1 ORDER BY due_at LIMIT 1',
+  /**
+   * When the light job that has been due longest at ?1 was due, whether a run has it or not. Heavy ones
+   * are done one after the other, so one that waits for hours is no sign of a fault.
+   */
+  oldestDue: `SELECT due_at FROM jobs
+WHERE due_at <= ?1 AND kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge')
+ORDER BY due_at LIMIT 1`,
   /** A row when an alert to the owner is open: ';' is the character after ':'. */
   openAlert: `SELECT 1 AS open FROM jobs WHERE id >= 'owner_alert:' AND id < 'owner_alert;'
   AND json_extract(payload, '$.s') IS NULL LIMIT 1`,
@@ -427,9 +532,9 @@ WHERE id = ?1 AND locked_until = ?2`,
   /** Adds {metric: n} to the totals of day ?1. */
   usageUpsert: `INSERT INTO usage_daily (day, metric, value) SELECT ?1, c.key, c.value FROM json_each(?2) AS c WHERE true
 ON CONFLICT (day, metric) DO UPDATE SET value = value + excluded.value`,
-  /** Sets the totals of day ?1 to {metric: n}. */
+  /** Raises the totals of day ?1 to {metric: n}. None goes down: what D1 says of itself comes late. */
   usageSet: `INSERT INTO usage_daily (day, metric, value) SELECT ?1, c.key, c.value FROM json_each(?2) AS c WHERE true
-ON CONFLICT (day, metric) DO UPDATE SET value = excluded.value`,
+ON CONFLICT (day, metric) DO UPDATE SET value = max(value, excluded.value)`,
 
   // Signing in and out.
 
@@ -446,17 +551,26 @@ ON CONFLICT (day, metric) DO UPDATE SET value = excluded.value`,
   guardDevice: `INSERT INTO batch_guard (ok) SELECT 0 WHERE NOT EXISTS (
   SELECT 1 FROM devices WHERE id = ?1 AND secret_hash = ?2 AND revoked_at IS NULL AND session_epoch IS ?3)`,
   /**
-   * Queues a security alert ?2 of account ?1 at ?5, unless no device but ?4 is signed in to it. With ?6
-   * at 1 the payload ?3 takes a copy of their push subscriptions, for a write that then clears them.
+   * Queues a security alert ?2 of account ?1 at ?5, unless no device but ?4 is signed in to it. It is due
+   * a minute later for each alert of the account that waits already, 30 at most: the first one of anybody
+   * goes before the many of somebody else. With ?6 at 1 the payload ?3 takes a copy of the push
+   * subscriptions of the 20 devices that were made first, for a write that then clears them.
    */
-  queueAlert: `INSERT INTO jobs (id, kind, due_at, ref_id, payload, created_at)
-SELECT ?2, 'alert', ?5, ?1, CASE WHEN ?6 = 1 THEN json_set(?3, '$.subs', json(json_group_array(
-    json_object('endpoint', d.push_endpoint, 'keys', json_object('p256dh', d.push_p256dh, 'auth', d.push_auth)))
-    FILTER (WHERE d.push_endpoint IS NOT NULL))) ELSE ?3 END, ?5
-FROM accounts a JOIN devices d ON d.account_id = a.id
-WHERE a.id = ?1 AND d.id <> ?4 AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?5
-  AND d.session_epoch = a.session_epoch
-HAVING count(*) > 0
+  queueAlert: `WITH firsts AS MATERIALIZED (
+  SELECT s.push_endpoint, s.push_p256dh, s.push_auth FROM accounts o JOIN devices s ON s.account_id = o.id
+  WHERE o.id = ?1 AND s.id <> ?4 AND s.kind = 'account' AND s.revoked_at IS NULL AND s.expires_at > ?5
+    AND s.session_epoch = o.session_epoch AND s.push_endpoint IS NOT NULL
+  ORDER BY s.created_at, s.id LIMIT 20)
+INSERT INTO jobs (id, kind, due_at, ref_id, payload, created_at)
+SELECT ?2, 'alert', ?5 + 60000 * (SELECT count(*) FROM (
+    SELECT 1 FROM jobs w WHERE w.id >= 'alert:' || ?1 || ':' AND w.id < 'alert:' || ?1 || ';' LIMIT 30)),
+  ?1, CASE WHEN ?6 = 1 THEN json_set(?3, '$.subs', json((SELECT json_group_array(json_object(
+      'endpoint', push_endpoint, 'keys', json_object('p256dh', push_p256dh, 'auth', push_auth)))
+    FROM firsts))) ELSE ?3 END, ?5
+FROM accounts a
+WHERE a.id = ?1 AND EXISTS (SELECT 1 FROM devices d
+  WHERE d.account_id = ?1 AND d.id <> ?4 AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?5
+    AND d.session_epoch = a.session_epoch)
 ON CONFLICT (id) DO NOTHING`,
   /** A new device of an account: ?1 {id, account, epoch, auth, label, locale, now, expires}, ?2 the hash. */
   insertAccountDevice: `INSERT INTO devices (id, secret_hash, kind, account_id, session_epoch, auth_at, label, locale,
@@ -464,13 +578,26 @@ ON CONFLICT (id) DO NOTHING`,
 VALUES (?1->>'id', ?2, 'account', ?1->>'account', ?1->>'epoch', ?1->>'auth', ?1->>'label', ?1->>'locale',
   ?1->>'now', ?1->>'now', ?1->>'expires')`,
   /**
-   * Signs a device that is there in to an account, with a new secret; its grants, its counts and its push
-   * subscription stay. ?3 is the hash it was planned on, so a device signed out or signed in anew since
-   * keeps what it has.
+   * The hash of the secret of device ?1 that a phone gets back when it did not hear of its last sign-in:
+   * it still sends the secret whose hash is ?2, which that sign-in replaced at ?5 or later, and it has just
+   * proven account ?3, of epoch ?4, again. Only a sign-in sets auth_at; a session that is used moves every
+   * other time of the row.
+   */
+  deviceByOldSecret: `SELECT secret_hash FROM devices WHERE id = ?1 AND old_secret_hash = ?2 AND account_id = ?3
+  AND kind = 'account' AND session_epoch = ?4 AND auth_at >= ?5 AND revoked_at IS NULL`,
+  /**
+   * Signs a device that is there in to an account, with a new secret; its grants and its counts stay. Its
+   * push subscription stays only on a device of the same account: another may be of whoever used the
+   * browser before. ?3 is the hash it was planned on, so a device signed out or signed in anew since keeps
+   * what it has. ?4 is the hash of the secret that the phone came with, for when the answer gets lost.
    */
   adoptDevice: `UPDATE devices SET kind = 'account', account_id = ?1->>'account', session_epoch = ?1->>'epoch',
   auth_at = ?1->>'auth', secret_hash = ?2, label = ?1->>'label', locale = ?1->>'locale',
-  last_seen_at = ?1->>'now', expires_at = ?1->>'expires'
+  last_seen_at = ?1->>'now', expires_at = ?1->>'expires',
+  push_endpoint = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_endpoint END,
+  push_p256dh = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_p256dh END,
+  push_auth = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_auth END,
+  old_secret_hash = ?4
 WHERE id = ?1->>'id' AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Ends every session of account ?1 for a password last changed at ?2; that time never moves back. */
   bumpAccountEpoch: `UPDATE accounts SET session_epoch = session_epoch + 1,
@@ -478,43 +605,57 @@ WHERE id = ?1->>'id' AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Learns when the password of an account last changed, when it was not known. */
   fillPasswordTime:
     'UPDATE accounts SET pw_updated_at = ?2 WHERE id = ?1 AND pw_updated_at IS NULL',
-  /** Drops the push subscriptions of an account's devices, all but device ?2. */
-  clearAccountPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
-WHERE account_id = ?1 AND id <> ?2 AND push_endpoint IS NOT NULL`,
+  /** Drops the push subscriptions and the replaced secrets of an account's devices, all but device ?2. */
+  clearOtherDevices: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL,
+  old_secret_hash = NULL
+WHERE account_id = ?1 AND id <> ?2 AND (push_endpoint IS NOT NULL OR old_secret_hash IS NOT NULL)`,
   /** The keys of a device's push subscription. */
   pushKeys: 'SELECT push_p256dh, push_auth FROM devices WHERE id = ?1',
   /** Stores a push subscription of device ?1, while its secret has the hash ?2 and its session lives. */
-  storePush: `UPDATE devices SET push_endpoint = ?3, push_p256dh = ?4, push_auth = ?5, push_failures = 0
+  storePush: `UPDATE devices SET push_endpoint = ?3, push_p256dh = ?4, push_auth = ?5, push_failures = 0,
+  push_failed_at = NULL
 WHERE id = ?1 AND secret_hash = ?2 AND revoked_at IS NULL AND (account_id IS NULL OR EXISTS (
   SELECT 1 FROM accounts a
   WHERE a.id = devices.account_id AND a.status = 'active' AND a.session_epoch = devices.session_epoch))`,
+  /**
+   * Takes the address ?2 from the other devices of the account of device ?1, which has just stored it: a
+   * phone whose cookie was lost comes back as a new device, and must not be told everything twice.
+   */
+  clearSamePush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+WHERE account_id = (SELECT mine.account_id FROM devices mine WHERE mine.id = ?1 AND mine.push_endpoint = ?2)
+  AND id <> ?1 AND push_endpoint = ?2`,
   /** Drops the push subscription of a device. */
   clearPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
 WHERE id = ?1 AND push_endpoint IS NOT NULL`,
   /**
-   * Stores what came of sends: ?1 [{d, e, o}], the device, the address that was used and 'done', 'failed'
-   * or 'dead'. A subscription that is over or failed 5 times in a row goes; one that the phone replaced
-   * since is left alone.
+   * Stores what came of sends at ?2: ?1 [{d, e, o}], the device, the address that was used and 'done',
+   * 'failed' or 'dead'. A subscription that is over goes, and one that failed 5 times in a row. Of the
+   * failures of an hour one counts, or a push service that is down for some minutes would lose them all.
+   * One that the phone replaced since is left alone.
    */
   pushOutcomes: `UPDATE devices SET
   push_failures = CASE WHEN x.o = 'failed' AND devices.push_failures < 4 THEN devices.push_failures + 1 ELSE 0 END,
+  push_failed_at = CASE WHEN x.o = 'failed' AND devices.push_failures < 4 THEN ?2 END,
   push_endpoint = CASE WHEN x.o = 'done' OR (x.o = 'failed' AND devices.push_failures < 4) THEN devices.push_endpoint END,
   push_p256dh = CASE WHEN x.o = 'done' OR (x.o = 'failed' AND devices.push_failures < 4) THEN devices.push_p256dh END,
   push_auth = CASE WHEN x.o = 'done' OR (x.o = 'failed' AND devices.push_failures < 4) THEN devices.push_auth END
 FROM (SELECT value->>'d' AS d, value->>'e' AS e, value->>'o' AS o FROM json_each(?1)) x
-WHERE devices.id = x.d AND devices.push_endpoint = x.e AND (x.o <> 'done' OR devices.push_failures > 0)`,
+WHERE devices.id = x.d AND devices.push_endpoint = x.e AND CASE x.o WHEN 'done' THEN devices.push_failures > 0
+  WHEN 'failed' THEN coalesce(devices.push_failed_at, 0) <= ?2 - 3600000 ELSE true END`,
   /**
-   * The devices of account ?1 that take messages at ?3, the last seen first, but for the one that did the
-   * account's event ?2. A device that was signed out in any way is none of them.
+   * The devices of account ?1 that take messages at ?3, but for the one that did the account's event ?2:
+   * the 20 that were made first, so that nobody who signs in again and again can push the others out. A
+   * device that was signed out in any way is none of them.
    */
   pushTargets: `SELECT d.id, d.push_endpoint AS endpoint, d.push_p256dh AS p256dh, d.push_auth AS auth, d.last_seen_at
 FROM accounts a JOIN devices d ON d.account_id = a.id
 WHERE a.id = ?1 AND a.status = 'active' AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?3
   AND d.session_epoch = a.session_epoch AND d.push_endpoint IS NOT NULL
   AND d.id IS NOT (SELECT e.device_id FROM account_events e WHERE e.account_id = ?1 AND e.seq = ?2)
-ORDER BY d.last_seen_at DESC, d.id`,
+ORDER BY d.created_at, d.id LIMIT 20`,
   /** Signs a device out at ?2, while its secret is the one whose hash is ?3. */
-  revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+  revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL,
+  old_secret_hash = NULL
 WHERE id = ?1 AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Notes when a login was last used. */
   touchAuthLink: 'UPDATE auth_links SET last_used_at = ?3 WHERE issuer = ?1 AND subject = ?2',
@@ -528,12 +669,7 @@ VALUES (?1->>'id', ?1->>'account', ?2, ?1->>'alg', ?1->>'count', ?1->>'transport
   ?1->>'backed_up', ?1->>'label', ?1->>'now')`,
   /** Notes that a passkey signed in and what its counter says now. */
   usePasskey: 'UPDATE passkeys SET sign_count = ?2, last_used_at = ?3 WHERE credential_id = ?1',
-  /** Refuses a write whose challenge ?2 is the last one that device ?1 used. */
-  guardChallenge:
-    'INSERT INTO batch_guard (ok) SELECT 0 FROM devices WHERE id = ?1 AND challenge_hash IS ?2',
-  /** Notes the challenge a device used. */
-  setChallenge: 'UPDATE devices SET challenge_hash = ?2 WHERE id = ?1',
-  /** Notes the challenge ?1 that a phone without a device used, until ?2; a second time it fails. */
+  /** Notes the challenge ?1 that a phone used, until ?2; a second time it fails. */
   useChallenge: 'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, 0, 1, ?2)',
 
   // New accounts and recovery codes.
@@ -608,6 +744,17 @@ SELECT (SELECT count(*) FROM some_grants) AS guest_grants, (SELECT count(*) FROM
   SELECT id FROM seats WHERE group_id = ?1 ORDER BY id LIMIT ?2)`,
   dropFiles: `DELETE FROM files WHERE owner_id = ?1 AND slot IS NULL AND id IN (
   SELECT id FROM files WHERE owner_id = ?1 ORDER BY id LIMIT ?2)`,
+  /**
+   * What names group ?1 in a key or an index, up to 500 of each: the counters whose name starts with one
+   * of ?2 and the id of the group, and the jobs about it but for ?3. ';' is the character after ':'.
+   */
+  groupMentions: `WITH c AS MATERIALIZED (
+  SELECT counters.bucket, counters.window_start FROM json_each(?2) AS n CROSS JOIN counters
+  WHERE counters.bucket >= n.value || ?1 AND counters.bucket < n.value || ?1 || ';' LIMIT 500),
+j AS MATERIALIZED (SELECT id FROM jobs WHERE group_id = ?1 AND id <> ?3 LIMIT 500)
+SELECT (SELECT count(*) FROM c) AS counters, (SELECT count(*) FROM j) AS jobs,
+  (SELECT json_group_array(json_object('b', bucket, 'w', window_start)) FROM c) AS buckets,
+  (SELECT json_group_array(id) FROM j) AS ids`,
   /** Deletes contact seats by their keys, [{a, g, s}]. */
   dropContactSeats: `DELETE FROM contact_seats WHERE (account_id, group_id, seat_id) IN (
   SELECT c.value->>'a', c.value->>'g', c.value->>'s' FROM json_each(?1) AS c)`,
@@ -623,12 +770,19 @@ SELECT (SELECT count(*) FROM some_grants) AS guest_grants, (SELECT count(*) FROM
 
   // Sweeping what is old. The keys come from a page of the table; what changed since then stays.
 
-  /** Takes the push subscriptions of the devices of a page that expired by ?2. */
-  clearExpiredPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
-WHERE id IN (SELECT value FROM json_each(?1)) AND push_endpoint IS NOT NULL AND expires_at <= ?2`,
-  /** Deletes the devices of a page whose session ended before ?2, their grants with them. */
+  /** Takes the push subscriptions and the replaced secrets of the devices of a page that expired by ?2. */
+  clearExpired: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL,
+  old_secret_hash = NULL
+WHERE id IN (SELECT value FROM json_each(?1)) AND expires_at <= ?2
+  AND (push_endpoint IS NOT NULL OR old_secret_hash IS NOT NULL)`,
+  /**
+   * Deletes the devices of a page whose session ended before ?2, their grants with them. A new password
+   * ends the sessions of an account without a word on their devices; they ended after they were last seen.
+   */
   dropDevices: `DELETE FROM devices
-WHERE id IN (SELECT value FROM json_each(?1)) AND min(expires_at, coalesce(revoked_at, expires_at)) < ?2`,
+WHERE id IN (SELECT value FROM json_each(?1)) AND (min(expires_at, coalesce(revoked_at, expires_at)) < ?2
+  OR (last_seen_at < ?2 AND EXISTS (SELECT 1 FROM accounts a
+    WHERE a.id = devices.account_id AND a.session_epoch <> devices.session_epoch)))`,
   /** Deletes events of accounts by their keys, [{a, s}]. */
   dropEvents: `DELETE FROM account_events WHERE (account_id, seq) IN (
   SELECT c.value->>'a', c.value->>'s' FROM json_each(?1) AS c)`,
@@ -686,19 +840,6 @@ FROM page WHERE group_id = ?2`,
 SELECT (SELECT json_array(id) FROM page LIMIT 1 OFFSET 999) AS last,
   count(*) AS found, json_group_array(id) AS hits
 FROM page WHERE group_id = ?2`,
-  /** The counters whose name holds the id of group ?2. */
-  countersNaming: `WITH page AS MATERIALIZED (
-  SELECT bucket, window_start FROM counters WHERE (bucket, window_start) > (?1->>0, ?1->>1)
-  ORDER BY bucket, window_start LIMIT 1000)
-SELECT (SELECT json_array(bucket, window_start) FROM page LIMIT 1 OFFSET 999) AS last,
-  count(*) AS found, json_group_array(json_object('b', bucket, 'w', window_start)) AS hits
-FROM page WHERE instr(bucket, ?2) > 0`,
-  /** The jobs about group ?2, but for job ?3. */
-  jobsNaming: `WITH page AS MATERIALIZED (
-  SELECT id, group_id FROM jobs WHERE id > ?1->>0 ORDER BY id LIMIT 1000)
-SELECT (SELECT json_array(id) FROM page LIMIT 1 OFFSET 999) AS last,
-  count(*) AS found, json_group_array(id) AS hits
-FROM page WHERE group_id = ?2 AND id <> ?3`,
   /** The counters whose window was over at ?2. */
   oldCounters: `WITH page AS MATERIALIZED (
   SELECT bucket, window_start, expires_at FROM counters WHERE (bucket, window_start) > (?1->>0, ?1->>1)
@@ -706,12 +847,13 @@ FROM page WHERE group_id = ?2 AND id <> ?3`,
 SELECT (SELECT json_array(bucket, window_start) FROM page LIMIT 1 OFFSET 999) AS last,
   count(*) AS found, json_group_array(json_object('b', bucket, 'w', window_start)) AS hits
 FROM page WHERE expires_at <= ?2`,
-  /** The devices that expired by ?2 or were revoked, 200 rows a page. */
+  /** The devices that expired by ?2, were revoked or have a session of an old epoch, 200 rows a page. */
   oldDevices: `WITH page AS MATERIALIZED (
-  SELECT id, expires_at, revoked_at FROM devices WHERE id > ?1->>0 ORDER BY id LIMIT 200)
+  SELECT d.id, d.expires_at, d.revoked_at, a.session_epoch <> d.session_epoch AS stale
+  FROM devices d LEFT JOIN accounts a ON a.id = d.account_id WHERE d.id > ?1->>0 ORDER BY d.id LIMIT 200)
 SELECT (SELECT json_array(id) FROM page LIMIT 1 OFFSET 199) AS last,
   count(*) AS found, json_group_array(id) AS hits
-FROM page WHERE expires_at <= ?2 OR revoked_at IS NOT NULL`,
+FROM page WHERE expires_at <= ?2 OR revoked_at IS NOT NULL OR stale = 1`,
   /** The invites that were used, revoked or over before ?2. */
   oldInvites: `WITH page AS MATERIALIZED (
   SELECT id, expires_at, used_at, revoked_at FROM invites WHERE id > ?1->>0 ORDER BY id LIMIT 1000)
@@ -740,11 +882,11 @@ FROM page WHERE (page.purging_at IS NOT NULL OR page.purge_after <= ?2)
   /** The key a page of 200 groups ends with; nothing when it is the last page. */
   groupsPageEnd: 'SELECT id FROM groups WHERE id > ?1 ORDER BY id LIMIT 1 OFFSET 199',
   /**
-   * The first 50 groups after ?1 and up to ?2 that nobody used since ?3: no account has a name there,
+   * The first ?4 groups, 50 at most, after ?1 and up to ?2 that nobody used since ?3: no account has a name there,
    * nothing changed, and no phone with a live grant was seen.
    */
   dormantGroups: `SELECT g.id, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
-  g.last_activity_at, g.quota_day, g.quota_base_seq, o.state
+  g.join_epoch, g.last_activity_at, o.state
 FROM groups g JOIN ops o ON o.group_id = g.id AND o.seq = g.last_seq
 WHERE g.id > ?1 AND g.id <= ?2 AND g.kind <> 'personal' AND g.deleted_at IS NULL
   AND g.purging_at IS NULL AND g.bulk_job IS NULL AND g.last_activity_at < ?3
@@ -755,7 +897,7 @@ WHERE g.id > ?1 AND g.id <= ?2 AND g.kind <> 'personal' AND g.deleted_at IS NULL
     JOIN devices d ON d.id = gg.device_id
     WHERE gg.group_id = g.id AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epoch
       AND own.status = 'active' AND own.account_id IS NULL AND d.last_seen_at >= ?3)
-ORDER BY g.id LIMIT 50`,
+ORDER BY g.id LIMIT min(50, ?4)`,
   /** The first group after ?1 that is not being erased. */
   nextGroup: 'SELECT id FROM groups WHERE id > ?1 AND purging_at IS NULL ORDER BY id LIMIT 1',
 } as const;
@@ -777,9 +919,8 @@ export type DormantRow = Pick<
   | 'balances'
   | 'link_secret'
   | 'link_epoch'
+  | 'join_epoch'
   | 'last_activity_at'
-  | 'quota_day'
-  | 'quota_base_seq'
 > &
   Pick<OpRow, 'state'>;
 
@@ -795,7 +936,6 @@ export type SessionRow = Pick<
   | 'account_id'
   | 'session_epoch'
   | 'auth_at'
-  | 'challenge_hash'
   | 'label'
   | 'locale'
   | 'last_seen_at'
@@ -804,6 +944,7 @@ export type SessionRow = Pick<
   | 'push_endpoint'
   | 'ops_day'
   | 'ops_n'
+  | 'ops_bytes'
   | 'rows_day'
   | 'rows_n'
 > & {
@@ -853,11 +994,17 @@ export type MembershipRowDb = Pick<
   | 'balances'
   | 'link_secret'
   | 'link_epoch'
+  | 'join_epoch'
   | 'epoch'
   | 'deleted_at'
   | 'purge_after'
   | 'quota_day'
   | 'quota_base_seq'
+  | 'quota_bytes'
+  | 'quota_guest_resets'
+  | 'quota_account_resets'
+  | 'quota_guest_deletes'
+  | 'quota_account_deletes'
   | 'bulk_job'
 > & { seat_id: SeatRow['id']; via: 'account' | 'guest' };
 

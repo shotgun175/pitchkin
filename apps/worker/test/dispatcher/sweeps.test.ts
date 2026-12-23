@@ -81,21 +81,51 @@ describe('the sweep of the devices', () => {
     ];
     const gone = await phone({ revokedAt: month - 1 });
     const revoked = await phone({ revokedAt: month, endpoint: null });
+    // A new password ended the sessions of these without a word on their rows.
+    const account = await makeAccount();
+    await run('UPDATE accounts SET session_epoch = 2 WHERE id = ?1', account);
+    const old = await phone({ account, lastSeenAt: month - 1 });
+    const kept = [
+      await phone({ account, lastSeenAt: month }),
+      await phone({ account, epoch: 2, lastSeenAt: month - 1 }),
+      await phone({ account, epoch: 2, lastSeenAt: month - 1, expiresAt: QUIET }),
+    ];
     const { g } = await shared();
     const seat = await makeSeat(g);
+    await run("UPDATE devices SET old_secret_hash = x'01'");
     await makeGrant(oldest, g, seat);
     await makeGrant(live, g, seat);
     await sweep('devices');
     await sweepAll('devices', NEXT_DAY);
     const left = new Map((await rowsOf('devices')).map((row) => [row['id'], row['push_endpoint']]));
-    expect([oldest, gone].filter((id) => left.has(id))).toEqual([]);
+    expect([oldest, gone, old].filter((id) => left.has(id))).toEqual([]);
+    expect(kept.filter((id) => left.has(id))).toEqual(kept);
     expect([live, expired, newest, revoked].map((id) => left.get(id))).toEqual([
       endpoint,
       null,
       null,
       null,
     ]);
+    const replaced = (await rowsOf('devices')).filter((row) => row['old_secret_hash'] !== null);
+    expect(
+      replaced.map(({ id }) => id).filter((id) => [expired, newest].includes(String(id))),
+    ).toEqual([]);
+    expect(replaced.map(({ id }) => id)).toContain(live);
     expect((await rowsOf('guest_grants')).map((row) => row['device_id'])).toEqual([live]);
+  });
+
+  it('takes the notices of a page of 200 at a time', async () => {
+    await run(
+      `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 250)
+      INSERT INTO devices (id, secret_hash, kind, created_at, last_seen_at, expires_at,
+        push_endpoint, push_p256dh, push_auth)
+      SELECT printf('d%05d', i), x'00', 'guest', 1, 1, ?1, 'https://push.example.com/' || i, 'p', 'a' FROM n`,
+      QUIET,
+    );
+    await sweep('devices');
+    await runAt(QUIET);
+    const left = (await rowsOf('devices')).filter((row) => row['push_endpoint'] !== null);
+    expect(left).toHaveLength(50);
   });
 
   it('goes through 450 of them in three runs', async () => {

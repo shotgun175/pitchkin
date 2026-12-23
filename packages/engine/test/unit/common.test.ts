@@ -25,7 +25,7 @@ import {
 } from '../../src/schemas/common';
 import { parseWith } from '../../src/schemas/issues';
 import { CURRENCY_EXPONENTS } from '../../src/money/currencies';
-import { graphemeCount, LIMITS, MAX_GROUP_SEATS } from '../../src/text/normalize';
+import { graphemeCount, LIMITS, MAX_GROUP_SEATS, utf8Length } from '../../src/text/normalize';
 import { ENGINE_VERSION, ENGINE_VERSIONS, SCHEMA_VERSION } from '../../src/version';
 
 /** The codes a schema answers for an input, or [] when it passes. */
@@ -109,10 +109,40 @@ describe('field schemas (spec 7.1, 7.7, 7.11)', () => {
     for (const blank of ['\u{200D}', '\u{3164}', '\u{AD}', '\u{2800}', '\u{FE0F}'])
       expect(codes(text('line', 40), blank)).toEqual(['name_invalid']);
     const family = '\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}';
-    expect(codes(text('line', 40), family.repeat(40))).toEqual([]);
-    const one = `\u{1F468}${'\u{200D}\u{1F468}'.repeat(213)}`;
-    expect([one.length, codes(text('line', 40), one)]).toEqual([641, ['too_long']]);
-    expect(codes(text('line', 40), `\u{1F468}${'\u{200D}\u{1F468}'.repeat(212)}`)).toEqual([]);
+    expect(codes(text('line', 40), family.repeat(25))).toEqual([]);
+    const one = (joined: number): string => `\u{1F468}${'\u{200D}\u{1F468}'.repeat(joined)}`;
+    expect([utf8Length(one(90)), codes(text('line', 40), one(90))]).toEqual([634, []]);
+    expect([utf8Length(one(91)), codes(text('line', 40), one(91))]).toEqual([641, ['too_long']]);
+  });
+
+  it('bounds every text in bytes: 16 for each grapheme of a line, 4 in notes and comments', () => {
+    // U+1100 takes 3 bytes, and any number of it after another is one grapheme.
+    const jamo = (bytes: number): string => '\u{1100}'.repeat(bytes / 3);
+    const most = { groupName: 960, seatName: 640, household: 480, description: 1_920, item: 1_280 };
+    for (const [name, bytes] of Object.entries(most)) {
+      const line = text('line', LIMITS[name as keyof typeof most]);
+      const fits = jamo(bytes - (bytes % 3)) + 'x'.repeat(bytes % 3);
+      expect([utf8Length(fits), codes(line, fits)], name).toEqual([bytes, []]);
+      expect(codes(line, `${fits}x`), name).toEqual(['too_long']);
+    }
+    for (const [limit, bytes] of [
+      [LIMITS.note, 8_000],
+      [LIMITS.comment, 4_000],
+    ] as const) {
+      const fits = jamo(bytes - (bytes % 3)) + 'x'.repeat(bytes % 3);
+      expect(codes(text('multiline', limit), fits)).toEqual([]);
+      expect(codes(text('multiline', limit), `${fits}x`)).toEqual(['too_long']);
+      // As many letters of any script as the limit says, and as many emoji of one code point.
+      for (const letter of ['x', '\u{4E2D}', '\u{1F600}'])
+        expect(codes(text('multiline', limit), letter.repeat(limit))).toEqual([]);
+    }
+  });
+
+  it('measures the text that is stored, not the text that was typed', () => {
+    // A Korean syllable is 9 bytes when it is typed in three parts, and 3 together.
+    const typed = '\u{1112}\u{1161}\u{11AB}'.repeat(LIMITS.comment);
+    expect(utf8Length(typed)).toBe(9_000);
+    expect(codes(text('multiline', LIMITS.comment), `${typed}  `)).toEqual([]);
   });
 
   it('refuses one grapheme of any size, before it counts graphemes', () => {
@@ -139,7 +169,7 @@ describe('field schemas (spec 7.1, 7.7, 7.11)', () => {
         ['line', LIMITS.seatName],
         ['multiline', LIMITS.note],
       ] as const) {
-        const most = limit * 32;
+        const most = kind === 'line' ? limit * 32 : limit * 8;
         const padded = `Sam${' '.repeat(most - 3)}`;
         expect(parseWith(text(kind, limit), padded)).toEqual({ ok: true, value: 'Sam' });
         expect(normalize).toHaveBeenCalledTimes(1);
@@ -152,20 +182,17 @@ describe('field schemas (spec 7.1, 7.7, 7.11)', () => {
     }
   });
 
-  it('keeps 40 of the longest standard emoji and refuses 40 families with skin tones', () => {
-    // A kiss between two people with skin tones is 15 code units, the longest standard sequence.
+  it('keeps 18 of the longest standard emoji in a name, and 40 of the ones people use', () => {
+    // A kiss between two people with skin tones is 35 bytes, the longest standard sequence.
     const kiss =
       '\u{1F469}\u{1F3FD}\u{200D}\u{2764}\u{FE0F}\u{200D}\u{1F48B}\u{200D}\u{1F468}\u{1F3FD}';
     expect([kiss.length, graphemeCount(kiss)]).toEqual([15, 1]);
-    expect(codes(text('line', 40), kiss.repeat(40))).toEqual([]);
-    // A family with a skin tone on all four people is one grapheme of 19 code units, but not a
-    // standard emoji. 33 of them fit in the 640 code units of a 40 grapheme name; 40 do not.
-    const family = ['\u{1F468}', '\u{1F469}', '\u{1F467}', '\u{1F466}']
-      .map((person) => `${person}\u{1F3FD}`)
-      .join('\u{200D}');
-    expect([family.length, graphemeCount(family)]).toEqual([19, 1]);
-    expect(codes(text('line', 40), family.repeat(33))).toEqual([]);
-    expect(codes(text('line', 40), family.repeat(40))).toEqual(['too_long']);
+    expect(utf8Length(kiss)).toBe(35);
+    expect(codes(text('line', 40), kiss.repeat(18))).toEqual([]);
+    expect(codes(text('line', 40), kiss.repeat(19))).toEqual(['too_long']);
+    // A thumb with a skin tone and a flag are 8 bytes, a heart 6.
+    for (const emoji of ['\u{1F44D}\u{1F3FD}', '\u{1F1FA}\u{1F1F8}', '\u{2764}\u{FE0F}'])
+      expect(codes(text('line', 40), emoji.repeat(40))).toEqual([]);
   });
 
   it('refuses a map or a list past its cap before it reads one key or value', () => {

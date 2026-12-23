@@ -1,5 +1,5 @@
 import { HOT_STATEMENTS, SWEEP_STATEMENTS, type DormantRow } from '@pitchkin/db';
-import { newEntityId, SCHEMA_VERSION } from '@pitchkin/engine';
+import { newEntityId, SCHEMA_VERSION, utf8Length } from '@pitchkin/engine';
 import { DAY_MS, utcDay } from '../day';
 import { KEPT_MS } from '../write/changes';
 import { commitWrites } from '../write/commit';
@@ -11,7 +11,7 @@ import type { JobDef, JobResult, LeasedJob, Run } from './types';
 
 /** How long nobody uses a group before it is put away. */
 const IDLE_MS = 365 * DAY_MS;
-/** The most groups that one run puts away; the statement reads no more. */
+/** The most groups that one run puts away. */
 const AT_ONCE = 50;
 /** How long the sweep waits between two runs, in milliseconds. */
 const RUN_MS = 60_000;
@@ -19,6 +19,9 @@ const RUN_MS = 60_000;
 const PAUSED = 'dormant_paused';
 /** After every id of a group. */
 const NO_END = '~';
+
+/** Where the sweep is: after a group, with so many at most in the next run. */
+type Place = { after: string; n: number };
 
 /** Adds to a write what puts a group away: a member's deletion, but by the server and with a reason. */
 function putAway(writes: WriteSet, row: DormantRow, { deps, now }: Run): void {
@@ -32,7 +35,7 @@ function putAway(writes: WriteSet, row: DormantRow, { deps, now }: Run): void {
     deps.log.error({ rid: '', name: 'JobError', code: 'state_misfit' });
     return;
   }
-  const [seq, today, until] = [head + 1, utcDay(now), now + KEPT_MS];
+  const [seq, until, text] = [head + 1, now + KEPT_MS, JSON.stringify(state)];
   writes.heads.push({ g, h: head, del: 0 });
   writes.ops.push({
     ...op,
@@ -45,7 +48,7 @@ function putAway(writes: WriteSet, row: DormantRow, { deps, now }: Run): void {
     actor_seat_id: null,
     actor_kind: 'system',
     device_id: null,
-    state: JSON.stringify(state),
+    state: text,
     patch: null,
     delta: null,
     client_at: null,
@@ -62,12 +65,19 @@ function putAway(writes: WriteSet, row: DormantRow, { deps, now }: Run): void {
     balances: row.balances,
     link_secret: row.link_secret,
     link_epoch: row.link_epoch,
+    join_epoch: row.join_epoch,
     deleted_at: now,
     purge_after: until,
     // Nobody used it: whoever looks at it later should see since when.
     last_activity_at: row.last_activity_at,
-    quota_day: today,
-    quota_base_seq: row.quota_day === today ? (row.quota_base_seq ?? head) : head,
+    // After a year without a change this is the first op of its day.
+    quota_day: utcDay(now),
+    quota_base_seq: head,
+    quota_bytes: utf8Length(text),
+    quota_guest_resets: 0,
+    quota_account_resets: 0,
+    quota_guest_deletes: 0,
+    quota_account_deletes: 0,
   });
   writes.jobsUp.push({
     id: `purge_group:${g}`,
@@ -79,16 +89,22 @@ function putAway(writes: WriteSet, row: DormantRow, { deps, now }: Run): void {
   });
 }
 
-/** Puts away the unused groups of the next page, and gives the key to go on after; null at the end. */
-async function sweepPage(job: LeasedJob, run: Run): Promise<string | null> {
+/**
+ * Puts away the unused groups of the next page, and gives the place to go on at; null at the end. When
+ * that cannot be stored, somebody used a group a moment ago, or something is wrong with one of them. So
+ * it takes half as many next time, and leaves out the one that still fails alone.
+ */
+async function sweepPage(job: LeasedJob, run: Run): Promise<Place | null> {
   const { deps, now } = run;
-  const after = job.payload ?? '';
+  const place = (JSON.parse(job.payload ?? 'null') as Place | null) ?? { after: '', n: AT_ONCE };
+  const { after, n } = place;
   const end = await deps.db.first<{ id: string }>(SWEEP_STATEMENTS.groupsPageEnd, after);
   const rows = await deps.db.all<DormantRow>(
     SWEEP_STATEMENTS.dormantGroups,
     after,
     end?.id ?? NO_END,
     now - IDLE_MS,
+    n,
   );
   const writes = emptyWriteSet();
   for (const row of rows) putAway(writes, row, run);
@@ -96,9 +112,12 @@ async function sweepPage(job: LeasedJob, run: Run): Promise<string | null> {
     // This commits before the end of the job is stored, so it brings the job's own guard. Done twice, it
     // finds the groups deleted and leaves them.
     writes.first.push(guardLease(job));
-    if ((await commitWrites(deps.db, now, writes)) !== 'ok') return after;
+    const committed = await commitWrites(deps.db, now, writes);
+    if (committed !== 'ok' && n > 1) return { after, n: Math.max(1, Math.floor(rows.length / 2)) };
+    if (committed !== 'ok') deps.log.error({ rid: '', name: 'JobError', code: 'dormant_skipped' });
   }
-  return (rows.length === AT_ONCE ? rows.at(-1)?.id : end?.id) ?? null;
+  const last = rows.length === n ? rows.at(-1)?.id : end?.id;
+  return last === undefined ? null : { after: last, n: AT_ONCE };
 }
 
 /**
@@ -120,7 +139,7 @@ export const sweepDormant: JobDef = {
     const result: JobResult = {
       r: 'again',
       dueAt: last === null ? nextWeekly(run.now) : run.now + RUN_MS,
-      payload: last,
+      payload: last === null ? null : JSON.stringify(last),
     };
     return { result, writes: [] };
   },

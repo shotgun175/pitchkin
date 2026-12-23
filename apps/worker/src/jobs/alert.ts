@@ -1,15 +1,17 @@
 import type { AccountEventKind } from '@pitchkin/engine';
-import type { Target } from '../push/send';
+import type { Later, Target } from '../push/send';
 import type { Subscription } from '../push/subscription';
 import { liveDevices, metaOf, pushTo, ROTATED, targetOf, timeOf } from './push';
 import type { JobDef, LeasedJob, Run } from './types';
 
-/** How soon the targets that are left come next, in milliseconds. */
+/** How soon the targets come next whose turn it was not, in milliseconds. */
 const NEXT_MS = 60_000;
+/** The longest that a push service may hold up an alert, in seconds. */
+const MAX_WAIT = 900;
 
 /** A target of a later run. A device is named alone: its subscription is read when it is its turn. */
-type Left = { tries?: number; at?: number } & (
-  { d: string } | { sub: Subscription; runs?: number }
+type Left = { tries?: number; runs?: number; at?: number } & (
+  { d: string } | { sub: Subscription }
 );
 
 /** What an alert says and whom it still has to reach. */
@@ -17,13 +19,12 @@ type Alert = {
   /** The event and the label of the device behind it. */
   e: AccountEventKind;
   l: string;
+  /** Set when the device behind it is told as well: somebody else may have taken it over. */
+  own?: 1;
   /** The subscriptions that were copied before the devices lost them, as a browser writes them. */
   subs?: { endpoint: string; keys: { p256dh: string; auth: string } }[];
   left?: Left[];
 };
-
-/** A target, and the time before which its push service wants nothing. */
-type Timed = { target: Target; at?: number };
 
 /** The payload of an alert, or null when it is none. */
 function read(text: string | null): Alert | null {
@@ -31,44 +32,49 @@ function read(text: string | null): Alert | null {
   return typeof alert?.e === 'string' && typeof alert.l === 'string' ? (alert as Alert) : null;
 }
 
+/** The live devices of the account of an alert, but for the one that did what it is about, unless it is told too. */
+async function live(run: Run, job: LeasedJob, own?: 1): Promise<Target[]> {
+  const seq = Number(job.id.split(':')[2]);
+  const event = Number.isSafeInteger(seq) && own === undefined ? seq : null;
+  return (await liveDevices(run, job.ref_id ?? '', event)).map(targetOf);
+}
+
 /** Whom an alert has to reach now. */
-async function targetsOf(run: Run, job: LeasedJob, { subs, left }: Alert): Promise<Timed[]> {
+async function targetsOf(run: Run, job: LeasedJob, { subs, left, own }: Alert): Promise<Later[]> {
   if (left === undefined && subs !== undefined)
     return subs.map(({ endpoint, keys }) => ({
       target: { deviceId: null, sub: { endpoint, ...keys } },
     }));
-  const copied = (left ?? []).flatMap((each) => {
-    if (!('sub' in each)) return [];
-    const { at, ...rest } = each;
-    return [{ target: { deviceId: null, ...rest }, ...(at === undefined ? {} : { at }) }];
+  if (left === undefined) return (await live(run, job, own)).map((target) => ({ target }));
+  const later = ({ tries, runs, at }: Left, target: Target): Later => ({
+    target: {
+      ...target,
+      ...(tries === undefined ? {} : { tries }),
+      ...(runs === undefined ? {} : { runs }),
+    },
+    ...(at === undefined ? {} : { at }),
   });
-  const named = new Map((left ?? []).flatMap((each) => ('d' in each ? [[each.d, each]] : [])));
-  if (left !== undefined && named.size === 0) return copied;
+  const copied = left.flatMap((each) =>
+    'sub' in each ? [later(each, { deviceId: null, sub: each.sub })] : [],
+  );
+  const named = new Map(left.flatMap((each) => ('d' in each ? [[each.d, each]] : [])));
+  if (named.size === 0) return copied;
   // A device that was signed out since is not among them.
-  const seq = Number(job.id.split(':')[2]);
-  const live = await liveDevices(run, job.ref_id ?? '', Number.isSafeInteger(seq) ? seq : null);
-  const devices = live.flatMap((device) => {
-    const target = targetOf(device);
-    if (left === undefined) return [{ target }];
-    const mine = named.get(device.id);
-    if (mine === undefined) return [];
-    const { tries, at } = mine;
-    return [
-      {
-        target: { ...target, ...(tries === undefined ? {} : { tries }) },
-        ...(at === undefined ? {} : { at }),
-      },
-    ];
+  const devices = (await live(run, job, own)).flatMap((target) => {
+    const mine = named.get(target.deviceId ?? '');
+    return mine === undefined ? [] : [later(mine, target)];
   });
   return [...copied, ...devices];
 }
 
 /** A target as the payload keeps it for a later run. */
-function keep({ target: { deviceId, ...copied }, at }: Timed): Left {
-  const { tries } = copied;
-  const when = at === undefined ? {} : { at };
-  if (deviceId === null) return { ...copied, ...when };
-  return { d: deviceId, ...(tries === undefined ? {} : { tries }), ...when };
+function keep({ target: { deviceId, sub, tries, runs }, at }: Later): Left {
+  return {
+    ...(deviceId === null ? { sub } : { d: deviceId }),
+    ...(tries === undefined ? {} : { tries }),
+    ...(runs === undefined ? {} : { runs }),
+    ...(at === undefined ? {} : { at }),
+  };
 }
 
 /**
@@ -87,7 +93,7 @@ export const alert: JobDef = {
     const about = read(job.payload);
     if (about === null) return { result: { r: 'final', code: 'job_payload' }, writes: [] };
     const { now } = run;
-    const { e, l } = about;
+    const { e, l, own } = about;
     const targets = await targetsOf(run, job, about);
     const later = targets.filter(({ at }) => at !== undefined && at > now);
     const due = targets.filter((each) => !later.includes(each)).map(({ target }) => target);
@@ -96,18 +102,22 @@ export const alert: JobDef = {
       run,
       due,
       { v: 1, k: 'security', e, l },
-      { scope: job.id, urgency: 'normal', rotatedAt: timeOf(meta.get(ROTATED)) },
+      {
+        scope: job.id,
+        urgency: 'normal',
+        rotatedAt: timeOf(meta.get(ROTATED)),
+        maxWait: MAX_WAIT,
+      },
     );
-    const left: Timed[] = [
-      ...result.left.map((target) => {
-        const at = result.limited.get(new URL(target.sub.endpoint).origin);
-        return { target, ...(at === undefined ? {} : { at }) };
-      }),
-      ...later,
-    ];
+    const left = [...result.left, ...later];
     if (left.length === 0) return { result: { r: 'done' }, writes };
     const dueAt = Math.min(...left.map(({ at }) => at ?? now + NEXT_MS));
-    const payload = JSON.stringify({ e, l, left: left.map(keep) } satisfies Alert);
+    const payload = JSON.stringify({
+      e,
+      l,
+      ...(own === undefined ? {} : { own }),
+      left: left.map(keep),
+    } satisfies Alert);
     return { result: { r: 'again', dueAt, payload }, writes };
   },
 };

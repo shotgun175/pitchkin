@@ -106,6 +106,31 @@ describe('a group that was put away', () => {
     expect(await grantOf(phone, g)).toMatchObject({ seat_id: BO, created_at: 7 });
   });
 
+  it('comes back for an account that has a name in it, as that name and nothing else', async () => {
+    const { g, ana } = await shared();
+    await putAway(g);
+    const before = await dumpAll();
+    expect(await problemOf(await askJoin(g, { seat: ANA }, ana.cookie))).toEqual([409, 'conflict']);
+    expect(await dumpAll()).toEqual(before);
+    // Whatever it picks, it is who it is, and no phone is new.
+    const { seat } = await join(g, { newSeatName: 'Eve', restore: true }, ana);
+    expect(seat).toBe(ANA);
+    const after = await stored(g);
+    expect(after.group).toMatchObject({ deleted_at: null, purge_after: null });
+    expect(after.seats).toHaveLength(4);
+    expect(await opsFrom(g, 8)).toMatchObject([
+      { kind: 'group.restore', actor_seat_id: ANA, actor_kind: 'account' },
+    ]);
+    expect(await grantOf(ana, g)).toBeUndefined();
+    expect((await dumpAll()).counters).toEqual(before.counters);
+    checkRows(after);
+    expect(rowIn(await sync(ana), g)).toMatchObject({
+      seat: ANA,
+      via: 'account',
+      deleted_at: null,
+    });
+  });
+
   it('comes back once for two phones at once', async () => {
     const { g } = await shared();
     await putAway(g);

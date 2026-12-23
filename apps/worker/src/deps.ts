@@ -1,5 +1,5 @@
 import { SYNC_LIMITS, type Clock, type Rng } from '@pitchkin/engine';
-import { firebaseTokens } from './auth/firebase';
+import { firebaseTokens, googleKeys } from './auth/firebase';
 import { CountingDb } from './db/counting';
 import { parseConfig, type Config } from './env';
 import { Usage } from './mw/usage';
@@ -15,6 +15,7 @@ import { pwnedPasswords, type PwnedRange } from './ports/pwned';
 import { webPush, type PushSender } from './ports/push-sender';
 import { anonLimit, type RateLimit } from './ports/rate-limit';
 import { systemRng } from './ports/rng';
+import { countedSend, type Calls } from './ports/upstream';
 
 /** True only in the build the tests run; every other build leaves out the code behind it. */
 declare const __TEST_HOOKS__: boolean;
@@ -42,6 +43,8 @@ export type Deps = {
   analytics: Analytics;
   /** The receipt databases, by slot. */
   blobs: BlobStores;
+  /** What this request asked of other services. */
+  calls: Calls;
 };
 
 /** The settings, parsed once: they never change while an isolate lives. */
@@ -69,6 +72,8 @@ export function settled(): Promise<void> {
 /** Puts together what one request or one run works with. */
 export function makeDeps(env: Env): Deps {
   config ??= parseConfig(env);
+  const calls: Calls = { n: 0 };
+  const send = countedSend(calls);
   const deps: Deps = {
     env: config,
     db: new CountingDb(d1Db(env.LEDGER)),
@@ -78,14 +83,15 @@ export function makeDeps(env: Env): Deps {
     limits: SYNC_LIMITS,
     rate: anonLimit(env.ANON_LIMIT),
     usage,
-    tokens: firebaseTokens(config),
-    passwords: identityToolkit(config, consoleLogger),
-    pwned: pwnedPasswords(consoleLogger),
+    tokens: firebaseTokens(config, googleKeys(send)),
+    passwords: identityToolkit(config, consoleLogger, send),
+    pwned: pwnedPasswords(consoleLogger, send),
     passkeys: passkeyLibrary(config),
-    push: webPush(config, systemClock),
-    analytics: cloudflareAnalytics(config, consoleLogger),
+    push: webPush(config, systemClock, send),
+    analytics: cloudflareAnalytics(config, consoleLogger, send),
     // Files cannot be uploaded yet, so there is no slot to find.
     blobs: () => null,
+    calls,
   };
   return __TEST_HOOKS__ ? { ...deps, ...overrides } : deps;
 }

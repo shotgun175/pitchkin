@@ -35,6 +35,23 @@ async function attempt(
 /** Says whether an op was written by this request. */
 const isNew = (result: OpResult): boolean => result.status === 200 && !('replay' in result);
 
+/**
+ * The answers when nothing was written after all. What would have landed has to be sent again, and so
+ * has whatever was refused after an op that did not land: one in the same group may be the reason, and
+ * any of them may have taken the last change of the day.
+ */
+function withoutLanded(ops: readonly PhoneOp[], results: readonly OpResult[]): OpResult[] {
+  const lost = new Set<string>();
+  return results.map((result, i) => {
+    const g = ops[i]?.g ?? '';
+    const rests =
+      lost.has(g) || (lost.size > 0 && result.status === 429 && result.code === 'daily_cap');
+    if (isNew(result)) lost.add(g);
+    else if (result.status === 200 || !rests) return result;
+    return { id: result.id, status: 409, code: 'busy' };
+  });
+}
+
 /** The caller's groups after a write, with those it made and without those it ended their own place in. */
 function membersAfter(
   members: readonly Membership[],
@@ -88,9 +105,7 @@ export async function applyOps(
     ops.filter((op, i) => op.k === 'group.create' && list[i]?.status === 200).map(({ g }) => g);
   if (committed !== 'ok') {
     ctx.wait(Promise.reject(new InternalError(`stale_${committed}`)));
-    const busy = results.map((result): OpResult =>
-      isNew(result) ? { id: result.id, status: 409, code: 'busy' } : result,
-    );
+    const busy = withoutLanded(ops, results);
     return { results: busy, heads: new Map(), created: createdIn(busy), members: latest };
   }
   if (writes.ops.length > 0) ctx.count('ops', writes.ops.length);

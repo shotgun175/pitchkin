@@ -19,7 +19,7 @@ import {
 import { checkState, landChecked } from './checks';
 import { InternalError } from './internal';
 import { omit } from './omit';
-import { keyOf, type Change, type GroupWork, type Working } from './working';
+import type { Change, GroupWork, Working } from './working';
 
 type Op<K extends PhoneOp['k']> = Extract<PhoneOp, { k: K }>;
 /** An op that takes something back to an earlier state. */
@@ -89,7 +89,7 @@ export function planPatch(
     return invalid([{ path: 'p', code: 'unknown_key' }]);
 
   const head = currentOp(work, group, kind, e);
-  if (op.b > head.rev) return conflictAt(head);
+  if (op.b > head.rev) return conflictAt(work, head);
   if (op.b < head.rev) {
     const { ops, whole } = sinceOf(work, group, e, op.b);
     // An op without a patch wrote the whole state, so it changed whatever this one changes.
@@ -163,10 +163,10 @@ function goBack(work: Working, group: GroupWork, op: BackOp, head: OpRecord, old
 export function planUndo(work: Working, group: GroupWork, op: BackOp): Answer {
   const head = currentOp(work, group, op.ek, op.e);
   if (op.b !== head.rev) return conflictSince(work, group, op.ek, op.e, op.b);
-  if (op.u !== head.seq) return conflictAt(head);
+  if (op.u !== head.seq) return conflictAt(work, head);
   if (!UNDOABLE.has(head.kind) || !isUndoable(head.kind)) return rejected('not_undoable');
   const { prev_seq } = head;
-  const before = prev_seq === null ? null : work.input.targets.get(keyOf(group.g, prev_seq));
+  const before = prev_seq === null ? null : work.opAt(group.g, prev_seq);
   // The engine refuses what is not the op before.
   return goBack(work, group, op, head, undoState(head, before ?? null));
 }
@@ -175,7 +175,7 @@ export function planUndo(work: Working, group: GroupWork, op: BackOp): Answer {
 export function planRestore(work: Working, group: GroupWork, op: BackOp): Answer {
   const head = currentOp(work, group, op.ek, op.e);
   if (op.b !== head.rev) return conflictSince(work, group, op.ek, op.e, op.b);
-  const target = work.input.targets.get(keyOf(group.g, op.u));
+  const target = work.opAt(group.g, op.u);
   if (target?.entity_kind !== op.ek || target.entity_id !== op.e || isTombstone(target.state))
     return rejected('target_missing');
   return goBack(work, group, op, head, target.state);

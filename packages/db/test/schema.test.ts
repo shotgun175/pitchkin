@@ -85,7 +85,7 @@ describe('the ledger schema (spec 7.1, 7.3, 12.4)', () => {
     }
   });
 
-  it('has exactly the six secondary indexes of spec 7.1', async () => {
+  it('has exactly the secondary indexes that are declared', async () => {
     const indexes = await rows<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> 'd1_migrations' ORDER BY name",
     );
@@ -130,7 +130,7 @@ describe('the ledger schema (spec 7.1, 7.3, 12.4)', () => {
         "INSERT INTO groups (id, kind, name, created_at, last_activity_at) VALUES ('fk-g1', 'group', 'Book club', 1, 1)",
       ),
       env.LEDGER.prepare(
-        "INSERT INTO seats (group_id, id, name, account_id, last_seq, created_at) VALUES ('fk-g1', 's000000001', 'Ana', 'fk-a1', 1, 1)",
+        "INSERT INTO seats (group_id, id, name, account_id, last_seq, created_seq, created_op_id, created_at) VALUES ('fk-g1', 's000000001', 'Ana', 'fk-a1', 1, 1, 'op-1', 1)",
       ),
     ]);
     await env.LEDGER.prepare("DELETE FROM accounts WHERE id = 'fk-a1'").run();

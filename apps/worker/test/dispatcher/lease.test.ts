@@ -34,28 +34,28 @@ function noted(...kinds: string[]): { defs: ReadonlyMap<string, JobDef>; ran: st
 
 describe('a run of the dispatcher', () => {
   it('takes 7 light jobs and 1 heavy one, by priority and then by age, and the heavy one last', async () => {
-    const { defs, ran } = noted('alert', 'notify', 'owner_alert', 'bulk');
+    const { defs, ran } = noted('notify', 'alert', 'owner_alert', 'bulk');
     await queue(
       { id: 'bulk:young', kind: 'bulk', due_at: 7 },
       { id: 'bulk:old', kind: 'bulk', due_at: 1 },
-      ...[6, 5, 4, 3, 2].map((n) => ({ id: `alert:${n}`, kind: 'alert', due_at: n })),
+      ...[6, 5, 4, 3, 2].map((n) => ({ id: `notify:${n}`, kind: 'notify', due_at: n })),
       ...[8, 9].map((n) => ({ id: `owner_alert:${n}`, kind: 'owner_alert', due_at: n })),
-      ...[12, 11].map((n) => ({ id: `notify:${n}`, kind: 'notify', due_at: n })),
+      ...[12, 11].map((n) => ({ id: `alert:${n}`, kind: 'alert', due_at: n })),
     );
     const line = await runAt(QUIET, defs);
     expect(ran).toEqual([
-      ...['notify:11', 'notify:12', 'owner_alert:8', 'owner_alert:9'],
-      ...['alert:2', 'alert:3', 'alert:4', 'bulk:old'],
+      ...['alert:11', 'alert:12', 'owner_alert:8', 'owner_alert:9'],
+      ...['notify:2', 'notify:3', 'notify:4', 'bulk:old'],
     ]);
     expect(line).toMatchObject({
       t: 'cron',
       jobs: [
-        ...['notify', 'notify', 'owner_alert', 'owner_alert'],
-        ...['alert', 'alert', 'alert', 'bulk'],
+        ...['alert', 'alert', 'owner_alert', 'owner_alert'],
+        ...['notify', 'notify', 'notify', 'bulk'],
       ],
       outcomes: Array.from({ length: 8 }, () => 'done'),
     });
-    expect(Object.keys(await waiting()).sort()).toEqual(['alert:5', 'alert:6', 'bulk:young']);
+    expect(Object.keys(await waiting()).sort()).toEqual(['bulk:young', 'notify:5', 'notify:6']);
     await runAt(QUIET + MINUTE, defs);
     expect(await waiting()).toEqual({});
   });

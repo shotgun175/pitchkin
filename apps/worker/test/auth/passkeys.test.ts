@@ -14,6 +14,7 @@ import registration8 from '../fixtures/webauthn/registration-8.json';
 import signIn1 from '../fixtures/webauthn/signin-1.json';
 import signIn2 from '../fixtures/webauthn/signin-2.json';
 import { Authenticator, storePasskey, type AnswerOptions } from '../helpers/authenticator';
+import { dumpAll } from '../helpers/db';
 import { memoryLogger } from '../helpers/fakes';
 import { call, problemOf } from '../helpers/request';
 import {
@@ -284,6 +285,51 @@ describe('signing in with a passkey', () => {
     expect(await problemOf(await signIn(other))).toEqual([409, 'already_signed_in']);
   });
 
+  it('on the phone of a guest tells the other devices: anybody can begin as one', async () => {
+    await makeDevice({ account, endpoint: 'https://push.example.com/1' });
+    expect((await signIn(await makeDevice())).status).toBe(200);
+    expect(await jobsNow()).toEqual([
+      { id: `alert:${account}:1`, payload: { e: 'device.signin', l: LABEL } },
+    ]);
+  });
+
+  it('goes 20 times a day for an account, on any device, and the 21st stores nothing', async () => {
+    const device = await makeDevice({ account });
+    let session = device.cookie;
+    for (let i = 0; i < 10; i += 1) {
+      expect((await signIn()).status).toBe(200);
+      const fresh = await signIn({ id: device.id, cookie: session }, {}, 'fresh', account);
+      expect(fresh.status).toBe(200);
+      session = cookieOf(fresh) ?? '';
+    }
+    const before = await dumpAll();
+    const refused = await signIn();
+    expect(refused.headers.get('retry-after')).toBe('86400');
+    expect(await problemOf(refused)).toEqual([429, 'rate_limited']);
+    const known = { id: device.id, cookie: session };
+    expect(await problemOf(await signIn(known, {}, 'fresh', account))).toEqual([
+      429,
+      'rate_limited',
+    ]);
+    expect(await dumpAll()).toEqual(before);
+    // Another account has a day of its own, and so has a password.
+    const other = await Authenticator.create();
+    await storePasskey(await makeAccount(), other);
+    expect((await signIn(undefined, {}, 'signin', null, other)).status).toBe(200);
+    expect((await rowsOf('counters')).map(({ bucket }) => String(bucket))).toContain(
+      `passkey:${account}`,
+    );
+  }, 60_000);
+
+  it('is not counted before the answer was checked', async () => {
+    const stranger = await Authenticator.create();
+    const challenge = newChallenge();
+    const cookie = await ceremony(challenge, 'signin');
+    const answer = { ...(await stranger.signIn({ challenge })), id: phone.id, rawId: phone.id };
+    expect((await send('signin', answer, { challenge: cookie })).status).toBe(401);
+    expect(await rowsOf('counters')).toEqual([]);
+  });
+
   it('takes the same answer once, on a new phone and on a known one', async () => {
     for (const session of [undefined, await makeDevice()]) {
       const challenge = newChallenge();
@@ -300,14 +346,37 @@ describe('signing in with a passkey', () => {
     }
   });
 
-  it('remembers a used challenge by its hash alone', async () => {
+  it('takes an answer once on a device that finished others since', async () => {
+    const device = await makeDevice({ account });
     const challenge = newChallenge();
-    const cookie = await ceremony(challenge, 'signin');
-    await send('signin', await phone.signIn({ challenge }), { challenge: cookie });
-    const hash = toB64url(await sha256(challenge));
-    expect(await rowsOf('counters')).toEqual([
-      { bucket: `wa:${hash}`, window_start: 0, n: 1, expires_at: TEST_EPOCH + 300_000 },
-    ]);
+    const cookie = await ceremony(challenge, 'fresh', { d: device.id, a: account });
+    const answer = await phone.signIn({ challenge });
+    let session = cookieOf(
+      await send('fresh', answer, { challenge: cookie, session: device.cookie }),
+    );
+    const next = await signIn({ id: device.id, cookie: session ?? '' }, {}, 'fresh', account);
+    session = cookieOf(next);
+    const before = await withoutCounters();
+    const again = await send('fresh', answer, { challenge: cookie, session });
+    expect(await problemOf(again)).toEqual([401, 'challenge_invalid']);
+    expect(await withoutCounters()).toEqual(before);
+  });
+
+  it('remembers a used challenge by its hash alone, with a device and without', async () => {
+    for (const session of [undefined, await makeDevice()]) {
+      await env.LEDGER.prepare('DELETE FROM counters').run();
+      const challenge = newChallenge();
+      const cookie = await ceremony(challenge, 'signin', { d: session?.id ?? null });
+      const answer = await phone.signIn({ challenge });
+      await send('signin', answer, { challenge: cookie, session: session?.cookie });
+      const hash = toB64url(await sha256(challenge));
+      const used = (await rowsOf('counters')).filter((row) =>
+        String(row['bucket']).startsWith('wa:'),
+      );
+      expect(used).toEqual([
+        { bucket: `wa:${hash}`, window_start: 0, n: 1, expires_at: TEST_EPOCH + 300_000 },
+      ]);
+    }
   });
 
   it('is refused when the count went back, and the history says so', async () => {
@@ -325,6 +394,17 @@ describe('signing in with a passkey', () => {
     expect(await rowsOf('devices')).toEqual(devices);
     expect((await rowsOf('passkeys'))[0]).toMatchObject({ sign_count: 2 });
     expect((await signIn(undefined, { count: 3 })).status).toBe(200);
+  });
+
+  it('names the device whose count went back in the history', async () => {
+    await env.LEDGER.prepare('UPDATE passkeys SET sign_count = 5').run();
+    const [mine, guest] = [await makeDevice({ account }), await makeDevice()];
+    await signIn(mine, { count: 1 }, 'fresh', account);
+    await signIn(guest, { count: 1 });
+    expect((await eventsOf(account)).map(([kind, device]) => [kind, device])).toEqual([
+      ['passkey.refused', mine.id],
+      ['passkey.refused', guest.id],
+    ]);
   });
 
   it('counts an answer with an old count once, however often it is sent', async () => {
@@ -462,6 +542,21 @@ describe('signing in with a passkey', () => {
     expect(await rowsOf('devices')).toHaveLength(1);
   });
 
+  it('makes one device when a phone finishes two ceremonies at once', async () => {
+    const guest = await makeDevice();
+    let inner = 0;
+    const twin = async (): Promise<void> => {
+      given();
+      inner = (await signIn(guest)).status;
+    };
+    given(withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, twin)));
+    const outer = await signIn(guest);
+    expect(inner).toBe(200);
+    expect(outer.headers.getSetCookie()).toEqual([CLEARED]);
+    expect(await problemOf(outer)).toEqual([401, 'challenge_invalid']);
+    expect(await rowsOf('devices')).toMatchObject([{ id: guest.id }]);
+  });
+
   it('gives up with busy when the account changes twice', async () => {
     const change = (): Promise<unknown> =>
       env.LEDGER.prepare('UPDATE accounts SET event_seq = event_seq + 1').run();
@@ -521,7 +616,8 @@ describe('a fresh sign-in with a passkey', () => {
     const response = await signIn(device, {}, 'fresh', account);
     expect(response.status).toBe(200);
     expect(cookieNames(response)).toEqual(['pk_c', 'pk_s']);
-    expect((await deviceRow(device.id))['auth_at']).toBe(TEST_EPOCH);
+    // The language of the device stays, whatever the request says.
+    expect(await deviceRow(device.id)).toMatchObject({ auth_at: TEST_EPOCH, locale: 'en' });
     expect(await jobsNow()).toEqual([]);
   });
 
@@ -566,9 +662,7 @@ describe('adding a passkey', () => {
       created_at: TEST_EPOCH,
       last_used_at: null,
     });
-    const after = await deviceRow(device.id);
-    expect({ ...after, challenge_hash: null }).toEqual({ ...before, challenge_hash: null });
-    expect(after['challenge_hash']).not.toBeNull();
+    expect(await deviceRow(device.id)).toEqual(before);
     expect(await eventsOf(account)).toEqual([['passkey.added', device.id, { l: LABEL }]]);
     expect(await jobsNow()).toEqual([
       { id: `alert:${account}:1`, payload: { e: 'passkey.added', l: LABEL } },

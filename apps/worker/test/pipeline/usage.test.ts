@@ -165,6 +165,55 @@ describe('the usage of a day', () => {
   });
 });
 
+describe('the counts of an attack', () => {
+  const wrong = (ctx: Ctx): void => {
+    ctx.count('recovery_fail');
+    ctx.count('ops', 7);
+  };
+
+  it('are stored after the answer, at most once a minute, and nothing else with them', async () => {
+    await send(0, wrong);
+    expect(await totals()).toEqual({ recovery_fail: 1 });
+    for (let i = 0; i < 5; i += 1) await send(12_000, wrong);
+    expect(await totals()).toEqual({ recovery_fail: 1 });
+    // The next request takes along what waited, whatever it is about.
+    await send(1);
+    expect(await totals()).toEqual({ recovery_fail: 6 });
+    await send(10 * MINUTE);
+    expect(await totals()).toEqual({ recovery_fail: 6 });
+    await send(5 * MINUTE);
+    expect(await totals()).toMatchObject({ recovery_fail: 6, ops: 42, requests: 9 });
+  });
+
+  it.each([
+    'signin_fail',
+    'recovery_fail',
+    'wa_counter_regression',
+    'join_cap',
+    'join_fail',
+  ] as const)('are those of %s', async (metric) => {
+    await send(0, (ctx) => ctx.count(metric));
+    expect(await totals()).toEqual({ [metric]: 1 });
+  });
+
+  it('are kept when they cannot be written', async () => {
+    const inner = ledger();
+    const refuses = (): Promise<never> => Promise.reject(new DbError('quota'));
+    given({ db: new CountingDb({ ...inner, run: refuses, batch: refuses }) });
+    expect((await send(0, wrong)).status).toBe(200);
+    given();
+    await send(MINUTE + 1);
+    expect(await totals()).toEqual({ recovery_fail: 1 });
+  });
+
+  it('are not written while frozen', async () => {
+    given({ env: { ...parseConfig(env), maintenance: true } });
+    usage.add('recovery_fail', 1);
+    await send();
+    expect(await totals()).toEqual({});
+  });
+});
+
 describe('the rows read in a day', () => {
   const HALF = 2_500_000;
 

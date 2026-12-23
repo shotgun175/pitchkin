@@ -82,7 +82,13 @@ export async function mentions(g: string, account: string): Promise<void> {
     contact,
   );
   await makeInvite(account, { group: g, seat: CY });
-  for (const bucket of [`join:${g}`, `bootstrap:some-device:${g}`])
+  for (const bucket of [
+    `join:${g}:0`,
+    `newjoin:${g}:2`,
+    `reset_watch:${g}`,
+    `rejoin:${g}:some-device`,
+    `bootstrap:${g}:some-device`,
+  ])
     await run(
       'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, 5, 1, ?2)',
       bucket,
@@ -106,6 +112,79 @@ export async function small(hold?: ReturnType<typeof fakeBlobs>): Promise<{ g: s
   await addFile(g);
   if (hold !== undefined) hold.hold(0, await addFile(g, 0), 2);
   return { g, ana };
+}
+
+/** Each copies the rows of group ?1 in one table for group ?2. */
+const COPIES = [
+  `INSERT INTO groups (id, kind, name, head_seq, rev, last_seq, balances, link_secret, link_epoch, created_at,
+      last_activity_at)
+    SELECT ?2, kind, name, head_seq, rev, last_seq, balances, link_secret, link_epoch, created_at,
+      last_activity_at
+    FROM groups WHERE id = ?1`,
+  `INSERT INTO seats (group_id, id, name, account_id, status, rev, last_seq, created_seq, created_op_id,
+      created_at)
+    SELECT ?2, id, name, account_id, status, rev, last_seq, created_seq, created_op_id, created_at
+    FROM seats WHERE group_id = ?1`,
+  `INSERT INTO entities (group_id, id, kind, rev, last_seq, last_op_id, created_seq, updated_at)
+    SELECT ?2, id, kind, rev, last_seq, last_op_id, created_seq, updated_at
+    FROM entities WHERE group_id = ?1`,
+  `INSERT INTO ops (group_id, seq, op_id, kind, entity_kind, entity_id, rev, prev_seq, actor_kind, state,
+      created_at)
+    SELECT ?2, seq, op_id, kind, entity_kind, CASE entity_id WHEN ?1 THEN ?2 ELSE entity_id END, rev,
+      prev_seq, actor_kind, state, created_at
+    FROM ops WHERE group_id = ?1`,
+  `INSERT INTO guest_grants (device_id, group_id, seat_id, link_epoch, created_at)
+    SELECT device_id, ?2, seat_id, link_epoch, created_at
+    FROM guest_grants WHERE group_id = ?1`,
+  `INSERT INTO contact_seats (account_id, group_id, seat_id, contact_id, created_at)
+    SELECT account_id, ?2, seat_id, contact_id, created_at
+    FROM contact_seats WHERE group_id = ?1`,
+  `INSERT INTO files (owner_id, id, status, slot, parts)
+    SELECT ?2, id, status, slot, parts
+    FROM files WHERE owner_id = ?1`,
+];
+
+/**
+ * A copy of a group under an id of its own, with the same names, bills, ops, phones and files: only the
+ * id of the group tells their rows apart. It also gets what may name a group from outside.
+ */
+export async function twinOf(g: string, account: string): Promise<string> {
+  const twin = newId();
+  for (const copy of COPIES) await run(copy, g, twin);
+  await makeInvite(account, { group: twin, seat: CY });
+  for (const bucket of [
+    `join:${twin}:0`,
+    `newjoin:${twin}:2`,
+    `reset_watch:${twin}`,
+    `rejoin:${twin}:d`,
+    `bootstrap:${twin}:d`,
+  ])
+    await run(
+      'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, 5, 1, ?2)',
+      bucket,
+      OVER + DAY,
+    );
+  await run(
+    "INSERT INTO jobs (id, kind, due_at, group_id, created_at) VALUES (?1, 'later', ?2, ?3, 1)",
+    `later:${twin}`,
+    OVER + DAY,
+    twin,
+  );
+  return twin;
+}
+
+/** Every row that names a group or its phones, by table. */
+export async function rowsOfGroup(g: string): Promise<Record<string, unknown[]>> {
+  const dump = await dumpAll();
+  const phones = new Set(
+    dump.guest_grants.filter((row) => row['group_id'] === g).map((row) => row['device_id']),
+  );
+  return Object.fromEntries(
+    Object.entries(dump).map(([table, rows]) => [
+      table,
+      rows.filter((row) => JSON.stringify(row).includes(g) || phones.has(row['id'])),
+    ]),
+  );
 }
 
 /** Gives a group ops up to a number and that many bills and comments. */

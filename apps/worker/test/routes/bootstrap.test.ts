@@ -139,6 +139,29 @@ describe('a group loaded from the start', () => {
     ]);
   });
 
+  it('names the epoch of the group, and everybody who was ever in it', async () => {
+    const { g, ana } = await started();
+    const [gone, merged] = [seatNo(2), seatNo(3)];
+    await apply(ana, [adds(gone, 'Cy', { g }), adds(merged, 'Di', { g })]);
+    await run('UPDATE groups SET epoch = 2 WHERE id = ?1', g);
+    await run("UPDATE seats SET status = 'removed' WHERE group_id = ?1 AND id = ?2", g, gone);
+    await run(
+      "UPDATE seats SET status = 'merged', merged_into = ?3 WHERE group_id = ?1 AND id = ?2",
+      g,
+      merged,
+      S1,
+    );
+    const { epoch, first } = await boot(ana, g);
+    // By another epoch a phone finds out that the group was restored.
+    expect(epoch).toBe(2);
+    expect(first?.seats.map(({ id, st, into }) => [id, st, into])).toEqual([
+      [S0, 'active', null],
+      [S1, 'active', null],
+      [gone, 'removed', null],
+      [merged, 'merged', S1],
+    ]);
+  });
+
   it('has the latest 100 ops, and the op of the settings however old it is', async () => {
     const { g, ana } = await started();
     await fill(g, 250);
@@ -266,9 +289,9 @@ describe('how much a device may load', () => {
     await boot(ana, g);
   });
 
-  it('ends at 50,000 rows on both routes, and its sync goes on', async () => {
+  it('ends with the rows of the day on both routes, and its sync goes on', async () => {
     const { g, ana } = await started();
-    await run('UPDATE devices SET rows_day = ?2, rows_n = 49999 WHERE id = ?1', ana.device, TODAY);
+    await run('UPDATE devices SET rows_day = ?2, rows_n = 99999 WHERE id = ?1', ana.device, TODAY);
     await boot(ana, g);
     const before = await dumpAll();
     for (const ask of [askBoot(ana, g), askBoot(ana, g, newId()), askHistory(ana, g, 3)]) {
@@ -285,11 +308,12 @@ describe('how much a device may load', () => {
     await fillThings(g, 14);
     const before = await dumpAll();
     await boot(ana, g);
-    // 10 things and their ops, 2 names, 14 latest ops and the op of the settings.
+    // All that the request read, as the database counts it, but for the row where the count is.
     const [day, rows, counters] = await counted(ana);
     expect([day, counters]).toEqual([TODAY, [['bootstrap', 1]]]);
-    expect(rows).toBeGreaterThanOrEqual(20 + 2 + 14 + 1);
-    expect(rows).toBeLessThanOrEqual(42);
+    expect(rows).toBe((log.requests.at(-1)?.rr ?? 0) - 1);
+    // 10 things and their ops, 2 names, 14 latest ops and the op of the settings, most of them twice.
+    expect(rows).toBeGreaterThan(2 * (20 + 14));
     const { after: none, ops } = await boot(ana, g, newId());
     expect([none, ops]).toEqual([null, []]);
     const now = await dumpAll();
@@ -318,7 +342,7 @@ describe('how much a device may load', () => {
       const [g = ''] = ids;
       await run(
         'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, ?2, 3, ?3)',
-        `bootstrap:${who.device}:${g}`,
+        `bootstrap:${g}:${who.device}`,
         Date.UTC(2026, 9, 15),
         Date.UTC(2026, 9, 16),
       );

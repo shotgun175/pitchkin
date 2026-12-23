@@ -72,10 +72,12 @@ describe('the API vocabulary', () => {
       pageBytes: 524_288,
       bootstrapRows: 300,
       recentOps: 100,
+      recentBytes: 262_144,
       historyRows: 100,
       farBehind: 2_000,
       groupsPerRequest: 500,
       sinceRows: 100,
+      conflictBytes: 262_144,
     });
     expect(SYNC_LIMITS.guestSeatMargin).toBeLessThan(MAX_GROUP_SEATS);
   });

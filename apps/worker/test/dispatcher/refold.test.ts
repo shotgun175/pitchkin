@@ -34,12 +34,15 @@ async function kept(): Promise<{ g: string; ana: Who; bills: string[] }> {
 }
 
 /** Runs the sweep until it waits for the next week, and gives its error lines and how many runs it took. */
-async function check(from = QUIET): Promise<{ runs: number; lines: unknown[] }> {
+async function check(
+  from = QUIET,
+  parts: Parameters<typeof runAt>[2] = {},
+): Promise<{ runs: number; lines: unknown[] }> {
   await run("DELETE FROM jobs WHERE id = 'sweep:refold'");
   await queue({ id: 'sweep:refold', kind: 'sweep' });
   const lines: unknown[] = [];
   for (let i = 0; i < 25; i += 1) {
-    const { log } = await runAt(from + i * MINUTE);
+    const { log } = await runAt(from + i * MINUTE, undefined, parts);
     lines.push(...log.errors);
     const job = (await waiting())['sweep:refold'] as { due_at: number; payload: unknown };
     if (job.due_at < from + DAY) continue;
@@ -117,6 +120,56 @@ describe('the weekly look at the balances', () => {
       expect(await alerts(), what).toEqual(['owner_alert:refold:2026-10-15']);
       expect(await stored(g), what).toEqual(before);
     }
+  });
+
+  /** With these numbers the first four bills are looked into, and one with the last id is not. */
+  const FIRST = { rng: { fill: (bytes: Uint8Array): Uint8Array => bytes.fill(0) } };
+  const hidden = async (g: string, ana: Who, effect: string): Promise<void> => {
+    const e = newId();
+    const { results } = await apply(ana, [puts(e, 0, bill(e, [ANA, BO]), { g })]);
+    expect(results.map(({ status }) => status)).toEqual([200]);
+    await run(
+      "INSERT INTO entities (group_id, id, kind, rev, last_seq, last_op_id, created_seq, effect, updated_at) VALUES (?1, '~', 'expense', 1, 1, 'x', 1, ?2, 5)",
+      g,
+      effect,
+    );
+  };
+
+  it('finds nothing in a bill that is worth nothing, wherever it is', async () => {
+    const { g, ana } = await kept();
+    await hidden(g, ana, '{}');
+    expect((await check(QUIET, FIRST)).lines).toEqual([]);
+  });
+
+  it('finds money that is missing in a currency although bills and balances agree', async () => {
+    const { g, ana } = await kept();
+    await hidden(g, ana, `{"USD":{"${BO}":7}}`);
+    await run(
+      "UPDATE groups SET balances = json_set(balances, '$.USD.' || ?2, (balances ->> ('$.USD.' || ?2)) + 7) WHERE id = ?1",
+      g,
+      BO,
+    );
+    expect((await check(QUIET, FIRST)).lines).toHaveLength(1);
+    expect(await alerts()).toHaveLength(1);
+  });
+
+  it('finds a bill whose worth is no whole number', async () => {
+    const { g, ana } = await kept();
+    await hidden(g, ana, '{"ZZZ":{"x":0.5}}');
+    expect((await check(QUIET, FIRST)).lines).toHaveLength(1);
+    expect(await alerts()).toHaveLength(1);
+  });
+
+  it('leaves a group whose purge began after its turn came', async () => {
+    const { g } = await kept();
+    await run(
+      'UPDATE groups SET deleted_at = 4, purging_at = 5, balances = \'{"USD":{"x":1}}\' WHERE id = ?1',
+      g,
+    );
+    const now = { g, head: 0, after: '', worth: 0, restarts: 0, sums: {} };
+    await queue({ id: 'sweep:refold', kind: 'sweep', payload: { done: [], now } });
+    expect((await runAt(QUIET)).log.errors).toEqual([]);
+    expect(await alerts()).toEqual([]);
   });
 
   it('adds up large groups page by page, beyond what a number holds', async () => {

@@ -70,23 +70,61 @@ describe('the lease of due jobs', () => {
         due_at: NOW,
         attempts: 0,
         locked_until: NOW + 120_000,
+        n: null,
       },
     ]);
   });
 
   it('takes the kinds in their priority, and no job that is not due', async () => {
-    const late = { ...jobs('notify', 1)[0], id: 'notify:late', due_at: NOW + 1 };
-    const kinds = ['analytics', 'sweep', 'fx', 'owner_alert', 'recur', 'remind', 'notify'];
+    const late = { ...jobs('alert', 1)[0], id: 'alert:late', due_at: NOW + 1 };
+    const kinds = ['sweep', 'fx', 'recur', 'remind', 'notify', 'owner_alert', 'alert'];
     await run('upsertJobs', [...kinds.flatMap((kind) => jobs(kind, 2)), late]);
-    expect(await lease(NOW)).toEqual([
-      'notify:0',
-      'notify:1',
-      'owner_alert:0',
-      'recur:0',
-      'recur:1',
-      'remind:0',
-      'remind:1',
+    const first = ['alert:0', 'alert:1', 'notify:0', 'notify:1', 'owner_alert:0', 'owner_alert:1'];
+    expect(await lease(NOW)).toEqual([...first, 'remind:0']);
+    const second = ['fx:0', 'fx:1', 'recur:0', 'recur:1', 'remind:1', 'sweep:0', 'sweep:1'];
+    expect(await lease(NOW)).toEqual(second);
+  });
+
+  it('takes the alerts of the accounts with the fewest first, and leaves room for other kinds', async () => {
+    const of = (ref: string, n: number, age: number): object[] =>
+      jobs('alert', n).map((job, i) => ({
+        ...job,
+        id: `alert:${ref}:${i}`,
+        ref_id: ref,
+        due_at: NOW - age + i,
+      }));
+    const other = { ...jobs('alert', 1)[0], id: 'alert:c:late', ref_id: 'c', due_at: NOW + 1 };
+    await run('upsertJobs', [...of('a', 20, 900), ...of('b', 2, 90), ...of('c', 1, 9), other]);
+    await run('upsertJobs', jobs('sweep', 1));
+    const first = await read<Leased & { n: number | null }>('leaseJobs', NOW);
+    expect(first.map(({ id, n }) => [id, n]).sort()).toEqual([
+      ['alert:a:0', 20],
+      ['alert:a:1', 20],
+      ['alert:a:2', 20],
+      ['alert:b:0', 2],
+      ['alert:b:1', 2],
+      ['alert:c:0', 1],
+      ['sweep:0', null],
     ]);
+  });
+
+  it('reads no more rows for a thousand purges that are due', async () => {
+    const reads: number[] = [];
+    for (const n of [1, 1_000]) {
+      await sql('DELETE FROM jobs');
+      await run('upsertJobs', [...jobs('purge_group', n), ...jobs('sweep', 3)]);
+      const { meta, results } = await run('leaseJobs', NOW);
+      expect(results).toHaveLength(4);
+      reads.push(meta.rows_read);
+    }
+    expect(reads[1]).toBe(reads[0]);
+    expect(reads[0]).toBeLessThan(60);
+  });
+
+  it('knows how long a light job has waited, and leaves out the heavy ones', async () => {
+    await run('upsertJobs', [...jobs('purge_group', 3), { ...jobs('fx', 1)[0], due_at: NOW - 7 }]);
+    expect(await read('oldestDue', NOW)).toEqual([{ due_at: NOW - 7 }]);
+    expect(await read('oldestDue', NOW - 8)).toEqual([]);
   });
 
   it('takes a job again once its lease of 2 minutes is over', async () => {

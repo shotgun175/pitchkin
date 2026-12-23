@@ -3,7 +3,6 @@ import {
   parseWith,
   SyncRequestSchema,
   syncWeight,
-  type Effect,
   type MembershipRow,
   type OpResult,
   type SyncReply,
@@ -11,6 +10,7 @@ import {
 } from '@pitchkin/engine';
 import { deviceTag } from '../auth/alias';
 import type { Session } from '../auth/session';
+import { addSyncRows, hasReadAll, secondsToNextDay, SLOW_PAGE_ROWS } from '../limits';
 import { readMemberships, type Membership } from '../mw/member';
 import { fail } from '../mw/problem';
 import { countDiag } from '../mw/usage';
@@ -20,6 +20,7 @@ import { configPart } from '../sync/config';
 import { goneFor } from '../sync/gone';
 import { pullPage, type Want } from '../sync/pull';
 import { applyOps, type Applied } from '../write/apply';
+import { isWayOut } from '../write/plan';
 
 /** Refuses more work than one request may bring. It reads the raw body, since checking is that work. */
 function requireWeight({ deps }: Ctx, body: unknown): void {
@@ -40,9 +41,22 @@ async function applied(ctx: Ctx, req: SyncRequest, tag: string): Promise<Applied
   // Who signs in as a guest keeps the device and its tag, so the account has to be the same too.
   if (req.account !== (ctx.session as Session).accountId) req = { ...req, tag: null };
   const members = await readMemberships(ctx);
-  if (req.tag === tag) return applyOps(ctx, members, req.ops);
-  const results = req.ops.map(({ id }): OpResult => ({ id, status: 409, code: 'busy' }));
-  return { results, heads: new Map(), created: [], members };
+  if (req.tag !== tag) {
+    const results = req.ops.map(({ id }): OpResult => ({ id, status: 409, code: 'busy' }));
+    return { results, heads: new Map(), created: [], members };
+  }
+  if (hasReadAll(ctx)) {
+    // Whatever an op is about has to be read first. Who fills a group must not close its ways out.
+    const ways = req.ops.filter(isWayOut);
+    const done = await applyOps(ctx, members, ways);
+    const answers = new Map(done.results.map((result) => [result.id, result]));
+    const retry_after = secondsToNextDay(ctx);
+    const results = req.ops.map(
+      ({ id }): OpResult => answers.get(id) ?? { id, status: 429, code: 'daily_cap', retry_after },
+    );
+    return { ...done, results };
+  }
+  return applyOps(ctx, members, req.ops);
 }
 
 /** Where a group's ops go on for a phone, or null when it has to load the group from the start. */
@@ -56,9 +70,9 @@ function startOf(
   return cursor > head || head - cursor > limits.farBehind ? null : cursor;
 }
 
-/** A group as a sync lists it. */
-function listed({ row, seatId, via, g }: Membership, boot: boolean): MembershipRow {
-  return {
+/** A group as a sync lists it, as JSON text. Its balances stay as they are stored. */
+function listed({ row, seatId, via, g }: Membership, boot: boolean): string {
+  const rest: Omit<MembershipRow, 'balances'> = {
     g,
     seat: seatId,
     via,
@@ -67,13 +81,13 @@ function listed({ row, seatId, via, g }: Membership, boot: boolean): MembershipR
     head_seq: row.head_seq,
     rev: row.rev,
     epoch: row.epoch,
-    balances: JSON.parse(row.balances) as Effect,
     link_secret: row.link_secret,
     link_epoch: row.link_epoch,
     deleted_at: row.deleted_at,
     purge_after: row.purge_after,
     ...(boot ? { boot: 1 } : {}),
   };
+  return `${JSON.stringify(rest).slice(0, -1)},"balances":${row.balances}}`;
 }
 
 /**
@@ -101,22 +115,31 @@ export async function sync(ctx: Ctx, body: unknown): Promise<Response> {
     if (lo !== null) wants.push({ g, lo, hi: row.head_seq });
     return listed(member, lo === null);
   });
-  const page = await pullPage(ctx, wants);
+  const { pageBytes, pageRows } = ctx.deps.limits;
+  const rows = hasReadAll(ctx) ? SLOW_PAGE_ROWS : pageRows;
+  const page = await pullPage(ctx, wants, { rows, bytes: pageBytes });
 
-  const theirs = new Set(members.map(({ g }) => g));
-  const rest: Omit<SyncReply, 'ops'> = {
+  // A group that an op of this request could not make is not gone: its phone will send the op again.
+  const unmade = req.ops.filter(
+    (op, i) =>
+      (op.k === 'malformed' ? op.of : op.k) === 'group.create' && results[i]?.status !== 200,
+  );
+  const known = new Set([...members, ...unmade].map(({ g }) => g));
+  const rest: Omit<SyncReply, 'ops' | 'groups'> = {
     now: ctx.now,
     me: { account: accountId, tag },
-    groups,
     gone: await goneFor(
       ctx,
-      Object.keys(cursors).filter((g) => !theirs.has(g)),
+      Object.keys(cursors).filter((g) => !known.has(g)),
     ),
     results,
     more: page.more,
     account: await accountPart(ctx, req),
     config: await configPart(ctx),
   };
-  // The ops are JSON already, and stay as they are stored.
-  return new Response(`${JSON.stringify(rest).slice(0, -1)},"ops":${page.text}}`);
+  addSyncRows(ctx);
+  // The ops and the balances are JSON already, and stay as they are stored.
+  return new Response(
+    `${JSON.stringify(rest).slice(0, -1)},"groups":[${groups.join(',')}],"ops":${page.text}}`,
+  );
 }

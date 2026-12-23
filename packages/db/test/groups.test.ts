@@ -46,7 +46,7 @@ describe('the reads of groups and their callers', () => {
       "INSERT INTO accounts (id, display_name, status, role, session_epoch, rev, event_seq, created_at, updated_at) VALUES ('cy', 'Cy', 'deactivated', 'owner', 21, 22, 23, 24, 25)",
     );
     await sql(
-      "INSERT INTO devices (id, secret_hash, kind, account_id, session_epoch, auth_at, challenge_hash, label, locale, created_at, last_seen_at, expires_at, revoked_at, push_endpoint, push_p256dh, push_auth, push_failures, ops_day, ops_n, rows_day, rows_n) VALUES ('cy-phone', x'0102', 'account', 'cy', 1, 2, x'0304', 'Phone', 'en-XA', 3, 4, 5, 6, 'endpoint', 'p256', 'auth', 7, '2026-10-15', 8, '2026-10-16', 9)",
+      "INSERT INTO devices (id, secret_hash, kind, account_id, session_epoch, auth_at, challenge_hash, label, locale, created_at, last_seen_at, expires_at, revoked_at, push_endpoint, push_p256dh, push_auth, push_failures, ops_day, ops_n, ops_bytes, rows_day, rows_n) VALUES ('cy-phone', x'0102', 'account', 'cy', 1, 2, x'0304', 'Phone', 'en-XA', 3, 4, 5, 6, 'endpoint', 'p256', 'auth', 7, '2026-10-15', 8, 10, '2026-10-16', 9)",
     );
     expect(await read<SessionRow>('sessionRead', 'cy-phone')).toEqual([
       {
@@ -56,7 +56,6 @@ describe('the reads of groups and their callers', () => {
         account_id: 'cy',
         session_epoch: 1,
         auth_at: 2,
-        challenge_hash: [3, 4],
         label: 'Phone',
         locale: 'en-XA',
         last_seen_at: 4,
@@ -65,6 +64,7 @@ describe('the reads of groups and their callers', () => {
         push_endpoint: 'endpoint',
         ops_day: '2026-10-15',
         ops_n: 8,
+        ops_bytes: 10,
         rows_day: '2026-10-16',
         rows_n: 9,
         status: 'deactivated',
@@ -228,7 +228,10 @@ describe('the reads of groups and their callers', () => {
     await addGrant('elsewhere-too', 'home', 's2');
     await addGrant('rejoined', 'reset', 's2', 2);
     await sql("UPDATE groups SET link_epoch = 2 WHERE id = 'reset'");
-    await run('endGrants', ['reset']);
+    // Of the four, the one that joined by the new link is as it was.
+    expect((await run('endGrants', ['reset'])).meta.changes).toBe(3);
+    // What was ended before is not written again.
+    expect((await run('endGrants', ['reset'])).meta.changes).toBe(0);
     await run('clearOrphanPush', ['reset']);
     const quiet = await sql(
       "SELECT device_id, group_id FROM guest_grants WHERE notify IS NULL AND group_id IN ('reset', 'home') ORDER BY device_id",

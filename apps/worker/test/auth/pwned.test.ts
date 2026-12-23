@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { overrideDeps, type Deps } from '../../src/deps';
@@ -57,10 +58,13 @@ describe('the list of breached passwords', () => {
   });
 
   it('answers everyone together 300 times a day', async () => {
-    for (let i = 0; i < 300; i += 1) await ask();
-    expect(pwned.asked).toHaveLength(300);
+    await ask();
+    expect(await rowsOf('counters')).toMatchObject([{ bucket: 'pwned:*', n: 1 }]);
+    // The 298 after the first are not sent: that many requests take seconds.
+    await env.LEDGER.prepare('UPDATE counters SET n = 299').run();
+    expect((await ask()).status).toBe(200);
     expect(await problemOf(await ask())).toEqual([429, 'rate_limited']);
-    expect(pwned.asked).toHaveLength(300);
+    expect(pwned.asked).toHaveLength(2);
   });
 
   it('takes 5 hex characters and nothing else', async () => {
@@ -88,6 +92,8 @@ describe('the service behind it', () => {
     expect(url).toBe('https://api.pwnedpasswords.com/range/A1B2C');
     expect(new Headers(init.headers).get('add-padding')).toBe('true');
     expect(init.method ?? 'GET').toBe('GET');
+    // Only this address learns the prefix.
+    expect(init.redirect).toBe('manual');
     expect(timeout).toHaveBeenCalledWith(3_000);
     expect(init.signal).toBe(timeout.mock.results[0]?.value);
     timeout.mockRestore();

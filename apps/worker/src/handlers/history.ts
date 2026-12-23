@@ -30,13 +30,14 @@ export async function history(
   const { g } = ctx.member as Membership;
   requireRowBudget(ctx);
   await requireCap(ctx, 'history', deviceId);
-  const { rows, rowsRead } = await db.run(
+  const { rows } = await db.run(
     HOT_STATEMENTS.historyPage,
     g,
     before,
     limits.historyRows,
+    limits.pageBytes,
   );
-  addRowsRead(ctx, rowsRead);
+  addRowsRead(ctx, db.usage.rowsRead);
   const ops = rows as OpRow[];
   const { text, count } = opsText(ops, limits.pageBytes);
   const more = (ops[count - 1]?.seq ?? 1) > 1;

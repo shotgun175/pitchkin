@@ -79,6 +79,13 @@ describe('two changes on one revision', () => {
     const late = refused(tables, sets(1, { name: 'Lake' }), ana, { input });
     expect(late).toMatchObject({ status: 409, code: 'conflict', more: 1 });
     expect(sinceOf(late)).toEqual([8, 9]);
+    // The same when the hole is between the ops next to the base and the current one.
+    const log = tables.logOf(G).filter(({ entity_kind }) => entity_kind === 'group');
+    const apart = new Map([[`${G}/${G}`, [log[1], log[4]]]]);
+    const gap = (whole: object): never => ({ ...whole, chains: apart }) as never;
+    const other = refused(tables, sets(1, { name: 'Lake' }), ana, { input: gap });
+    expect(other).toMatchObject({ status: 409, code: 'conflict', more: 1 });
+    expect(sinceOf(other)).toEqual([6]);
     expect(tables.one(ana, sets(1, { name: 'Lake' }))).toMatchObject({ status: 200, rev: 6 });
   });
 

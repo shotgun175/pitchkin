@@ -12,7 +12,7 @@ import { Working } from './working';
 
 /** A phone that joins: as whom, in what group, and what else its join does. */
 export type Joining = Pick<PlanInput, 'now' | 'actor' | 'caps'> & {
-  /** Its place once it is in, always a guest's. */
+  /** Its place once it is in; an account's when it only brings the group back. */
   member: Membership;
   /** What the members see in place of its id. */
   alias: string;
@@ -28,7 +28,7 @@ export type Joining = Pick<PlanInput, 'now' | 'actor' | 'caps'> & {
 
 /**
  * Plans the ops of a join: the group comes back when it was put away, the name is added when it is new,
- * and an event tells the members. They count for the group's day and never for the device's.
+ * and an event tells the members of a new guest. They count for the group's day and never for the device's.
  *
  * @returns What to write, or the refusal of a new name.
  */
@@ -64,6 +64,7 @@ export function planJoin(joining: Joining): { writes: WriteSet } | { refused: An
     const added = createThing(work, group, { ...own, id, k: 'seat.add', e: seatId, s });
     if (added.status !== 200) return { refused: added };
   }
+  if (member.via === 'account') return { writes: work.finish() };
   const event = { kind: 'device.join', entityKind: 'event', entityId: g, before: null } as const;
   const state = checkState({ ...event, state: { s: seatId, n: newName === null ? 0 : 1 } });
   if (!state.ok) throw new InternalError('state_misfit');

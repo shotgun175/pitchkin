@@ -20,7 +20,7 @@ export function createGroup(work: Working, op: Op<'group.create'>): Answer {
     return there?.firstOpId === op.id && there.createdBy === actor.accountId
       ? replayed(1, 1)
       : rejected('id_taken');
-  const full = capAnswer(work, null, 0);
+  const full = capAnswer(work, null, 'changes');
   if (full !== null) return full;
 
   const { seat } = create;

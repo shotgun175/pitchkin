@@ -67,6 +67,9 @@ describe('an undo', () => {
     expect(tables.balances()).toEqual(owing(1_000));
     expect(tables.logOf(G).at(-1)?.state).toEqual(tables.at(G, 6).state);
     expect(refused(tables, again)).toMatchObject({ status: 200, seq: 8, replay: 1 });
+    // The same id for the undo of another op was never this one.
+    const other = { ...undoes('expense', E, 2, 6), id: again.id };
+    expect(refused(tables, other)).toMatchObject({ status: 422, reason: 'id_taken' });
     matchLog(tables);
   });
 
@@ -240,6 +243,28 @@ describe('a version that is restored', () => {
       st: 'active',
     });
     expect(tables.seats.get(G)?.[0]).toMatchObject({ account_id: ana.account, household: null });
+    // Of what the name was before the claim only the household comes back.
+    tables.at(G, 2).state = { name: 'Ana', hh: 'home', st: 'active' };
+    expect(tables.one(guest(), restores('seat', S0, 4, 2))).toMatchObject({ status: 200, rev: 5 });
+    expect(tables.logOf(G).at(-1)?.state).toEqual({
+      name: 'Ana',
+      hh: 'home',
+      acct: ana.account,
+      st: 'active',
+    });
+  });
+
+  it('is never one of a bill that carries the id of the group', () => {
+    const tables = startedGroup();
+    tables.one(ana, puts(G, 0, bill(G, [S0, S1])));
+    expect(refused(tables, restores('group', G, 1, 6))).toMatchObject({
+      status: 422,
+      reason: 'target_missing',
+    });
+    expect(refused(tables, restores('expense', G, 1, 1))).toMatchObject({
+      status: 422,
+      reason: 'target_missing',
+    });
   });
 });
 

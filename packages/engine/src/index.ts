@@ -7,6 +7,7 @@ export { addRational, compareRational, floorOf, ratio, type Rational } from './m
 export { fnv1a32, rotationStart, uuidBytes } from './money/rotation';
 export { allocate, bySeatId } from './money/round';
 export {
+  BYTES_PER_GRAPHEME,
   graphemeCount,
   LIMITS,
   MAX_GROUP_CURRENCIES,
@@ -14,7 +15,7 @@ export {
   MAX_LINE_FEEDS,
   MAX_SCANNED_LINES,
   normalizeText,
-  UNITS_PER_GRAPHEME,
+  utf8Length,
   type TextKind,
 } from './text/normalize';
 export { isObject } from './json';
@@ -117,6 +118,7 @@ export {
   type StoredFold,
 } from './fold/fold';
 export {
+  MAX_STATE_BYTES,
   parseOpRecord,
   SUPPORTED_KINDS,
   validateOpState,

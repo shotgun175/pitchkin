@@ -3,6 +3,7 @@ import { HOT_STATEMENTS } from '@pitchkin/db';
 import { newEntityId, type OpResult, type PhoneOp } from '@pitchkin/engine';
 import { NAMES, seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
+import { deviceAlias } from '../../src/auth/alias';
 import { DbError } from '../../src/db/errors';
 import type { Db, Stmt } from '../../src/ports/db';
 import { apply, interrupted, person, stored, visitor, type Who } from '../helpers/apply';
@@ -93,6 +94,51 @@ describe('applying ops', () => {
     expect((await stored(g)).ops).toHaveLength(4);
   });
 
+  it('writes its phone under another alias in each group', async () => {
+    const [ana, g, h] = [await person(), newId(), newId()];
+    const ops = [g, h].flatMap((id) => [
+      { ...creates(id), id: newId() },
+      adds(S1, 'Bo', { g: id }),
+    ]);
+    expect(statuses((await apply(ana, ops)).results)).toEqual([200, 200, 200, 200]);
+    const more = [g, h].map((id) => adds(seatNo(2), 'Cy', { g: id }));
+    expect(statuses((await apply(ana, more)).results)).toEqual([200, 200]);
+    for (const id of [g, h]) {
+      const alias = await deviceAlias(id, ana.device);
+      const written = (await stored(id)).ops.map(({ device_id }) => device_id);
+      expect(written).toEqual(Array.from({ length: 5 }, () => alias));
+    }
+  });
+
+  it('counts the names of a group before a delete that gives one of them a balance', async () => {
+    const [ana, g, e, f] = [await person(), newId(), newId(), newId()];
+    // Two bills that cancel each other for S1, who is removed then.
+    await apply(ana, [
+      { ...creates(g), id: newId() },
+      adds(S1, 'Bo', { g }),
+      adds(seatNo(2), 'Cy', { g }),
+      puts(e, 0, bill(e, [S1, seatNo(2)]), { g }),
+      puts(f, 0, bill(f, [S1, seatNo(2)], { pay: [{ s: seatNo(2), a: 1_000 }] }), { g }),
+    ]);
+    const fill = (n: number, from: number): Promise<unknown> =>
+      env.LEDGER.prepare(
+        `INSERT INTO seats (group_id, id, name, status, last_seq, created_seq, created_op_id, created_at)
+        SELECT ?1, 't' || printf('%09d', value), 'Di', 'active', 1, 1, 'op-1', 1 FROM json_each(?2)`,
+      )
+        .bind(g, JSON.stringify(Array.from({ length: n }, (_, i) => from + i)))
+        .run();
+    await env.LEDGER.prepare("UPDATE seats SET status = 'removed' WHERE group_id = ?1 AND id = ?2")
+      .bind(g, S1)
+      .run();
+    await fill(198, 0);
+    const away = op('expense.delete', { g, e: f, b: 1 });
+    expect((await apply(ana, [away])).results).toMatchObject([{ reason: 'seat_cap' }]);
+    await env.LEDGER.prepare("DELETE FROM seats WHERE group_id = ?1 AND id = 't000000000'")
+      .bind(g)
+      .run();
+    expect(statuses((await apply(ana, [away])).results)).toEqual([200]);
+  });
+
   it('takes at most 16 statements for 50 ops', async () => {
     const { g, e, ana } = await started();
     const ops: PhoneOp[] = Array.from({ length: 48 }, () => newId()).map((id) =>
@@ -117,6 +163,52 @@ describe('applying ops', () => {
     const wide = { opsToday: 1_000, capScale: 100 };
     const more = await apply(bo, [adds(seatNo(3), 'Di', { g })], wide);
     expect(statuses(more.results)).toEqual([200]);
+  });
+});
+
+describe('what a day of changes stores', () => {
+  /** The bytes of the JSON text of the ops of a group from a seq on. */
+  const bytesOf = async (g: string, from: number): Promise<unknown> =>
+    env.LEDGER.prepare(
+      `SELECT sum(octet_length(state) + coalesce(octet_length(patch), 0) + coalesce(octet_length(delta), 0)) AS n
+      FROM ops WHERE group_id = ?1 AND seq >= ?2`,
+    )
+      .bind(g, from)
+      .first('n');
+
+  it('is counted in bytes for the device and for the group, whatever each op is', async () => {
+    const { g, e, ana, guest } = await started();
+    const mine = await bytesOf(g, 1);
+    const ops = [
+      puts(e, 1, { ...bill(e, [S0, S1], { tot: 600 }), notes: '\u{20AC}'.repeat(500) }, { g }),
+      op('expense.delete', { g, e, b: 2 }),
+      op('undo', { g, ek: 'expense', e, b: 3, u: 7 }),
+      op('version.restore', { g, ek: 'expense', e, b: 4, u: 5 }),
+      op('group.set', { g, b: 1, p: { name: 'Caf\u{E9}' } }),
+    ];
+    expect(statuses((await apply(guest, ops)).results)).toEqual([200, 200, 200, 200, 200]);
+    const theirs = (await bytesOf(g, 6)) as number;
+    expect(theirs).toBeGreaterThan(3_000);
+    const counted = async (id: string): Promise<unknown> =>
+      env.LEDGER.prepare('SELECT ops_bytes FROM devices WHERE id = ?1').bind(id).first('ops_bytes');
+    expect([await counted(ana.device), await counted(guest.device)]).toEqual([mine, theirs]);
+    const { group } = await stored(g);
+    expect(group).toMatchObject({ quota_bytes: (mine as number) + theirs });
+  });
+
+  it('has caps that the setting for tests widens', async () => {
+    const { g, ana } = await started();
+    const full = { bytesToday: 4_194_304 };
+    const add = adds(seatNo(2), 'Cy', { g });
+    expect((await apply(ana, [add], full)).results).toMatchObject([{ code: 'daily_cap' }]);
+    const wide = await apply(ana, [add], { ...full, capScale: 100 });
+    expect(statuses(wide.results)).toEqual([200]);
+    await env.LEDGER.prepare('UPDATE groups SET quota_bytes = 16777216 WHERE id = ?1')
+      .bind(g)
+      .run();
+    const next = adds(seatNo(3), 'Di', { g });
+    expect((await apply(ana, [next])).results).toMatchObject([{ code: 'group_daily_cap' }]);
+    expect(statuses((await apply(ana, [next], { capScale: 100 })).results)).toEqual([200]);
   });
 });
 
@@ -161,9 +253,10 @@ describe('two phones at once', () => {
     const { results, counts, errors } = await apply(ana, ops, { db: interrupted(other, 2) });
     expect(results).toMatchObject([
       { status: 409, code: 'busy' },
-      { status: 422, code: 'name_invalid' },
+      // Refused after an op that did not land in the end: nobody can say yet whether that was right.
+      { status: 409, code: 'busy' },
       { status: 200, replay: 1 },
-      { status: 409, code: 'conflict' },
+      { status: 409, code: 'busy' },
     ]);
     expect(results[0]).toEqual({ id: ops[0]?.id, status: 409, code: 'busy' });
     expect(counts).toEqual({});
@@ -172,6 +265,73 @@ describe('two phones at once', () => {
     const { ops: log, group } = await stored(g);
     expect(log.some(({ entity_id }) => entity_id === b)).toBe(false);
     expect(group?.['head_seq']).toBe(log.length);
+  });
+
+  /** Applies ops to Ana's groups while somebody else writes to the first of them each time. */
+  async function applyStale(
+    { g, ana, guest }: { g: string; ana: Who; guest: Who },
+    ops: PhoneOp[],
+    applying: { opsToday?: number } = {},
+  ): Promise<OpResult[]> {
+    const other = (): Promise<unknown> => {
+      const id = newId();
+      return apply(guest, [puts(id, 0, bill(id, [S1]), { g })]);
+    };
+    const { results } = await apply(ana, ops, { ...applying, db: interrupted(other, 2) });
+    return results;
+  }
+  const BUSY = { status: 409, code: 'busy' };
+
+  it('are not refused for what another op of the request would have done', async () => {
+    const { g, e, ana, guest } = await started();
+    const phones = { g, ana, guest };
+    const c = newId();
+    const bills = [newId(), newId()] as const;
+    const away = op('group.delete', { g, b: 1 });
+    const [first] = bills;
+    expect(
+      await applyStale(phones, [away, puts(first, 0, bill(first, [S0]), { g })]),
+    ).toMatchObject([BUSY, BUSY]);
+    const gone = op('expense.delete', { g, e, b: 1 });
+    expect(await applyStale(phones, [gone, comments(c, e, { g })])).toMatchObject([BUSY, BUSY]);
+    // What comes before every op that would have landed, or is of another group, stands.
+    const H = newId();
+    await apply(ana, [{ ...creates(H), id: newId() }]);
+    const noName = (group: string): PhoneOp => adds(seatNo(7), ' ', { g: group });
+    const [early, late] = [noName(g), adds(seatNo(8), ' ', { g })];
+    const other = noName(H);
+    expect(await applyStale(phones, [early, gone, late, other])).toMatchObject([
+      { status: 422, code: 'name_invalid' },
+      BUSY,
+      BUSY,
+      { status: 422, code: 'name_invalid' },
+    ]);
+    expect((await stored(g)).group).toMatchObject({ deleted_at: null });
+  });
+
+  it('do not end the day of a phone with an op that did not land', async () => {
+    const { g, ana, guest } = await started();
+    const H = newId();
+    await apply(ana, [{ ...creates(H), id: newId() }]);
+    const [here, there] = [adds(seatNo(5), 'Di', { g }), adds(seatNo(5), 'Di', { g: H })];
+    const phones = { g, ana, guest };
+    expect(await applyStale(phones, [here, there], { opsToday: 999 })).toEqual([
+      { id: here.id, ...BUSY },
+      { id: there.id, ...BUSY },
+    ]);
+    // The same for a new group and what is to be in it.
+    const N = newId();
+    const inNew = [{ ...creates(N), id: newId() }, adds(S1, 'Bo', { g: N })];
+    expect(await applyStale(phones, [here, ...inNew], { opsToday: 999 })).toMatchObject([
+      BUSY,
+      BUSY,
+      BUSY,
+    ]);
+    // A day that was over before is over.
+    expect(await applyStale(phones, [here, there], { opsToday: 1_000 })).toMatchObject([
+      { status: 429 },
+      { status: 429 },
+    ]);
   });
 
   it('say in the log when a key keeps refusing the write', async () => {
@@ -261,7 +421,7 @@ describe('a name that was changed very often', () => {
       { id: one.id, status: 200, seq: 4, rev: 1, replay: 1 },
       { id: two.id, status: 200, seq: 5, rev: 1, replay: 1 },
     ]);
-    expect(usage.queries).toBeLessThanOrEqual(8);
+    expect(usage.queries).toBe(2);
     const taken = await apply(ana, [adds(S1, 'Di', { g }), adds(S2, 'Di', { g })]);
     expect(taken.results).toMatchObject([{ reason: 'id_taken' }, { reason: 'id_taken' }]);
     expect(await dumpAll()).toEqual(before);
@@ -291,18 +451,47 @@ describe('a name that was changed very often', () => {
     expect((await stored(g)).seats.map(({ name }) => name)).toEqual(['Ana', 'Bo', 'Di']);
   });
 
-  it('past every bound asks the phone to come back, and never says that the id is taken', async () => {
+  it('has its first op at hand, however long its history is', async () => {
     const [g, ana] = [newId(), await person()];
     const add = adds(S1, NAMES[0] ?? 'Bo', { g });
     await apply(ana, [{ ...creates(g), id: newId() }, add]);
     await renamed(g, S1, 3_000);
     const { results, usage } = await apply(ana, [add]);
-    expect(results).toEqual([{ id: add.id, status: 409, code: 'busy' }]);
-    expect(usage.queries).toBeLessThanOrEqual(8);
+    expect(results).toEqual([{ id: add.id, status: 200, seq: 4, rev: 1, replay: 1 }]);
+    // The groups of the caller, and the names of this one.
+    expect(usage).toMatchObject({ queries: 2 });
+    expect(usage.rowsRead).toBeLessThan(20);
   });
 });
 
 describe('what an edit reads', () => {
+  it('is no chain when it was made before the group was restored, but the op of a name', async () => {
+    const { g, e, ana } = await started();
+    await apply(ana, [puts(e, 1, bill(e, [S0]), { g }), renames(S1, 1, { name: 'Zoe' }, { g })]);
+    const read = async (edits: PhoneOp[]) => {
+      const db = recordingDb(ledger());
+      const { results } = await apply(ana, edits, { db });
+      return { results, names: namesOf(db.calls).flat() };
+    };
+    const behind = (ep: number): PhoneOp[] => [
+      puts(e, 1, bill(e, [S1]), { g, ep }),
+      renames(S1, 1, { name: 'Eve' }, { g, ep }),
+    ];
+    const now = await read(behind(1));
+    expect(now.names).toContain('sinceBase');
+    const old = await read(behind(9));
+    expect(old.names).not.toContain('sinceBase');
+    for (const { results } of [now, old])
+      expect(results).toMatchObject([
+        { status: 409, head: { entity_id: e, rev: 2 } },
+        { status: 409, head: { entity_id: S1, rev: 2, state: { name: 'Zoe' } } },
+      ]);
+    // Ahead of the name there is no chain either.
+    expect((await read([renames(S1, 5, { name: 'Eve' }, { g })])).results).toMatchObject([
+      { status: 409, head: { entity_id: S1, rev: 2 } },
+    ]);
+  });
+
   it('is the same with an old epoch, plus one row for a name', async () => {
     const { g, e, ana } = await started();
     const c = newId();

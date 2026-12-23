@@ -20,6 +20,9 @@ const put = (key: string, value: string): void => {
 const meta = (key: string): unknown =>
   db.prepare('SELECT value FROM meta WHERE key = ?').get(key)?.['value'];
 
+/** The clock of the database, in milliseconds. */
+const dbNow = (): number => 1_000 * Number(db.prepare('SELECT unixepoch() AS now').get()?.['now']);
+
 beforeEach(() => {
   db = new DatabaseSync(':memory:');
   db.exec('CREATE TABLE meta (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL)');
@@ -68,10 +71,22 @@ describe('the invite of the owner', () => {
     expect(ran.some(({ file }) => existsSync(file))).toBe(false);
   });
 
-  it('takes the place of a link that was never used', async () => {
+  it('ends an hour later, by the clock of the database, and says so', async () => {
+    const before = dbNow();
+    expect(await start(['--env', 'local'])).toBe(0);
+    const until = meta('owner_invite_until');
+    expect(until).toMatch(/^\d{13}$/);
+    expect(Number(until)).toBeGreaterThanOrEqual(before + 3_600_000);
+    expect(Number(until)).toBeLessThanOrEqual(dbNow() + 3_600_000);
+    expect(lines[0]).toContain('for one hour');
+  });
+
+  it('takes the place of a link that was never used, and starts the hour again', async () => {
     put('owner_invite_hash', 'old');
+    put('owner_invite_until', '1');
     expect(await start(['--env', 'local'])).toBe(0);
     expect(meta('owner_invite_hash')).toBe(hash);
+    expect(Number(meta('owner_invite_until'))).toBeGreaterThan(dbNow());
   });
 
   it('is refused once the owner exists', async () => {
@@ -92,6 +107,7 @@ describe('the invite of the owner', () => {
     expect(await start(['--env', 'local'], { execute: late })).toBe(1);
     expect(lines).toEqual(['The owner account already exists.']);
     expect(meta('owner_invite_hash')).toBeUndefined();
+    expect(meta('owner_invite_until')).toBeUndefined();
   });
 
   it('is made in a terminal only, where nothing keeps the link', async () => {

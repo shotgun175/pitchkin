@@ -22,7 +22,7 @@ beforeEach(emptyLedger);
 const waves = (
   sender: ReturnType<typeof fakeSender>,
   targets: Target[],
-  o: { max?: number; rotatedAt?: number | null } = {},
+  o: { max?: number; rotatedAt?: number | null; maxWait?: number } = {},
 ): Promise<WaveResult> =>
   sendWaves(sender, targets, () => Promise.resolve(body), {
     cfg,
@@ -54,16 +54,17 @@ async function phone(failures = 0, endpoint = `${APPLE}1`): Promise<Target & { d
 /** Sends to one phone, stores what came of it, and gives its row and what is left. */
 async function outcome(
   answer: SendAnswer | number,
-  o: { failures?: number; rotatedAt?: number | null; tries?: number } = {},
+  o: { failures?: number; rotatedAt?: number | null; tries?: number; maxWait?: number } = {},
 ): Promise<{ result: WaveResult; endpoint: unknown; failures: unknown }> {
   const { failures = 0, tries, ...rest } = o;
+  const now = TEST_EPOCH;
   const target = { ...(await phone(failures)), ...(tries === undefined ? {} : { tries }) };
   const result = await waves(
     fakeSender(() => answer),
     [target],
     rest,
   );
-  const stmts = outcomeStmts(result);
+  const stmts = outcomeStmts(result, now);
   if (stmts.length > 0) await ledger().batch(stmts);
   const row = await deviceRow(target.deviceId);
   expect([row['push_p256dh'] === null, row['push_auth'] === null]).toEqual(
@@ -84,7 +85,7 @@ describe('what a push service answers', () => {
   it('201 without failures before writes nothing', async () => {
     const target = await phone();
     const result = await waves(fakeSender(), [target]);
-    const [stmt] = outcomeStmts(result);
+    const [stmt] = outcomeStmts(result, TEST_EPOCH);
     const { rowsWritten } = await ledger().run(stmt?.sql ?? '', ...(stmt?.params ?? []));
     expect(rowsWritten).toBe(0);
   });
@@ -99,7 +100,7 @@ describe('what a push service answers', () => {
     async (answer) => {
       const { result, endpoint, failures } = await outcome(answer, { failures: 1 });
       expect([endpoint, failures]).toEqual([KEPT, 2]);
-      expect(result.left).toHaveLength(1);
+      expect(result.left).toMatchObject([{ target: { runs: 1 }, at: TEST_EPOCH + 60_000 }]);
       expect(result.limited.size).toBe(0);
     },
   );
@@ -107,6 +108,51 @@ describe('what a push service answers', () => {
   it('the fifth failure in a row drops the subscription', async () => {
     expect(await outcome(500, { failures: 3 })).toMatchObject({ endpoint: KEPT, failures: 4 });
     expect(await outcome(500, { failures: 4 })).toMatchObject({ endpoint: null });
+  });
+
+  it('failures count once an hour, so that a short outage drops no subscription', async () => {
+    const target = await phone();
+    const fail = async (minutes: number): Promise<unknown[]> => {
+      const result = await waves(
+        fakeSender(() => 503),
+        [target],
+      );
+      await ledger().batch(outcomeStmts(result, TEST_EPOCH + minutes * 60_000));
+      const row = await deviceRow(target.deviceId);
+      return [row['push_failures'], row['push_endpoint']];
+    };
+    for (const [minutes, failures] of [
+      [0, 1],
+      [1, 1],
+      [59, 1],
+      [60, 2],
+      [119, 2],
+      [120, 3],
+      [180, 4],
+    ] as const)
+      expect(await fail(minutes), String(minutes)).toEqual([failures, KEPT]);
+    expect(await fail(239)).toEqual([4, KEPT]);
+    expect(await fail(240)).toEqual([0, null]);
+    expect(await deviceRow(target.deviceId)).toMatchObject({ push_failed_at: null });
+  });
+
+  it('a message that came through ends the hour of a failure too', async () => {
+    const target = await phone();
+    const send = async (answer: number): Promise<void> => {
+      const result = await waves(
+        fakeSender(() => answer),
+        [target],
+      );
+      await ledger().batch(outcomeStmts(result, TEST_EPOCH));
+    };
+    await send(503);
+    await send(201);
+    expect(await deviceRow(target.deviceId)).toMatchObject({
+      push_failures: 0,
+      push_failed_at: null,
+    });
+    await send(503);
+    expect(await deviceRow(target.deviceId)).toMatchObject({ push_failures: 1 });
   });
 
   it('429 counts no failure and says when to come back, in a minute at least', async () => {
@@ -120,24 +166,38 @@ describe('what a push service answers', () => {
     for (const [retryAfter, seconds] of waits) {
       const { result, endpoint, failures } = await outcome({ status: 429, retryAfter });
       expect([endpoint, failures]).toEqual([KEPT, 0]);
-      expect(result.limited).toEqual(
-        new Map([['https://web.push.apple.com', TEST_EPOCH + seconds * 1_000]]),
-      );
-      expect(result.left).toMatchObject([{ tries: 1 }]);
+      expect([...result.limited]).toEqual(['https://web.push.apple.com']);
+      expect(result.left).toMatchObject([
+        { target: { tries: 1 }, at: TEST_EPOCH + seconds * 1_000 },
+      ]);
     }
+    const capped = await outcome({ status: 429, retryAfter: 86_400 }, { maxWait: 900 });
+    expect(capped.result.left).toMatchObject([{ at: TEST_EPOCH + 900_000 }]);
+  });
+
+  it('406 of Windows is taken for a 429 that names no time', async () => {
+    const send = (endpoint: string): Promise<WaveResult> =>
+      waves(
+        fakeSender(() => 406),
+        [copied(endpoint)],
+      );
+    const windows = await send('https://db5p.notify.windows.com/w/?token=x');
+    expect(windows).toMatchObject({ refused: 0, left: [{ at: TEST_EPOCH + 60_000 }] });
+    expect(windows.limited.size).toBe(1);
+    expect(await send('https://notify.windows.com.example.com/x')).toMatchObject({ refused: 1 });
   });
 
   it('429 again on the run after counts a failure', async () => {
     const { result, failures } = await outcome({ status: 429, retryAfter: null }, { tries: 1 });
     expect(failures).toBe(1);
-    expect(result.left).toMatchObject([{ tries: 1 }]);
+    expect(result.left).toMatchObject([{ target: { tries: 1 } }]);
     const last = await outcome({ status: 429, retryAfter: null }, { tries: 1, failures: 4 });
     expect(last.endpoint).toBeNull();
   });
 
   it('something else between two 429 breaks the row', async () => {
     const { result } = await outcome(500, { tries: 1 });
-    expect(result.left[0]).not.toHaveProperty('tries');
+    expect(result.left[0]?.target).not.toHaveProperty('tries');
   });
 
   it.each([400, 413, 406])('%i is a fault of ours: no retry, nothing changes', async (status) => {
@@ -158,6 +218,13 @@ describe('what a push service answers', () => {
     expect([early.endpoint, early.result.authErrors]).toEqual([null, 0]);
     const late = await outcome(status, { rotatedAt: at(31) });
     expect([late.endpoint, late.result.authErrors]).toEqual([KEPT, 1]);
+    // A copied one has no row to drop, so it is counted.
+    const copy = await waves(
+      fakeSender(() => status),
+      [copied(KEPT)],
+      { rotatedAt: at(29) },
+    );
+    expect(copy).toMatchObject({ authErrors: 1, dead: [], left: [] });
   });
 
   it('is not held against a subscription that the phone replaced meanwhile', async () => {
@@ -170,7 +237,7 @@ describe('what a push service answers', () => {
     await env.LEDGER.prepare('UPDATE devices SET push_endpoint = ?1, push_failures = 1')
       .bind(`${APPLE}new`)
       .run();
-    await ledger().batch(outcomeStmts(result));
+    await ledger().batch(outcomeStmts(result, TEST_EPOCH));
     for (const { deviceId } of targets)
       expect(await deviceRow(deviceId)).toMatchObject({
         push_endpoint: `${APPLE}new`,
@@ -185,7 +252,7 @@ describe('the waves', () => {
     const few = fakeSender();
     const result = await waves(few, targets, { max: 5 });
     expect([few.sent.length, result.sent, result.left.length]).toEqual([5, 5, 8]);
-    expect(result.left).toEqual(targets.slice(5));
+    expect(result.left).toEqual(targets.slice(5).map((target) => ({ target })));
     const all = fakeSender();
     expect(await waves(all, targets)).toMatchObject({ sent: 13, left: [] });
     expect(all.most()).toBe(6);
@@ -212,21 +279,29 @@ describe('the waves', () => {
       ...apple.slice(0, 6).map(({ sub }) => sub.endpoint),
       ...google.map(({ sub }) => sub.endpoint),
     ]);
-    expect(result.left.map(({ sub, tries }) => [sub.endpoint, tries])).toEqual([
-      [`${APPLE}3`, 1],
-      [`${APPLE}6`, undefined],
-      [`${APPLE}7`, undefined],
-      [`${APPLE}8`, undefined],
+    // Only the one that was told to wait does; the others were not tried.
+    expect(result.left).toEqual([
+      { target: { ...apple[3], tries: 1, runs: 1 }, at: TEST_EPOCH + 90_000 },
+      ...apple.slice(6).map((target) => ({ target })),
     ]);
-    expect([...result.limited.keys()]).toEqual(['https://web.push.apple.com']);
+    expect([...result.limited]).toEqual(['https://web.push.apple.com']);
   });
 
-  it('give up on a copied subscription after 5 tries, since no row counts for it', async () => {
-    let left = [copied(`${APPLE}1`)];
-    const sender = fakeSender((_, nth) => (nth === 2 ? { status: 429, retryAfter: null } : 500));
-    let runs = 0;
-    for (; runs < 9 && left.length > 0; runs += 1) left = (await waves(sender, left)).left;
-    expect(runs).toBe(5);
-    expect(outcomeStmts(await waves(fakeSender(), [copied(`${APPLE}1`)]))).toEqual([]);
+  it('try 5 times, after 1, 5 and 30 minutes and 2 hours, and then give up', async () => {
+    for (const first of [copied(`${APPLE}1`), await phone()]) {
+      const waits: (number | undefined)[] = [];
+      let [left, lost] = [[first], 0];
+      while (left.length > 0) {
+        const result = await waves(
+          fakeSender(() => 500),
+          left,
+        );
+        waits.push(...result.left.map(({ at }) => ((at ?? 0) - TEST_EPOCH) / 60_000));
+        left = result.left.map(({ target }) => target);
+        lost += result.lost;
+      }
+      expect([waits, lost]).toEqual([[1, 5, 30, 120], 1]);
+    }
+    expect(outcomeStmts(await waves(fakeSender(), [copied(`${APPLE}1`)]), 1)).toEqual([]);
   });
 });

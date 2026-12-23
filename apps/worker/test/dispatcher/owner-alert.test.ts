@@ -83,6 +83,51 @@ describe('an alert to the owner', () => {
     expect(await stateOf()).toEqual([TEST_EPOCH + DAY_MS + 10 * MINUTE, 'sent']);
   });
 
+  it('reaches the phone in use first when many older ones are out of use', async () => {
+    const account = await owner(30);
+    for (let i = 0; i < 9; i += 1)
+      await makeDevice({ account, endpoint: `${ENDPOINT}${i}`, lastSeenAt: QUIET - 20 * DAY_MS });
+    await run('UPDATE devices SET created_at = rowid');
+    await run(
+      'UPDATE devices SET last_seen_at = ?2 WHERE push_endpoint = ?1',
+      `${ENDPOINT}8`,
+      QUIET - DAY_MS,
+    );
+    await raise();
+    const push = fakeSender();
+    await runAt(QUIET, undefined, { push });
+    expect(push.sent.map(({ to }) => to.endpoint)).toContain(`${ENDPOINT}8`);
+    expect((await stateOf()) as unknown[]).toContain('sent');
+  });
+
+  it('waits as long as a push service asks', async () => {
+    await owner(0);
+    await raise();
+    const push = fakeSender(() => ({ status: 429, retryAfter: 7_200 }));
+    await runAt(QUIET, undefined, { push });
+    expect(await stateOf()).toEqual([QUIET + 2 * HOUR, undefined]);
+  });
+
+  it('drops an address that a new key made useless', async () => {
+    await owner(0);
+    await run(
+      "INSERT INTO meta (key, value) VALUES ('vapid_rotated_at', ?1)",
+      String(QUIET - DAY_MS),
+    );
+    await raise();
+    await runAt(QUIET, undefined, { push: fakeSender(() => 403) });
+    expect(await rowsOf('devices')).toMatchObject([{ push_endpoint: null }]);
+  });
+
+  it('about two things is two messages on a phone that is off', async () => {
+    await owner(0);
+    await raise();
+    await raise(QUIET, 'joins');
+    const push = fakeSender();
+    await runAt(QUIET, undefined, { push });
+    expect(new Set(push.sent.map(({ topic }) => topic)).size).toBe(2);
+  });
+
   it.each([['no owner yet', false] as const, ['a phone that nothing reaches', true] as const])(
     'stays open for 6 hours with %s, and then closes as late',
     async (_, phone) => {
@@ -153,7 +198,7 @@ describe('a join that alerts the owner', () => {
     overrideDeps({ clock: testClock(QUIET) });
     const { g } = await shared();
     await join(g, { seat: BO });
-    await run('UPDATE counters SET n = 29 WHERE bucket = ?1', `join:${g}`);
+    await run('UPDATE counters SET n = 29 WHERE bucket = ?1', `join:${g}:0`);
     await join(g, { seat: BO });
     expect(await alerts()).toEqual([]);
     for (let i = 0; i < 2; i += 1) expect((await askJoin(g, { seat: BO })).status).toBe(429);

@@ -3,8 +3,8 @@
 //   node scripts/owner-invite.mjs --env <local|staging|production>
 //
 // Only the hash of the secret goes to the database. The link is shown once, in this terminal: open it
-// and add a passkey. Running it again replaces a link that was not used yet. Once the owner exists, it
-// refuses. For staging and production only the owner runs it.
+// and add a passkey within one hour. Running it again replaces a link that was not used yet and starts the
+// hour again. Once the owner exists, it refuses. For staging and production only the owner runs it.
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -37,9 +37,14 @@ const ORIGIN = /^(?:https:\/\/[a-z0-9.-]+|http:\/\/localhost:\d{1,5})$/;
 const READ = `SELECT key, value FROM meta
 WHERE key IN ('environment', 'app_origin', 'owner_setup_done', 'owner_invite_hash');
 `;
-/** Stores the hash, unless the owner came to be since it was asked. */
+/**
+ * Stores the hash and, in milliseconds, when the link ends: an hour from now by the clock of the database,
+ * which this computer's may not agree with. It stores neither when the owner came to be since it was asked.
+ */
 const STORE = `INSERT INTO meta (key, value)
-SELECT 'owner_invite_hash', '<hash>' WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = 'owner_setup_done')
+SELECT c.column1, c.column2 FROM (VALUES ('owner_invite_hash', '<hash>'),
+  ('owner_invite_until', CAST(1000 * (unixepoch() + 3600) AS TEXT))) AS c
+WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = 'owner_setup_done')
 ON CONFLICT (key) DO UPDATE SET value = excluded.value;
 `;
 
@@ -125,7 +130,7 @@ export async function main(args, parts = {}) {
       print('The invite was not stored. Try again.');
       return 1;
     }
-    print('Open this link and add a passkey. It works once and is not shown again:');
+    print('Open this link and add a passkey. It works once, for one hour, and is not shown again:');
     print(`${origin}/i/owner#${secret}`);
     return 0;
   } catch (error) {

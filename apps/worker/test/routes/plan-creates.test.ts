@@ -1,4 +1,4 @@
-import { deriveId, PHONE_KINDS, type OpResult, type PhoneOp } from '@pitchkin/engine';
+import { deriveId, PHONE_KINDS, utf8Length, type OpResult, type PhoneOp } from '@pitchkin/engine';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
 import {
@@ -13,9 +13,9 @@ import {
   guest,
   H,
   op,
-  opId,
   puts,
   refused,
+  renames,
   seatNo,
   SECRET,
   startedGroup,
@@ -96,6 +96,10 @@ describe('a new group', () => {
       [S2, null, 1, 5],
     ]);
     expect(writes.seatInserts[0]?.claimed_at).toBe(TEST_EPOCH);
+    const bytes = writes.ops.reduce(
+      (sum, each) => sum + utf8Length(`${each.state}${each.patch ?? ''}${each.delta ?? ''}`),
+      0,
+    );
     expect(writes.groupsAfter).toEqual([
       {
         g: G,
@@ -106,15 +110,21 @@ describe('a new group', () => {
         balances: JSON.stringify(tables.balances()),
         link_secret: SECRET,
         link_epoch: 1,
+        join_epoch: 0,
         deleted_at: null,
         purge_after: null,
         last_activity_at: TEST_EPOCH,
         quota_day: TODAY,
         quota_base_seq: 0,
+        quota_bytes: bytes,
+        quota_guest_resets: 0,
+        quota_account_resets: 0,
+        quota_guest_deletes: 0,
+        quota_account_deletes: 0,
       },
     ]);
     // An op of a phone counts once, whatever it takes to write it.
-    expect(writes.deviceOps).toEqual({ id: ana.device, day: TODAY, n: 4 });
+    expect(writes.deviceOps).toEqual({ id: ana.device, day: TODAY, n: 4, bytes });
   });
 
   it('answers the same request again as replays and writes nothing', () => {
@@ -358,29 +368,22 @@ describe('a new name', () => {
     });
   });
 
-  it('is a replay when its chain begins with the op, however often it changed since', () => {
+  it('is a replay for the op that made it, however often it changed since', () => {
     const tables = startedGroup();
     const add = adds(S3);
     tables.one(ana, add);
-    const first = tables.logOf(G).at(-1);
-    const later = { ...first, seq: 9, rev: 2, prev_seq: first?.seq, op_id: opId() };
-    tables.changeSeat(S3, { rev: 2, last_seq: 9 });
-    const chains = new Map([[`${G}/${S3}`, [first, later]]]);
-    const sending = { input: (input: object) => ({ ...input, chains }) as never };
-    expect(tables.one(ana, add, sending)).toMatchObject({ status: 200, seq: 6, rev: 1, replay: 1 });
-    expect(tables.one(ana, adds(S3), sending)).toMatchObject({ reason: 'id_taken' });
-  });
-
-  it('is not told to be taken while the op that made it is out of sight', () => {
-    const tables = startedGroup();
-    const add = adds(S1);
-    const cut = { ...tables.logOf(G).at(-1), entity_id: S1, rev: 401 };
-    const chains = new Map([[`${G}/${S1}`, [cut]]]);
-    const { results, writes } = tables.send(ana, [add], {
-      input: (input) => ({ ...input, chains }) as never,
+    expect(tables.seats.get(G)?.at(-1)).toMatchObject({ created_seq: 6, created_op_id: add.id });
+    for (let b = 1; b < 4; b += 1) tables.one(ana, renames(S3, b, { name: `Di${b}` }));
+    // Nothing of its history has to be read for that.
+    const sending = { input: (input: object) => ({ ...input, chains: new Map() }) as never };
+    expect(refused(tables, add, ana, sending)).toEqual({
+      id: add.id,
+      status: 200,
+      seq: 6,
+      rev: 1,
+      replay: 1,
     });
-    expect(results).toEqual([{ id: add.id, status: 409, code: 'busy' }]);
-    expect(writes.ops).toEqual([]);
+    expect(refused(tables, adds(S3), ana, sending)).toMatchObject({ reason: 'id_taken' });
   });
 });
 
@@ -556,5 +559,34 @@ describe('a comment', () => {
     });
     tables.one(ana, op('expense.delete', { e: E, b: 1 }));
     expect(refused(tables, comments(fresh, E))).toMatchObject(missing);
+  });
+});
+
+describe('the ops of a group that is not made yet', () => {
+  it('wait with it when it has to wait, and for the same time', () => {
+    const E1 = uuid(41);
+    const tables = startedGroup();
+    const late = [creates(H), adds(S1, 'Bo', { g: H }), puts(E1, 0, bill(E1, [S0]), { g: H })];
+    const full = tables.send(ana, late, { opsToday: 1_000 });
+    const wait = { status: 429, code: 'daily_cap', retry_after: 86_400 };
+    expect(full.results).toEqual(late.map(({ id }) => ({ id, ...wait })));
+    // With one change left, the bill before it takes that.
+    const first = puts(E, 0, bill(E, [S0]));
+    const { results } = tables.send(ana, [first, ...late], { opsToday: 999 });
+    expect(results).toEqual([
+      { id: first.id, status: 200, seq: 6, rev: 1 },
+      ...late.map(({ id }) => ({ id, ...wait })),
+    ]);
+  });
+
+  it('are about no group when it is refused for good, or when it comes after them', () => {
+    const add = adds(S1, 'Bo', { g: H });
+    const bad = creates(H, { s: { ...TRIP, name: ' ' } });
+    expect(startedGroup().send(ana, [bad, add]).results).toMatchObject([
+      { status: 422 },
+      { status: 404 },
+    ]);
+    const { results } = startedGroup().send(ana, [add, creates(H)], { opsToday: 1_000 });
+    expect(results).toMatchObject([{ status: 404 }, { status: 429 }]);
   });
 });

@@ -9,7 +9,6 @@ import { RFC, subscriptionAt } from '../helpers/push';
 import { call, problemOf } from '../helpers/request';
 import {
   beforeBatch,
-  beforeRead,
   deviceRow,
   emptyLedger,
   expectBudget,
@@ -187,9 +186,60 @@ describe('PUT /api/push/subscription', () => {
     const { id, cookie } = await makeDevice();
     const revoke = (): Promise<unknown> =>
       env.LEDGER.prepare('UPDATE devices SET revoked_at = 5 WHERE id = ?1').bind(id).run();
-    given(withDb(beforeRead(HOT_STATEMENTS.storePush, revoke)));
+    given(withDb(beforeBatch(HOT_STATEMENTS.storePush, revoke)));
     expect(await problemOf(await put(cookie, APPLE))).toEqual([401, 'device_revoked']);
     expect(await deviceRow(id)).toMatchObject({ push_endpoint: null });
+  });
+
+  it('stores nothing with a secret that a sign-in replaced in between', async () => {
+    const { id, cookie } = await makeDevice();
+    const replace = (): Promise<unknown> =>
+      env.LEDGER.prepare("UPDATE devices SET secret_hash = x'01' WHERE id = ?1").bind(id).run();
+    given(withDb(beforeBatch(HOT_STATEMENTS.storePush, replace)));
+    expect((await put(cookie, APPLE)).status).toBe(401);
+    expect(await deviceRow(id)).toMatchObject({ push_endpoint: null });
+  });
+
+  it('stores nothing for an account that was deactivated in between', async () => {
+    const { id, cookie } = await makeDevice({ account: await makeAccount() });
+    const deactivate = (): Promise<unknown> =>
+      env.LEDGER.prepare("UPDATE accounts SET status = 'deactivated'").run();
+    given(withDb(beforeBatch(HOT_STATEMENTS.storePush, deactivate)));
+    expect((await put(cookie, APPLE)).status).toBeGreaterThanOrEqual(400);
+    expect(await deviceRow(id)).toMatchObject({ push_endpoint: null });
+  });
+
+  it('takes the same address from the other devices of the account, and of nobody else', async () => {
+    const [account, stranger] = [await makeAccount(), await makeAccount()];
+    const old = await makeDevice({ account, endpoint: APPLE });
+    const other = await makeDevice({ account, endpoint: `${APPLE}-other` });
+    const theirs = await makeDevice({ account: stranger, endpoint: APPLE });
+    const guest = await makeDevice({ endpoint: APPLE });
+    const { id, cookie } = await makeDevice({ account });
+    expect((await put(cookie, APPLE)).status).toBe(200);
+    const at = async (device: string): Promise<unknown> =>
+      (await deviceRow(device))['push_endpoint'];
+    expect(await deviceRow(old.id)).toMatchObject({
+      push_endpoint: null,
+      push_p256dh: null,
+      push_auth: null,
+    });
+    expect([await at(id), await at(theirs.id), await at(guest.id)]).toEqual([APPLE, APPLE, APPLE]);
+    expect(await at(other.id)).toBe(`${APPLE}-other`);
+    // A guest has no account, so it takes nothing from other guests.
+    expect((await put((await makeDevice()).cookie, APPLE)).status).toBe(200);
+    expect(await at(guest.id)).toBe(APPLE);
+  });
+
+  it('takes the address from no other device when it is not stored', async () => {
+    const account = await makeAccount();
+    const old = await makeDevice({ account, endpoint: APPLE });
+    const { id, cookie } = await makeDevice({ account });
+    const revoke = (): Promise<unknown> =>
+      env.LEDGER.prepare('UPDATE devices SET revoked_at = 5 WHERE id = ?1').bind(id).run();
+    given(withDb(beforeBatch(HOT_STATEMENTS.storePush, revoke)));
+    expect((await put(cookie, APPLE)).status).toBe(401);
+    expect(await deviceRow(old.id)).toMatchObject({ push_endpoint: APPLE });
   });
 
   it('stores nothing for a device whose sessions were ended in between', async () => {
@@ -197,7 +247,7 @@ describe('PUT /api/push/subscription', () => {
     const { id, cookie } = await makeDevice({ account });
     const bump = (): Promise<unknown> =>
       env.LEDGER.prepare('UPDATE accounts SET session_epoch = 2').run();
-    given(withDb(beforeRead(HOT_STATEMENTS.storePush, bump)));
+    given(withDb(beforeBatch(HOT_STATEMENTS.storePush, bump)));
     expect(await problemOf(await put(cookie, APPLE))).toEqual([401, 'signed_out']);
     expect(await deviceRow(id)).toMatchObject({ push_endpoint: null });
   });

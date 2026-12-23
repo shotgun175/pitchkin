@@ -66,12 +66,16 @@ describe("Cloudflare's own numbers", () => {
     });
   });
 
-  it('are 0 on a day without any', async () => {
-    expect(await api(answers({ d1: [], workers: [] })).port.today(QUIET)).toEqual({
-      requests: 0,
+  it('may have no rows, but never no request: the one that asks is one', async () => {
+    const day = (workers: object[]): ReturnType<Analytics['today']> =>
+      api(answers({ d1: [], workers })).port.today(QUIET);
+    expect(await day([{ sum: { requests: 1 } }])).toEqual({
+      requests: 1,
       rowsRead: 0,
       rowsWritten: 0,
     });
+    expect(await day([])).toBe('failed');
+    expect(await day([{ sum: { requests: 0 } }])).toBe('failed');
   });
 
   it('are not asked for without a token or an account', async () => {
@@ -128,7 +132,10 @@ describe('the hourly job', () => {
   async function hourly(answer: Awaited<ReturnType<Analytics['today']>>): Promise<string[]> {
     await queue({ id: 'analytics:hourly', kind: 'analytics' });
     const analytics = { today: () => Promise.resolve(answer) };
-    return [...(await runAt(QUIET, undefined, { analytics })).outcomes];
+    const { outcomes, ext } = await runAt(QUIET, undefined, { analytics });
+    // The call shares the limit of the queries, so it must be counted.
+    expect(ext).toBe(1);
+    return [...outcomes];
   }
   /** The totals of the day. */
   const totals = async (): Promise<Record<string, unknown>> =>
@@ -151,6 +158,38 @@ describe('the hourly job', () => {
     expect(await waiting()).toEqual({
       'analytics:hourly': { due_at: NEXT, attempts: 0, last_error: null, payload: null },
     });
+  });
+
+  it('never puts less in their place than is there: they come late', async () => {
+    await env.LEDGER.prepare(
+      "INSERT INTO usage_daily VALUES ('2026-10-15', 'requests', 49000), ('2026-10-15', 'd1_rows_written', 60000), ('2026-10-15', 'd1_rows_read', 10)",
+    ).run();
+    await hourly({ requests: 40_000, rowsRead: 5_000, rowsWritten: 300 });
+    const { requests, d1_rows_read: read, d1_rows_written: written } = await totals();
+    expect(Number(requests)).toBeGreaterThanOrEqual(49_000);
+    expect(Number(written)).toBeGreaterThanOrEqual(60_000);
+    expect(Number(read)).toBeGreaterThanOrEqual(5_000);
+  });
+
+  it('tells the owner when they cannot be had for a day in a row, and not before', async () => {
+    let answer: Awaited<ReturnType<Analytics['today']>> = 'failed';
+    const analytics = { today: () => Promise.resolve(answer) };
+    const told = async (from: number, hours: number): Promise<number[]> => {
+      const at: number[] = [];
+      for (let hour = from; hour < from + hours; hour += 1) {
+        await runAt(NEXT + hour * HOUR + 7 * MINUTE, undefined, { analytics });
+        const raised = Object.keys(await waiting()).some((id) => id.includes('analytics_auth'));
+        await env.LEDGER.prepare("DELETE FROM jobs WHERE id <> 'analytics:hourly'").run();
+        if (raised) at.push(hour);
+      }
+      return at;
+    };
+    await queue({ id: 'analytics:hourly', kind: 'analytics' });
+    expect(await told(0, 20)).toEqual([]);
+    answer = { requests: 1, rowsRead: 1, rowsWritten: 1 };
+    expect(await told(20, 1)).toEqual([]);
+    answer = 'failed';
+    expect(await told(21, 26)).toEqual([45, 46]);
   });
 
   it('tells the owner of a token that is refused', async () => {

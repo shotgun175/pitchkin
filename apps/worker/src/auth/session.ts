@@ -21,6 +21,8 @@ export type Session = {
   eventSeq: number | null;
   subscriptionEndpoint: string | null;
   opsToday: number;
+  /** The bytes those changes stored. */
+  bytesToday: number;
   rowsToday: number;
   /** The value of its cookie. It holds the secret: send it back to the device and nowhere else. */
   cookieValue: string;
@@ -75,6 +77,7 @@ export async function readSession(ctx: Ctx): Promise<SessionCheck> {
       eventSeq: account ? row.event_seq : null,
       subscriptionEndpoint: row.push_endpoint,
       opsToday: row.ops_day === today ? row.ops_n : 0,
+      bytesToday: row.ops_day === today ? row.ops_bytes : 0,
       rowsToday: row.rows_day === today ? row.rows_n : 0,
       cookieValue: `${cookie.id}.${cookie.secret}`,
     },

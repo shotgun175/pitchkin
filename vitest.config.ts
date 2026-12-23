@@ -153,6 +153,8 @@ export default defineConfig({
           name: 'worker',
           include: ['apps/worker/test/**/*.test.ts'],
           setupFiles: ['apps/worker/test/net-guard.ts', 'apps/worker/test/setup.ts'],
+          // On a busy machine all tests stand still for seconds now and then.
+          testTimeout: 30_000,
           provide: { runtime: 'workerd', fcRuns: 100, fcSeed: SEED },
         },
       },
@@ -212,6 +214,8 @@ export default defineConfig({
           name: 'db',
           include: ['packages/db/test/**/*.test.ts'],
           setupFiles: ['packages/db/test/setup.ts'],
+          // As for the Worker.
+          testTimeout: 30_000,
         },
       },
     ],

@@ -59,6 +59,10 @@ function statementsOf(now: number, w: WriteSet): Stmt[] {
     ...over(H.guardHeads, w.heads),
     ...over(H.guardRevs, w.revs),
     ...over(H.guardSeatRevs, w.seatRevs),
+    ...over(
+      H.guardNewGroups,
+      w.groups.map(({ g }) => g),
+    ),
     ...over(H.insertGroups, made(w.groups)),
     ...over(H.insertOps, w.ops),
     ...over(H.rewriteOps, w.rewrites, now),
@@ -66,11 +70,12 @@ function statementsOf(now: number, w: WriteSet): Stmt[] {
     ...over(H.updateEntities, changed(w.entityUpdates)),
     ...over(H.insertSeats, made(w.seatInserts)),
     ...over(H.updateSeats, w.seatUpdates),
-    ...over(H.upsertJobs, made(w.jobsUp)),
+    // In this order a group that is restored and deleted again in one write keeps the job that erases it.
     ...over(H.deleteJobs, w.jobsDel),
+    ...over(H.upsertJobs, made(w.jobsUp)),
     ...(deviceOps === null || deviceOps.n === 0
       ? []
-      : [{ sql: H.takeOps, params: [deviceOps.id, deviceOps.day, deviceOps.n] }]),
+      : [{ sql: H.takeOps, params: [deviceOps.id, deviceOps.day, deviceOps.n, deviceOps.bytes] }]),
     // The numbers of the events are counted from the account's last one, so that moves after all of
     // them, in one statement: a second would count the first one's events again.
     ...over(H.insertEvents, made(w.events)),

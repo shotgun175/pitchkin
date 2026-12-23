@@ -16,6 +16,8 @@ import {
 import { createAccount, insertPasskey } from '../auth/signup';
 import { beginCeremony, openCeremony, refusePasskey, useCeremony, useUp } from '../auth/webauthn';
 import { labelOf } from '../auth/label';
+import { ownerAlertStmt } from '../jobs/thresholds';
+import { requireCap } from '../limits';
 import { requireLevel } from '../mw/level';
 import { fail, reply } from '../mw/problem';
 import type { Ctx } from '../route';
@@ -66,7 +68,10 @@ export async function passkeyOptions(ctx: Ctx, input: PasskeyOptions): Promise<R
   return reply(ctx, { options });
 }
 
-/** Refuses a sign-in whose count went back, and tells the account's history of it, once. */
+/**
+ * Refuses a sign-in whose count went back, and tells the account's history and the owner of it, once: there
+ * may be a copy of the passkey.
+ */
 async function refuseCounter(
   ctx: Ctx,
   ceremony: Challenge,
@@ -80,9 +85,10 @@ async function refuseCounter(
     first: [
       stmt(HOT_STATEMENTS.guardEventSeq, a, seq),
       ...(session === null ? [] : [await guardSession(session)]),
-      ...(await useUp(ceremony, now)),
+      await useUp(ceremony, now),
     ],
-    events: [{ ...refused, a, k: 1 }],
+    events: [{ ...refused, device_id: session?.deviceId ?? null, a, k: 1 }],
+    last: [ownerAlertStmt('wa_counter_regression', now)],
   });
   if (committed !== 'ok') return 'stale';
   ctx.count('wa_counter_regression');
@@ -99,6 +105,7 @@ function assertPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Pro
   const read = async (): Promise<PasskeyAccountRow> =>
     (await deps.db.first<PasskeyAccountRow>(HOT_STATEMENTS.passkeyById, id)) ?? refusePasskey(ctx);
   const fresh = ceremony.p === 'fresh';
+  let taken = false;
 
   return useCeremony(ctx, ceremony, fresh ? 'account' : 'none', read, async (row) => {
     // D1 gives a blob as an array of numbers.
@@ -111,6 +118,10 @@ function assertPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Pro
     if (fresh && accountId !== ctx.session?.accountId) return fail('forbidden');
     if (row.status !== 'active') return fail('account_deactivated');
     requireNoOther(ctx, accountId);
+    // Only who holds the passkey comes this far, so nobody else can use up its day. Once is enough for
+    // a write that is planned twice.
+    if (!taken) await requireCap(ctx, 'passkey', accountId);
+    taken = true;
     const outcome = await mintAccountSession(ctx, {
       accountId,
       eventSeq: row.event_seq,
@@ -120,7 +131,7 @@ function assertPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Pro
       passkeyCreatedAt: row.created_at,
       label: labelOf(ctx),
       locale: fresh ? (ctx.session?.locale ?? locale) : locale,
-      first: await useUp(ceremony, now),
+      first: [await useUp(ceremony, now)],
       last: [stmt(HOT_STATEMENTS.usePasskey, id, result.newCount, now)],
     });
     return outcome === 'ok' ? reply(ctx, sessionReply(accountId, name)) : outcome;
@@ -153,7 +164,7 @@ async function addPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): 
         first: [
           stmt(HOT_STATEMENTS.guardEventSeq, accountId, seq),
           await guardSession(session, epoch),
-          ...(await useUp(ceremony, now)),
+          await useUp(ceremony, now),
           queueAlert(ctx, alert),
         ],
         events: [{ ...added, a: accountId, k: 1 }],
@@ -191,7 +202,7 @@ async function signUp(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Prom
       passkey,
       passkeyLabel: label,
       label: labelOf(ctx),
-      first: await useUp(ceremony, now),
+      first: [await useUp(ceremony, now)],
     });
     return made === 'stale' ? made : reply(ctx, made);
   });

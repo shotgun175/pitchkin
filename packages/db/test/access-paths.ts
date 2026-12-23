@@ -3,7 +3,7 @@ import type { HotStatement, SweepStatement } from '../src/statements';
 /**
  * Every SEARCH line of each hot statement's plan, in its order, read from SQLite's EXPLAIN QUERY PLAN on
  * migration 0001 and named by the statement's own aliases. A key search through an automatic index is
- * sqlite_autoindex_<table>_1; the six named indexes are the schema's. An insert that only reads its
+ * sqlite_autoindex_<table>_1; the named indexes are the schema's. An insert that only reads its
  * list has none; the foreign key checks of insertGroups stay out.
  */
 export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
@@ -65,6 +65,8 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH own USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?) LEFT-JOIN',
     'SEARCH seats USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
   ],
+  accountsByIds: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
+  guardNewGroups: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
   groupsByIds: [
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?) LEFT-JOIN',
@@ -73,7 +75,10 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
     'SEARCH gg USING INDEX guest_grants_group (group_id=?)',
   ],
-  pull: ['SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq>? AND seq<?)'],
+  pull: [
+    'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH n USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+  ],
   writeEntities: [
     'SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id=?)',
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
@@ -85,6 +90,7 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   sinceBase: [
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH p USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
   ],
   guardHeads: ['SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?) LEFT-JOIN'],
   guardRevs: ['SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id=?) LEFT-JOIN'],
@@ -103,11 +109,12 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   guardLease: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
   repeatJob: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
   retryJob: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
-  writeBudget: [
+  dayRows: [
+    'SEARCH usage_daily USING INDEX sqlite_autoindex_usage_daily_1 (day=? AND metric=?)',
     'SEARCH usage_daily USING INDEX sqlite_autoindex_usage_daily_1 (day=? AND metric=?)',
     'SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)',
   ],
-  oldestDue: ['SEARCH jobs USING INDEX jobs_due (due_at<?)'],
+  oldestDue: ['SEARCH jobs USING INDEX jobs_light (due_at<?)'],
   openAlert: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id>? AND id<?)'],
   usageOfDays: ['SEARCH usage_daily USING INDEX sqlite_autoindex_usage_daily_1 (day=?)'],
   metaSet: [],
@@ -137,18 +144,26 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   upsertGrant: [],
   countersRead: ['SEARCH n USING INDEX sqlite_autoindex_counters_1 (bucket=? AND window_start=?)'],
   bootstrapPage: [
-    'SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)',
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH entities USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)',
+    'SEARCH n USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)',
   ],
   recentOps: [
+    'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
     'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=?)',
+    'SEARCH n USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
     'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
   ],
   seatsAndFiles: [
     'SEARCH seats USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
     'SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=?)',
   ],
-  historyPage: ['SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq<?)'],
+  historyPage: [
+    'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq<?)',
+    'SEARCH n USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+  ],
   accountEvents: [
     'SEARCH account_events USING INDEX sqlite_autoindex_account_events_1 (account_id=? AND seq>?)',
   ],
@@ -162,8 +177,9 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   slide: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   leaseJobs: [
     'SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)',
-    'SEARCH jobs USING INDEX jobs_due (due_at<?)',
-    'SEARCH jobs USING INDEX jobs_due (due_at<?)',
+    'SEARCH jobs USING INDEX jobs_light (due_at<?)',
+    'SEARCH jobs USING INDEX jobs_heavy (due_at<?)',
+    'SEARCH w USING INDEX sqlite_autoindex_jobs_1 (id>? AND id<?)',
   ],
   releaseJobs: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
   finishJobs: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
@@ -173,17 +189,25 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   guardDevice: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   queueAlert: [
     'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
-    'SEARCH d USING INDEX devices_account (account_id=?)',
+    'SEARCH d EXISTS USING INDEX devices_account (account_id=?)',
+    'SEARCH w USING INDEX sqlite_autoindex_jobs_1 (id>? AND id<?)',
+    'SEARCH o USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+    'SEARCH s USING INDEX devices_account (account_id=?)',
   ],
   insertAccountDevice: [],
+  deviceByOldSecret: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   adoptDevice: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   bumpAccountEpoch: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
   fillPasswordTime: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
-  clearAccountPush: ['SEARCH devices USING INDEX devices_account (account_id=?)'],
+  clearOtherDevices: ['SEARCH devices USING INDEX devices_account (account_id=?)'],
   pushKeys: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   storePush: [
     'SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)',
     'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+  ],
+  clearSamePush: [
+    'SEARCH devices USING INDEX devices_account (account_id=?)',
+    'SEARCH mine USING INDEX sqlite_autoindex_devices_1 (id=?)',
   ],
   clearPush: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   pushOutcomes: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
@@ -198,8 +222,6 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   ],
   insertPasskey: [],
   usePasskey: ['SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (credential_id=?)'],
-  guardChallenge: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
-  setChallenge: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   useChallenge: [],
   guardInvite: [
     'SEARCH i USING INDEX sqlite_autoindex_invites_1 (id=?)',
@@ -244,6 +266,10 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=? AND id=?)',
     'SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=?)',
   ],
+  groupMentions: [
+    'SEARCH counters USING INDEX sqlite_autoindex_counters_1 (bucket>? AND bucket<?)',
+    'SEARCH jobs USING INDEX jobs_group (group_id=?)',
+  ],
   dropContactSeats: [
     'SEARCH contact_seats USING INDEX sqlite_autoindex_contact_seats_1 (account_id=? AND group_id=? AND seat_id=?)',
   ],
@@ -253,8 +279,11 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   ],
   dropGroup: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id=?)'],
   dropRefoldCursor: ['SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)'],
-  clearExpiredPush: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
-  dropDevices: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  clearExpired: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  dropDevices: [
+    'SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)',
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+  ],
   dropEvents: [
     'SEARCH account_events USING INDEX sqlite_autoindex_account_events_1 (account_id=? AND seq=?)',
   ],
@@ -280,14 +309,13 @@ export const SWEEP_PATHS: Readonly<Record<SweepStatement, readonly string[]>> = 
     'SEARCH contact_seats USING INDEX sqlite_autoindex_contact_seats_1 ((account_id,group_id,seat_id)>(?,?,?))',
   ],
   invitesNaming: ['SEARCH invites USING INDEX sqlite_autoindex_invites_1 (id>?)'],
-  countersNaming: [
-    'SEARCH counters USING INDEX sqlite_autoindex_counters_1 ((bucket,window_start)>(?,?))',
-  ],
-  jobsNaming: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id>?)'],
   oldCounters: [
     'SEARCH counters USING INDEX sqlite_autoindex_counters_1 ((bucket,window_start)>(?,?))',
   ],
-  oldDevices: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id>?)'],
+  oldDevices: [
+    'SEARCH d USING INDEX sqlite_autoindex_devices_1 (id>?)',
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?) LEFT-JOIN',
+  ],
   oldInvites: ['SEARCH invites USING INDEX sqlite_autoindex_invites_1 (id>?)'],
   oldEvents: [
     'SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id>?)',

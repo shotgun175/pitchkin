@@ -8,7 +8,7 @@ export const SYNC_LIMITS = {
   weight: 5_000,
   /** Names on all the bills of one request, which the phone sizes its batches by. */
   seats: 2_500,
-  /** The names a guest's phone leaves free below the most a group can have. */
+  /** The names a guest of a group leaves free below the most it can have. */
   guestSeatMargin: 50,
   /** Op rows in one pulled page. */
   pageRows: 300,
@@ -18,6 +18,8 @@ export const SYNC_LIMITS = {
   bootstrapRows: 300,
   /** The newest ops that come with the first bootstrap page. */
   recentOps: 100,
+  /** Bytes of state, patch and delta text in them. */
+  recentBytes: 262_144,
   /** Ops on one page of older history. */
   historyRows: 100,
   /** A phone further behind than this many ops loads the group again instead of pulling. */
@@ -26,4 +28,6 @@ export const SYNC_LIMITS = {
   groupsPerRequest: 500,
   /** Earlier ops of the entity that a conflict answers with. */
   sinceRows: 100,
+  /** Bytes of the ops that all conflicts of one answer bring. */
+  conflictBytes: 262_144,
 };

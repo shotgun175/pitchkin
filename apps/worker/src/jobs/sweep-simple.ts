@@ -54,7 +54,7 @@ export const sweepCounters = paged(1_100, nextHourly, (run, after) =>
 /** Takes the notices of the devices whose session is over, and deletes them 30 days later, each day. */
 export const sweepDevices = paged(1_800, nextDaily, (run, after) =>
   pageOf(run, SWEEP_STATEMENTS.oldDevices, [after, run.now], (hits) => [
-    { sql: HOT_STATEMENTS.clearExpiredPush, params: [hits, run.now] },
+    { sql: HOT_STATEMENTS.clearExpired, params: [hits, run.now] },
     { sql: HOT_STATEMENTS.dropDevices, params: [hits, run.now - ENDED_MS] },
   ]),
 );

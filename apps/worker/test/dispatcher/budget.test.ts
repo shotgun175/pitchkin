@@ -100,9 +100,21 @@ describe('the budget of a run', () => {
       },
       { sends: true },
     );
-    await queue({ id: 'a:1', kind: 'a', due_at: 1 }, { id: 'a:2', kind: 'a', due_at: 2 });
-    const line = await runAt(QUIET, jobsOf(sends));
-    expect(line).toMatchObject({ outcomes: ['done', 'released'], pushes: 5, ext: 5 });
+    // What sends nothing goes on behind it.
+    await queue(
+      { id: 'a:1', kind: 'a', due_at: 1 },
+      { id: 'a:2', kind: 'a', due_at: 2, attempts: 1 },
+      { id: 'b:1', kind: 'b', due_at: 3 },
+      { id: 'a:3', kind: 'a', due_at: 4 },
+      { id: 'b:2', kind: 'b', due_at: 5 },
+    );
+    const line = await runAt(QUIET, jobsOf(sends, fakeJob('b')));
+    const outcomes = ['done', 'released', 'done', 'released', 'done'];
+    expect(line).toMatchObject({ outcomes, pushes: 5, ext: 5 });
+    expect(await rowsOf('jobs')).toMatchObject([
+      { id: 'a:2', attempts: 1, locked_until: null, due_at: 2 },
+      { id: 'a:3', attempts: 0, locked_until: null, due_at: 4 },
+    ]);
   });
 
   it('lets every job of the Worker start in a run that has done nothing yet', () => {
@@ -116,13 +128,13 @@ describe('the budget of a run', () => {
   });
 });
 
-describe('the rows written of a day', () => {
-  /** Says how many rows were written today. */
-  const written = (n: number): Promise<unknown> =>
+describe('the rows of a day', () => {
+  /** Says how many rows were written or read today. */
+  const used = (n: number, metric = 'd1_rows_written'): Promise<unknown> =>
     env.LEDGER.prepare(
-      "INSERT INTO usage_daily (day, metric, value) VALUES ('2026-10-15', 'd1_rows_written', ?1) ON CONFLICT DO UPDATE SET value = excluded.value",
+      "INSERT INTO usage_daily (day, metric, value) VALUES ('2026-10-15', ?2, ?1) ON CONFLICT DO UPDATE SET value = excluded.value",
     )
-      .bind(n)
+      .bind(n, metric)
       .run();
   const paused = async (): Promise<unknown> =>
     (await rowsOf('meta')).find(({ key }) => key === 'write_budget_paused')?.['value'];
@@ -131,31 +143,55 @@ describe('the rows written of a day', () => {
     fakeJob('alert'),
   );
 
-  it('hold back what can wait above 50,000, and nothing else', async () => {
+  it.each([
+    ['written', 'd1_rows_written', 50_000],
+    ['read', 'd1_rows_read', 2_500_000],
+  ])('hold back what can wait above half of those %s', async (_name, metric, half) => {
     await queue(
       { id: 'purge_group:g', kind: 'purge_group', payload: { at: 1 } },
       { id: 'alert:1', kind: 'alert' },
     );
-    await written(50_001);
+    await used(half + 1, metric);
     const line = await runAt(QUIET, defs);
     expect(line).toMatchObject({ jobs: ['alert', 'purge_group'], outcomes: ['done', 'paused'] });
-    expect(await waiting()).toEqual({
-      'purge_group:g': {
-        due_at: QUIET + HOUR,
-        attempts: 0,
-        last_error: null,
-        payload: '{"at":1}',
-      },
+    const { 'purge_group:g': purge } = await waiting();
+    expect(purge).toEqual({
+      due_at: QUIET + HOUR,
+      attempts: 0,
+      last_error: null,
+      payload: '{"at":1}',
     });
     expect(await paused()).toBe('1');
   });
 
-  it('let it go on at 50,000 and below, and forget that it waited', async () => {
+  it('let it go on at half and below, and forget that it waited', async () => {
     await env.LEDGER.prepare("INSERT INTO meta VALUES ('write_budget_paused', '1')").run();
-    await written(50_000);
+    await used(50_000);
+    await used(2_500_000, 'd1_rows_read');
     await queue({ id: 'purge_group:g', kind: 'purge_group' });
     expect((await runAt(QUIET, defs)).outcomes).toEqual(['done']);
     expect(await paused()).toBeUndefined();
+  });
+
+  it('give every job back that is not done when they cannot be read', async () => {
+    await queue(
+      { id: 'alert:1', kind: 'alert' },
+      { id: 'purge_group:g', kind: 'purge_group', due_at: 7, attempts: 2 },
+    );
+    const inner = d1Db(env.LEDGER);
+    const db = new CountingDb({
+      ...inner,
+      run: (sql, ...params) =>
+        sql === HOT_STATEMENTS.dayRows
+          ? Promise.reject(new Error('gone'))
+          : inner.run(sql, ...params),
+    });
+    const line = await runAt(QUIET, defs, { db });
+    expect(line.outcomes).toEqual(['done', 'released']);
+    expect(await rowsOf('jobs')).toMatchObject([
+      { id: 'purge_group:g', due_at: 7, attempts: 2, locked_until: null },
+    ]);
+    expect(line.log.errors).toHaveLength(1);
   });
 
   it('are read once in a run, and only when something can wait', async () => {
@@ -169,7 +205,7 @@ describe('the rows written of a day', () => {
       });
       const three = ['a', 'b', 'c'].map((k) => fakeJob(k, { r: 'done' }, { pausable: k !== 'c' }));
       await runAt(QUIET, jobsOf(...three), { db });
-      return asked.filter((sql) => sql === HOT_STATEMENTS.writeBudget).length;
+      return asked.filter((sql) => sql === HOT_STATEMENTS.dayRows).length;
     };
     expect([await reads('a', 'b', 'c'), await reads('c')]).toEqual([1, 0]);
   });

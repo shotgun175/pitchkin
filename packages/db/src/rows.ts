@@ -130,10 +130,13 @@ export const LEDGER_TABLES = {
     push_p256dh: opt('TEXT'),
     push_auth: opt('TEXT'),
     push_failures: req('INTEGER', { default: '0' }),
+    push_failed_at: opt('INTEGER'),
     ops_day: opt('TEXT'),
     ops_n: req('INTEGER', { default: '0' }),
+    ops_bytes: req('INTEGER', { default: '0' }),
     rows_day: opt('TEXT'),
     rows_n: req('INTEGER', { default: '0' }),
+    old_secret_hash: opt('BLOB'),
   },
   groups: {
     id: req('TEXT', { pk: 1 }),
@@ -145,12 +148,18 @@ export const LEDGER_TABLES = {
     balances: req('TEXT', { default: "'{}'" }),
     link_secret: opt('TEXT'),
     link_epoch: req('INTEGER', { default: '1' }),
+    join_epoch: req('INTEGER', { default: '0' }),
     epoch: req('INTEGER', { default: '1' }),
     created_by: opt('TEXT'),
     created_at: req('INTEGER'),
     last_activity_at: req('INTEGER'),
     quota_day: opt('TEXT'),
     quota_base_seq: opt('INTEGER'),
+    quota_bytes: req('INTEGER', { default: '0' }),
+    quota_guest_resets: req('INTEGER', { default: '0' }),
+    quota_account_resets: req('INTEGER', { default: '0' }),
+    quota_guest_deletes: req('INTEGER', { default: '0' }),
+    quota_account_deletes: req('INTEGER', { default: '0' }),
     deleted_at: opt('INTEGER'),
     purge_after: opt('INTEGER'),
     purging_at: opt('INTEGER'),
@@ -216,6 +225,8 @@ export const LEDGER_TABLES = {
     merged_into: opt('TEXT'),
     rev: req('INTEGER', { default: '1' }),
     last_seq: req('INTEGER'),
+    created_seq: req('INTEGER'),
+    created_op_id: req('TEXT'),
     claimed_at: opt('INTEGER'),
     created_at: req('INTEGER'),
   },
@@ -320,14 +331,16 @@ export const LEDGER_TABLES = {
   batch_guard: { ok: req('INTEGER') },
 } as const;
 
-/** The ledger's six secondary indexes (spec 7.1); every other lookup uses a primary key. */
+/** The ledger's eight secondary indexes; every other lookup uses a primary key. */
 export const LEDGER_INDEXES = {
   passkeys_account: { table: 'passkeys', columns: ['account_id'], partial: false },
   devices_account: { table: 'devices', columns: ['account_id'], partial: true },
   guest_grants_group: { table: 'guest_grants', columns: ['group_id'], partial: false },
   invites_creator: { table: 'invites', columns: ['created_by'], partial: false },
   seats_account: { table: 'seats', columns: ['account_id'], partial: true },
-  jobs_due: { table: 'jobs', columns: ['due_at'], partial: false },
+  jobs_group: { table: 'jobs', columns: ['group_id'], partial: true },
+  jobs_heavy: { table: 'jobs', columns: ['due_at'], partial: true },
+  jobs_light: { table: 'jobs', columns: ['due_at'], partial: true },
 } as const;
 
 /** A ledger table's name. */

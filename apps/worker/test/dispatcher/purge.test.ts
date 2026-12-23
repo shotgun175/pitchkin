@@ -7,8 +7,8 @@ import type { Db } from '../../src/ports/db';
 import { apply, stored, type Who } from '../helpers/apply';
 import { ledger } from '../helpers/db';
 import { MINUTE, queue, QUIET, runAt, waiting } from '../helpers/jobs';
-import { askJoin, BO, CY, DAY, DI, putAway, run, shared } from '../helpers/join';
-import { op } from '../helpers/plan';
+import { askJoin, BO, CY, DAY, DI, newId, putAway, run, shared } from '../helpers/join';
+import { creates, op } from '../helpers/plan';
 import {
   addFile,
   fakeBlobs,
@@ -16,9 +16,11 @@ import {
   guest,
   mentions,
   OVER,
+  rowsOfGroup,
   runOut,
   small,
   tablesWith,
+  twinOf,
 } from '../helpers/purge';
 import {
   beforeBatch,
@@ -30,7 +32,7 @@ import {
   withDb,
 } from '../helpers/signin';
 import { given, post } from '../helpers/sync';
-import { makeSeat } from '../helpers/world';
+import { makeGroup, makeSeat } from '../helpers/world';
 
 beforeEach(async () => {
   await emptyLedger();
@@ -73,16 +75,96 @@ describe('the purge of a deleted group', () => {
     expect(await tablesWith(g)).toEqual([]);
     expect(Math.max(...runs.map(({ rw }) => rw))).toBeLessThanOrEqual(2_000);
     expect(Math.max(...runs.map(({ q, ext }) => q + ext))).toBeLessThanOrEqual(45);
-    // 1,200 ops, 700 entities, 4 names, 3 grants, 3 files with 6 parts, a contact, an invite, 2 counters,
+    // 1,200 ops, 700 entities, 4 names, 3 grants, 3 files with 6 parts, a contact, an invite, 5 counters,
     // a job and the group itself.
     const erased = (await rowsOf('usage_daily')).find(({ metric }) => metric === 'purge_rows');
-    expect(erased?.['value']).toBe(1_200 + 700 + 4 + 3 + 9 + 1 + 1 + 2 + 1 + 1);
+    expect(erased?.['value']).toBe(1_200 + 700 + 4 + 3 + 9 + 1 + 1 + 5 + 1 + 1);
 
     expect(await stored(other.g)).toEqual(before);
     expect(await tablesWith(other.g)).toEqual(mentioned);
     expect(store.left()).toEqual(files.filter((id) => store.left().includes(id)));
     expect(store.left()).toHaveLength(1);
     expect(store.removed.flat()).toHaveLength(2);
+  });
+
+  it('takes no row of a group with the same names, phones, ops, bills and files', async () => {
+    const store = fakeBlobs(0);
+    const { g, ana } = await small(store);
+    // A phone that is a guest in both, with an address for notices, and a file whose id is next to one here.
+    await guest(g, CY, 'https://push.example.com/both');
+    const twin = await twinOf(g, ana.account ?? '');
+    const [file = ''] = store.left();
+    const next = file.slice(0, -1) + (file.endsWith('0') ? '1' : '0');
+    await run(
+      "INSERT INTO files (owner_id, id, status, slot, parts) VALUES (?1, ?2, 'ready', 0, 2)",
+      twin,
+      next,
+    );
+    store.hold(0, next, 2);
+    await move(ana, 'group.delete', g, 1);
+
+    const before = await rowsOfGroup(twin);
+    for (const table of [
+      'seats',
+      'entities',
+      'ops',
+      'guest_grants',
+      'devices',
+      'files',
+      'counters',
+    ])
+      expect(before[table], table).not.toEqual([]);
+    for (const table of ['contact_seats', 'invites', 'jobs', 'groups'])
+      expect(before[table], table).toHaveLength(1);
+    // Another purge that is under way, and so has the same mark.
+    const marked = await makeGroup({ deletedAt: 1, purgingAt: 1 });
+    const outcomes: string[] = [];
+    for (let i = 0; i < 9 && outcomes.at(-1) !== 'done'; i += 1) {
+      const line = await runAt(OVER + i * MINUTE, JOBS, { blobs: store.blobs });
+      outcomes.push(...line.outcomes);
+      expect(await rowsOfGroup(twin), String(i)).toEqual(before);
+      expect(store.left()).toContain(next);
+      expect(await tablesWith(marked)).toEqual(['groups']);
+    }
+    expect(outcomes.at(-1)).toBe('done');
+    expect(await tablesWith(g)).toEqual([]);
+  });
+
+  it('finishes one group before the next one that is due', async () => {
+    const groups = [await small(), await small()];
+    for (const [i, { g, ana }] of groups.entries())
+      await move(ana, 'group.delete', g, 1, DELETED + i);
+    const left: number[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      expect((await runAt(OVER + i * MINUTE)).jobs).toEqual(['purge_group']);
+      left.push(...(await Promise.all(groups.map(async ({ g }) => (await tablesWith(g)).length))));
+    }
+    // After three steps nothing is left of the first, and all of the second.
+    expect(left.slice(4, 6)).toEqual([0, 10]);
+    expect(left.slice(-2)).toEqual([0, 0]);
+  });
+
+  it('reads no job and no counter of others', async () => {
+    const reads: number[] = [];
+    for (const n of [0, 1_000]) {
+      const { g, ana } = await small();
+      await run(
+        `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+        INSERT INTO counters SELECT printf('bootstrap:%05d:x', i), 5, 1, 9e15 FROM n WHERE ?1 > 0`,
+        n,
+      );
+      await run(
+        `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+        INSERT INTO jobs (id, kind, due_at, group_id, created_at)
+        SELECT printf('later:%05d', i), 'later', 9e15, printf('%05d', i), 1 FROM n WHERE ?1 > 0`,
+        n,
+      );
+      await move(ana, 'group.delete', g, 1);
+      const runs = await runOut(OVER);
+      expect(await tablesWith(g)).toEqual([]);
+      reads.push(runs.reduce((sum, { rr }) => sum + rr, 0));
+    }
+    expect(Math.abs((reads[1] ?? 0) - (reads[0] ?? 0))).toBeLessThan(20);
   });
 
   it('tells every account that has a name there once, and nobody else', async () => {
@@ -138,6 +220,32 @@ describe('the purge of a deleted group', () => {
     expect(await tablesWith(g)).toEqual([]);
     const { results } = await run('SELECT count(*) AS n FROM invites');
     expect(results).toEqual([{ n: 1_000 }]);
+  });
+});
+
+describe('a group with the id of an account', () => {
+  it('cannot be made, so its purge takes nothing of the account', async () => {
+    const { ana } = await shared();
+    const account = ana.account ?? '';
+    await addFile(account);
+    const made = await apply(ana, [{ ...creates(account), id: newId() }]);
+    expect(made.results).toMatchObject([{ status: 422, code: 'rejected', reason: 'id_taken' }]);
+    expect(await groupOf(account)).toBeNull();
+    expect(await rowsOf('files')).toHaveLength(1);
+  });
+
+  it('cannot be made either when the account is made at the same moment', async () => {
+    const { ana } = await shared();
+    const id = newId();
+    const db = beforeBatch(HOT_STATEMENTS.guardNewGroups, () =>
+      run(
+        "INSERT INTO accounts (id, display_name, locale, created_at, updated_at) VALUES (?1, 'Bo', 'en', 1, 1)",
+        id,
+      ),
+    );
+    const made = await apply(ana, [{ ...creates(id), id: newId() }], { db });
+    expect(made.results).toMatchObject([{ status: 422, code: 'rejected', reason: 'id_taken' }]);
+    expect(await groupOf(id)).toBeNull();
   });
 });
 
@@ -210,6 +318,34 @@ describe('a purge that must not start', () => {
       expect(Object.keys(await waiting())).not.toContain(purgeOf(g));
       expect(await eventsOf(ana.account ?? '')).toEqual([]);
     }
+  });
+
+  it.each([
+    ['it', true],
+    ['another group', false],
+  ])('forgets the place of the look at the balances when that is at %s', async (_, own) => {
+    const { g, ana } = await small();
+    const at = own ? g : newId();
+    await run(
+      "INSERT INTO meta (key, value) VALUES ('refold_cursor', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1",
+      at,
+    );
+    await move(ana, 'group.delete', g, 1);
+    await runOut(OVER);
+    const left = (await rowsOf('meta')).filter(({ key }) => key === 'refold_cursor');
+    expect(left.map(({ value }) => value)).toEqual(own ? [] : [at]);
+    await run("DELETE FROM meta WHERE key = 'refold_cursor'");
+  });
+
+  it('has a job after a restore and a deletion in one request', async () => {
+    const { g, ana } = await small();
+    await move(ana, 'group.delete', g, 1);
+    const both = [op('group.restore', { g, b: 2 }), op('group.delete', { g, b: 3 })];
+    const { results } = await apply(ana, both, { now: DELETED + DAY });
+    expect(results.map(({ status }) => status)).toEqual([200, 200]);
+    expect((await waiting())[purgeOf(g)]).toMatchObject({ due_at: DELETED + 91 * DAY });
+    await runOut(OVER + DAY);
+    expect(await tablesWith(g)).toEqual([]);
   });
 
   it('leaves the new time of a group that was restored and deleted again meanwhile', async () => {
@@ -371,9 +507,9 @@ describe('a purge at its later steps', () => {
     const { g, ana } = await small();
     await run(
       `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5500)
-      INSERT INTO jobs (id, kind, due_at, group_id, created_at)
-      SELECT printf('z%05d', i), 'later', ?1, CASE WHEN i % 5000 = 0 THEN ?2 END, 1 FROM n`,
-      OVER + DAY,
+      INSERT INTO invites (id, secret_hash, created_by, group_id, created_at, expires_at)
+      SELECT printf('z%05d', i), x'00', ?1, CASE WHEN i % 5000 = 0 THEN ?2 END, 1, 2 FROM n`,
+      ana.account ?? '',
       g,
     );
     await move(ana, 'group.delete', g, 1);
@@ -381,7 +517,7 @@ describe('a purge at its later steps', () => {
     // The mark, the rows of the group, and two looks for what names it.
     expect(runs.map(({ outcomes }) => outcomes[0])).toEqual(['again', 'again', 'again', 'done']);
     expect(await tablesWith(g)).toEqual([]);
-    expect(await rowsOf('jobs')).toHaveLength(5_499);
+    expect(await rowsOf('invites')).toHaveLength(5_499);
   });
 });
 
