@@ -43,8 +43,10 @@ export const HOT_STATEMENTS = {
   /** An account by id. */
   accountById:
     'SELECT id, display_name, email, role, status, session_epoch, rev, event_seq FROM accounts WHERE id = ?1',
-  /** The account a sign-in names. */
-  authLink: 'SELECT account_id FROM auth_links WHERE issuer = ?1 AND subject = ?2',
+  /** The account a login of another service belongs to, read with the link in one step. */
+  authLink: `SELECT a.id AS account_id, a.display_name, a.role, a.status, a.session_epoch, a.event_seq, a.pw_updated_at
+FROM auth_links l JOIN accounts a ON a.id = l.account_id
+WHERE l.issuer = ?1 AND l.subject = ?2`,
   /** A passkey by credential id. */
   passkeyById:
     'SELECT account_id, public_key, alg, sign_count FROM passkeys WHERE credential_id = ?1',
@@ -345,6 +347,62 @@ ON CONFLICT (day, metric) DO UPDATE SET value = value + excluded.value`,
   /** Sets the totals of day ?1 to {metric: n}. */
   usageSet: `INSERT INTO usage_daily (day, metric, value) SELECT ?1, c.key, c.value FROM json_each(?2) AS c WHERE true
 ON CONFLICT (day, metric) DO UPDATE SET value = excluded.value`,
+
+  // Signing in and out.
+
+  /**
+   * Refuses a write that was planned on an older history of account ?1 than the one there is. An account
+   * that does not exist yet passes.
+   */
+  guardEventSeq:
+    'INSERT INTO batch_guard (ok) SELECT 0 FROM accounts WHERE id = ?1 AND event_seq <> ?2',
+  /**
+   * Refuses a write that was planned on a device whose secret was replaced since, that was signed out,
+   * or whose session belongs to another epoch than ?3, which is null for a guest.
+   */
+  guardDevice: `INSERT INTO batch_guard (ok) SELECT 0 WHERE NOT EXISTS (
+  SELECT 1 FROM devices WHERE id = ?1 AND secret_hash = ?2 AND revoked_at IS NULL AND session_epoch IS ?3)`,
+  /**
+   * Queues a security alert ?2 of account ?1 at ?5, unless no device but ?4 is signed in to it. With ?6
+   * at 1 the payload ?3 takes a copy of their push subscriptions, for a write that then clears them.
+   */
+  queueAlert: `INSERT INTO jobs (id, kind, due_at, ref_id, payload, created_at)
+SELECT ?2, 'alert', ?5, ?1, CASE WHEN ?6 = 1 THEN json_set(?3, '$.subs', json(json_group_array(
+    json_object('endpoint', d.push_endpoint, 'keys', json_object('p256dh', d.push_p256dh, 'auth', d.push_auth)))
+    FILTER (WHERE d.push_endpoint IS NOT NULL))) ELSE ?3 END, ?5
+FROM accounts a JOIN devices d ON d.account_id = a.id
+WHERE a.id = ?1 AND d.id <> ?4 AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?5
+  AND d.session_epoch = a.session_epoch
+HAVING count(*) > 0
+ON CONFLICT (id) DO NOTHING`,
+  /** A new device of an account: ?1 {id, account, epoch, auth, label, locale, now, expires}, ?2 the hash. */
+  insertAccountDevice: `INSERT INTO devices (id, secret_hash, kind, account_id, session_epoch, auth_at, label, locale,
+  created_at, last_seen_at, expires_at)
+VALUES (?1->>'id', ?2, 'account', ?1->>'account', ?1->>'epoch', ?1->>'auth', ?1->>'label', ?1->>'locale',
+  ?1->>'now', ?1->>'now', ?1->>'expires')`,
+  /**
+   * Signs a device that is there in to an account, with a new secret; its grants, its counts and its push
+   * subscription stay. ?3 is the hash it was planned on, so a device signed out or signed in anew since
+   * keeps what it has.
+   */
+  adoptDevice: `UPDATE devices SET kind = 'account', account_id = ?1->>'account', session_epoch = ?1->>'epoch',
+  auth_at = ?1->>'auth', secret_hash = ?2, label = ?1->>'label', locale = ?1->>'locale',
+  last_seen_at = ?1->>'now', expires_at = ?1->>'expires'
+WHERE id = ?1->>'id' AND secret_hash = ?3 AND revoked_at IS NULL`,
+  /** Ends every session of account ?1 for a password last changed at ?2; that time never moves back. */
+  bumpAccountEpoch: `UPDATE accounts SET session_epoch = session_epoch + 1,
+  pw_updated_at = max(coalesce(pw_updated_at, ?2), ?2), updated_at = ?3 WHERE id = ?1`,
+  /** Learns when the password of an account last changed, when it was not known. */
+  fillPasswordTime:
+    'UPDATE accounts SET pw_updated_at = ?2 WHERE id = ?1 AND pw_updated_at IS NULL',
+  /** Drops the push subscriptions of an account's devices, all but device ?2. */
+  clearAccountPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+WHERE account_id = ?1 AND id <> ?2 AND push_endpoint IS NOT NULL`,
+  /** Signs a device out at ?2, while its secret is the one whose hash is ?3. */
+  revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+WHERE id = ?1 AND secret_hash = ?3 AND revoked_at IS NULL`,
+  /** Notes when a login was last used. */
+  touchAuthLink: 'UPDATE auth_links SET last_used_at = ?3 WHERE issuer = ?1 AND subject = ?2',
 } as const;
 
 /** A hot statement's name. */
@@ -378,6 +436,15 @@ export type SessionRow = Pick<
   account_rev: AccountRow['rev'] | null;
   event_seq: AccountRow['event_seq'] | null;
 };
+
+/** The account behind a sign-in, as every statement that finds one reads it. */
+export type SignInRow = Pick<
+  AccountRow,
+  'display_name' | 'role' | 'status' | 'session_epoch' | 'event_seq'
+> & { account_id: AccountRow['id'] };
+
+/** A row of authLink. */
+export type AuthLinkAccountRow = SignInRow & Pick<AccountRow, 'pw_updated_at'>;
 
 /** A row of membership and membershipOne: a group, the caller's seat in it, and how it got there. */
 export type MembershipRowDb = Pick<

@@ -33,8 +33,12 @@ export function fail(code: ErrorCode, extra?: ProblemExtra): never {
 }
 
 /** Answers with JSON. The pipeline adds the headers and ctx's cookies. */
-export function reply(_ctx: Ctx, body: unknown, init: { status?: number } = {}): Response {
-  return new Response(JSON.stringify(body), { status: init.status ?? 200 });
+export function reply(
+  _ctx: Ctx,
+  body: unknown,
+  init: { status?: number; headers?: Record<string, string> } = {},
+): Response {
+  return new Response(JSON.stringify(body), { status: 200, ...init });
 }
 
 /** The title of each error, for whoever reads the API; the app shows its own words for the code. */

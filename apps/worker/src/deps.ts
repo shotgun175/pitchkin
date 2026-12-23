@@ -1,10 +1,14 @@
 import { SYNC_LIMITS, type Clock, type Rng } from '@pitchkin/engine';
+import { firebaseTokens } from './auth/firebase';
 import { CountingDb } from './db/counting';
 import { parseConfig, type Config } from './env';
 import { Usage } from './mw/usage';
 import { systemClock } from './ports/clock';
 import { d1Db } from './ports/db';
+import type { IdTokenVerifier } from './ports/id-token';
 import { consoleLogger, type Logger } from './ports/logger';
+import { identityToolkit, type PasswordProvider } from './ports/password-provider';
+import { pwnedPasswords, type PwnedRange } from './ports/pwned';
 import { anonLimit, type RateLimit } from './ports/rate-limit';
 import { systemRng } from './ports/rng';
 
@@ -24,6 +28,10 @@ export type Deps = {
   rate: RateLimit;
   /** What this isolate counted since it last wrote its totals. */
   usage: Usage;
+  /** What signs a person in with a password. */
+  tokens: IdTokenVerifier;
+  passwords: PasswordProvider;
+  pwned: PwnedRange;
 };
 
 /** The settings, parsed once: they never change while an isolate lives. */
@@ -60,6 +68,9 @@ export function makeDeps(env: Env): Deps {
     limits: SYNC_LIMITS,
     rate: anonLimit(env.ANON_LIMIT),
     usage,
+    tokens: firebaseTokens(config),
+    passwords: identityToolkit(config, consoleLogger),
+    pwned: pwnedPasswords(consoleLogger),
   };
   return __TEST_HOOKS__ ? { ...deps, ...overrides } : deps;
 }

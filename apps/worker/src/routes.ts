@@ -1,5 +1,16 @@
+import {
+  FreshSchema,
+  PasswordChangedSchema,
+  PwnedRangeSchema,
+  ResetSchema,
+  SigninSchema,
+} from '@pitchkin/engine';
+import { fresh, passwordChanged, pwnedRange, requestReset, signIn, signOut } from './handlers/auth';
 import { health } from './handlers/health';
 import { defineRoute, type RouteDef } from './route';
+
+/** What a small JSON body may weigh. */
+const SMALL = { cap: 16_384, type: 'json' } as const;
 
 /** Every route of the API. */
 export const ROUTES: readonly RouteDef[] = [
@@ -11,5 +22,63 @@ export const ROUTES: readonly RouteDef[] = [
     limits: [],
     schema: null,
     handler: health,
+  }),
+
+  // Signing in and out.
+  defineRoute({
+    method: 'POST',
+    path: '/api/auth/signin',
+    auth: 'none',
+    body: SMALL,
+    limits: ['signin'],
+    schema: () => SigninSchema,
+    handler: signIn,
+  }),
+  defineRoute({
+    method: 'POST',
+    path: '/api/auth/fresh',
+    auth: 'account',
+    body: SMALL,
+    limits: ['fresh'],
+    schema: () => FreshSchema,
+    handler: fresh,
+  }),
+  defineRoute({
+    method: 'POST',
+    path: '/api/auth/password-changed',
+    auth: 'fresh',
+    body: SMALL,
+    limits: ['fresh'],
+    schema: () => PasswordChangedSchema,
+    handler: passwordChanged,
+  }),
+  defineRoute({
+    method: 'POST',
+    path: '/api/auth/reset',
+    auth: 'none',
+    body: SMALL,
+    prefilter: 'reset',
+    limits: ['reset', 'reset_all'],
+    schema: () => ResetSchema,
+    handler: requestReset,
+  }),
+  defineRoute({
+    method: 'POST',
+    path: '/api/auth/signout',
+    auth: 'device',
+    body: null,
+    limits: [],
+    schema: null,
+    handler: signOut,
+  }),
+  defineRoute({
+    method: 'POST',
+    path: '/api/auth/pwned-range',
+    auth: 'none',
+    body: SMALL,
+    prefilter: 'pwned',
+    limits: ['pwned', 'pwned_all'],
+    schema: () => PwnedRangeSchema,
+    handler: pwnedRange,
   }),
 ];

@@ -20,6 +20,22 @@ const INTERNAL_CODES = [
   'unguarded_write',
   /** The Worker made a state that does not fit its op. */
   'state_misfit',
+  /** A sign-in was refused twice: others changed the account again and again. */
+  'stale_account',
+  /** What went wrong at Google, by its known error codes or by the kind of its answer. */
+  'google_quota',
+  'google_reset_limit',
+  'google_too_many',
+  'google_key_invalid',
+  'google_referrer_blocked',
+  'google_service_blocked',
+  'google_refused',
+  'google_busy',
+  'google_down',
+  'google_answer',
+  'google_unreachable',
+  /** The list of breached passwords could not be had. */
+  'pwned_failed',
 ] as const;
 
 /** A code of the Worker's own. A new one must be added here, or the log shows it as unknown. */

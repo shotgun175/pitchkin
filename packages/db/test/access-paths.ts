@@ -20,7 +20,8 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   grantsOfGroup: ['SEARCH guest_grants USING INDEX guest_grants_group (group_id=?)'],
   accountById: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
   authLink: [
-    'SEARCH auth_links USING INDEX sqlite_autoindex_auth_links_1 (issuer=? AND subject=?)',
+    'SEARCH l USING INDEX sqlite_autoindex_auth_links_1 (issuer=? AND subject=?)',
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
   ],
   passkeyById: ['SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (credential_id=?)'],
   passkeysOfAccount: ['SEARCH passkeys USING INDEX passkeys_account (account_id=?)'],
@@ -132,4 +133,19 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   finishJobs: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
   usageUpsert: [],
   usageSet: [],
+  guardEventSeq: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
+  guardDevice: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  queueAlert: [
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+    'SEARCH d USING INDEX devices_account (account_id=?)',
+  ],
+  insertAccountDevice: [],
+  adoptDevice: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  bumpAccountEpoch: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
+  fillPasswordTime: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
+  clearAccountPush: ['SEARCH devices USING INDEX devices_account (account_id=?)'],
+  revokeDevice: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  touchAuthLink: [
+    'SEARCH auth_links USING INDEX sqlite_autoindex_auth_links_1 (issuer=? AND subject=?)',
+  ],
 };
