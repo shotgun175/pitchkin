@@ -19,14 +19,21 @@ const COMPATIBILITY_DATE = '2026-10-01';
 /** The repository root: the folder of this file, which Vite keeps when it bundles the config. */
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 
-/** Reads a whole number from the environment, or the fallback. The nightly sets these (spec 12.2, L8). */
-function fromEnvironment(name: string, fallback: number): number {
+/**
+ * Reads a whole number from the environment, or the fallback. The nightly sets these (spec 12.2, L8).
+ * Anything else throws: with NaN or 0 runs every property would pass without running.
+ */
+function fromEnvironment(name: string, fallback: number, least: number): number {
   const value = process.env[name];
-  return value === undefined || value === '' ? fallback : Number.parseInt(value, 10);
+  if (value === undefined || value === '') return fallback;
+  const number = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  if (!Number.isSafeInteger(number) || number < least)
+    throw new Error(`${name} is "${value}"; it takes a whole number of at least ${least}`);
+  return number;
 }
 
 /** The fast-check seed: fixed at pull request depth so a failure replays exactly. */
-const SEED = fromEnvironment('PITCHKIN_FC_SEED', 20_261_016);
+const SEED = fromEnvironment('PITCHKIN_FC_SEED', 20_261_016, 0);
 
 /** The engine tests every runtime runs (spec 12.2): golden cases, upcasters, regressions, vectors, the runtime probe. */
 const ENGINE_EVERYWHERE = ['golden', 'upcast', 'regressions', 'vectors', 'runtime'].map(
@@ -79,7 +86,7 @@ export default defineConfig({
           environment: 'node',
           provide: {
             runtime: 'node',
-            fcRuns: fromEnvironment('PITCHKIN_FC_RUNS', 1_000),
+            fcRuns: fromEnvironment('PITCHKIN_FC_RUNS', 1_000, 1),
             fcSeed: SEED,
           },
         },

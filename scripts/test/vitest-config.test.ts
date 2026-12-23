@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import config from '../../vitest.config';
 
 /** Reads the names of the inline projects. */
@@ -6,7 +6,38 @@ function projectNames(projects: readonly unknown[]): unknown[] {
   return projects.map((project) => (project as { test?: { name?: unknown } }).test?.name);
 }
 
+/** Loads the config again and returns what engine-node is given, with a variable set. */
+async function providedWith(name: string, value: string): Promise<unknown> {
+  vi.stubEnv(name, value);
+  vi.resetModules();
+  const fresh = (await import('../../vitest.config')).default;
+  return (fresh.test?.projects ?? [])
+    .map((project) => (project as { test?: { name?: string; provide?: unknown } }).test)
+    .find((test) => test?.name === 'engine-node')?.provide;
+}
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('vitest.config.ts', () => {
+  it.each([
+    ['PITCHKIN_FC_RUNS', 'abc'],
+    ['PITCHKIN_FC_RUNS', '0'],
+    ['PITCHKIN_FC_RUNS', '-5'],
+    ['PITCHKIN_FC_RUNS', '10x'],
+    ['PITCHKIN_FC_RUNS', '1e3'],
+    ['PITCHKIN_FC_SEED', 'abc'],
+    ['PITCHKIN_FC_SEED', '1.5'],
+  ])('refuses %s=%s, with which the property tests would not run as asked', async (name, value) => {
+    await expect(providedWith(name, value)).rejects.toThrow(new RegExp(`${name}.*whole number`));
+  });
+
+  it('takes whole numbers for the property runs and the seed, and the fallback for an empty value', async () => {
+    expect(await providedWith('PITCHKIN_FC_RUNS', '10000')).toMatchObject({ fcRuns: 10_000 });
+    expect(await providedWith('PITCHKIN_FC_SEED', '0')).toMatchObject({ fcSeed: 0 });
+    expect(await providedWith('PITCHKIN_FC_RUNS', '')).toMatchObject({ fcRuns: 1_000 });
+  });
+
   it('keeps the projects later sub-plans build on, in order, then the three of plan 1c', () => {
     expect(projectNames(config.test?.projects ?? [])).toEqual([
       'scripts',

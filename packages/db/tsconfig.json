@@ -5,7 +5,7 @@
     "emitDeclarationOnly": true,
     "rootDir": ".",
     "outDir": "dist",
-    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
+    "types": ["@cloudflare/workers-types"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts"]
 }

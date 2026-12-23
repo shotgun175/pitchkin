@@ -2,6 +2,7 @@
 // no-restricted-properties, no-restricted-globals and no-restricted-imports, scoped by path, and one
 // rule of its own for SQL. ESLint keeps the last matching value of a rule, so each narrower block
 // repeats the families it keeps.
+import { builtinModules } from 'node:module';
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
@@ -130,30 +131,12 @@ const TESTKIT = {
   message: 'The test kit is test-only; shipped code never imports it (spec 12.11).',
 };
 
-/** Node built-ins, which the engine and the db package never use: they run on phones and in the Worker (spec 7.11). */
+/**
+ * Node built-ins by their whole names, which the engine and the db package never use: they run on
+ * phones and in the Worker (spec 7.11). A file of the same name, such as ./process, is not one.
+ */
 const NODE_MODULES = {
-  group: [
-    'node:*',
-    'assert',
-    'buffer',
-    'child_process',
-    'crypto',
-    'events',
-    'fs',
-    'fs/*',
-    'http',
-    'https',
-    'net',
-    'os',
-    'path',
-    'process',
-    'stream',
-    'tls',
-    'url',
-    'util',
-    'worker_threads',
-    'zlib',
-  ],
+  regex: `^(?:node:.+|${builtinModules.join('|')})$`,
   message: 'The engine runs on phones and in the Worker: no Node APIs (spec 7.11).',
 };
 
@@ -218,7 +201,7 @@ export default defineConfig([
     rules: { 'pitchkin/no-joined-sql': 'error' },
   },
   {
-    files: ['packages/engine/src/**/*.ts', 'packages/db/src/**/*.ts'],
+    files: [`packages/engine/src/${SOURCE}`, `packages/db/src/${SOURCE}`],
     rules: {
       'no-restricted-globals': ['error', ...PORTABLE_GLOBALS],
       'no-restricted-imports': ['error', { patterns: [NODE_MODULES, TESTKIT] }],

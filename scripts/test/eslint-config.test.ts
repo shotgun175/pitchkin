@@ -1,3 +1,4 @@
+import { builtinModules } from 'node:module';
 import { ESLint, Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import { describe, expect, it } from 'vitest';
@@ -290,6 +291,24 @@ describe('eslint.config.js (spec 12.2)', () => {
       ),
     ).toEqual(['no-restricted-globals']);
     expect(await ruleIds('packages/engine/test/unit/round.test.ts', nodeImport)).toEqual([]);
+  });
+
+  it('knows every Node module by its whole name and leaves files of the same name alone', async () => {
+    const from = (name: string): string => `export { x } from '${name}';`;
+    for (const path of ['packages/engine/src/x.ts', 'packages/db/src/x.ts']) {
+      for (const name of [...builtinModules, 'node:fs', 'node:fs/promises', 'node:sqlite'])
+        expect(await ruleIds(path, from(name)), name).toEqual(['no-restricted-imports']);
+      for (const name of ['./process', './money/path', '../events', './fs/x', 'path-of-my-own'])
+        expect(await ruleIds(path, from(name)), name).toEqual([]);
+    }
+  });
+
+  it('covers every kind of source file in the engine and db folders', async () => {
+    for (const name of ['x.mts', 'x.cts', 'x.js', 'x.mjs'])
+      for (const folder of ['packages/engine/src', 'packages/db/src'])
+        expect(await ruleIds(`${folder}/${name}`, 'export const env = process.env;'), name).toEqual(
+          ['no-restricted-globals'],
+        );
   });
 
   it('keeps the test kit out of shipped code (spec 12.11)', async () => {
