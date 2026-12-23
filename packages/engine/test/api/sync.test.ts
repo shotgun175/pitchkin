@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PHONE_KINDS, SyncRequestSchema, type SyncRequest } from '../../src/api/sync';
-import { parseWith } from '../../src/schemas/issues';
+import { parseWith, type Issue } from '../../src/schemas/issues';
 
 const G = '0199f2a0-0000-7000-8000-0000000000aa';
 const [S1, S2] = ['s000000001', 's000000002'] as const;
@@ -71,6 +71,33 @@ function parsed(change: Record<string, unknown>): SyncRequest {
 const creates = (n: number): unknown[] =>
   Array.from({ length: n }, (_, i) => ({ ...head(i), k: 'expense.put', e: uuid(i), b: 0, s: {} }));
 
+/** A good bill to stand beside another op; its entity is in no op of EVERY_KIND. */
+const BILL = { ...head(30), k: 'expense.put', e: uuid(30), b: 0, s: { d: 'Lunch' } };
+
+/** The nth op of EVERY_KIND by its kind, with some fields changed; undefined takes a field away. */
+function opOf(k: string, change: Record<string, unknown> = {}): Record<string, unknown> {
+  const op = EVERY_KIND.find((one) => one.k === k);
+  return Object.fromEntries(
+    Object.entries({ ...op, ...change }).filter(([, value]) => value !== undefined),
+  );
+}
+
+/** The issues of an op that must come out as malformed, beside a bill that must come through. */
+function malformed(op: Record<string, unknown>): readonly Issue[] {
+  const [first, second] = parsed({ ops: [op, BILL] }).ops;
+  expect(second).toEqual(BILL);
+  const issues = first?.k === 'malformed' ? first.issues : [];
+  const { id, g, at } = op;
+  expect(first).toEqual({ id, g, at, k: 'malformed', issues });
+  return issues;
+}
+
+/** A group.create with some fields of its create part changed. */
+const creating = (change: object): Record<string, unknown> => {
+  const seat = { id: S1, name: 'Ana' };
+  return opOf('group.create', { create: { kind: 'group', seat, link: SECRET, ...change } });
+};
+
 describe('SyncRequestSchema', () => {
   it('takes a full request with one op of every kind a phone may send, unchanged', () => {
     expect(EVERY_KIND.map((op) => op.k).sort()).toEqual([...PHONE_KINDS].sort());
@@ -99,8 +126,8 @@ describe('SyncRequestSchema', () => {
     const { ep, ...edit } = EVERY_KIND[7] as { ep: number };
     expect(ep).toBe(1);
     expect(parsed({ ops: [edit] }).ops).toEqual([edit]);
-    expect(issuesOf({ ops: [{ ...edit, ep: 0 }] })).toEqual([{ path: 'ops.0.ep', code: 'amount' }]);
-    expect(issuesOf({ ops: [{ ...edit, ep: '1' }] })).toEqual([{ path: 'ops.0.ep', code: 'type' }]);
+    expect(malformed({ ...edit, ep: 0 })).toEqual([{ path: 'ep', code: 'amount' }]);
+    expect(malformed({ ...edit, ep: '1' })).toEqual([{ path: 'ep', code: 'type' }]);
   });
 
   it('takes 50 ops and refuses 51', () => {
@@ -108,7 +135,15 @@ describe('SyncRequestSchema', () => {
     expect(issuesOf({ ops: creates(51) })).toEqual([{ path: 'ops', code: 'too_long' }]);
   });
 
-  it.each(['payment.put', 'seat.claim', 'unsupported', 'constructor', 'k', 'k'.repeat(40)])(
+  it.each([
+    'payment.put',
+    'seat.claim',
+    'unsupported',
+    'malformed',
+    'constructor',
+    '',
+    'k'.repeat(900),
+  ])(
     'takes an op of the kind %s for its own answer, and keeps nothing of it but its envelope',
     (k) => {
       const [bill] = creates(1);
@@ -135,18 +170,17 @@ describe('SyncRequestSchema', () => {
     const undo = { ...EVERY_KIND[10], ek: 'group', e: G };
     expect(issuesOf({ ops: [set, link] })).toEqual([{ path: 'ops.1', code: 'invalid' }]);
     expect(issuesOf({ ops: [undo, link] })).toEqual([{ path: 'ops.1', code: 'invalid' }]);
-    // The same name id in two groups is two names.
+    const undone = opOf('undo', { e: bill?.e });
+    expect(issuesOf({ ops: [bill, undone] })).toEqual([{ path: 'ops.1', code: 'invalid' }]);
     const seat = EVERY_KIND[4];
+    const renamed = opOf('seat.set', { e: S1 });
+    expect(issuesOf({ ops: [seat, renamed] })).toEqual([{ path: 'ops.1', code: 'invalid' }]);
+    // The same name id in two groups is two names.
     expect(issuesOf({ ops: [seat, { ...seat, g: uuid(0xb1) }] })).toEqual([]);
   });
 
   it.each<[string, Record<string, unknown>, string, string]>([
     ['an unknown key', { extra: 1 }, '', 'unknown_key'],
-    ['an unknown key in an op', { ops: [{ ...EVERY_KIND[2], acct: 1 }] }, 'ops.0', 'unknown_key'],
-    ['an op without a kind', { ops: [{ ...head(1), e: S1 }] }, 'ops.0.k', 'kind'],
-    ['a kind that is no text', { ops: [{ ...head(1), k: 7 }] }, 'ops.0.k', 'kind'],
-    ['an empty kind', { ops: [{ ...head(1), k: '' }] }, 'ops.0.k', 'kind'],
-    ['a kind of 41 characters', { ops: [{ ...head(1), k: 'k'.repeat(41) }] }, 'ops.0.k', 'kind'],
     ['an op of a later kind with a bad id', { ops: [{ ...later, id: 'x' }] }, 'ops.0.id', 'id'],
     ['an op of a later kind with a bad group', { ops: [{ ...later, g: 1 }] }, 'ops.0.g', 'type'],
     [
@@ -155,31 +189,29 @@ describe('SyncRequestSchema', () => {
       'ops.0.at',
       'amount',
     ],
+    ['an op that is none', { ops: [7] }, 'ops.0', 'type'],
+    ['an op in a list', { ops: [[]] }, 'ops.0', 'type'],
+    ['an op without an id', { ops: [opOf('undo', { id: undefined })] }, 'ops.0.id', 'missing'],
+    ['an op without a group', { ops: [opOf('undo', { g: undefined })] }, 'ops.0.g', 'missing'],
+    ['an op without a time', { ops: [opOf('undo', { at: undefined })] }, 'ops.0.at', 'missing'],
+    ['an op with a bad id', { ops: [opOf('seat.add', { id: S1 })] }, 'ops.0.id', 'id'],
+    ['an op with a bad group', { ops: [opOf('seat.add', { g: S1 })] }, 'ops.0.g', 'id'],
+    ['a time before 1970', { ops: [opOf('seat.add', { at: -1 })] }, 'ops.0.at', 'amount'],
+    ['a time that is not whole', { ops: [opOf('seat.add', { at: 1.5 })] }, 'ops.0.at', 'amount'],
+    ['a time as text', { ops: [opOf('seat.add', { at: '1' })] }, 'ops.0.at', 'type'],
     ['a missing field', { cursors: undefined }, 'cursors', 'type'],
     ['a negative cursor', { cursors: { [G]: -1 } }, 'cursors', 'amount'],
+    ['a cursor that is not whole', { cursors: { [G]: 1.5 } }, 'cursors', 'amount'],
     ['a cursor that is no number', { cursors: { [G]: '4' } }, 'cursors', 'amount'],
     ['a cursor of no group', { cursors: { constructor: 1 } }, 'cursors', 'id'],
     ['cursors in a list', { cursors: [] }, 'cursors', 'type'],
     ['a tag of 15 characters', { tag: 'Zk3_aB-9xQ2mN7p' }, 'tag', 'invalid'],
-    ['a version that is none', { client_version: 'latest' }, 'client_version', 'invalid'],
-    [
-      'a secret of 21 characters',
-      { ops: [{ ...EVERY_KIND[13], link: { from: null, to: SECRET.slice(1) } }] },
-      'ops.0.link.to',
-      'invalid',
-    ],
-    [
-      'a reset to no link',
-      { ops: [{ ...EVERY_KIND[13], link: { from: SECRET, to: null } }] },
-      'ops.0.link.to',
-      'invalid',
-    ],
-    [
-      'an undo whose entity does not fit its kind',
-      { ops: [{ ...EVERY_KIND[10], ek: 'seat' }] },
-      'ops.0.e',
-      'id',
-    ],
+    ['a negative account seq', { account_seq: -1 }, 'account_seq', 'amount'],
+    ['an account rev that is not whole', { account_rev: 1.5 }, 'account_rev', 'amount'],
+    ['no version', { client_version: '' }, 'client_version', 'invalid'],
+    ['a version of 41 characters', { client_version: '1'.repeat(41) }, 'client_version', 'invalid'],
+    ['a version with a line break', { client_version: '1.0\n' }, 'client_version', 'invalid'],
+    ['a version with an accent', { client_version: '1.0\u{e9}' }, 'client_version', 'invalid'],
     ['too many violations', { diag: { csp: 1_001, dirs: {} } }, 'diag.csp', 'amount'],
     [
       'too many violations of one directive',
@@ -189,6 +221,98 @@ describe('SyncRequestSchema', () => {
     ],
   ])('refuses %s with one issue', (_name, change, path, code) => {
     expect(issuesOf(change)).toEqual([{ path, code }]);
+  });
+
+  it.each(['0.1.12', '1.2.3-beta.4+build 5', 'x', '~'.repeat(40)])('takes the version %j', (v) => {
+    expect(parsed({ client_version: v }).client_version).toBe(v);
+  });
+
+  it.each<[string, Record<string, unknown>, string, string]>([
+    ['no kind', opOf('seat.add', { k: undefined }), 'k', 'kind'],
+    ['a kind that is no text', opOf('seat.add', { k: 7 }), 'k', 'kind'],
+    [
+      'a 41-grapheme name',
+      creating({ seat: { id: S1, name: 'x'.repeat(41) } }),
+      'create.seat.name',
+      'too_long',
+    ],
+    ['a blank name', creating({ seat: { id: S1, name: ' ' } }), 'create.seat.name', 'name_invalid'],
+    [
+      'a name with a bad id',
+      creating({ seat: { id: G, name: 'Ana' } }),
+      'create.seat.id',
+      'seat_id',
+    ],
+    ['a new kind of group', creating({ kind: 'club' }), 'create.kind', 'enum'],
+    [
+      'a new group with a 21-character secret',
+      creating({ link: SECRET.slice(1) }),
+      'create.link',
+      'invalid',
+    ],
+    ['a new group without a link', creating({ link: null }), 'create.link', 'type'],
+    ['a new key in a new group', creating({ extra: 1 }), 'create', 'unknown_key'],
+    ['a new group without a state', opOf('group.create', { s: undefined }), 's', 'missing'],
+    ['settings in a list', opOf('group.set', { p: [] }), 'p', 'type'],
+    ['a seat patch as text', opOf('seat.set', { p: 'x' }), 'p', 'type'],
+    ['a bill without a state', opOf('expense.put', { s: undefined }), 's', 'missing'],
+    ['a comment without a state', opOf('comment.add', { s: undefined }), 's', 'missing'],
+    ['a new name without a state', opOf('seat.add', { s: undefined }), 's', 'missing'],
+    ['an undo of a payment', opOf('undo', { ek: 'payment' }), 'ek', 'entity_kind'],
+    ['an undo of a bill by a seat id', opOf('undo', { e: S1 }), 'e', 'id'],
+    ['an undo of a seat by a UUID', opOf('undo', { ek: 'seat' }), 'e', 'id'],
+    ['an undo to seq 0', opOf('undo', { u: 0 }), 'u', 'amount'],
+    ['a restore to seq 1.5', opOf('version.restore', { u: 1.5 }), 'u', 'amount'],
+    [
+      'a 21-character secret before',
+      opOf('link.set', { link: { from: SECRET.slice(1), to: null } }),
+      'link.from',
+      'invalid',
+    ],
+    [
+      'a 21-character secret after',
+      opOf('link.reset', { link: { from: null, to: SECRET.slice(1) } }),
+      'link.to',
+      'invalid',
+    ],
+    [
+      'a reset to no link',
+      opOf('link.reset', { link: { from: SECRET, to: null } }),
+      'link.to',
+      'invalid',
+    ],
+  ])('answers an op with %s on its own', (_name, op, path, code) => {
+    expect(malformed(op)).toEqual([{ path, code }]);
+  });
+
+  it('answers an op with a new key, a bad epoch or a bad base on its own, whatever its kind', () => {
+    for (const { k, ...op } of EVERY_KIND) {
+      expect(malformed(opOf(k, { extra: 1 })), k).toEqual([{ path: '', code: 'unknown_key' }]);
+      expect(malformed(opOf(k, { ep: 1.5 })), k).toEqual([{ path: 'ep', code: 'amount' }]);
+      if (!('b' in op)) continue;
+      for (const b of [-1, 1.5])
+        expect(malformed(opOf(k, { b })), k).toEqual([{ path: 'b', code: 'amount' }]);
+      expect(malformed(opOf(k, { b: undefined })), k).toEqual([{ path: 'b', code: 'missing' }]);
+    }
+  });
+
+  it('takes a seat id only for a seat and a UUID only for the rest', () => {
+    for (const { k, ...op } of EVERY_KIND) {
+      if (!('e' in op) || 'ek' in op) continue;
+      const [e, code] = k.startsWith('seat.') ? [uuid(9), 'seat_id'] : [S1, 'id'];
+      expect(malformed(opOf(k, { e })), k).toEqual([{ path: 'e', code }]);
+    }
+  });
+
+  it('leaves a malformed op out of the rule of one op for each entity, and caps its issues', () => {
+    const bad = { ...BILL, id: uuid(31), b: -1 };
+    expect(parsed({ ops: [bad, BILL, { ...bad, id: uuid(32) }] }).ops.map((op) => op.k)).toEqual([
+      'malformed',
+      'expense.put',
+      'malformed',
+    ]);
+    const many = { ...head(33), k: 'undo', link: {}, ...Object.fromEntries(creates(50).entries()) };
+    expect(malformed(many).length).toBeLessThanOrEqual(20);
   });
 
   it('takes 500 cursors and refuses 501', () => {
@@ -236,13 +360,17 @@ describe('SyncRequestSchema', () => {
     ];
     let refused = 0;
     for (const change of changes) {
-      const text = JSON.stringify(issuesOf(change));
+      const result = parseWith(SyncRequestSchema, { ...REQUEST, ...change });
+      const own = result.ok
+        ? result.value.ops.flatMap((op) => (op.k === 'malformed' ? op.issues : []))
+        : result.issues;
+      const text = JSON.stringify(own);
       expect(text).not.toContain(sentinel);
       expect(text).not.toContain(G);
       if (text !== '[]') refused += 1;
     }
-    // A state is only checked op by op, so a sentinel in one of the four passes here; one in place of
-    // a kind is a kind this Worker does not take, which that op alone is refused for.
-    expect(refused).toBe(changes.length - 4 - EVERY_KIND.length);
+    // The sentinel passes as a version, as one of the four states, which are checked later, and as
+    // a kind this Worker does not take.
+    expect(refused).toBe(changes.length - 1 - 4 - EVERY_KIND.length);
   });
 });

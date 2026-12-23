@@ -39,9 +39,10 @@ export type GroupFold = {
   readonly sums: Map<string, Map<string, bigint>>;
   readonly purgedFiles: Set<string>;
   /**
-   * Every redact event applied so far, by the entity it rewrites, each entity's in seq order. A copy of a listed op that arrives after the
-   * event (an older page, a cached row) is rewritten as it is applied, so redacted text never
-   * comes back (spec 8.12, T3). Whoever stores a fold stores these with it.
+   * Every redact event applied so far, by the entity it rewrites, each entity's in seq order. A
+   * copy of a listed op that arrives after the event (an older page, a cached row) is rewritten as
+   * it is applied, so redacted text never comes back (spec 8.12, T3). Whoever stores a fold stores
+   * these with it.
    */
   readonly redactions: Map<string, SeenRedaction[]>;
 };

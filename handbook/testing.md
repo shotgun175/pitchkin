@@ -22,7 +22,7 @@ The engine (`packages/engine`) turns bills into what each person owes. The phone
 - CI runs with `TZ=UTC`, and a `.only` left in a test fails the run.
 - Money is compared with the oracle, an invariant or a value worked out by hand, never with a value the test saved from an earlier run.
 - People in tests have invented names, such as those in `@pitchkin/testkit`. Emails use only example.com, example.org or example.net, and there are no phone numbers.
-- No test reaches the network. In the `worker` project `fetch` refuses every call, and a test fails when a call was made that it did not take from `blockedFetches()` itself.
+- No test reaches the network. In the `worker` project `fetch` refuses every call, and a test fails when a call was made that it did not take from `blockedFetches()` itself. Every run of it prints wrangler's warning that `secrets`, `ai` and `ratelimits` are not on `env.test`; that is intended, because the `test` environment has none of them, but any other warning is worth reading.
 - Shipped code never imports `@pitchkin/testkit`, by its name, by a path or with `import()`; a lint enforces it.
 - Every SQL statement in `packages` and `apps/worker` is one whole literal: nothing is added to it or put into it, not even a second literal. Bind values, and bind a list as one JSON array read with `json_each`. A lint catches the usual ways to break it.
 

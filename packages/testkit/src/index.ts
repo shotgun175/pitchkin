@@ -16,6 +16,7 @@ export { billState, type BillInput } from './bill';
 export { billArb, splitArb, type BillCase, type SkeletonSplit } from './arb';
 export {
   commandsArb,
+  everyCommandsArb,
   GroupScript,
   runScript,
   SCRIPT_BILLS,

@@ -103,6 +103,53 @@ describe('the bodies of sign-in, invites, joining and push', () => {
       'email',
       'too_long',
     ],
+    ['an email with a space', 'reset', { email: 'ana b@example.com' }, 'email', 'invalid'],
+    ['an email with a line break', 'reset', { email: 'ana@example.com\n' }, 'email', 'invalid'],
+    [
+      'an email with a wide space',
+      'reset',
+      { email: 'ana@\u{3000}example.com' },
+      'email',
+      'invalid',
+    ],
+    [
+      'an email with a control character',
+      'reset',
+      { email: 'a\u{0}@example.com' },
+      'email',
+      'invalid',
+    ],
+    [
+      'an email with half a character',
+      'reset',
+      { email: 'a\ud83d@example.com' },
+      'email',
+      'invalid',
+    ],
+    ['an email without a name', 'reset', { email: '@example.com' }, 'email', 'invalid'],
+    ['a display name of 41', 'signup', { displayName: 'x'.repeat(41) }, 'displayName', 'too_long'],
+    ['a device label of 41', 'verify', { label: 'x'.repeat(41) }, 'label', 'too_long'],
+    [
+      'a new name of 41',
+      'join',
+      { seat: undefined, newSeatName: 'x'.repeat(41) },
+      'newSeatName',
+      'too_long',
+    ],
+    [
+      'a push key of 129',
+      'push',
+      { keys: { p256dh: 'x'.repeat(129), auth: 'x' } },
+      'keys.p256dh',
+      'too_long',
+    ],
+    [
+      'a push secret of 129',
+      'push',
+      { keys: { p256dh: 'x', auth: 'x'.repeat(129) } },
+      'keys.auth',
+      'too_long',
+    ],
     ['a prefix of 6 characters', 'pwned', { prefix: '21bD12' }, 'prefix', 'invalid'],
     ['a prefix that is not hexadecimal', 'pwned', { prefix: '21bG1' }, 'prefix', 'invalid'],
     ['a code of 41 characters', 'recovery', { code: 'A'.repeat(41) }, 'code', 'too_long'],
@@ -134,7 +181,20 @@ describe('the bodies of sign-in, invites, joining and push', () => {
 
   it('takes a token of 4,096 characters, the test language and an email of 254 characters', () => {
     expect(issuesOf('signin', { idToken: 'a'.repeat(4_096), locale: 'en-XA' })).toEqual([]);
-    expect(issuesOf('reset', { email: `${'a'.repeat(242)}@example.com` })).toEqual([]);
+    for (const email of [
+      `${'a'.repeat(242)}@example.com`,
+      'a@b',
+      'ana+\u{1f600}\u{e9}@example.com',
+    ])
+      expect(issuesOf('reset', { email })).toEqual([]);
+  });
+
+  it('takes names and push keys at their limits', () => {
+    const name = 'x'.repeat(40);
+    expect(issuesOf('signup', { displayName: name })).toEqual([]);
+    expect(issuesOf('verify', { label: name })).toEqual([]);
+    const key = 'x'.repeat(128);
+    expect(issuesOf('push', { keys: { p256dh: key, auth: key } })).toEqual([]);
   });
 
   it('normalizes the names a person typed', () => {

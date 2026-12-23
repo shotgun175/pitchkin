@@ -10,12 +10,14 @@ const MAX_CODE = 40;
 /** A Firebase ID token, which the Worker verifies. */
 const idToken = opaque(MAX_TOKEN);
 
-/** An email address, checked only as far as Pitchkin needs: 3 to 254 characters with one "@". */
+/**
+ * An email address, checked only as far as Pitchkin needs: at most 254 characters, one "@" with text
+ * on both sides, and no white space, control character or half of a surrogate pair.
+ */
 const email = v.pipe(
   v.string('type'),
-  v.minLength(3, 'invalid'),
   v.maxLength(254, 'too_long'),
-  v.regex(/^[^@]+@[^@]+$/, 'invalid'),
+  v.regex(/^[^@\s\p{Cc}\p{Cs}]+@[^@\s\p{Cc}\p{Cs}]+$/u, 'invalid'),
 );
 
 /** An invite as its link carries it; "owner" is the id of the invite that starts an environment. */
