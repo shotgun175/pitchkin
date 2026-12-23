@@ -109,7 +109,8 @@ function deviceOf(response: Response): Phone {
 /** The first sync of a phone. */
 async function sync({ id, cookie }: Phone): Promise<Response> {
   const body = {
-    ...{ tag: await tagOf(id), cursors: {}, account_seq: null, account_rev: null },
+    // Without ops it does not matter which account the phone takes to be signed in.
+    ...{ tag: await tagOf(id), account: null, cursors: {}, account_seq: null, account_rev: null },
     ...{ client_version: '1.0.0', ops: [], diag: null },
   };
   return call('/api/sync', { method: 'POST', body, cookie });
