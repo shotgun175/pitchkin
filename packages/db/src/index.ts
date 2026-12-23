@@ -32,3 +32,4 @@ export {
   type SqlType,
   type UsageDailyRow,
 } from './rows';
+export { HOT_STATEMENTS, type HotStatement } from './statements';
