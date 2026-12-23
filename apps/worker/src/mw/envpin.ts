@@ -1,4 +1,5 @@
 import { HOT_STATEMENTS } from '@pitchkin/db';
+import { serverSubkey } from '../auth/keys';
 import type { Deps } from '../deps';
 import type { Config } from '../env';
 
@@ -8,10 +9,21 @@ const REQUIRED_SCHEMA = 1;
 /** The settings that passed the check in this isolate. */
 const pinned = new WeakSet<Config>();
 
+/** Says whether the server key can be used. */
+async function hasKey({ serverKey }: Config): Promise<boolean> {
+  try {
+    await serverSubkey(serverKey, 'challenge');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Says whether the settings are complete, before the database is asked. */
-function complete(config: Config): boolean {
+async function complete(config: Config): Promise<boolean> {
   const { environment, firebaseApiKey, vapidPublicKey } = config;
   if (environment !== 'dev' && (firebaseApiKey === '' || vapidPublicKey === '')) return false;
+  if (!(await hasKey(config))) return false;
   return [config.pushPerRun, config.capResetDay, config.capScale].every(Number.isSafeInteger);
 }
 
@@ -44,7 +56,7 @@ export function isPinned(config: Config): boolean {
  */
 export async function pinEnvironment(deps: Deps): Promise<boolean> {
   if (isPinned(deps.env)) return true;
-  if (!complete(deps.env) || !(await matches(deps))) return false;
+  if (!(await complete(deps.env)) || !(await matches(deps))) return false;
   pinned.add(deps.env);
   return true;
 }

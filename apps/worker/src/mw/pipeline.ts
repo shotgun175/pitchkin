@@ -1,9 +1,14 @@
+import { HOT_STATEMENTS } from '@pitchkin/db';
 import { parseWith, type Issue } from '@pitchkin/engine';
 import { makeDeps, rememberWork, type Deps } from '../deps';
+import { clearSessionCookie, SESSION_SECONDS, sessionCookie } from '../auth/cookies';
+import { sha256 } from '../auth/keys';
+import { readSession } from '../auth/session';
 import { errorLine } from '../ports/logger';
-import type { Ctx, RouteDef } from '../route';
+import type { AuthLevel, Ctx, RouteDef } from '../route';
 import { checkType, parseJson, takeBody } from './body';
 import { pinEnvironment } from './envpin';
+import { readMemberships } from './member';
 import { finished } from './headers';
 import { fail, HttpError, problem, toHttpError } from './problem';
 
@@ -68,6 +73,46 @@ async function checkEnvironment({ ctx: { deps } }: Run): Promise<void> {
   if (!(await pinEnvironment(deps))) fail('misconfigured');
 }
 
+/** The levels of a route that needs an account. */
+const ACCOUNT_LEVELS: ReadonlySet<AuthLevel> = new Set(['account', 'fresh', 'owner']);
+/** How long a sign-in counts as fresh, in milliseconds. */
+const FRESH_MS = 600_000;
+
+/** Reads the session. Where the route needs one, a request without one ends here. */
+async function checkSession({ ctx, route }: Run): Promise<void> {
+  const check = await readSession(ctx);
+  if (check.ok) {
+    ctx.session = check.session;
+    return;
+  }
+  if (route.auth === 'none') return;
+  ctx.setCookies.push(clearSessionCookie(ctx.deps.env));
+  // Only the phone that was signed out from elsewhere wipes what it holds.
+  if (check.code === 'device_revoked')
+    fail('device_revoked', { headers: { 'Clear-Site-Data': '"cookies", "storage"' } });
+  fail('signed_out');
+}
+
+/** Checks that the caller may use a route of this level. */
+function checkLevel({ ctx: { session, now, req }, route }: Run): void {
+  if (!ACCOUNT_LEVELS.has(route.auth)) return;
+  const owner = route.auth === 'owner';
+  // An owner route does not admit to anyone else that it exists.
+  if (owner && session?.role !== 'owner') fail('not_found');
+  if (session?.kind !== 'account') fail('forbidden');
+  const fresh = session.authAt !== null && now - session.authAt <= FRESH_MS;
+  if ((route.auth === 'fresh' || (owner && !reads(req.method))) && !fresh)
+    fail('fresh_signin_required');
+}
+
+/** Checks that the caller is in the group of the path. Every reason why not has the same answer. */
+async function checkMember({ ctx, route }: Run): Promise<void> {
+  if (route.auth !== 'member') return;
+  const [member] = await readMemberships(ctx, ctx.params['group'] ?? '');
+  if (member === undefined) fail('not_found');
+  ctx.member = member;
+}
+
 /** The steps before validation, in the order in which every request takes them. */
 const STEPS: readonly ((run: Run) => void | Promise<void>)[] = [
   pinHost,
@@ -76,6 +121,9 @@ const STEPS: readonly ((run: Run) => void | Promise<void>)[] = [
   readBody,
   preFilter,
   checkEnvironment,
+  checkSession,
+  checkLevel,
+  checkMember,
 ];
 
 /** The fields that hold a name a person typed. */
@@ -99,10 +147,28 @@ function inputOf({ ctx, route, body }: Run): unknown {
   return fail('invalid', { details: { issues } });
 }
 
+/** The milliseconds of a day. */
+const DAY_MS = 86_400_000;
+
+/**
+ * Keeps a device that is in use signed in: once a day at most, its session starts its 90 days again. A
+ * handler that made, changed or ended the session has said so in its cookies, and that stands.
+ */
+function slide({ session, now, deps, setCookies, wait }: Ctx): void {
+  if (session === null || setCookies.length > 0 || now - session.lastSeenAt <= DAY_MS) return;
+  const { deviceId, cookieValue } = session;
+  const [, secret = ''] = cookieValue.split('.');
+  const expiresAt = now + SESSION_SECONDS * 1_000;
+  wait(deps.db.run(HOT_STATEMENTS.slide, deviceId, now, expiresAt));
+  setCookies.push(sessionCookie(deps.env, deviceId, secret));
+}
+
 /** Takes a request through the steps and the handler. */
 async function answer(run: Run): Promise<Response> {
   for (const step of STEPS) await step(run);
-  return run.route.handler(run.ctx, inputOf(run));
+  const response = await run.route.handler(run.ctx, inputOf(run));
+  if (run.route.auth !== 'none') slide(run.ctx);
+  return response;
 }
 
 /** The routes of one path, or null when no route has the path. */
@@ -124,6 +190,12 @@ let cold = true;
 function requestId(req: Request): string {
   const ray = req.headers.get('cf-ray') ?? '';
   return /^[\w-]{1,40}$/.test(ray) ? ray : '';
+}
+
+/** What the log calls a device: enough to follow it through a day, and no use to find its row. */
+async function logName(deviceId: string): Promise<string> {
+  const hash = await sha256(deviceId);
+  return Array.from(hash.subarray(0, 4), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** Waits for the work that goes on after an answer, also for what that work adds. */
@@ -153,6 +225,8 @@ export async function handle(
     params,
     deps,
     now,
+    session: null,
+    member: null,
     setCookies: [],
     wait: (work) => {
       waiting.push(
@@ -192,8 +266,8 @@ export async function handle(
       rr: rowsRead,
       rw: rowsWritten,
       ext: 0,
-      kind: 'none',
-      dev: null,
+      kind: ctx.session?.kind ?? 'none',
+      dev: ctx.session === null ? null : await logName(ctx.session.deviceId),
       cold: wasCold,
       ms,
       env: deps.env.environment,

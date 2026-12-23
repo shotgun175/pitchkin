@@ -1,5 +1,7 @@
 import type * as v from 'valibot';
+import type { Session } from './auth/session';
 import type { Deps } from './deps';
+import type { Membership } from './mw/member';
 import type { Metric } from './mw/usage';
 import type { AnonGroup } from './ports/rate-limit';
 
@@ -17,6 +19,10 @@ export type Ctx = {
   deps: Deps;
   /** The time of the request, the same for everything it does. */
   now: number;
+  /** Who is asking; never null where the route needs a session. */
+  session: Session | null;
+  /** The caller's place in the group of the path; never null on a member route, null on every other. */
+  member: Membership | null;
   /**
    * The cookies the answer sets, an error's too. So a handler adds a session's cookie only after the
    * session is stored.

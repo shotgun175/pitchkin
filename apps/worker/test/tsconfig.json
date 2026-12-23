@@ -6,7 +6,7 @@
     "rootDir": "..",
     "outDir": "../dist/test",
     "lib": ["es2023", "esnext.typedarrays"],
-    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types", "node"]
   },
   "include": ["**/*.ts", "../worker-configuration.d.ts"],
   "references": [

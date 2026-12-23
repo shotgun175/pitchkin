@@ -123,6 +123,14 @@ describe('the environment pin', () => {
     expect(await answers()).toEqual(REFUSED);
   });
 
+  it.each(['', 'short', 'A'.repeat(44), 'not base64!'])(
+    'refuses the server key %j',
+    async (serverKey) => {
+      overrideDeps({ log: memoryLogger(), env: { ...parseConfig(env), serverKey } });
+      expect(await answers()).toEqual(REFUSED);
+    },
+  );
+
   it('never writes to a database that is not the right one', async () => {
     const recorded = recordingDb(ledger());
     const config = { ...parseConfig(env), environment: 'staging' as const, firebaseApiKey: '' };

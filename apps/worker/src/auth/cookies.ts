@@ -1,0 +1,51 @@
+import type { Config } from '../env';
+
+/** How long a session lasts after its last use, in seconds. */
+export const SESSION_SECONDS = 90 * 86_400;
+
+/** Says whether the environment runs without https. The settings say so, never the request. */
+const plain = (cfg: Config): boolean => cfg.environment === 'dev';
+
+/**
+ * The name of a cookie. The prefix makes a browser take it only over https, from this host and for all
+ * of it, so no other host can set it.
+ */
+function cookieName(cfg: Config, name: string): string {
+  return plain(cfg) ? name : `__Host-${name}`;
+}
+
+/** A Set-Cookie value that no script can read and no other site can make the browser send. */
+function setCookie(cfg: Config, name: string, value: string, seconds: number): string {
+  const secure = plain(cfg) ? '' : ' Secure;';
+  return `${cookieName(cfg, name)}=${value}; Path=/; Max-Age=${seconds};${secure} HttpOnly; SameSite=Strict`;
+}
+
+/** The value of a cookie of the request, or null. */
+function readCookie(cfg: Config, req: Request, name: string): string | null {
+  const start = `${cookieName(cfg, name)}=`;
+  const pairs = (req.headers.get('cookie') ?? '').split(';').map((pair) => pair.trim());
+  return pairs.find((pair) => pair.startsWith(start))?.slice(start.length) ?? null;
+}
+
+/** The session's cookie. */
+const SESSION = 'pk_s';
+
+/** The cookie that signs a device in. */
+export function sessionCookie(cfg: Config, id: string, secret: string): string {
+  return setCookie(cfg, SESSION, `${id}.${secret}`, SESSION_SECONDS);
+}
+
+/** The cookie that signs a device out. */
+export function clearSessionCookie(cfg: Config): string {
+  return setCookie(cfg, SESSION, '', 0);
+}
+
+/** The device id and the secret a request came with; null without a cookie or with a malformed one. */
+export function readSessionCookie(
+  cfg: Config,
+  req: Request,
+): { id: string; secret: string } | null {
+  const parts = /^([\w-]{22})\.([\w-]{43})$/.exec(readCookie(cfg, req, SESSION) ?? '');
+  const [, id, secret] = parts ?? [];
+  return id === undefined || secret === undefined ? null : { id, secret };
+}

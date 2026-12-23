@@ -1,0 +1,73 @@
+import { HOT_STATEMENTS, type SessionRow } from '@pitchkin/db';
+import { utcDay } from '../limits';
+import type { Ctx } from '../route';
+import { readSessionCookie } from './cookies';
+import { sameBytes, sha256 } from './keys';
+
+/** A device that is signed in, and its account when it has one. */
+export type Session = {
+  deviceId: string;
+  kind: 'account' | 'guest';
+  accountId: string | null;
+  role: 'member' | 'owner' | null;
+  /** When the person last proved who they are on this device. */
+  authAt: number | null;
+  label: string | null;
+  locale: string | null;
+  lastSeenAt: number;
+  accountRev: number | null;
+  eventSeq: number | null;
+  subscriptionEndpoint: string | null;
+  opsToday: number;
+  rowsToday: number;
+  /** The value of its cookie. It holds the secret: send it back to the device and nowhere else. */
+  cookieValue: string;
+};
+
+/** What the cookie of a request is worth: a session, a reason why not, or no cookie at all. */
+export type SessionCheck =
+  | { ok: true; session: Session }
+  | { ok: false; code: 'signed_out' | 'device_revoked' }
+  | { ok: false; code: 'none' };
+
+/** Says whether a device's session is over, apart from having been revoked. */
+function isOver(row: SessionRow, now: number): boolean {
+  if (row.expires_at <= now) return true;
+  if (row.kind === 'guest') return false;
+  return row.status !== 'active' || row.session_epoch !== row.account_epoch;
+}
+
+/** Reads the session of a request. Only whoever holds the secret learns that a device was revoked. */
+export async function readSession(ctx: Ctx): Promise<SessionCheck> {
+  const { deps, now } = ctx;
+  const cookie = readSessionCookie(deps.env, ctx.req);
+  if (cookie === null) return { ok: false, code: 'none' };
+  const [row] = await deps.db.all<SessionRow>(HOT_STATEMENTS.sessionRead, cookie.id);
+  if (row === undefined) return { ok: false, code: 'signed_out' };
+  // D1 gives a blob as an array of numbers.
+  const stored = new Uint8Array(row.secret_hash);
+  if (!sameBytes(await sha256(cookie.secret), stored)) return { ok: false, code: 'signed_out' };
+  if (row.revoked_at !== null) return { ok: false, code: 'device_revoked' };
+  if (isOver(row, now)) return { ok: false, code: 'signed_out' };
+  const account = row.kind !== 'guest';
+  const today = utcDay(now);
+  return {
+    ok: true,
+    session: {
+      deviceId: row.id,
+      kind: account ? 'account' : 'guest',
+      accountId: account ? row.account_id : null,
+      role: account ? (row.role === 'owner' ? 'owner' : 'member') : null,
+      authAt: row.auth_at,
+      label: row.label,
+      locale: row.locale,
+      lastSeenAt: row.last_seen_at,
+      accountRev: account ? row.account_rev : null,
+      eventSeq: account ? row.event_seq : null,
+      subscriptionEndpoint: row.push_endpoint,
+      opsToday: row.ops_day === today ? row.ops_n : 0,
+      rowsToday: row.rows_day === today ? row.rows_n : 0,
+      cookieValue: `${cookie.id}.${cookie.secret}`,
+    },
+  };
+}
