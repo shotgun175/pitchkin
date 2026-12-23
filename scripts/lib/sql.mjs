@@ -306,6 +306,7 @@ function insertsOnce(tokens, from, ignores) {
  * @property {string | null} name The index or column it drops, in lower case.
  * @property {boolean} guarded True when running it twice leaves the same result (IF [NOT] EXISTS, or an insert that insertsOnce passes).
  * @property {boolean} everyRow True for an UPDATE or DELETE that nothing narrows, for an UPDATE with a FROM clause, and for an INSERT fed by a query.
+ * @property {boolean} replaces True for REPLACE, INSERT OR REPLACE and UPDATE OR REPLACE, which delete the rows they conflict with.
  * @property {string[]} reads For an INSERT with a query, every name outside its target, tables and columns alike.
  * @property {NewColumn | null} column The column that ALTER TABLE adds.
  */
@@ -328,6 +329,7 @@ export function classify(text) {
     name: null,
     guarded: false,
     everyRow: false,
+    replaces: false,
     reads: [],
     column: null,
   };
@@ -379,12 +381,13 @@ export function classify(text) {
 
   const action = has(tokens, start + 1, 'OR') ? (tokens[start + 2]?.word ?? '') : '';
   const after = start + (action === '' ? 1 : 3);
+  const replaces = verb === 'REPLACE' || action === 'REPLACE';
 
   if (verb === 'UPDATE') {
     const target = readName(tokens, after);
     if (target === null) return other;
     const everyRow = hasFromClause(tokens, target.next) || touchesEveryRow(tokens, target.next);
-    return { ...other, kind: 'update', table: target.name, everyRow };
+    return { ...other, kind: 'update', table: target.name, everyRow, replaces };
   }
 
   if (verb === 'DELETE' && has(tokens, after, 'FROM')) {
@@ -406,6 +409,7 @@ export function classify(text) {
       table: target.name,
       guarded: insertsOnce(tokens, target.next, action === 'IGNORE'),
       everyRow: find(tokens, target.next, 'SELECT') < tokens.length,
+      replaces,
       reads: queries ? outside.flatMap((token) => token.name ?? []) : [],
     };
   }

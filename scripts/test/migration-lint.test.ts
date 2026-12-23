@@ -207,6 +207,31 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
       expect(lint('0002_x.sql', `${sql};\n${bump(2)}`, 'atomic'), sql).toEqual([]);
   });
 
+  it('asks for a write plan before replacing every account, which deletes their devices too', () => {
+    for (const sql of [
+      'INSERT OR REPLACE INTO accounts SELECT * FROM accounts',
+      'INSERT OR REPLACE INTO main."accounts" (id) SELECT id FROM notes WHERE id = 1',
+      'REPLACE INTO accounts VALUES (1) UNION ALL SELECT x FROM notes',
+      'WITH a AS (SELECT 1 AS id) REPLACE INTO accounts (id) SELECT id FROM a',
+      "UPDATE OR REPLACE accounts SET email = 'x'",
+    ]) {
+      const text = `${sql};\n${bump(2)}`;
+      expect(lint('0002_x.sql', text, 'atomic'), sql).toEqual([
+        expect.stringMatching(/can write a row per accounts row; add "-- write-plan/),
+      ]);
+      const planned = `-- write-plan: 2026-11-02 nobody has signed up yet\n${text}`;
+      expect(lint('0002_x.sql', planned, 'atomic'), sql).toEqual([]);
+    }
+    for (const sql of [
+      "INSERT OR REPLACE INTO accounts (id) VALUES ('a')",
+      'INSERT OR IGNORE INTO accounts SELECT * FROM notes',
+      'INSERT INTO accounts (id) SELECT id FROM notes WHERE true ON CONFLICT DO NOTHING',
+      'INSERT OR REPLACE INTO notes SELECT * FROM notes',
+      "UPDATE accounts SET locale = 'en'",
+    ])
+      expect(lint('0002_x.sql', `${sql};\n${bump(2)}`, 'atomic'), sql).toEqual([]);
+  });
+
   it('asks for a write plan before deleting every account, which deletes their devices too', () => {
     for (const sql of [
       'DELETE FROM accounts',

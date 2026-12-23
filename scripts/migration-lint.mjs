@@ -8,7 +8,7 @@ import { classify, MIGRATION_NAME, migrationFiles, splitStatements } from './lib
 /** Tables whose rows are many: indexing them, or updating or deleting without WHERE, costs a day's writes (S5). */
 export const HOT_TABLES = ['ops', 'entities', 'files', 'blobs', 'seats', 'devices'];
 
-/** Deleting an account deletes its devices too, which signs people out. */
+/** Deleting an account, or replacing it, deletes its devices too, which signs people out. */
 const CASCADING_TABLE = 'accounts';
 
 /** The migration sets; receipts has no folder until plan 1d writes its migration. */
@@ -42,18 +42,22 @@ function newColumnProblem(column) {
 
 /**
  * Says whether a statement can write a row, or an index entry, per row of a table with many rows
- * (S5), or delete every account. SQLite deletes a table's rows before it drops the table.
+ * (S5), or delete every account. SQLite deletes a table's rows before it drops the table, and
+ * REPLACE deletes each row it conflicts with.
  *
  * @param {import('./lib/sql.mjs').StatementInfo} statement The statement.
  * @param {(table: string | null) => boolean} isNew Says whether this file is the first to create a table.
  * @returns {string | null} The table that needs a write plan, or null.
  */
 function wholeTableWrite(statement, isNew) {
-  const { kind, table, everyRow, reads } = statement;
+  const { kind, table, everyRow, replaces, reads } = statement;
   const hot = table !== null && HOT_TABLES.includes(table) ? table : null;
   if (kind === 'create_index') return isNew(table) ? null : hot;
   if (kind === 'drop_column') return hot;
-  if (table === CASCADING_TABLE && (kind === 'drop_table' || (kind === 'delete' && everyRow)))
+  if (
+    table === CASCADING_TABLE &&
+    (kind === 'drop_table' || ((kind === 'delete' || replaces) && everyRow))
+  )
     return table;
   if (kind === 'drop_table') return hot;
   if (kind === 'insert' && everyRow)
