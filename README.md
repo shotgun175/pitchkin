@@ -42,7 +42,7 @@ npm run test:e2e
 
 ## Handbook
 
-Public documentation lives in [handbook/](handbook/), starting with [getting started](handbook/getting-started.md).
+Public documentation lives in [handbook/](handbook/), starting with [getting started](handbook/getting-started.md). [Deploys and required checks](handbook/operations/deploy.md) explains what gates a merge.
 
 ## Contributing
 
