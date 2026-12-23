@@ -300,14 +300,34 @@ describe('signing in with a passkey', () => {
     }
   });
 
-  it('remembers a used challenge by its hash alone', async () => {
+  it('takes an answer once on a device that finished others since', async () => {
+    const device = await makeDevice({ account });
     const challenge = newChallenge();
-    const cookie = await ceremony(challenge, 'signin');
-    await send('signin', await phone.signIn({ challenge }), { challenge: cookie });
-    const hash = toB64url(await sha256(challenge));
-    expect(await rowsOf('counters')).toEqual([
-      { bucket: `wa:${hash}`, window_start: 0, n: 1, expires_at: TEST_EPOCH + 300_000 },
-    ]);
+    const cookie = await ceremony(challenge, 'fresh', { d: device.id, a: account });
+    const answer = await phone.signIn({ challenge });
+    let session = cookieOf(
+      await send('fresh', answer, { challenge: cookie, session: device.cookie }),
+    );
+    const next = await signIn({ id: device.id, cookie: session ?? '' }, {}, 'fresh', account);
+    session = cookieOf(next);
+    const before = await withoutCounters();
+    const again = await send('fresh', answer, { challenge: cookie, session });
+    expect(await problemOf(again)).toEqual([401, 'challenge_invalid']);
+    expect(await withoutCounters()).toEqual(before);
+  });
+
+  it('remembers a used challenge by its hash alone, with a device and without', async () => {
+    for (const session of [undefined, await makeDevice()]) {
+      await env.LEDGER.prepare('DELETE FROM counters').run();
+      const challenge = newChallenge();
+      const cookie = await ceremony(challenge, 'signin', { d: session?.id ?? null });
+      const answer = await phone.signIn({ challenge });
+      await send('signin', answer, { challenge: cookie, session: session?.cookie });
+      const hash = toB64url(await sha256(challenge));
+      expect(await rowsOf('counters')).toEqual([
+        { bucket: `wa:${hash}`, window_start: 0, n: 1, expires_at: TEST_EPOCH + 300_000 },
+      ]);
+    }
   });
 
   it('is refused when the count went back, and the history says so', async () => {
@@ -566,9 +586,7 @@ describe('adding a passkey', () => {
       created_at: TEST_EPOCH,
       last_used_at: null,
     });
-    const after = await deviceRow(device.id);
-    expect({ ...after, challenge_hash: null }).toEqual({ ...before, challenge_hash: null });
-    expect(after['challenge_hash']).not.toBeNull();
+    expect(await deviceRow(device.id)).toEqual(before);
     expect(await eventsOf(account)).toEqual([['passkey.added', device.id, { l: LABEL }]]);
     expect(await jobsNow()).toEqual([
       { id: `alert:${account}:1`, payload: { e: 'passkey.added', l: LABEL } },

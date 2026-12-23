@@ -173,8 +173,6 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   ],
   insertPasskey: [],
   usePasskey: ['SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (credential_id=?)'],
-  guardChallenge: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
-  setChallenge: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   useChallenge: [],
   guardInvite: [
     'SEARCH i USING INDEX sqlite_autoindex_invites_1 (id=?)',

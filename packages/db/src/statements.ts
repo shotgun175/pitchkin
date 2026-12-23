@@ -72,7 +72,7 @@ WHERE i.id = ?1`,
   /** The meta facts the Worker checks at start. */
   metaRead: 'SELECT key, value FROM meta WHERE key IN (SELECT value FROM json_each(?1))',
   /** The device a cookie names, with what the session check needs of its account. */
-  sessionRead: `SELECT d.id, d.secret_hash, d.kind, d.account_id, d.session_epoch, d.auth_at, d.challenge_hash, d.label,
+  sessionRead: `SELECT d.id, d.secret_hash, d.kind, d.account_id, d.session_epoch, d.auth_at, d.label,
   d.locale, d.last_seen_at, d.expires_at, d.revoked_at, d.push_endpoint, d.ops_day, d.ops_n, d.rows_day,
   d.rows_n, a.status, a.role, a.display_name, a.session_epoch AS account_epoch, a.rev AS account_rev,
   a.event_seq
@@ -470,12 +470,7 @@ VALUES (?1->>'id', ?1->>'account', ?2, ?1->>'alg', ?1->>'count', ?1->>'transport
   ?1->>'backed_up', ?1->>'label', ?1->>'now')`,
   /** Notes that a passkey signed in and what its counter says now. */
   usePasskey: 'UPDATE passkeys SET sign_count = ?2, last_used_at = ?3 WHERE credential_id = ?1',
-  /** Refuses a write whose challenge ?2 is the last one that device ?1 used. */
-  guardChallenge:
-    'INSERT INTO batch_guard (ok) SELECT 0 FROM devices WHERE id = ?1 AND challenge_hash IS ?2',
-  /** Notes the challenge a device used. */
-  setChallenge: 'UPDATE devices SET challenge_hash = ?2 WHERE id = ?1',
-  /** Notes the challenge ?1 that a phone without a device used, until ?2; a second time it fails. */
+  /** Notes the challenge ?1 that a phone used, until ?2; a second time it fails. */
   useChallenge: 'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, 0, 1, ?2)',
 
   // New accounts and recovery codes.
@@ -518,7 +513,6 @@ export type SessionRow = Pick<
   | 'account_id'
   | 'session_epoch'
   | 'auth_at'
-  | 'challenge_hash'
   | 'label'
   | 'locale'
   | 'last_seen_at'

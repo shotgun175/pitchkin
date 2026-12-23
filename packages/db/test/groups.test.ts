@@ -56,7 +56,6 @@ describe('the reads of groups and their callers', () => {
         account_id: 'cy',
         session_epoch: 1,
         auth_at: 2,
-        challenge_hash: [3, 4],
         label: 'Phone',
         locale: 'en-XA',
         last_seen_at: 4,

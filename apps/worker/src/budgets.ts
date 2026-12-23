@@ -41,8 +41,8 @@ export const BUDGETS: Record<string, Budget> = {
   'POST /api/auth/signin#reset': { queries: 11, read: 50, written: 15 },
   'POST /api/auth/passkey/options#fresh': { queries: 2, read: 18, written: 0 },
   'POST /api/auth/passkey/options#add': { queries: 4, read: 20, written: 0 },
-  'POST /api/auth/passkey/verify#add': { queries: 11, read: 40, written: 10 },
-  'POST /api/auth/passkey/verify#fresh': { queries: 11, read: 38, written: 7 },
+  'POST /api/auth/passkey/verify#add': { queries: 10, read: 38, written: 11 },
+  'POST /api/auth/passkey/verify#fresh': { queries: 10, read: 35, written: 8 },
   'POST /api/auth/passkey/options#signup': { queries: 2, read: 18, written: 0 },
   'POST /api/auth/passkey/verify#signup': { queries: 13, read: 55, written: 37 },
 };
