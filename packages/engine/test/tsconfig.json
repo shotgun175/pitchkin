@@ -1,0 +1,11 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "..",
+    "outDir": "../dist/test"
+  },
+  "include": ["**/*.ts", "golden/**/*.json", "upcast/**/*.json", "../package.json"],
+  "references": [{ "path": ".." }, { "path": "../../testkit" }]
+}

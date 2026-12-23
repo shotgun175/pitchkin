@@ -17,7 +17,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'engine-node',
-          include: ['packages/engine/test/**/*.test.ts'],
+          include: ['packages/engine/test/**/*.test.ts', 'packages/testkit/test/**/*.test.ts'],
           environment: 'node',
         },
       },

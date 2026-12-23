@@ -1,0 +1,43 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+type Manifest = {
+  name?: string;
+  version?: string;
+  private?: boolean;
+  license?: string;
+  type?: string;
+  sideEffects?: boolean;
+  exports?: unknown;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+};
+
+/** Reads a workspace's package.json. */
+function manifest(folder: string): Manifest {
+  return JSON.parse(readFileSync(`${folder}/package.json`, 'utf8')) as Manifest;
+}
+
+describe('workspace manifests (spec 13.3, 15.2)', () => {
+  it('exports the engine source to the phone and the Worker', () => {
+    expect(manifest('packages/engine')).toMatchObject({
+      sideEffects: false,
+      exports: { '.': './src/index.ts' },
+    });
+  });
+
+  it('keeps the test kit a private MIT workspace that depends only on the engine', () => {
+    const kit = manifest('packages/testkit');
+    expect(kit).toMatchObject({
+      name: '@pitchkin/testkit',
+      version: '0.0.0',
+      private: true,
+      license: 'MIT',
+      type: 'module',
+      sideEffects: false,
+      exports: { '.': './src/index.ts' },
+    });
+    expect(kit.dependencies).toEqual({ '@pitchkin/engine': '0.0.0' });
+    expect(kit.devDependencies).toBeUndefined();
+  });
+});
