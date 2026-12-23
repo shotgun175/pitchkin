@@ -1,8 +1,16 @@
 // npm run setup (spec 13.2, T14): copies the sign-off hook into this clone's own hooks folder and
 // reports what else to set. core.hooksPath never points at the tracked folder: git would then run
 // any hook that a checked-out branch adds to it.
-import { chmodSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { isMain } from './lib/cli.mjs';
 import { git, repoRoot } from './lib/git.mjs';
 
@@ -37,6 +45,29 @@ function installHook(root) {
 }
 
 /**
+ * Describes what core.hooksPath means for the installed hook.
+ *
+ * @param {string} root The repository root.
+ * @returns {string} A note for the person running setup.
+ */
+function hookNote(root) {
+  const [scope = '', path = ''] = git(
+    ['config', '--show-scope', '--default', '', '--get', 'core.hooksPath'],
+    root,
+  )
+    .trim()
+    .split('\t');
+  if (path === '')
+    return 'The prepare-commit-msg hook is installed: it adds your Signed-off-by line to every commit.';
+  // The folder git really uses: the setting may be relative, absolute or start with ~.
+  const used = resolve(root, git(['rev-parse', '--git-path', 'hooks'], root).trim());
+  const tracked = realpathSync.native(dirname(join(root, HOOK)));
+  if (existsSync(used) && realpathSync.native(used) === tracked)
+    return `core.hooksPath is ${path}, the tracked folder, so git runs any hook that a checked-out branch adds there. Unset it: git config --${scope} --unset-all core.hooksPath`;
+  return `core.hooksPath is ${path}, so git does not run the hook that setup installed; sign off with git commit -s.`;
+}
+
+/**
  * Installs the hook and returns notes for the person running setup.
  *
  * @param {string} root The repository root.
@@ -45,19 +76,11 @@ function installHook(root) {
  */
 export function setup(root, runtime = {}) {
   const nodeVersion = runtime.nodeVersion ?? process.versions.node;
-  /** @param {string[]} scope @returns {string} */
-  const hooksPath = (...scope) =>
-    git(['config', ...scope, '--default', '', '--get', 'core.hooksPath'], root).trim();
+  const local = git(['config', '--local', '--default', '', '--get', 'core.hooksPath'], root).trim();
   // An earlier setup set this; it goes first, so that it is gone even when the copy stops.
-  if (hooksPath('--local') === '.githooks')
-    git(['config', '--local', '--unset-all', 'core.hooksPath'], root);
+  if (local === '.githooks') git(['config', '--local', '--unset-all', 'core.hooksPath'], root);
   installHook(root);
-  const elsewhere = hooksPath();
-  const notes = [
-    elsewhere === ''
-      ? 'The prepare-commit-msg hook is installed: it adds your Signed-off-by line to every commit.'
-      : `core.hooksPath is ${elsewhere}, so git does not run the hook that setup installed; sign off with git commit -s.`,
-  ];
+  const notes = [hookNote(root)];
   const wanted = readFileSync(join(root, '.nvmrc'), 'utf8').trim();
   const major = nodeVersion.split('.')[0] ?? '';
   if (major !== wanted)

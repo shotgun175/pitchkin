@@ -4,9 +4,10 @@
 
 /** @typedef {import('eslint').Rule.Node} Node */
 
-const STATEMENT = /^\s*(?:SELECT|INSERT|UPDATE|DELETE|WITH)\b/i;
+// Upper case only, as all SQL here is written: "Select one of" and "with" start ordinary sentences.
+const STATEMENT = /^\s*(?:SELECT|INSERT|UPDATE|DELETE|WITH)\b/;
 /** The end of a text after which a list follows, for SQL that starts in another variable. */
-const LIST_FOLLOWS = /\bIN\s*\($/i;
+const LIST_FOLLOWS = /\bIN\s*\($/;
 
 /**
  * Says whether a node adds texts together.

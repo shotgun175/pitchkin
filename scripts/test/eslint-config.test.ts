@@ -237,6 +237,16 @@ describe('eslint.config.js (spec 12.2)', () => {
       expect(await ruleIds('apps/worker/src/handlers/seats.ts', code), code).toEqual([]);
   });
 
+  it('leaves sentences alone, because SQL here is written in upper case', async () => {
+    for (const code of [
+      "export const f = (names: string[]) => 'Select one of ' + names.join(', ');",
+      "export const f = (payer: string, names: string[]) => `${payer} with ${names.join(', ')}`;",
+      "export const f = (names: string[]) => 'Update for ' + names.join(', ');",
+      "export const f = (codes: string[]) => 'Paid in (' + codes.join(', ') + ')';",
+    ])
+      expect(await ruleIds('packages/engine/src/text/x.ts', code), code).toEqual([]);
+  });
+
   it('reports a floating promise, which needs type information', async () => {
     // The text stands in for a real file, because typed linting needs one that a tsconfig includes.
     const [result] = await eslint.lintText(

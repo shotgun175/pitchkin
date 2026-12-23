@@ -93,6 +93,26 @@ describe('npm run setup and the sign-off hook (T14, Review Focus 1 and 2)', () =
     expect(hooksPath(repo)).toBe('my-hooks');
   });
 
+  it.each([
+    ['by hand to ./.githooks', '--local', (): string => './.githooks'],
+    ['to its absolute path', '--local', (root: string): string => join(root, '.githooks')],
+    ['globally to .githooks', '--global', (): string => '.githooks'],
+  ])(
+    'asks to unset a core.hooksPath set %s, which runs hooks of any branch',
+    (_name, scope, path) => {
+      repo = freshClone();
+      const value = path(repo.root);
+      repo.run(['config', scope, 'core.hooksPath', value]);
+      const notes = setup(repo.root).join('\n');
+      expect(notes).toContain(`core.hooksPath is ${value}, `);
+      expect(notes).toMatch(/any hook that a checked-out branch adds/);
+      expect(notes).toContain(`git config ${scope} --unset-all core.hooksPath`);
+      expect(notes).not.toMatch(/does not run/);
+      // It is the person's own setting, so setup leaves it.
+      expect(repo.run(['config', scope, '--get', 'core.hooksPath']).trim()).toBe(value);
+    },
+  );
+
   it('changes nothing when it runs again', () => {
     repo = preparedRepo();
     const long = new Date('2020-01-01T00:00:00Z');
