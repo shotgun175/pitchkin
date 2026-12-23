@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
-import { ISSUE_CODES, parseWith } from '../../src/schemas/issues';
+import { ISSUE_CODES, MAX_ISSUES, parseWith, toIssues } from '../../src/schemas/issues';
 
 const Inner = v.strictObject({ name: v.pipe(v.string('type'), v.minLength(1, 'empty')) }, 'type');
 const Outer = v.strictObject(
@@ -70,6 +70,57 @@ describe('validation issues (spec 7.11)', () => {
     });
   });
 
+  it('answers at most MAX_ISSUES issues, the first ones', () => {
+    const list = Array.from({ length: 1000 }, () => 'x');
+    const result = parseWith(Outer, { inner: { name: 'a' }, owed: {}, list });
+    expect(result).toEqual({
+      ok: false,
+      issues: Array.from({ length: MAX_ISSUES }, (_, n) => ({ path: `list.${n}`, code: 'type' })),
+    });
+    expect(MAX_ISSUES).toBe(20);
+  });
+
+  it('does work in proportion to the malformed keys, not to their square', () => {
+    /** Counts how often toIssues reads a path item of a map with n malformed keys and values. */
+    const reads = (n: number): number => {
+      let count = 0;
+      const input = {};
+      const issue = (
+        index: number,
+        origin: 'key' | 'value',
+        code: string,
+      ): v.BaseIssue<unknown> => {
+        const item = {
+          type: 'object',
+          origin,
+          input,
+          get key(): string {
+            count += 1;
+            return `bad${index}`;
+          },
+          value: 1,
+        };
+        return {
+          kind: 'schema',
+          type: 'string',
+          input: 1,
+          expected: null,
+          received: '1',
+          message: code,
+          path: [item],
+        } as unknown as v.BaseIssue<unknown>;
+      };
+      // The values come first: each is dropped, so the cap on answers cannot end the work early.
+      const issues = (['value', 'key'] as const).flatMap((origin) =>
+        Array.from({ length: n }, (_, index) => issue(index, origin, 'seat_id')),
+      );
+      expect(toIssues(issues)).toHaveLength(MAX_ISSUES);
+      return count;
+    };
+    expect(reads(4000)).toBeLessThanOrEqual(2 * reads(2000) + 100);
+    expect(reads(4000)).toBeLessThan(5 * 4000);
+  });
+
   it('answers invalid when a schema gave no code, so valibot text holding the input never leaks', () => {
     const Plain = v.strictObject({ n: v.number() });
     const result = parseWith(Plain, { n: 'secret value' });
@@ -78,7 +129,7 @@ describe('validation issues (spec 7.11)', () => {
   });
 
   it('keeps every code a lower-case word', () => {
-    expect(ISSUE_CODES).toHaveLength(35);
+    expect(ISSUE_CODES).toHaveLength(36);
     for (const code of ISSUE_CODES) expect(code).toMatch(/^[a-z_]+$/);
   });
 });

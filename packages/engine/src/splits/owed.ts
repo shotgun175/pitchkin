@@ -51,12 +51,19 @@ export function computeOwed(split: Split, tot: number, entityId: string): OwedRe
   };
 }
 
+/** The parts of a bill whose shape the schema knows but nothing checks yet. */
+const UNCHECKED_FIELDS = ['fx', 'rec', 'bundle'] as const;
+
 /**
  * The money recheck the Worker runs on every expense write and the phone runs before sending
  * (spec 7.7): the payers add up to the total, and owed equals the engine's own result seat by
- * seat. A refund answers refund_not_supported until piece 2.
+ * seat. A refund answers refund_not_supported until piece 2, and a conversion, a recurrence or a
+ * bundle on a bill answers field_not_supported until the piece that checks it, so no bill can pose
+ * as converted or recurring.
  */
 export function checkExpense(state: ExpenseState, entityId: string): readonly Issue[] {
+  const early = UNCHECKED_FIELDS.filter((field) => state[field] !== undefined);
+  if (early.length > 0) return early.map((path) => ({ path, code: 'field_not_supported' }));
   if (state.ref === 1) return [{ path: 'ref', code: 'refund_not_supported' }];
   const computed = computeOwed(state.split, state.tot, entityId);
   if (!computed.ok) return computed.issues;

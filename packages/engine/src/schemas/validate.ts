@@ -57,10 +57,13 @@ function refuse(path: string, code: IssueCode): Result<never> {
   return { ok: false, issues: [{ path, code }] };
 }
 
-/** Validates a live state of one entity kind; every kind reaching the end is an expense, which also passes the money recheck. */
+/** Validates a live state of one entity kind; a seat never merges into itself, and every kind reaching the end is an expense, which also passes the money recheck. */
 function liveResult(entityKind: EntityKind, state: unknown, entityId: string): Result<unknown> {
   if (entityKind === 'group') return parseWith(GroupStateSchema, state);
-  if (entityKind === 'seat') return parseWith(SeatStateSchema, state);
+  if (entityKind === 'seat') {
+    const seat = parseWith(SeatStateSchema, state);
+    return seat.ok && seat.value.into === entityId ? refuse('into', 'same_seat') : seat;
+  }
   if (entityKind === 'comment') return parseWith(CommentStateSchema, state);
   const parsed = parseWith(ExpenseStateSchema, state);
   if (!parsed.ok) return parsed;
@@ -71,24 +74,19 @@ function liveResult(entityKind: EntityKind, state: unknown, entityId: string): R
 /**
  * What a seat op's own kind demands of its state (spec 7.5), as far as the op alone shows it:
  * seat.add writes an active, unclaimed seat; seat.claim an active seat with its account;
- * seat.unclaim no account; seat.remove the status removed; seat.merge the status merged into
- * another seat; seat.forget no household label (spec 11.14). What needs the state before (a
- * seat.set that keeps acct, st and into, a claim on an unclaimed seat) is the Worker's to check.
+ * seat.unclaim no account; seat.remove the status removed; seat.merge the status merged;
+ * seat.forget no household label (spec 11.14). What needs the state before (a seat.set that keeps
+ * acct, st and into, a claim on an unclaimed seat) is the Worker's to check.
  */
-function seatMisfit(kind: OpKind, entityId: string, seat: SeatState): Issue | null {
-  const at = (path: string, code: IssueCode = 'invalid'): Issue => ({ path, code });
+function seatMisfit(kind: OpKind, seat: SeatState): Issue | null {
+  const at = (path: string): Issue => ({ path, code: 'invalid' });
   if (kind === 'seat.add')
     return seat.st !== 'active' ? at('st') : seat.acct !== undefined ? at('acct') : null;
   if (kind === 'seat.claim')
     return seat.acct === undefined ? at('acct') : seat.st !== 'active' ? at('st') : null;
   if (kind === 'seat.unclaim') return seat.acct !== undefined ? at('acct') : null;
   if (kind === 'seat.remove') return seat.st !== 'removed' ? at('st') : null;
-  if (kind === 'seat.merge')
-    return seat.st !== 'merged'
-      ? at('st')
-      : seat.into === entityId
-        ? at('into', 'same_seat')
-        : null;
+  if (kind === 'seat.merge') return seat.st !== 'merged' ? at('st') : null;
   if (kind === 'seat.forget') return seat.hh !== undefined ? at('hh') : null;
   return null;
 }
@@ -97,20 +95,21 @@ function seatMisfit(kind: OpKind, entityId: string, seat: SeatState): Issue | nu
  * Validates one op's state the way the phone does before sending and the Worker does before
  * writing (spec 7.11): the kind must be supported and match its entity kind; the entity id must
  * have its kind's shape; deletes write the tombstone, and only an undo of a bill or comment
- * create may write it otherwise; among the group's own kinds only group.delete writes del; a seat
- * op's state must fit its kind; every other state must pass its schema, which normalizes typed
- * text, and an expense must pass the money recheck. It never throws for any input: it answers
- * issues. Answers the state to store: store that value, never the input, which may hold text not
- * yet normalized.
+ * create may write it otherwise; only group.delete, and an undo that puts a delete back, write a
+ * group's del; a seat op's state must fit its kind; every other state must pass its schema, which
+ * normalizes typed text, and an expense must pass the money recheck. Whatever the four fields
+ * hold, it answers issues and never throws. Answers the state to store: store that value, never
+ * the input, which may hold text not yet normalized.
  */
 export function validateOpState(op: OpStateInput): Result<unknown> {
   if (!SUPPORTED_KINDS.has(op.kind)) return refuse('kind', 'kind_not_supported');
   const expected = KIND_ENTITY[op.kind];
   if (expected === null ? !RESTORABLE.has(op.entity_kind) : expected !== op.entity_kind)
     return refuse('entity_kind', 'entity_kind');
-  if (op.entity_kind === 'seat' ? !SHORT_ID.test(op.entity_id) : !UUID.test(op.entity_id)) {
-    return refuse('entity_id', op.entity_kind === 'seat' ? 'seat_id' : 'id');
-  }
+  const [shape, code]: [RegExp, IssueCode] =
+    op.entity_kind === 'seat' ? [SHORT_ID, 'seat_id'] : [UUID, 'id'];
+  if (typeof op.entity_id !== 'string' || !shape.test(op.entity_id))
+    return refuse('entity_id', code);
   if (op.kind === 'redact') return parseWith(RedactStateSchema, op.state);
   if (op.kind === 'file.purge') return parseWith(FilePurgeStateSchema, op.state);
   if (op.kind === 'expense.delete' || op.kind === 'comment.delete')
@@ -121,9 +120,9 @@ export function validateOpState(op: OpStateInput): Result<unknown> {
     return undoesCreate ? { ok: true, value: TOMBSTONE } : refuse('state', 'invalid');
   }
   const result = liveResult(op.entity_kind, op.state, op.entity_id);
-  if (!result.ok || op.kind === 'undo' || op.kind === 'version.restore') return result;
+  if (!result.ok || op.kind === 'undo') return result;
   if (op.entity_kind === 'seat') {
-    const misfit = seatMisfit(op.kind, op.entity_id, result.value as SeatState);
+    const misfit = seatMisfit(op.kind, result.value as SeatState);
     return misfit === null ? result : { ok: false, issues: [misfit] };
   }
   if (op.entity_kind !== 'group') return result;

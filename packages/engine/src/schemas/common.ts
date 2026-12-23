@@ -1,15 +1,17 @@
 import * as v from 'valibot';
 import { isObject } from '../json';
 import { MAX_AMOUNT } from '../money/amount';
-import { currencyExponent } from '../money/currencies';
+import { CURRENCY_EXPONENTS, currencyExponent } from '../money/currencies';
 import {
   graphemeCount,
   isBlank,
+  MAX_GROUP_SEATS,
   normalizeText,
   UNITS_PER_GRAPHEME,
   type TextKind,
 } from '../text/normalize';
 import { isCategory } from './categories';
+import type { IssueCode } from './issues';
 
 /** A canonical lower-case UUID of any version (groups, entities and files use v7, derived ids v5). */
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -34,14 +36,33 @@ function onlyCheckedKeys(input: Record<string, unknown>): boolean {
   return !SKIPPED_KEYS.some((key) => Object.hasOwn(input, key));
 }
 
+/** Says whether a JSON object holds at most max keys. */
+function atMostKeys(max: number): (input: Record<string, unknown>) => boolean {
+  return (input) => Object.keys(input).length <= max;
+}
+
+/**
+ * A list of at most max entries, each passing the schema given. A longer one answers too_long
+ * before any entry is read, so its size costs no CPU. The return type is valibot's own.
+ */
+export function cappedList<const TItem extends v.GenericSchema>(item: TItem, max: number) {
+  return v.pipe(
+    v.custom<unknown[]>(Array.isArray, 'type'),
+    v.maxLength(max, 'too_long'),
+    v.array(item, 'type'),
+  );
+}
+
 /**
  * A map keyed by seat id (spec 7.6): every key is a seat id and every value passes the schema
- * given. A key valibot would skip answers seat_id like any other malformed key. The return type
- * is valibot's own.
+ * given. A key valibot would skip answers seat_id like any other malformed key. A map of more
+ * seats than a group may have answers too_long before any key is read. The return type is
+ * valibot's own.
  */
 export function seatMap<const TValue extends v.GenericSchema>(value: TValue) {
   return v.pipe(
     v.custom<Record<string, unknown>>(isObject, 'type'),
+    v.check(atMostKeys(MAX_GROUP_SEATS), 'too_long'),
     v.check(onlyCheckedKeys, 'seat_id'),
     v.record(seatId, value, 'type'),
   );
@@ -86,10 +107,14 @@ export const currency = v.pipe(
 /** A currency exponent: 0 to 4 decimal places. */
 export const exponent = wholeNumber(0, 4, 'exponent');
 
-/** A map keyed by currency code; a key valibot would skip answers currency. The return type is valibot's own. */
+/**
+ * A map keyed by currency code; a key valibot would skip answers currency, and more keys than the
+ * table has codes answer too_long before any is read. The return type is valibot's own.
+ */
 export function currencyMap<const TValue extends v.GenericSchema>(value: TValue) {
   return v.pipe(
     v.custom<Record<string, unknown>>(isObject, 'type'),
+    v.check(atMostKeys(CURRENCY_EXPONENTS.size), 'too_long'),
     v.check(onlyCheckedKeys, 'currency'),
     v.record(currency, value, 'type'),
   );
@@ -146,6 +171,26 @@ export function text(kind: TextKind, limit: number) {
 /** Says whether every value in a list is different. */
 export function allDifferent(values: readonly unknown[]): boolean {
   return new Set(values).size === values.length;
+}
+
+/**
+ * A rule about a whole object whose issue sits at one of its keys. It does what valibot's forward
+ * does around a check, without forward's search through every earlier issue, which takes time that
+ * grows with the square of a hostile list. The return type is valibot's own.
+ */
+export function checkAt<TInput extends Record<string, unknown>>(
+  key: keyof TInput & string,
+  holds: (input: TInput) => boolean,
+  code: IssueCode,
+) {
+  return v.rawCheck<TInput>(({ dataset, addIssue }) => {
+    if (!dataset.typed || holds(dataset.value)) return;
+    const { value: input } = dataset;
+    addIssue({
+      message: code,
+      path: [{ type: 'object', origin: 'value', input, key, value: input[key] }],
+    });
+  });
 }
 
 /** Any JSON object, its keys not yet checked: an op's state before its own schema runs. */

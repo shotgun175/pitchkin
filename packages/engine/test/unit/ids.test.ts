@@ -34,6 +34,17 @@ describe('the sync weight (spec 8.5, S12)', () => {
     expect(syncWeight({ owed: { a: 1 } })).toBe(1);
   });
 
+  it('counts the lines and seats a conversion keeps', () => {
+    const fx = {
+      items0: [{ claims: { a: 1, b: 1 } }, {}],
+      split0: { m: 'equal', in: { seats: ['a', 'b', 'c'] } },
+    };
+    expect(syncWeight({ owed: { a: 1 }, fx })).toBe(7);
+    expect(syncWeight({ items: { lines: [{}] }, owed: { a: 1 }, fx })).toBe(10);
+    expect(syncWeight({ fx: { items0: [{ claims: { a: 1, b: 1 } }] } })).toBe(3);
+    expect(syncWeight({ owed: { a: 1 }, fx: { items0: 'x', split0: 7 } })).toBe(1);
+  });
+
   it('reads raw input and never throws', () => {
     for (const input of [
       null,

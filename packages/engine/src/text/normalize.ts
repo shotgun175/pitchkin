@@ -35,6 +35,13 @@ const STRIPPED =
 /** A combining mark; at most three may follow one another. */
 const MARK = /^\p{M}$/u;
 
+/**
+ * A run of marks past its first 30, the most Unicode's Stream-Safe Text Format allows. NFC sorts
+ * each run of marks in time that grows with the square of its length, so a hostile run is cut
+ * before NFC sees it. No real text comes near 30, and at most three marks stay in the end.
+ */
+const EXCESS_MARKS = /(\p{M}{30})\p{M}+/gu;
+
 /** Runs of spaces of any width, for one-line text. */
 const SPACES = /\p{Zs}+/gu;
 
@@ -114,7 +121,7 @@ function limitLineFeeds(text: string): string {
  * become spaces in one-line text and line feeds in notes and comments; tab, vertical tab and form
  * feed become spaces; other C0 and C1 controls, DEL, unpaired surrogates, bidi controls, U+200B,
  * U+2060, U+FEFF, U+180E and tag characters outside flag sequences are removed (U+200C and U+200D
- * stay); then NFC; then at most three combining marks in a row. One-line text then has its runs of
+ * stay); then runs of marks cut to 30 and NFC; then at most three combining marks in a row. One-line text then has its runs of
  * spaces collapsed and is trimmed; multi-line text is trimmed and keeps at most 50 line feeds.
  * Running it twice gives the same result. An empty result means the text is not valid.
  */
@@ -122,7 +129,7 @@ export function normalizeText(input: string, kind: TextKind): string {
   const breaks = kind === 'line' ? ' ' : '\n';
   let text = input.replace(/\r\n|[\r\n\u{2028}\u{2029}]/gu, breaks).replace(/[\t\v\f]/gu, ' ');
   text = stripCodePoints(text.replace(STRIPPED, ''));
-  text = limitMarks(text.normalize('NFC'));
+  text = limitMarks(text.replace(EXCESS_MARKS, '$1').normalize('NFC'));
   return kind === 'line' ? text.replace(SPACES, ' ').trim() : limitLineFeeds(text.trim());
 }
 

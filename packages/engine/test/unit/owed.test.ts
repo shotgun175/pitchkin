@@ -144,6 +144,24 @@ describe('checkExpense, the recheck every write passes (spec 7.7)', () => {
     ]);
   });
 
+  it('refuses a converted, recurring or bundled bill, for now', () => {
+    const fx = {
+      cur0: 'USD',
+      tot0: 0,
+      split0: { m: 'equal' as const, in: { seats: ['s000000009'] } },
+      rate: '0',
+      day: '2026-10-15',
+    };
+    const unsupported = (path: string): unknown => ({ path, code: 'field_not_supported' });
+    expect(checkExpense({ ...BILL, fx }, E1)).toEqual([unsupported('fx')]);
+    expect(checkExpense({ ...BILL, rec: { id: E1, n: 1 } }, E1)).toEqual([unsupported('rec')]);
+    expect(checkExpense({ ...BILL, bundle: E1 }, E1)).toEqual([unsupported('bundle')]);
+    expect(checkExpense({ ...BILL, fx, bundle: E1 }, E1)).toEqual([
+      unsupported('fx'),
+      unsupported('bundle'),
+    ]);
+  });
+
   it('refuses a refund and a method the skeleton does not compute, for now', () => {
     expect(checkExpense({ ...BILL, ref: 1 }, E1)).toEqual([
       { path: 'ref', code: 'refund_not_supported' },

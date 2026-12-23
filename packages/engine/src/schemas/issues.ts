@@ -38,6 +38,7 @@ export const ISSUE_CODES = [
   'kind_not_supported',
   'method_not_supported',
   'refund_not_supported',
+  'field_not_supported',
   'schema_version',
   'redaction',
 ] as const;
@@ -55,9 +56,27 @@ export type Result<T> =
 
 const KNOWN: ReadonlySet<string> = new Set(ISSUE_CODES);
 
+/**
+ * The most issues one answer holds. A person mends a form field by field and no state has 20
+ * fields, so more would tell nobody anything and only let a hostile body buy a large answer.
+ */
+export const MAX_ISSUES = 20;
+
 /** Joins path items into a dot path. */
 function dotPath(items: readonly v.IssuePathItem[]): string {
   return items.map((item) => String(item.key)).join('.');
+}
+
+/** Turns one valibot issue into a {path, code} pair that never holds a key the input made up. */
+function toIssue(issue: v.BaseIssue<unknown>): Issue {
+  const items = issue.path ?? [];
+  const last = items.at(-1);
+  if (issue.type === 'strict_object' && issue.expected === 'never')
+    return { path: dotPath(items.slice(0, -1)), code: 'unknown_key' };
+  if (issue.type === 'strict_object' && last?.origin === 'key')
+    return { path: dotPath(items), code: 'missing' };
+  const code = KNOWN.has(issue.message) ? (issue.message as IssueCode) : 'invalid';
+  return { path: dotPath(last?.origin === 'key' ? items.slice(0, -1) : items), code };
 }
 
 /**
@@ -65,27 +84,24 @@ function dotPath(items: readonly v.IssuePathItem[]): string {
  * message, so the message is the code; anything else becomes "invalid". A path never holds a key
  * the input made up: an unknown key or a malformed record key reports its parent's path, and an
  * issue inside the value of a malformed key is dropped, because the key's own issue covers it.
+ * Answers at most MAX_ISSUES, the first ones, in time that grows with the issues and no faster.
  */
 export function toIssues(issues: readonly v.BaseIssue<unknown>[]): Issue[] {
-  const badKeys = issues.flatMap((issue) => {
+  const badKeys = new Map<unknown, Set<unknown>>();
+  for (const issue of issues) {
     const last = issue.path?.at(-1);
-    return issue.type !== 'strict_object' && last?.origin === 'key' ? [last] : [];
-  });
+    if (issue.type === 'strict_object' || last?.origin !== 'key') continue;
+    const keys = badKeys.get(last.input) ?? new Set();
+    badKeys.set(last.input, keys.add(last.key));
+  }
   const underBadKey = (item: v.IssuePathItem): boolean =>
-    item.origin === 'value' &&
-    badKeys.some((bad) => bad.input === item.input && bad.key === item.key);
-  return issues.flatMap((issue): Issue[] => {
-    const items = issue.path ?? [];
-    if (items.some(underBadKey)) return [];
-    const last = items.at(-1);
-    if (issue.type === 'strict_object' && issue.expected === 'never') {
-      return [{ path: dotPath(items.slice(0, -1)), code: 'unknown_key' }];
-    }
-    if (issue.type === 'strict_object' && last?.origin === 'key')
-      return [{ path: dotPath(items), code: 'missing' }];
-    const code = KNOWN.has(issue.message) ? (issue.message as IssueCode) : 'invalid';
-    return [{ path: dotPath(last?.origin === 'key' ? items.slice(0, -1) : items), code }];
-  });
+    item.origin === 'value' && badKeys.get(item.input)?.has(item.key) === true;
+  const answers: Issue[] = [];
+  for (const issue of issues) {
+    if (answers.length === MAX_ISSUES) break;
+    if (!(issue.path ?? []).some(underBadKey)) answers.push(toIssue(issue));
+  }
+  return answers;
 }
 
 /** Validates input against a schema and answers a Result. */

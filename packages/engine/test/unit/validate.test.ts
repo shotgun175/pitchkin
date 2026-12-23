@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ExpenseState } from '../../src/schemas/expense';
+import { MAX_ISSUES } from '../../src/schemas/issues';
 import type { OpKind, OpRecord } from '../../src/schemas/op';
 import {
   parseOpRecord,
@@ -7,6 +8,7 @@ import {
   validateOpState,
   type OpStateInput,
 } from '../../src/schemas/validate';
+import { MAX_GROUP_SEATS } from '../../src/text/normalize';
 
 const [S1, S2, S3] = ['s000000001', 's000000002', 's000000003'] as const;
 const GROUP_ID = '0199f2a0-0000-7000-8000-0000000000aa';
@@ -118,11 +120,15 @@ describe('validateOpState (spec 7.11)', () => {
     });
   });
 
-  it('lets only group.delete, among the group kinds, write del, and an undo or restore either way', () => {
+  it('lets only group.delete, among the group kinds, write del, and only an undo puts it back', () => {
     const del = { ok: false, issues: [{ path: 'del', code: 'invalid' }] };
     expect(validateOpState(op('group.delete', 'group', GROUP_ID, GROUP))).toEqual(del);
     expect(validateOpState(op('group.set', 'group', GROUP_ID, { ...GROUP, del: 1 }))).toEqual(del);
     expect(validateOpState(op('version.restore', 'group', GROUP_ID, GROUP)).ok).toBe(true);
+    expect(validateOpState(op('version.restore', 'group', GROUP_ID, { ...GROUP, del: 1 }))).toEqual(
+      del,
+    );
+    expect(validateOpState(op('undo', 'group', GROUP_ID, { ...GROUP, del: 1 })).ok).toBe(true);
   });
 
   it('answers an issue, never a throw, for an entity id of the wrong shape', () => {
@@ -140,6 +146,45 @@ describe('validateOpState (spec 7.11)', () => {
       ok: false,
       issues: [{ path: 'entity_id', code: 'seat_id' }],
     });
+  });
+
+  it('answers an issue, never a throw, for an entity id that is not text', () => {
+    const answer = (kind: OpKind, entityKind: OpRecord['entity_kind'], id: unknown): unknown =>
+      validateOpState(op(kind, entityKind, id as string, BILL));
+    for (const id of [[E1], null, undefined, 7, { toString: 1 }]) {
+      expect(answer('expense.put', 'expense', id)).toEqual({
+        ok: false,
+        issues: [{ path: 'entity_id', code: 'id' }],
+      });
+    }
+    for (const id of [1_000_000_000, [S1]]) {
+      expect(answer('seat.add', 'seat', id)).toEqual({
+        ok: false,
+        issues: [{ path: 'entity_id', code: 'seat_id' }],
+      });
+    }
+  });
+
+  it('refuses a seat merged into itself, whatever the op', () => {
+    const state = { name: 'Ana', st: 'merged', into: S2 };
+    const kinds: OpKind[] = [
+      'seat.add',
+      'seat.set',
+      'seat.claim',
+      'seat.unclaim',
+      'seat.remove',
+      'seat.merge',
+      'seat.forget',
+      'undo',
+      'version.restore',
+    ];
+    for (const kind of kinds) {
+      expect(validateOpState(op(kind, 'seat', S2, state)), kind).toEqual({
+        ok: false,
+        issues: [{ path: 'into', code: 'same_seat' }],
+      });
+    }
+    expect(validateOpState(op('seat.set', 'seat', S1, state)).ok).toBe(true);
   });
 
   it('holds a seat op to what its kind does (spec 7.5)', () => {
@@ -204,6 +249,101 @@ describe('validateOpState (spec 7.11)', () => {
         ok: false,
         issues: [{ path: 'defSplit.w', code: 'seat_id' }],
       });
+    }
+  });
+
+  it('holds every map and list of seats to the seats a group may have', () => {
+    const seats = (n: number): string[] =>
+      Array.from({ length: n }, (_, index) => `s${String(index).padStart(9, '0')}`);
+    const mapOf = (n: number, value: number): Record<string, number> =>
+      Object.fromEntries(seats(n).map((seat) => [seat, value]));
+    const expense = (change: Record<string, unknown>): OpStateInput =>
+      op('expense.put', 'expense', E1, { ...BILL, ...change });
+    const line = {
+      id: 'n000000001',
+      name: 'Milk',
+      a: 1000,
+      qty: 1000,
+      kind: 'item',
+      alloc: 'claims',
+      taxable: 0,
+    };
+    const fx = { cur0: 'EUR', tot0: 900, rate: '1.1', day: '2026-10-15' };
+    const cases: [string, (n: number) => OpStateInput][] = [
+      ['pay', (n) => expense({ pay: seats(n).map((s) => ({ s, a: 1 })) })],
+      ['split.in.seats', (n) => expense({ split: { m: 'equal', in: { seats: seats(n) } } })],
+      [
+        'split.in.seats',
+        (n) => expense({ split: { m: 'adjust', in: { seats: seats(n), adj: {} } } }),
+      ],
+      [
+        'split.in.adj',
+        (n) => expense({ split: { m: 'adjust', in: { seats: [S1], adj: mapOf(n, 1) } } }),
+      ],
+      ...['exact', 'percent', 'shares', 'net'].map((m): [string, (n: number) => OpStateInput] => [
+        'split.in',
+        (n) => expense({ split: { m, in: mapOf(n, 1) } }),
+      ]),
+      ['owed', (n) => expense({ owed: mapOf(n, 5) })],
+      [
+        'items.lines.0.claims',
+        (n) =>
+          expense({
+            split: { m: 'items', in: null },
+            items: { lines: [{ ...line, claims: mapOf(n, 1) }], claimOpen: 0 },
+          }),
+      ],
+      [
+        'fx.split0.in.seats',
+        (n) => expense({ fx: { ...fx, split0: { m: 'equal', in: { seats: seats(n) } } } }),
+      ],
+      [
+        'fx.items0.0.claims',
+        (n) =>
+          expense({
+            fx: { ...fx, split0: BILL.split, items0: [{ ...line, claims: mapOf(n, 1) }] },
+          }),
+      ],
+      [
+        'defSplit.w',
+        (n) =>
+          op('group.set', 'group', GROUP_ID, {
+            ...GROUP,
+            defSplit: { m: 'shares', w: mapOf(n, 1) },
+          }),
+      ],
+    ];
+    const refused = (input: OpStateInput): string[] => {
+      const result = validateOpState(input);
+      return result.ok ? [] : result.issues.map((issue) => `${issue.path} ${issue.code}`);
+    };
+    for (const [path, make] of cases) {
+      const tooLong = `${path} too_long`;
+      expect(refused(make(MAX_GROUP_SEATS)), path).not.toContain(tooLong);
+      expect(refused(make(MAX_GROUP_SEATS + 1)), path).toEqual([tooLong]);
+    }
+  });
+
+  it('answers a few issues for a map or list of any size', () => {
+    const bad = Object.fromEntries(Array.from({ length: 5000 }, (_, n) => [`x${n}`, 'x']));
+    expect(validateOpState(op('expense.put', 'expense', E1, { ...BILL, owed: bad }))).toEqual({
+      ok: false,
+      issues: [{ path: 'owed', code: 'too_long' }],
+    });
+    const files = Array.from({ length: 5000 }, () => 'x');
+    const result = validateOpState(op('expense.put', 'expense', E1, { ...BILL, files }));
+    expect(result.ok ? 0 : result.issues.length).toBe(MAX_ISSUES);
+  });
+
+  it('never searches the issues it has found so far, which would take quadratic time', () => {
+    const files = Array.from({ length: 5000 }, () => 'x');
+    const includes = vi.spyOn(Array.prototype, 'includes');
+    try {
+      validateOpState(op('expense.put', 'expense', E1, { ...BILL, files }));
+      const longest = includes.mock.contexts.map((list) => (list as unknown[]).length);
+      expect(Math.max(0, ...longest)).toBeLessThan(100);
+    } finally {
+      includes.mockRestore();
     }
   });
 

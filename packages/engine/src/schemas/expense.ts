@@ -1,12 +1,14 @@
 import * as v from 'valibot';
 import { MAX_AMOUNT } from '../money/amount';
 import { currencyExponent } from '../money/currencies';
-import { LIMITS } from '../text/normalize';
+import { LIMITS, MAX_GROUP_SEATS } from '../text/normalize';
 import { ENGINE_VERSIONS } from '../version';
 import {
   allDifferent,
   amount,
+  cappedList,
   category,
+  checkAt,
   count,
   currency,
   day,
@@ -23,9 +25,9 @@ import {
   wholeNumber,
 } from './common';
 
-/** A non-empty list of different seats. */
+/** A non-empty list of different seats, at most as many as a group may have. */
 const seatList = v.pipe(
-  v.array(seatId, 'type'),
+  cappedList(seatId, MAX_GROUP_SEATS),
   v.minLength(1, 'empty'),
   v.check((seats: string[]) => allDifferent(seats), 'duplicate'),
 );
@@ -136,7 +138,7 @@ const FxSchema = v.strictObject(
  * An expense's state (spec 7.6), with the cross-field rules every method shares: exp is the
  * table's exponent for cur; tot is above 0, except an imported net row, which is signed and not 0;
  * a net row has no payers, no owed amounts and no refund, while every other bill has at least one
- * payer, each seat once; item lines appear exactly when the method is items.
+ * payer, each seat once and at most the seats a group may have; item lines appear exactly when the method is items.
  */
 export const ExpenseStateSchema = v.pipe(
   v.strictObject(
@@ -149,7 +151,7 @@ export const ExpenseStateSchema = v.pipe(
       exp: exponent,
       tot: signedAmount,
       ref: flag,
-      pay: v.array(PayerSchema, 'type'),
+      pay: cappedList(PayerSchema, MAX_GROUP_SEATS),
       split: SplitSchema,
       owed: seatMap(owedAmount),
       items: v.exactOptional(v.strictObject({ lines: itemLines, claimOpen: flag }, 'type')),
@@ -171,34 +173,13 @@ export const ExpenseStateSchema = v.pipe(
     },
     'type',
   ),
-  v.forward(
-    v.check((s) => currencyExponent(s.cur) === s.exp, 'exponent'),
-    ['exp'],
-  ),
-  v.forward(
-    v.check((s) => (s.split.m === 'net' ? s.tot !== 0 : s.tot >= 1), 'total'),
-    ['tot'],
-  ),
-  v.forward(
-    v.check((s) => (s.split.m === 'net' ? s.pay.length === 0 : s.pay.length >= 1), 'invalid'),
-    ['pay'],
-  ),
-  v.forward(
-    v.check((s) => allDifferent(s.pay.map((payer) => payer.s)), 'duplicate'),
-    ['pay'],
-  ),
-  v.forward(
-    v.check((s) => s.split.m !== 'net' || Object.keys(s.owed).length === 0, 'invalid'),
-    ['owed'],
-  ),
-  v.forward(
-    v.check((s) => s.split.m !== 'net' || s.ref === 0, 'invalid'),
-    ['ref'],
-  ),
-  v.forward(
-    v.check((s) => (s.split.m === 'items') === (s.items !== undefined), 'invalid'),
-    ['items'],
-  ),
+  checkAt('exp', (s) => currencyExponent(s.cur) === s.exp, 'exponent'),
+  checkAt('tot', (s) => (s.split.m === 'net' ? s.tot !== 0 : s.tot >= 1), 'total'),
+  checkAt('pay', (s) => (s.split.m === 'net' ? s.pay.length === 0 : s.pay.length >= 1), 'invalid'),
+  checkAt('pay', (s) => allDifferent(s.pay.map((payer) => payer.s)), 'duplicate'),
+  checkAt('owed', (s) => s.split.m !== 'net' || Object.keys(s.owed).length === 0, 'invalid'),
+  checkAt('ref', (s) => s.split.m !== 'net' || s.ref === 0, 'invalid'),
+  checkAt('items', (s) => (s.split.m === 'items') === (s.items !== undefined), 'invalid'),
 );
 
 /** An expense's state. */

@@ -4,6 +4,7 @@ import { LIMITS } from '../text/normalize';
 import { ENGINE_VERSIONS } from '../version';
 import {
   allDifferent,
+  checkAt,
   count,
   currency,
   day,
@@ -40,14 +41,8 @@ export const PaymentStateSchema = v.pipe(
     },
     'type',
   ),
-  v.forward(
-    v.check((s) => currencyExponent(s.cur) === s.exp, 'exponent'),
-    ['exp'],
-  ),
-  v.forward(
-    v.check((s) => s.from !== s.to, 'same_seat'),
-    ['to'],
-  ),
+  checkAt('exp', (s) => currencyExponent(s.cur) === s.exp, 'exponent'),
+  checkAt('to', (s) => s.from !== s.to, 'same_seat'),
 );
 
 /** A payment's state. */
@@ -91,14 +86,8 @@ export const GroupStateSchema = v.pipe(
     },
     'type',
   ),
-  v.forward(
-    v.check((s) => s.why === undefined || s.del === 1, 'invalid'),
-    ['why'],
-  ),
-  v.forward(
-    v.check((s) => s.defSplit === undefined || defaultSplitFits(s.defSplit), 'invalid'),
-    ['defSplit'],
-  ),
+  checkAt('why', (s) => s.why === undefined || s.del === 1, 'invalid'),
+  checkAt('defSplit', (s) => s.defSplit === undefined || defaultSplitFits(s.defSplit), 'invalid'),
 );
 
 /** A group's state. */
@@ -116,10 +105,7 @@ export const SeatStateSchema = v.pipe(
     },
     'type',
   ),
-  v.forward(
-    v.check((s) => (s.st === 'merged') === (s.into !== undefined), 'invalid'),
-    ['into'],
-  ),
+  checkAt('into', (s) => (s.st === 'merged') === (s.into !== undefined), 'invalid'),
 );
 
 /** A seat's state. */
@@ -188,27 +174,17 @@ export const RedactStateSchema = v.pipe(
     },
     'type',
   ),
-  v.forward(
-    v.check((s) => (s.ek === 'seat' ? SHORT_ID.test(s.e) : UUID.test(s.e)), 'id'),
-    ['e'],
+  checkAt('e', (s) => (s.ek === 'seat' ? SHORT_ID.test(s.e) : UUID.test(s.e)), 'id'),
+  checkAt('set', (s) => Object.keys(s.set ?? {}).length > 0 || s.unset !== undefined, 'redaction'),
+  checkAt(
+    'set',
+    (s) => Object.keys(s.set ?? {}).every((key) => REDACTABLE[s.ek].set.includes(key)),
+    'redaction',
   ),
-  v.forward(
-    v.check((s) => Object.keys(s.set ?? {}).length > 0 || s.unset !== undefined, 'redaction'),
-    ['set'],
-  ),
-  v.forward(
-    v.check(
-      (s) => Object.keys(s.set ?? {}).every((key) => REDACTABLE[s.ek].set.includes(key)),
-      'redaction',
-    ),
-    ['set'],
-  ),
-  v.forward(
-    v.check(
-      (s) => (s.unset ?? []).every((key) => REDACTABLE[s.ek].unset.includes(key)),
-      'redaction',
-    ),
-    ['unset'],
+  checkAt(
+    'unset',
+    (s) => (s.unset ?? []).every((key) => REDACTABLE[s.ek].unset.includes(key)),
+    'redaction',
   ),
 );
 

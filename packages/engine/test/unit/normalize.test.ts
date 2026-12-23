@@ -1,5 +1,5 @@
 import { NAMES } from '@pitchkin/testkit';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   graphemeCount,
   isBlank,
@@ -54,6 +54,19 @@ describe('normalizeText (spec 7.11)', () => {
     expect(line('e\u{301}')).toBe('\u{E9}');
     expect(line('a\u{20DD}\u{20DD}\u{20DD}\u{20DD}\u{20DD}')).toBe('a\u{20DD}\u{20DD}\u{20DD}');
     expect([...line('o\u{302}\u{303}\u{304}\u{305}\u{306}')]).toHaveLength(4);
+  });
+
+  it('never hands a long run of marks to NFC, which sorts a run in quadratic time', () => {
+    const normalize = vi.spyOn(String.prototype, 'normalize');
+    try {
+      const out = line(`a${'\u{301}\u{316}'.repeat(50_000)}b`);
+      const given = normalize.mock.contexts.map(String);
+      expect(given).toHaveLength(1);
+      expect(given[0]).toHaveLength(32);
+      expect(out.endsWith('b')).toBe(true);
+    } finally {
+      normalize.mockRestore();
+    }
   });
 
   it('does not let a joiner restart a run of marks', () => {

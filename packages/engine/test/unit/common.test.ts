@@ -4,8 +4,10 @@ import { isObject } from '../../src/json';
 import {
   allDifferent,
   amount,
+  cappedList,
   category,
   currency,
+  currencyMap,
   day,
   decimalText,
   entityId,
@@ -16,12 +18,14 @@ import {
   lineId,
   positiveAmount,
   seatId,
+  seatMap,
   signedAmount,
   text,
   timestamp,
 } from '../../src/schemas/common';
 import { parseWith } from '../../src/schemas/issues';
-import { graphemeCount } from '../../src/text/normalize';
+import { CURRENCY_EXPONENTS } from '../../src/money/currencies';
+import { graphemeCount, MAX_GROUP_SEATS } from '../../src/text/normalize';
 import { ENGINE_VERSION, ENGINE_VERSIONS, SCHEMA_VERSION } from '../../src/version';
 
 /** The codes a schema answers for an input, or [] when it passes. */
@@ -142,6 +146,28 @@ describe('field schemas (spec 7.1, 7.7, 7.11)', () => {
     expect([family.length, graphemeCount(family)]).toEqual([19, 1]);
     expect(codes(text('line', 40), family.repeat(33))).toEqual([]);
     expect(codes(text('line', 40), family.repeat(40))).toEqual(['too_long']);
+  });
+
+  it('refuses a map or a list past its cap before it reads one key or value', () => {
+    const seat = (n: number): string => `s${String(n).padStart(9, '0')}`;
+    let read = 0;
+    const value = v.custom<number>(() => {
+      read += 1;
+      return true;
+    });
+    const mapOf = (keys: readonly string[]): unknown =>
+      Object.fromEntries(keys.map((key) => [key, 1]));
+    const seats = Array.from({ length: MAX_GROUP_SEATS + 1 }, (_, n) => seat(n));
+    expect(codes(seatMap(value), mapOf(seats))).toEqual(['too_long']);
+    expect(codes(cappedList(value, 3), [1, 2, 3, 4])).toEqual(['too_long']);
+    expect(codes(cappedList(value, 3), 'abc')).toEqual(['type']);
+    const known = [...CURRENCY_EXPONENTS.keys()];
+    expect(codes(currencyMap(value), mapOf([...known, 'XXX']))).toEqual(['too_long']);
+    expect(read).toBe(0);
+    expect(codes(seatMap(value), mapOf(seats.slice(1)))).toEqual([]);
+    expect(codes(currencyMap(value), mapOf(known))).toEqual([]);
+    expect(codes(cappedList(value, 3), [1, 2, 3])).toEqual([]);
+    expect(read).toBe(MAX_GROUP_SEATS + known.length + 3);
   });
 
   it('takes any JSON object, and nothing else, as an op state envelope', () => {
