@@ -1,0 +1,6 @@
+# Pitchkin security contact (RFC 9116). There is no mailbox: report through
+# GitHub's private vulnerability reporting.
+Contact: https://github.com/shotgun175/pitchkin/security/advisories/new
+Expires: 2027-10-01T00:00:00.000Z
+Policy: https://github.com/shotgun175/pitchkin/blob/main/SECURITY.md
+Preferred-Languages: en
