@@ -434,13 +434,17 @@ ON CONFLICT (id) DO NOTHING`,
 VALUES (?1->>'id', ?2, 'account', ?1->>'account', ?1->>'epoch', ?1->>'auth', ?1->>'label', ?1->>'locale',
   ?1->>'now', ?1->>'now', ?1->>'expires')`,
   /**
-   * Signs a device that is there in to an account, with a new secret; its grants, its counts and its push
-   * subscription stay. ?3 is the hash it was planned on, so a device signed out or signed in anew since
-   * keeps what it has.
+   * Signs a device that is there in to an account, with a new secret; its grants and its counts stay. Its
+   * push subscription stays only on a device of the same account: another may be of whoever used the
+   * browser before. ?3 is the hash it was planned on, so a device signed out or signed in anew since keeps
+   * what it has.
    */
   adoptDevice: `UPDATE devices SET kind = 'account', account_id = ?1->>'account', session_epoch = ?1->>'epoch',
   auth_at = ?1->>'auth', secret_hash = ?2, label = ?1->>'label', locale = ?1->>'locale',
-  last_seen_at = ?1->>'now', expires_at = ?1->>'expires'
+  last_seen_at = ?1->>'now', expires_at = ?1->>'expires',
+  push_endpoint = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_endpoint END,
+  push_p256dh = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_p256dh END,
+  push_auth = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_auth END
 WHERE id = ?1->>'id' AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Ends every session of account ?1 for a password last changed at ?2; that time never moves back. */
   bumpAccountEpoch: `UPDATE accounts SET session_epoch = session_epoch + 1,

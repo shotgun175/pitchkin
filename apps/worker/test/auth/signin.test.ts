@@ -127,6 +127,10 @@ describe('signing in with a password', () => {
       locale: 'es',
       last_seen_at: TEST_EPOCH,
       expires_at: TEST_EPOCH + NINETY_DAYS,
+      // Whoever used this browser before may have put a subscription of their own there.
+      push_endpoint: null,
+      push_p256dh: null,
+      push_auth: null,
     });
     expect(await rowsOf('guest_grants')).toMatchObject([
       { device_id: guest.id, seat_id: seat, revoked_at: null },
@@ -134,6 +138,29 @@ describe('signing in with a password', () => {
     expect(await rowsOf('seats')).toMatchObject([{ id: seat, account_id: null }]);
     expect(await lives(guest.cookie)).toEqual([401, 'signed_out']);
     expect(await lives(cookie)).toEqual([200, null]);
+  });
+
+  it('drops the subscription of a device whose account changes, and of no other', async () => {
+    const endpoint = 'https://push.example.com/1';
+    const next = await makeAccount();
+    for (const [to, kept] of [
+      [account, endpoint],
+      [next, null],
+    ] as const) {
+      const device = await makeDevice({ account, endpoint });
+      const { secret_hash } = await deviceRow(device.id);
+      const old = new Uint8Array(secret_hash as number[]);
+      const row = { id: device.id, account: to, epoch: 1, now: TEST_EPOCH, expires: TEST_EPOCH };
+      await env.LEDGER.prepare(HOT_STATEMENTS.adoptDevice)
+        .bind(JSON.stringify(row), new Uint8Array(32), old)
+        .run();
+      expect(await deviceRow(device.id)).toMatchObject({
+        account_id: to,
+        push_endpoint: kept,
+        push_p256dh: kept && 'key',
+        push_auth: kept && 'auth',
+      });
+    }
   });
 
   it('on a device of the same account keeps the device and replaces its secret', async () => {
