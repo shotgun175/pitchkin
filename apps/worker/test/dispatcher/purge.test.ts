@@ -320,6 +320,23 @@ describe('a purge that must not start', () => {
     }
   });
 
+  it.each([
+    ['it', true],
+    ['another group', false],
+  ])('forgets the place of the look at the balances when that is at %s', async (_, own) => {
+    const { g, ana } = await small();
+    const at = own ? g : newId();
+    await run(
+      "INSERT INTO meta (key, value) VALUES ('refold_cursor', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1",
+      at,
+    );
+    await move(ana, 'group.delete', g, 1);
+    await runOut(OVER);
+    const left = (await rowsOf('meta')).filter(({ key }) => key === 'refold_cursor');
+    expect(left.map(({ value }) => value)).toEqual(own ? [] : [at]);
+    await run("DELETE FROM meta WHERE key = 'refold_cursor'");
+  });
+
   it('has a job after a restore and a deletion in one request', async () => {
     const { g, ana } = await small();
     await move(ana, 'group.delete', g, 1);
