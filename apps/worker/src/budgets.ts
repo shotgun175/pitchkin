@@ -1,0 +1,39 @@
+/** The most queries one request or one dispatcher run makes; D1's Free plan stops at 50. */
+export const MAX_QUERIES = 45;
+
+/** How many times D1's own counts of rows are what local D1 counts; 1 until they have been compared. */
+export const D1_CALIBRATION: { read: number; written: number } = { read: 1, written: 1 };
+
+/** The most one scenario may cost: queries, rows read (with a quarter to spare) and rows written. */
+export type Budget = { queries: number; read: number; written: number };
+
+/**
+ * What each scenario of each route may cost, by "<METHOD> <path>#<scenario>". The figures of a route
+ * that is not built yet come from the design; building it makes them exact.
+ */
+export const BUDGETS: Record<string, Budget> = {
+  'GET /api/health#ok': { queries: 2, read: 7, written: 0 },
+  'POST /api/sync#nothing-new': { queries: 3, read: 33, written: 0 },
+  'POST /api/sync#one-op': { queries: 16, read: 53, written: 9 },
+  'POST /api/sync#fifty-ops': { queries: 16, read: 500, written: 230 },
+  'POST /api/sync#full-page': { queries: 4, read: 408, written: 0 },
+  'GET /api/groups/:group/bootstrap#first': { queries: 7, read: 1_200, written: 3 },
+  'GET /api/groups/:group/bootstrap#later': { queries: 4, read: 760, written: 1 },
+  'GET /api/groups/:group/history#page': { queries: 4, read: 135, written: 3 },
+  'POST /api/join/peek#open': { queries: 4, read: 20, written: 0 },
+  'POST /api/join#new': { queries: 10, read: 35, written: 12 },
+  'POST /api/join#again': { queries: 6, read: 20, written: 0 },
+  'POST /api/invites/check#good': { queries: 3, read: 5, written: 0 },
+  'POST /api/auth/signin#known': { queries: 4, read: 5, written: 7 },
+  'POST /api/auth/signup#invited': { queries: 5, read: 8, written: 14 },
+  'POST /api/auth/fresh#password': { queries: 4, read: 5, written: 5 },
+  'POST /api/auth/password-changed#changed': { queries: 5, read: 20, written: 12 },
+  'POST /api/auth/reset#sent': { queries: 3, read: 5, written: 4 },
+  'POST /api/auth/recovery#good': { queries: 5, read: 10, written: 12 },
+  'POST /api/auth/signout#signed-in': { queries: 3, read: 4, written: 3 },
+  'POST /api/auth/pwned-range#counted': { queries: 3, read: 4, written: 4 },
+  'POST /api/auth/passkey/options#signin': { queries: 3, read: 4, written: 0 },
+  'POST /api/auth/passkey/verify#signin': { queries: 5, read: 8, written: 8 },
+  'PUT /api/push/subscription#new': { queries: 3, read: 4, written: 3 },
+  'DELETE /api/push/subscription#known': { queries: 2, read: 3, written: 1 },
+};
