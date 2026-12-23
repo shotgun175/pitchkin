@@ -1,5 +1,17 @@
 import { env } from 'cloudflare:workers';
-import { newEntityId, type OpRecord, type SyncReply } from '@pitchkin/engine';
+import {
+  deltaOf,
+  MAX_AMOUNT,
+  MAX_GROUP_SEATS,
+  MAX_STATE_BYTES,
+  newEntityId,
+  SYNC_LIMITS,
+  utf8Length,
+  type BootstrapReply,
+  type HistoryReply,
+  type OpRecord,
+  type SyncReply,
+} from '@pitchkin/engine';
 import { seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CountingDb } from '../../src/db/counting';
@@ -8,7 +20,7 @@ import type { Db, StmtResult } from '../../src/ports/db';
 import { apply, person, type Who } from '../helpers/apply';
 import { ledger } from '../helpers/db';
 import { adds, bill, creates, puts, seatNo } from '../helpers/plan';
-import { boot, fillThings, history } from '../helpers/reads';
+import { askBoot, askHistory, boot, fillThings, history } from '../helpers/reads';
 import { given, log, post, sync } from '../helpers/sync';
 
 const rng = seededRng(31);
@@ -125,5 +137,55 @@ describe('things as large as they can be', () => {
     ]);
     // What it reads to find that out is bounded as well: 2 current ops, and one that passes the limit.
     expect(Math.max(...bytes)).toBeLessThanOrEqual(262_144 + 3 * STATE);
+  });
+});
+
+describe('the largest op there can be', () => {
+  /**
+   * A state of as many bytes as one may have, a patch that sets all of it, and a delta that moves every
+   * name of a group in the old currency and in the new one.
+   */
+  function largest(): { state: string; patch: string; delta: string } {
+    const state = JSON.stringify({ n: 'x'.repeat(MAX_STATE_BYTES - '{"n":""}'.length) });
+    const names = Array.from({ length: MAX_GROUP_SEATS }, (_, i) => [seatNo(i), MAX_AMOUNT]);
+    const all = Object.fromEntries(names) as Record<string, number>;
+    const delta = JSON.stringify(deltaOf({ USD: all }, { EUR: all }));
+    // A patch also names what it takes away.
+    const patch = `${state.slice(0, -1)}${',"defSplit":null'.repeat(12)}}`;
+    return { state, patch, delta };
+  }
+
+  it('leaves room on a page of each of the four reads for the op after it', async () => {
+    const { state, patch, delta } = largest();
+    expect(utf8Length(state)).toBe(MAX_STATE_BYTES);
+    const size = utf8Length(`${state}${patch}${delta}`);
+    expect(size).toBeGreaterThan(2 * MAX_STATE_BYTES);
+    for (const bytes of [SYNC_LIMITS.pageBytes, SYNC_LIMITS.recentBytes])
+      expect(size).toBeLessThan(bytes);
+
+    // One is the first and one the last, so each read starts with one, and none ends there.
+    const [g, ana] = [newId(), await person()];
+    await apply(ana, [{ ...creates(g), id: newId() }]);
+    await fillThings(g, 6);
+    await env.LEDGER.prepare(
+      'UPDATE ops SET state = ?2, patch = ?3, delta = ?4 WHERE group_id = ?1 AND seq IN (4, 6)',
+    )
+      .bind(g, state, patch, delta)
+      .run();
+    const texts = await Promise.all([
+      post(ana, { cursors: { [g]: 3 } }),
+      askBoot(ana, g),
+      askHistory(ana, g, 7),
+    ]);
+    const [pulled, loaded, older] = (await Promise.all(texts.map((text) => text.json()))) as [
+      SyncReply,
+      BootstrapReply,
+      HistoryReply,
+    ];
+    const seqs = (ops: OpRecord[] = []): number[] => ops.map(({ seq }) => seq);
+    expect([seqs(pulled.ops), pulled.more]).toEqual([[4, 5, 6], false]);
+    expect([seqs(loaded.ops), loaded.after]).toEqual([[4, 5, 6], null]);
+    expect(seqs(loaded.first?.recent).slice(0, 2)).toEqual([6, 5]);
+    expect(seqs(older.ops).slice(0, 2)).toEqual([6, 5]);
   });
 });
