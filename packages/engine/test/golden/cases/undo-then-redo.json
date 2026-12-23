@@ -1,0 +1,30 @@
+{
+  "feature": "history.undo",
+  "why": "A 10.00 USD bill over 3 seats is edited to 12.00 USD over two seats paid by the second (600 each, so -600 and +600). Undoing the edit brings back the first version; undoing that undo is a redo, so the bill ends as the edit with balances -600 and +600.",
+  "seats": ["s000000001", "s000000002", "s000000003"],
+  "steps": [
+    {
+      "do": "put",
+      "bill": "0199f2a0-0000-7000-8000-000000000001",
+      "cur": "USD",
+      "tot": 1000,
+      "split": { "m": "equal", "in": { "seats": ["s000000001", "s000000002", "s000000003"] } },
+      "pay": [{ "s": "s000000001", "a": 1000 }]
+    },
+    {
+      "do": "put",
+      "bill": "0199f2a0-0000-7000-8000-000000000001",
+      "cur": "USD",
+      "tot": 1200,
+      "split": { "m": "equal", "in": { "seats": ["s000000001", "s000000002"] } },
+      "pay": [{ "s": "s000000002", "a": 1200 }]
+    },
+    { "do": "undo", "bill": "0199f2a0-0000-7000-8000-000000000001" },
+    { "do": "undo", "bill": "0199f2a0-0000-7000-8000-000000000001" }
+  ],
+  "owed": { "0199f2a0-0000-7000-8000-000000000001": { "s000000001": 600, "s000000002": 600 } },
+  "effects": {
+    "0199f2a0-0000-7000-8000-000000000001": { "USD": { "s000000001": -600, "s000000002": 600 } }
+  },
+  "balances": { "USD": { "s000000001": -600, "s000000002": 600 } }
+}

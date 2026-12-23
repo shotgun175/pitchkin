@@ -1,0 +1,26 @@
+{
+  "feature": "split.shares",
+  "why": "9.00 USD over shares 2, 1 and 0 is exactly 600, 300 and 0 cents, with nothing left over. The seat with 0 shares is still listed at 0. The second seat paid 900 and owes 300 (+600); the third seat paid and owes nothing, so its effect entry is dropped.",
+  "seats": ["s000000001", "s000000002", "s000000003"],
+  "steps": [
+    {
+      "do": "put",
+      "bill": "0199f2a0-0000-7000-8000-000000000001",
+      "cur": "USD",
+      "tot": 900,
+      "split": { "m": "shares", "in": { "s000000001": 2000, "s000000002": 1000, "s000000003": 0 } },
+      "pay": [{ "s": "s000000002", "a": 900 }]
+    }
+  ],
+  "owed": {
+    "0199f2a0-0000-7000-8000-000000000001": {
+      "s000000001": 600,
+      "s000000002": 300,
+      "s000000003": 0
+    }
+  },
+  "effects": {
+    "0199f2a0-0000-7000-8000-000000000001": { "USD": { "s000000001": -600, "s000000002": 600 } }
+  },
+  "balances": { "USD": { "s000000001": -600, "s000000002": 600 } }
+}

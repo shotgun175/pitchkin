@@ -1,0 +1,34 @@
+{
+  "feature": "split.shares",
+  "why": "1.01 USD over shares 1, 2, 2 and 4 (9 in all) is exactly 101/9, 202/9, 202/9 and 404/9 cents; the floors 11, 22, 22 and 44 sum to 99 and leave 2 cents. The 8/9 remainder takes the first. The second ties at 4/9 between the second and third seats; FNV-1a of the id mod 4 = 3, so the walk goes fourth, first, second: the second seat gets it. The fourth seat paid 101 and owes 45 (+56).",
+  "seats": ["s000000001", "s000000002", "s000000003", "s000000004"],
+  "steps": [
+    {
+      "do": "put",
+      "bill": "0199f2a0-0000-7000-8000-000000000002",
+      "cur": "USD",
+      "tot": 101,
+      "split": {
+        "m": "shares",
+        "in": { "s000000001": 1000, "s000000002": 2000, "s000000003": 2000, "s000000004": 4000 }
+      },
+      "pay": [{ "s": "s000000004", "a": 101 }]
+    }
+  ],
+  "owed": {
+    "0199f2a0-0000-7000-8000-000000000002": {
+      "s000000001": 11,
+      "s000000002": 23,
+      "s000000003": 22,
+      "s000000004": 45
+    }
+  },
+  "effects": {
+    "0199f2a0-0000-7000-8000-000000000002": {
+      "USD": { "s000000001": -11, "s000000002": -23, "s000000003": -22, "s000000004": 56 }
+    }
+  },
+  "balances": {
+    "USD": { "s000000001": -11, "s000000002": -23, "s000000003": -22, "s000000004": 56 }
+  }
+}

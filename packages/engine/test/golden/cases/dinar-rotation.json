@@ -1,0 +1,28 @@
+{
+  "feature": "money.currencies",
+  "why": "KWD has exponent 3, so 10.000 KWD is 10000 fils: over 3 seats the floors are 3333 each, leaving 1 fils in a full tie. FNV-1a of the id mod 3 = 2, so the third seat gets it. The first seat paid 10000 and owes 3333 (+6667).",
+  "seats": ["s000000001", "s000000002", "s000000003"],
+  "steps": [
+    {
+      "do": "put",
+      "bill": "0199f2a0-0000-7000-8000-000000000002",
+      "cur": "KWD",
+      "tot": 10000,
+      "split": { "m": "equal", "in": { "seats": ["s000000001", "s000000002", "s000000003"] } },
+      "pay": [{ "s": "s000000001", "a": 10000 }]
+    }
+  ],
+  "owed": {
+    "0199f2a0-0000-7000-8000-000000000002": {
+      "s000000001": 3333,
+      "s000000002": 3333,
+      "s000000003": 3334
+    }
+  },
+  "effects": {
+    "0199f2a0-0000-7000-8000-000000000002": {
+      "KWD": { "s000000001": 6667, "s000000002": -3333, "s000000003": -3334 }
+    }
+  },
+  "balances": { "KWD": { "s000000001": 6667, "s000000002": -3333, "s000000003": -3334 } }
+}

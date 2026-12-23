@@ -36,3 +36,49 @@ describe('upcast fixtures (spec 12.3)', () => {
     }
   });
 });
+
+describe('golden cases (spec 12.3)', () => {
+  const folder = join(ENGINE_TEST, 'golden', 'cases');
+  const featuresFile = join(import.meta.dirname, '..', '..', 'tests', 'parity', 'features.json');
+  const features = (
+    JSON.parse(readFileSync(featuresFile, 'utf8')) as {
+      features: { id: string; layer: string; name: string }[];
+    }
+  ).features;
+
+  it('lists every case in cases/index.ts, so none goes untested', () => {
+    expect(imported(join(folder, 'index.ts'))).toEqual(jsonFiles(folder));
+  });
+
+  it('gives every case a known feature id, its hand arithmetic, steps and the results it expects', () => {
+    const ids = new Set(features.map((feature) => feature.id));
+    for (const path of jsonFiles(folder)) {
+      const golden = JSON.parse(readFileSync(join(folder, path), 'utf8')) as {
+        feature: string;
+        why: string;
+        steps: { do: string }[];
+      };
+      expect(Object.keys(golden).sort(), path).toEqual([
+        'balances',
+        'effects',
+        'feature',
+        'owed',
+        'seats',
+        'steps',
+        'why',
+      ]);
+      expect(ids.has(golden.feature), path).toBe(true);
+      expect(golden.why.length, path).toBeGreaterThanOrEqual(80);
+      for (const step of golden.steps) expect(['put', 'delete', 'undo'], path).toContain(step.do);
+    }
+  });
+
+  it('keeps feature ids unique, each with a layer and a name in Pitchkin words', () => {
+    expect(new Set(features.map((feature) => feature.id)).size).toBe(features.length);
+    for (const feature of features) {
+      expect(feature.id).toMatch(/^[a-z]+(\.[a-z_]+)+$/);
+      expect(['engine', 'worker', 'sync', 'app', 'e2e']).toContain(feature.layer);
+      expect(feature.name.length).toBeGreaterThan(0);
+    }
+  });
+});

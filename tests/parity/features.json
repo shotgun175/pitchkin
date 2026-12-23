@@ -1,0 +1,32 @@
+{
+  "$comment": "Pitchkin's own feature ids, in Pitchkin's words (spec 12.1). Tests tag themselves with parity(id, name, fn) from @pitchkin/testkit; the parity report of a later piece fails when an id has no passing test at its layer. Ids are only ever added; each piece adds its own.",
+  "features": [
+    {
+      "id": "split.equal",
+      "layer": "engine",
+      "name": "Split a bill equally among everyone, or among some people"
+    },
+    {
+      "id": "split.shares",
+      "layer": "engine",
+      "name": "Split a bill by shares, fractions of a share included"
+    },
+    {
+      "id": "bill.several_payers",
+      "layer": "engine",
+      "name": "Several people pay parts of one bill"
+    },
+    {
+      "id": "money.currencies",
+      "layer": "engine",
+      "name": "Amounts in every active currency, each with its own decimals"
+    },
+    {
+      "id": "balance.per_currency",
+      "layer": "engine",
+      "name": "Balances per person in each currency, never mixed"
+    },
+    { "id": "history.undo", "layer": "engine", "name": "Undo a change, and redo it" },
+    { "id": "history.restore_deleted", "layer": "engine", "name": "Restore a deleted bill" }
+  ]
+}

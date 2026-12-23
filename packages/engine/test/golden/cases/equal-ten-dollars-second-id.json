@@ -1,0 +1,28 @@
+{
+  "feature": "split.equal",
+  "why": "The same 10.00 USD over 3 seats under another id: floors of 333 leave 1 cent, a full tie. FNV-1a of this id is 0x00eaec9f = 15395999, mod 3 = 2, so the third seat gets the cent: the extra cent moves between bills and stays put across edits of one bill (spec 7.7).",
+  "seats": ["s000000001", "s000000002", "s000000003"],
+  "steps": [
+    {
+      "do": "put",
+      "bill": "0199f2a0-0000-7000-8000-000000000002",
+      "cur": "USD",
+      "tot": 1000,
+      "split": { "m": "equal", "in": { "seats": ["s000000001", "s000000002", "s000000003"] } },
+      "pay": [{ "s": "s000000001", "a": 1000 }]
+    }
+  ],
+  "owed": {
+    "0199f2a0-0000-7000-8000-000000000002": {
+      "s000000001": 333,
+      "s000000002": 333,
+      "s000000003": 334
+    }
+  },
+  "effects": {
+    "0199f2a0-0000-7000-8000-000000000002": {
+      "USD": { "s000000001": 667, "s000000002": -333, "s000000003": -334 }
+    }
+  },
+  "balances": { "USD": { "s000000001": 667, "s000000002": -333, "s000000003": -334 } }
+}

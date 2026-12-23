@@ -1,0 +1,28 @@
+{
+  "feature": "split.equal",
+  "why": "10.00 USD over 3 seats: 1000 / 3 = 333 1/3 each, floors 333 + 333 + 333 = 999 leave 1 cent. Every remainder is 1/3, a full tie, so the rotation decides: FNV-1a of the id is 0x01eaee32 = 32173618, mod 3 = 1, so the walk starts at the second seat by id. Effects: the first seat paid 1000 and owes 333 (+667); the others owe 334 and 333.",
+  "seats": ["s000000001", "s000000002", "s000000003"],
+  "steps": [
+    {
+      "do": "put",
+      "bill": "0199f2a0-0000-7000-8000-000000000001",
+      "cur": "USD",
+      "tot": 1000,
+      "split": { "m": "equal", "in": { "seats": ["s000000001", "s000000002", "s000000003"] } },
+      "pay": [{ "s": "s000000001", "a": 1000 }]
+    }
+  ],
+  "owed": {
+    "0199f2a0-0000-7000-8000-000000000001": {
+      "s000000001": 333,
+      "s000000002": 334,
+      "s000000003": 333
+    }
+  },
+  "effects": {
+    "0199f2a0-0000-7000-8000-000000000001": {
+      "USD": { "s000000001": 667, "s000000002": -334, "s000000003": -333 }
+    }
+  },
+  "balances": { "USD": { "s000000001": 667, "s000000002": -334, "s000000003": -333 } }
+}

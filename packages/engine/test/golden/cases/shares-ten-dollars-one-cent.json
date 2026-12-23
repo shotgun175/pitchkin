@@ -1,0 +1,31 @@
+{
+  "feature": "split.shares",
+  "why": "The T7 case: 10.01 USD over shares 2, 1 and 1 is exactly 500.5, 250.25 and 250.25 cents. The floors 500, 250 and 250 leave 1 cent, and the 0.5 remainder is the largest, so the first seat gets it by remainder, never by rotation (this id would start the rotation at the third seat: 15395999 mod 3 = 2). The first seat paid 1001 and owes 501 (+500).",
+  "seats": ["s000000001", "s000000002", "s000000003"],
+  "steps": [
+    {
+      "do": "put",
+      "bill": "0199f2a0-0000-7000-8000-000000000002",
+      "cur": "USD",
+      "tot": 1001,
+      "split": {
+        "m": "shares",
+        "in": { "s000000001": 2000, "s000000002": 1000, "s000000003": 1000 }
+      },
+      "pay": [{ "s": "s000000001", "a": 1001 }]
+    }
+  ],
+  "owed": {
+    "0199f2a0-0000-7000-8000-000000000002": {
+      "s000000001": 501,
+      "s000000002": 250,
+      "s000000003": 250
+    }
+  },
+  "effects": {
+    "0199f2a0-0000-7000-8000-000000000002": {
+      "USD": { "s000000001": 500, "s000000002": -250, "s000000003": -250 }
+    }
+  },
+  "balances": { "USD": { "s000000001": 500, "s000000002": -250, "s000000003": -250 } }
+}
