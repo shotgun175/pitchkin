@@ -35,7 +35,8 @@
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
     "test:db": "vitest run --project db",
     "db:snapshot": "node scripts/db-snapshot.mjs",
-    "check:migrations": "node scripts/migration-lint.mjs && node scripts/db-snapshot.mjs --check && node scripts/migration-check.mjs"
+    "check:migrations": "node scripts/migration-lint.mjs && node scripts/db-snapshot.mjs --check && node scripts/migration-check.mjs",
+    "check:append-only": "node scripts/append-only.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",
