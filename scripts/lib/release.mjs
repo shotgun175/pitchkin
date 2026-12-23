@@ -1,0 +1,57 @@
+// The last release the expand-only, frozen-migration and append-only checks compare with (spec
+// 10.10, 12.11; plan 1b settles 18.6): the highest v* tag, read only from a clone with the full
+// history, because a shallow clone cannot tell "no release yet" from "no tags fetched".
+import { appendFileSync } from 'node:fs';
+import { lastReleaseTag } from '../last-release-tag.mjs';
+import { git } from './git.mjs';
+
+/**
+ * Says whether a clone is shallow.
+ *
+ * @param {string} root The repository root.
+ * @returns {boolean} True when git keeps only part of the history.
+ */
+export function isShallow(root) {
+  return git(['rev-parse', '--is-shallow-repository'], root).trim() === 'true';
+}
+
+/**
+ * Returns the last release tag, refusing a shallow clone.
+ *
+ * @param {string} root The repository root.
+ * @returns {string | null} The highest vX.Y.Z tag, or null before the first release.
+ */
+export function releaseTag(root) {
+  if (isShallow(root)) {
+    throw new Error(
+      'this clone is shallow, so a missing v* tag cannot be told from no release; fetch the whole history (actions/checkout with fetch-depth: 0, or git fetch --unshallow --tags) and run it again',
+    );
+  }
+  return lastReleaseTag(git(['tag', '--list', 'v*'], root).split('\n'));
+}
+
+/**
+ * Lists the files under a folder as they are at a tag or commit.
+ *
+ * @param {string} ref The tag or commit.
+ * @param {string} folder A folder relative to the root, with forward slashes.
+ * @param {string} root The repository root.
+ * @returns {string[]} Paths relative to the root, in git's order; none when the folder did not exist.
+ */
+export function filesAtRef(ref, folder, root) {
+  return git(['ls-tree', '-r', '--name-only', '-z', ref, '--', folder], root)
+    .split('\0')
+    .filter((path) => path !== '');
+}
+
+/**
+ * Prints a line and adds it to the GitHub Actions job summary when the job has one.
+ *
+ * @param {string} line The line.
+ * @returns {void}
+ */
+export function summary(line) {
+  console.log(line);
+  const file = process.env['GITHUB_STEP_SUMMARY'];
+  if (file !== undefined && file !== '') appendFileSync(file, `${line}\n`);
+}

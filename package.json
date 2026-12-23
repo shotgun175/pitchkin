@@ -33,7 +33,9 @@
     "setup": "node scripts/setup.mjs",
     "check:workflows": "node scripts/workflow-lint.mjs",
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
-    "test:db": "vitest run --project db"
+    "test:db": "vitest run --project db",
+    "db:snapshot": "node scripts/db-snapshot.mjs",
+    "check:migrations": "node scripts/migration-lint.mjs && node scripts/db-snapshot.mjs --check && node scripts/migration-check.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",
