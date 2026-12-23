@@ -534,6 +534,7 @@ describe('a session that ended', () => {
     phone.signIns += 1;
     for (let n = 0; n < 2; n += 1) await phone.client.sync();
     expect(await reasons()).toEqual(['identity', 'identity']);
+    expect((await phone.memory.outbox()).map(({ by }) => by.tag)).toEqual([null, null]);
     expect(phone.requests.some(hasOps)).toBe(false);
     expect(server.groups.has(G2)).toBe(false);
   });

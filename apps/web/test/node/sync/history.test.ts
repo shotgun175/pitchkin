@@ -1,6 +1,6 @@
-import type { HistoryReply } from '@pitchkin/engine';
+import type { HistoryReply, OpRecord } from '@pitchkin/engine';
 import { describe, expect, it } from 'vitest';
-import { G, G2, seat } from './helpers/make';
+import { bill, G, G2, seat, uuid } from './helpers/make';
 import { answers, type Phone, world } from './helpers/phone';
 import { problem, type LedgerServer } from './helpers/server';
 
@@ -84,6 +84,18 @@ describe('older history', () => {
     expect(phone.requests).toEqual([]);
   });
 
+  it('stores nothing of a page with an op of another group', async () => {
+    const { phone } = await synced();
+    phone.after = (_r, reply) => {
+      if (reply.kind !== 'ok') return reply;
+      const body = JSON.parse(JSON.stringify(reply.body)) as HistoryReply;
+      Object.assign(body.ops[3] as object, { group_id: G2 });
+      return { kind: 'ok', body };
+    };
+    expect(await phone.client.history(G)).toEqual({ problem: 'invalid' });
+    expect(await seqs(phone)).toEqual(down(20, 16));
+  });
+
   it('stores nothing it cannot read', async () => {
     const { phone } = await synced();
     phone.after = (_r, reply) => {
@@ -95,5 +107,47 @@ describe('older history', () => {
     expect(await phone.client.history(G)).toEqual({ problem: 'refresh' });
     expect(await seqs(phone)).toEqual(down(20, 16));
     expect((await phone.memory.meta()).refresh?.version).toBe('1.0.0');
+  });
+});
+
+describe('a redaction in an older page', () => {
+  const SENTINEL = 'Quillfeather';
+  const BILL = uuid('thing', 9);
+
+  /** A phone with the ops 16 to 20 of a group: op 4 made a bill whose text op 12 took out. */
+  async function redacted(): Promise<{ phone: Phone; dirty: OpRecord }> {
+    const { server, phone } = world();
+    const dirty = server.putBill(G, BILL, bill(BILL, [seat(1), seat(2)], 900, SENTINEL));
+    expect(dirty.seq).toBe(4);
+    for (let n = 5; n <= 11; n += 1) server.addName(G, seat(n), 'Chandra');
+    server.redact(G, BILL, { d: '' });
+    for (let n = 13; n <= 20; n += 1) server.addName(G, seat(n), 'Chandra');
+    server.limits.recent = 5;
+    server.limits.history = 6;
+    await phone.client.sync();
+    return { phone, dirty };
+  }
+
+  it('is remembered for the pages before it, also after a restart', async () => {
+    const { phone, dirty } = await redacted();
+    expect(await phone.client.history(G)).toEqual({ more: true });
+    phone.start();
+    phone.after = (_r, reply) => {
+      if (reply.kind !== 'ok') return reply;
+      const body = JSON.parse(JSON.stringify(reply.body)) as HistoryReply;
+      body.ops = body.ops.map((op) => (op.seq === dirty.seq ? dirty : op));
+      return { kind: 'ok', body };
+    };
+    await phone.client.history(G);
+    expect(await phone.memory.opsOf(G, BILL)).toHaveLength(1);
+    expect(phone.memory.dump()).not.toContain(SENTINEL);
+  });
+
+  it('cleans what is cached from before it', async () => {
+    const { phone, dirty } = await redacted();
+    await phone.memory.commit({ ops: [dirty] });
+    await phone.client.history(G);
+    expect(await phone.memory.opsOf(G, BILL)).toHaveLength(1);
+    expect(phone.memory.dump()).not.toContain(SENTINEL);
   });
 });

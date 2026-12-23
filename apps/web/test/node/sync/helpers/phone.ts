@@ -165,6 +165,7 @@ export async function copyOf(phone: Phone, g: string): Promise<unknown> {
   return {
     cursor: group?.cursor,
     group: group?.group,
+    groupAt: group?.groupAt,
     seats: seats.map(({ id, name, st, rev }) => ({ id, name, st, rev })).sort(byId),
     entities: entities
       .map(({ id, rev, lastSeq, state }) => ({ id, rev, lastSeq, state }))
@@ -178,6 +179,7 @@ export function truthOf(server: LedgerServer, g: string): unknown {
   return {
     cursor: fold.headSeq,
     group: fold.group?.state,
+    groupAt: fold.group && { rev: fold.group.rev, seq: fold.group.lastSeq },
     seats: [...fold.seats]
       .map(([id, { state, rev }]) => {
         const { name, st } = state as SeatState;
