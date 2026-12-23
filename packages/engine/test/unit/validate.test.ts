@@ -84,8 +84,6 @@ describe('validateOpState (spec 7.11)', () => {
       'items.claim',
       'recurrence.put',
       'bundle.start',
-      'device.join',
-      'link.reset',
     ];
     for (const kind of later) {
       expect(validateOpState(op(kind, 'payment', E1, {})), kind).toEqual({
@@ -93,7 +91,7 @@ describe('validateOpState (spec 7.11)', () => {
         issues: [{ path: 'kind', code: 'kind_not_supported' }],
       });
     }
-    expect(SUPPORTED_KINDS.size).toBe(19);
+    expect(SUPPORTED_KINDS.size).toBe(23);
   });
 
   it('refuses a kind on the wrong entity kind, and an undo of a kind it cannot restore yet', () => {

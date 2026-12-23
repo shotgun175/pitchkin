@@ -1,3 +1,4 @@
+import type * as v from 'valibot';
 import { isTombstone, TOMBSTONE } from '../fold/history';
 import { checkExpense } from '../splits/owed';
 import { SHORT_ID, UUID } from './common';
@@ -6,8 +7,12 @@ import { parseWith, type Issue, type IssueCode, type Result } from './issues';
 import { KIND_ENTITY, OpRecordSchema, type EntityKind, type OpKind, type OpRecord } from './op';
 import {
   CommentStateSchema,
+  DeviceJoinStateSchema,
+  DeviceSignoutStateSchema,
   FilePurgeStateSchema,
   GroupStateSchema,
+  LinkResetStateSchema,
+  LinkSetStateSchema,
   RedactStateSchema,
   SeatStateSchema,
   type GroupState,
@@ -15,9 +20,9 @@ import {
 } from './states';
 
 /**
- * The op kinds this engine version accepts end to end. Payments, item claims, recurrences,
- * bundles and the device and link events arrive with the parts of the app that use them;
- * until then they answer kind_not_supported.
+ * The op kinds this engine version accepts end to end. Payments, item claims, recurrences and
+ * bundles arrive with the parts of the app that use them; until then they answer
+ * kind_not_supported.
  */
 export const SUPPORTED_KINDS: ReadonlySet<OpKind> = new Set<OpKind>([
   'group.create',
@@ -37,6 +42,10 @@ export const SUPPORTED_KINDS: ReadonlySet<OpKind> = new Set<OpKind>([
   'comment.delete',
   'undo',
   'version.restore',
+  'device.join',
+  'device.signout',
+  'link.set',
+  'link.reset',
   'redact',
   'file.purge',
 ]);
@@ -48,6 +57,16 @@ const RESTORABLE: ReadonlySet<EntityKind> = new Set<EntityKind>([
   'expense',
   'comment',
 ]);
+
+/** The schema of each event's state: an event's kind alone says what it holds. */
+const EVENT_STATES: Partial<Readonly<Record<OpKind, v.GenericSchema>>> = {
+  'device.join': DeviceJoinStateSchema,
+  'device.signout': DeviceSignoutStateSchema,
+  'link.set': LinkSetStateSchema,
+  'link.reset': LinkResetStateSchema,
+  redact: RedactStateSchema,
+  'file.purge': FilePurgeStateSchema,
+};
 
 /** The fields of an op that its state is validated against. */
 export type OpStateInput = Pick<OpRecord, 'kind' | 'entity_kind' | 'entity_id' | 'state'>;
@@ -110,8 +129,8 @@ export function validateOpState(op: OpStateInput): Result<unknown> {
     op.entity_kind === 'seat' ? [SHORT_ID, 'seat_id'] : [UUID, 'id'];
   if (typeof op.entity_id !== 'string' || !shape.test(op.entity_id))
     return refuse('entity_id', code);
-  if (op.kind === 'redact') return parseWith(RedactStateSchema, op.state);
-  if (op.kind === 'file.purge') return parseWith(FilePurgeStateSchema, op.state);
+  const event = EVENT_STATES[op.kind];
+  if (event !== undefined) return parseWith(event, op.state);
   if (op.kind === 'expense.delete' || op.kind === 'comment.delete')
     return parseWith(TombstoneSchema, op.state);
   if (isTombstone(op.state)) {

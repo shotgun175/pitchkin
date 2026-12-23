@@ -1,0 +1,29 @@
+/** The limits of a sync and of the reads beside it, shared so that the phone sizes what it sends by them. */
+export const SYNC_LIMITS = {
+  /** Ops in one request. */
+  ops: 50,
+  /** Bytes of one request's body. */
+  bodyBytes: 524_288,
+  /** The sum of the ops' sync weights in one request. */
+  weight: 5_000,
+  /** Names on all the bills of one request, which the phone sizes its batches by. */
+  seats: 2_500,
+  /** The names a guest's phone leaves free below the most a group can have. */
+  guestSeatMargin: 50,
+  /** Op rows in one pulled page. */
+  pageRows: 300,
+  /** Bytes of state, patch and delta text in one pulled page. */
+  pageBytes: 524_288,
+  /** Entities on one bootstrap page. */
+  bootstrapRows: 300,
+  /** The newest ops that come with the first bootstrap page. */
+  recentOps: 100,
+  /** Ops on one page of older history. */
+  historyRows: 100,
+  /** A phone further behind than this many ops loads the group again instead of pulling. */
+  farBehind: 2_000,
+  /** Groups whose cursors one request may carry. */
+  groupsPerRequest: 500,
+  /** Earlier ops of the entity that a conflict answers with. */
+  sinceRows: 100,
+};

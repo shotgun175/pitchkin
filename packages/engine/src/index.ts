@@ -56,14 +56,22 @@ export {
 } from './splits/owed';
 export {
   CommentStateSchema,
+  DeviceJoinStateSchema,
+  DeviceSignoutStateSchema,
   FilePurgeStateSchema,
   GroupStateSchema,
+  LinkResetStateSchema,
+  LinkSetStateSchema,
   PaymentStateSchema,
   RedactStateSchema,
   SeatStateSchema,
   type CommentState,
+  type DeviceJoinState,
+  type DeviceSignoutState,
   type FilePurgeState,
   type GroupState,
+  type LinkResetState,
+  type LinkSetState,
   type PaymentState,
   type RedactState,
   type SeatState,
@@ -86,17 +94,27 @@ export {
   paymentEffect,
   type Effect,
 } from './fold/effects';
-export { applyRedaction, isTombstone, isUndoable, TOMBSTONE, undoState } from './fold/history';
+export {
+  applyRedaction,
+  isTombstone,
+  isUndoable,
+  redactOp,
+  TOMBSTONE,
+  undoState,
+} from './fold/history';
 export {
   applyOp,
   balancesOf,
   effectOf,
   emptyFold,
+  foldFromHeads,
   foldOps,
   redactionsOf,
   type GroupFold,
   type Head,
   type OpKey,
+  type SeenRedaction,
+  type StoredFold,
 } from './fold/fold';
 export {
   parseOpRecord,
@@ -107,3 +125,64 @@ export {
 export { deriveId, newEntityId, newShortId } from './ids';
 export { syncWeight } from './weight';
 export { upcast } from './upcast';
+export { ERROR_STATUS, type ErrorCode, type RejectReason } from './api/codes';
+export { SYNC_LIMITS } from './api/limits';
+export {
+  ACCOUNT_EVENT_KINDS,
+  CSP_DIRECTIVES,
+  SECURITY_ALERT_KINDS,
+  type AccountEventKind,
+} from './api/events';
+export type { ByteText } from './api/fields';
+export {
+  PHONE_KINDS,
+  SyncRequestSchema,
+  type AccountEvent,
+  type AccountSet,
+  type BootstrapReply,
+  type GoneReason,
+  type HistoryReply,
+  type LinkChange,
+  type MembershipRow,
+  type OpResult,
+  type PhoneOp,
+  type SeatView,
+  type SyncConfig,
+  type SyncReply,
+  type SyncRequest,
+} from './api/sync';
+export {
+  FreshSchema,
+  InviteCheckSchema,
+  PasskeyOptionsSchema,
+  PasskeyVerifySchema,
+  PasswordChangedSchema,
+  PwnedRangeSchema,
+  RecoverySchema,
+  ResetSchema,
+  SigninSchema,
+  SignupSchema,
+  type Fresh,
+  type InviteCheckBody,
+  type InviteCheckReply,
+  type PasskeyOptions,
+  type PasskeyVerify,
+  type PasswordChanged,
+  type PwnedRange,
+  type Recovery,
+  type Reset,
+  type SessionReply,
+  type Signin,
+  type Signup,
+  type SignupReply,
+} from './api/auth';
+export {
+  JoinPeekSchema,
+  JoinSchema,
+  type Join,
+  type JoinPeek,
+  type JoinPeekReply,
+  type JoinReply,
+  type OpenSeat,
+} from './api/join';
+export { PushSubscriptionSchema, type PushPayload, type PushSubscriptionBody } from './api/push';
