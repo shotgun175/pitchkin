@@ -16,6 +16,12 @@ export const LIMITS = {
 /** At most this many lines from one scan (spec 7.11). */
 export const MAX_SCANNED_LINES = 100;
 
+/** At most this many seats in one group: a balance for each seat and currency must keep groups.balances far below D1's 2,000,000 byte row. */
+export const MAX_GROUP_SEATS = 200;
+
+/** At most this many currencies with a balance in one group: with the seat cap it keeps groups.balances far below D1's 2,000,000 byte row. */
+export const MAX_GROUP_CURRENCIES = 20;
+
 /** Notes and comments keep at most this many line feeds; later ones become spaces (spec 7.11). */
 export const MAX_LINE_FEEDS = 50;
 
@@ -32,8 +38,13 @@ const MARK = /^\p{M}$/u;
 /** Runs of spaces of any width, for one-line text. */
 const SPACES = /\p{Zs}+/gu;
 
-/** The waving black flag that opens an emoji tag sequence, the tag range, and the cancel tag that closes it. */
+/**
+ * The waving black flag that opens an emoji tag sequence, the first code point of the tag block
+ * (U+E0001, the language tag, sits below the tags a flag uses), the tag range a flag uses, and the
+ * cancel tag that closes it.
+ */
 const BLACK_FLAG = 0x1f3f4;
+const TAG_BLOCK_FIRST = 0xe0000;
 const TAG_FIRST = 0xe0020;
 const TAG_LAST = 0xe007e;
 const CANCEL_TAG = 0xe007f;
@@ -60,7 +71,7 @@ function stripCodePoints(text: string): string {
     const char = chars[index] as string;
     const code = char.codePointAt(0) as number;
     if ((code >= 0xd800 && code <= 0xdfff) || isControl(code)) continue;
-    if (code >= TAG_FIRST && code <= CANCEL_TAG) continue;
+    if (code >= TAG_BLOCK_FIRST && code <= CANCEL_TAG) continue;
     out += char;
     if (code !== BLACK_FLAG) continue;
     let end = index + 1;
@@ -73,13 +84,18 @@ function stripCodePoints(text: string): string {
   return out;
 }
 
-/** Keeps at most three combining marks in a row. */
+/**
+ * Keeps at most three combining marks in a row. U+200C and U+200D stay in the text but do not
+ * end a run, so a joiner between marks cannot stack them without limit.
+ */
 function limitMarks(text: string): string {
   let out = '';
   let run = 0;
   for (const char of text) {
-    run = MARK.test(char) ? run + 1 : 0;
-    if (run <= 3) out += char;
+    const mark = MARK.test(char);
+    if (mark) run += 1;
+    else if (char !== '\u{200C}' && char !== '\u{200D}') run = 0;
+    if (!mark || run <= 3) out += char;
   }
   return out;
 }
@@ -109,6 +125,21 @@ export function normalizeText(input: string, kind: TextKind): string {
   text = limitMarks(text.normalize('NFC'));
   return kind === 'line' ? text.replace(SPACES, ' ').trim() : limitLineFeeds(text.trim());
 }
+
+/** Text with nothing to see: spaces, combining marks, default-ignorable characters (U+200D, U+3164, U+00AD) and the braille blank. */
+const BLANK = /^[\p{White_Space}\p{M}\p{Default_Ignorable_Code_Point}\u{2800}]*$/u;
+
+/** Says whether normalized text shows nothing; such text is not valid, like empty text (spec 7.11). */
+export function isBlank(text: string): boolean {
+  return BLANK.test(text);
+}
+
+/**
+ * The most UTF-16 code units a limit allows per grapheme. Graphemes do not bound size: one
+ * grapheme can hold any number of joined code points. The longest emoji sequences in use take 15
+ * units, so 16 leaves every real name alone.
+ */
+export const UNITS_PER_GRAPHEME = 16;
 
 let segmenter: Intl.Segmenter | null = null;
 

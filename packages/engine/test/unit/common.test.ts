@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isObject } from '../../src/json';
 import {
   allDifferent,
@@ -21,6 +21,7 @@ import {
   timestamp,
 } from '../../src/schemas/common';
 import { parseWith } from '../../src/schemas/issues';
+import { graphemeCount } from '../../src/text/normalize';
 import { ENGINE_VERSION, ENGINE_VERSIONS, SCHEMA_VERSION } from '../../src/version';
 
 /** The codes a schema answers for an input, or [] when it passes. */
@@ -84,6 +85,12 @@ describe('field schemas (spec 7.1, 7.7, 7.11)', () => {
     expect(codes(decimalText, '1e3')).toEqual(['decimal']);
   });
 
+  it('refuses a decimal longer than 40 characters', () => {
+    expect(codes(decimalText, `1.${'0'.repeat(38)}`)).toEqual([]);
+    expect(codes(decimalText, `1.${'0'.repeat(39)}`)).toEqual(['decimal']);
+    expect(codes(decimalText, '9'.repeat(50_000))).toEqual(['decimal']);
+  });
+
   it('normalizes typed text, then refuses it empty or too long', () => {
     expect(parseWith(text('line', 5), '  Sam   Lee ')).toEqual({
       ok: false,
@@ -92,6 +99,49 @@ describe('field schemas (spec 7.1, 7.7, 7.11)', () => {
     expect(parseWith(text('line', 7), '  Sam   Lee ')).toEqual({ ok: true, value: 'Sam Lee' });
     expect(codes(text('line', 40), ' \u{200B} ')).toEqual(['name_invalid']);
     expect(codes(text('multiline', 10), 3)).toEqual(['type']);
+  });
+
+  it('refuses text that shows nothing, and text whose size the grapheme count hides', () => {
+    for (const blank of ['\u{200D}', '\u{3164}', '\u{AD}', '\u{2800}', '\u{FE0F}'])
+      expect(codes(text('line', 40), blank)).toEqual(['name_invalid']);
+    const family = '\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}';
+    expect(codes(text('line', 40), family.repeat(40))).toEqual([]);
+    const one = `\u{1F468}${'\u{200D}\u{1F468}'.repeat(213)}`;
+    expect([one.length, codes(text('line', 40), one)]).toEqual([641, ['too_long']]);
+    expect(codes(text('line', 40), `\u{1F468}${'\u{200D}\u{1F468}'.repeat(212)}`)).toEqual([]);
+  });
+
+  it('refuses one grapheme of any size, before it counts graphemes', () => {
+    const huge = [
+      `a${'\u{200D}'.repeat(100_000)}`,
+      `\u{1F3F4}${'\u{E0067}'.repeat(50_000)}\u{E007F}`,
+      `\u{1F468}${'\u{200D}\u{1F468}'.repeat(29_999)}`,
+    ];
+    const segment = vi.spyOn(Intl.Segmenter.prototype, 'segment');
+    try {
+      for (const name of huge) expect(codes(text('line', 40), name)).toEqual(['too_long']);
+      expect(segment).not.toHaveBeenCalled();
+      expect(codes(text('line', 40), 'Sam')).toEqual([]);
+      expect(segment).toHaveBeenCalledTimes(1);
+    } finally {
+      segment.mockRestore();
+    }
+  });
+
+  it('keeps 40 of the longest standard emoji and refuses 40 families with skin tones', () => {
+    // A kiss between two people with skin tones is 15 code units, the longest standard sequence.
+    const kiss =
+      '\u{1F469}\u{1F3FD}\u{200D}\u{2764}\u{FE0F}\u{200D}\u{1F48B}\u{200D}\u{1F468}\u{1F3FD}';
+    expect([kiss.length, graphemeCount(kiss)]).toEqual([15, 1]);
+    expect(codes(text('line', 40), kiss.repeat(40))).toEqual([]);
+    // A family with a skin tone on all four people is one grapheme of 19 code units, but not a
+    // standard emoji. 33 of them fit in the 640 code units of a 40 grapheme name; 40 do not.
+    const family = ['\u{1F468}', '\u{1F469}', '\u{1F467}', '\u{1F466}']
+      .map((person) => `${person}\u{1F3FD}`)
+      .join('\u{200D}');
+    expect([family.length, graphemeCount(family)]).toEqual([19, 1]);
+    expect(codes(text('line', 40), family.repeat(33))).toEqual([]);
+    expect(codes(text('line', 40), family.repeat(40))).toEqual(['too_long']);
   });
 
   it('takes any JSON object, and nothing else, as an op state envelope', () => {

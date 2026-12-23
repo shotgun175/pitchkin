@@ -1,6 +1,15 @@
 import { NAMES } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
-import { graphemeCount, LIMITS, MAX_LINE_FEEDS, normalizeText } from '../../src/text/normalize';
+import {
+  graphemeCount,
+  isBlank,
+  LIMITS,
+  MAX_GROUP_CURRENCIES,
+  MAX_GROUP_SEATS,
+  MAX_LINE_FEEDS,
+  normalizeText,
+  UNITS_PER_GRAPHEME,
+} from '../../src/text/normalize';
 
 const line = (text: string): string => normalizeText(text, 'line');
 const multi = (text: string): string => normalizeText(text, 'multiline');
@@ -33,6 +42,7 @@ describe('normalizeText (spec 7.11)', () => {
     expect(line('x\u{E0041}y')).toBe('xy');
     expect(line('\u{1F3F4}\u{E0067}\u{E0062}z')).toBe('\u{1F3F4}z');
     expect(line('\u{1F3F4}\u{E007F}')).toBe('\u{1F3F4}');
+    expect(line('x\u{E0001}y\u{E0000}z')).toBe('xyz');
   });
 
   it('drops unpaired surrogates', () => {
@@ -44,6 +54,39 @@ describe('normalizeText (spec 7.11)', () => {
     expect(line('e\u{301}')).toBe('\u{E9}');
     expect(line('a\u{20DD}\u{20DD}\u{20DD}\u{20DD}\u{20DD}')).toBe('a\u{20DD}\u{20DD}\u{20DD}');
     expect([...line('o\u{302}\u{303}\u{304}\u{305}\u{306}')]).toHaveLength(4);
+  });
+
+  it('does not let a joiner restart a run of marks', () => {
+    expect(line('a\u{20DD}\u{20DD}\u{20DD}\u{200C}\u{20DD}\u{200D}\u{20DD}b\u{20DD}')).toBe(
+      'a\u{20DD}\u{20DD}\u{20DD}\u{200C}\u{200D}b\u{20DD}',
+    );
+    expect(line(`x${'\u{301}\u{301}\u{301}\u{200C}'.repeat(500)}`)).toBe(
+      `x\u{301}\u{301}\u{301}${'\u{200C}'.repeat(500)}`,
+    );
+  });
+
+  it('knows text that shows nothing', () => {
+    for (const blank of [
+      '',
+      '\u{200D}',
+      '\u{200C}\u{200D}',
+      '\u{3164}',
+      '\u{AD}',
+      '\u{FE0F}',
+      '\u{34F}',
+      '\u{2800}',
+      '\u{115F}\u{1160}',
+      '\u{301}',
+      '\u{2063}',
+    ]) {
+      expect(
+        isBlank(line(blank)),
+        [...blank].map((char) => (char.codePointAt(0) as number).toString(16)).join(' '),
+      ).toBe(true);
+    }
+    for (const name of NAMES) expect(isBlank(name), name).toBe(false);
+    expect(isBlank('\u{1F33B}')).toBe(false);
+    expect(isBlank('.')).toBe(false);
   });
 
   it('trims notes but keeps their inner spacing, and keeps at most 50 line feeds', () => {
@@ -71,6 +114,14 @@ describe('graphemeCount and the limits (spec 7.11)', () => {
     expect(graphemeCount('\u{1F1FA}\u{1F1F8}')).toBe(1);
     expect(graphemeCount(ENGLAND)).toBe(1);
     expect(graphemeCount('')).toBe(0);
+  });
+
+  it('caps the seats and currencies of a group', () => {
+    expect([MAX_GROUP_SEATS, MAX_GROUP_CURRENCIES]).toEqual([200, 20]);
+  });
+
+  it('allows 16 code units for each grapheme of a limit', () => {
+    expect(UNITS_PER_GRAPHEME).toBe(16);
   });
 
   it('pins the limits of spec 7.11', () => {

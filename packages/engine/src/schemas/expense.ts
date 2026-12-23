@@ -17,6 +17,7 @@ import {
   lineId,
   positiveAmount,
   seatId,
+  seatMap,
   signedAmount,
   text,
   wholeNumber,
@@ -46,45 +47,30 @@ export const SplitSchema = v.variant(
       'type',
     ),
     v.strictObject(
-      {
-        m: v.literal('exact'),
-        in: v.pipe(v.record(seatId, amount, 'type'), v.check(hasSeats, 'empty')),
-      },
+      { m: v.literal('exact'), in: v.pipe(seatMap(amount), v.check(hasSeats, 'empty')) },
       'type',
     ),
     v.strictObject(
       {
         m: v.literal('percent'),
-        in: v.pipe(
-          v.record(seatId, wholeNumber(0, 10_000, 'amount'), 'type'),
-          v.check(hasSeats, 'empty'),
-        ),
+        in: v.pipe(seatMap(wholeNumber(0, 10_000, 'amount')), v.check(hasSeats, 'empty')),
       },
       'type',
     ),
     v.strictObject(
-      {
-        m: v.literal('shares'),
-        in: v.pipe(v.record(seatId, count, 'type'), v.check(hasSeats, 'empty')),
-      },
+      { m: v.literal('shares'), in: v.pipe(seatMap(count), v.check(hasSeats, 'empty')) },
       'type',
     ),
     v.strictObject(
       {
         m: v.literal('adjust'),
-        in: v.strictObject(
-          { seats: seatList, adj: v.record(seatId, signedAmount, 'type') },
-          'type',
-        ),
+        in: v.strictObject({ seats: seatList, adj: seatMap(signedAmount) }, 'type'),
       },
       'type',
     ),
     v.strictObject({ m: v.literal('items'), in: v.null('type') }, 'type'),
     v.strictObject(
-      {
-        m: v.literal('net'),
-        in: v.pipe(v.record(seatId, signedAmount, 'type'), v.check(hasSeats, 'empty')),
-      },
+      { m: v.literal('net'), in: v.pipe(seatMap(signedAmount), v.check(hasSeats, 'empty')) },
       'type',
     ),
   ],
@@ -106,7 +92,7 @@ export const ItemLineSchema = v.strictObject(
     base: v.exactOptional(v.picklist(['items', 'items_tax'], 'enum')),
     target: v.exactOptional(lineId),
     taxable: flag,
-    claims: v.record(seatId, count, 'type'),
+    claims: seatMap(count),
     scanRef: v.exactOptional(wholeNumber(0, 99, 'amount')),
   },
   'type',
@@ -165,7 +151,7 @@ export const ExpenseStateSchema = v.pipe(
       ref: flag,
       pay: v.array(PayerSchema, 'type'),
       split: SplitSchema,
-      owed: v.record(seatId, owedAmount, 'type'),
+      owed: seatMap(owedAmount),
       items: v.exactOptional(v.strictObject({ lines: itemLines, claimOpen: flag }, 'type')),
       files: v.exactOptional(
         v.pipe(

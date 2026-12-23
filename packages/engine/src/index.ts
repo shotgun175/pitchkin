@@ -9,6 +9,8 @@ export { allocate, bySeatId } from './money/round';
 export {
   graphemeCount,
   LIMITS,
+  MAX_GROUP_CURRENCIES,
+  MAX_GROUP_SEATS,
   MAX_LINE_FEEDS,
   MAX_SCANNED_LINES,
   normalizeText,

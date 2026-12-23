@@ -1,6 +1,8 @@
 import { checkProperty, unicodeTextArb } from '@pitchkin/testkit';
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
+import { text as textSchema } from '../../src/schemas/common';
+import { parseWith } from '../../src/schemas/issues';
 import { normalizeText, type TextKind } from '../../src/text/normalize';
 
 const kindArb: fc.Arbitrary<TextKind> = fc.constantFrom('line', 'multiline');
@@ -51,6 +53,30 @@ describe('name normalization (spec 7.11, M22)', () => {
         unicodeTextArb,
         kindArb,
         (text, kind) => joiners(normalizeText(text, kind)) === joiners(text),
+      ),
+    );
+  });
+
+  it('never accepts text longer than 16 code units for each grapheme of its limit', () => {
+    const longArb = fc
+      .tuple(
+        unicodeTextArb,
+        fc.constantFrom('', '\u{200D}', '\u{301}'),
+        fc.integer({ min: 1, max: 40 }),
+      )
+      .map(([part, glue, times]) => Array.from({ length: times }, () => part).join(glue));
+    const joinedArb = fc
+      .integer({ min: 0, max: 60 })
+      .map((times) => `\u{1F468}${'\u{200D}\u{1F468}'.repeat(times)}`);
+    checkProperty(
+      fc.property(
+        fc.oneof(longArb, joinedArb),
+        kindArb,
+        fc.integer({ min: 1, max: 8 }),
+        (text, kind, limit) => {
+          const result = parseWith(textSchema(kind, limit), text);
+          return !result.ok || result.value.length <= limit * 16;
+        },
       ),
     );
   });

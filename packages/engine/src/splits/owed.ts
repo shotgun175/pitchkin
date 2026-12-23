@@ -31,6 +31,7 @@ export function weightedShares(
  * Each seat's owed amount by the rounding rule (spec 7.7). The engine skeleton computes the
  * equal and shares methods; every other method answers method_not_supported until piece 2.
  * Amounts arrive and leave as safe integers; the arithmetic between is BigInt.
+ * Call it with validated input: a total or a split the schemas refuse can throw here.
  */
 export function computeOwed(split: Split, tot: number, entityId: string): OwedResult {
   const total = BigInt(tot);

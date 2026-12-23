@@ -2,7 +2,13 @@ import * as v from 'valibot';
 import { isObject } from '../json';
 import { MAX_AMOUNT } from '../money/amount';
 import { currencyExponent } from '../money/currencies';
-import { graphemeCount, normalizeText, type TextKind } from '../text/normalize';
+import {
+  graphemeCount,
+  isBlank,
+  normalizeText,
+  UNITS_PER_GRAPHEME,
+  type TextKind,
+} from '../text/normalize';
 import { isCategory } from './categories';
 
 /** A canonical lower-case UUID of any version (groups, entities and files use v7, derived ids v5). */
@@ -19,6 +25,27 @@ export const entityId = v.pipe(v.string('type'), v.regex(UUID, 'id'));
 
 /** A seat id. */
 export const seatId = v.pipe(v.string('type'), v.regex(SHORT_ID, 'seat_id'));
+
+/** Keys valibot's record leaves out without an issue; a map that held one would pass unchecked. */
+const SKIPPED_KEYS = ['__proto__', 'prototype', 'constructor'] as const;
+
+/** Says whether a JSON object holds none of the keys valibot's record leaves out. */
+function onlyCheckedKeys(input: Record<string, unknown>): boolean {
+  return !SKIPPED_KEYS.some((key) => Object.hasOwn(input, key));
+}
+
+/**
+ * A map keyed by seat id (spec 7.6): every key is a seat id and every value passes the schema
+ * given. A key valibot would skip answers seat_id like any other malformed key. The return type
+ * is valibot's own.
+ */
+export function seatMap<const TValue extends v.GenericSchema>(value: TValue) {
+  return v.pipe(
+    v.custom<Record<string, unknown>>(isObject, 'type'),
+    v.check(onlyCheckedKeys, 'seat_id'),
+    v.record(seatId, value, 'type'),
+  );
+}
 
 /** An item-line id. */
 export const lineId = v.pipe(v.string('type'), v.regex(SHORT_ID, 'line_id'));
@@ -59,6 +86,15 @@ export const currency = v.pipe(
 /** A currency exponent: 0 to 4 decimal places. */
 export const exponent = wholeNumber(0, 4, 'exponent');
 
+/** A map keyed by currency code; a key valibot would skip answers currency. The return type is valibot's own. */
+export function currencyMap<const TValue extends v.GenericSchema>(value: TValue) {
+  return v.pipe(
+    v.custom<Record<string, unknown>>(isObject, 'type'),
+    v.check(onlyCheckedKeys, 'currency'),
+    v.record(currency, value, 'type'),
+  );
+}
+
 /** A category code from Pitchkin's table. */
 export const category = v.pipe(v.string('type'), v.check(isCategory, 'category'));
 
@@ -79,22 +115,31 @@ export function isDay(text: string): boolean {
 /** A calendar day, YYYY-MM-DD (spec 7.1). */
 export const day = v.pipe(v.string('type'), v.check(isDay, 'date'));
 
-/** A decimal rate such as "1.0835", kept as text so no float ever touches it (spec 7.3, fx_rates). */
+/** The longest decimal text: far more digits than any rate needs, and a bound on its size. */
+const MAX_DECIMAL_LENGTH = 40;
+
+/** A decimal rate such as "1.0835", at most 40 characters, kept as text so no float ever touches it (spec 7.3, fx_rates). */
 export const decimalText = v.pipe(
   v.string('type'),
+  v.maxLength(MAX_DECIMAL_LENGTH, 'decimal'),
   v.regex(/^(0|[1-9][0-9]*)(\.[0-9]+)?$/, 'decimal'),
 );
 
 /**
- * Typed text: normalized (spec 7.11), never empty, at most limit graphemes. An empty result
- * answers name_invalid, the code of the Worker's 422. The return type is valibot's own.
+ * Typed text: normalized (spec 7.11), never blank, at most limit graphemes and at most
+ * UNITS_PER_GRAPHEME code units for each of them. A blank result answers name_invalid, the code
+ * of the Worker's 422. The return type is valibot's own.
  */
 export function text(kind: TextKind, limit: number) {
   return v.pipe(
     v.string('type'),
     v.transform((input: string) => normalizeText(input, kind)),
-    v.check((normalized: string) => normalized !== '', 'name_invalid'),
-    v.check((normalized: string) => graphemeCount(normalized) <= limit, 'too_long'),
+    v.check((normalized: string) => !isBlank(normalized), 'name_invalid'),
+    v.check(
+      (normalized: string) =>
+        normalized.length <= limit * UNITS_PER_GRAPHEME && graphemeCount(normalized) <= limit,
+      'too_long',
+    ),
   );
 }
 

@@ -5,8 +5,14 @@ import { billState } from './bill';
 /** A seat or item-line id: 10 characters of lower-case Crockford base32 (spec 7.1). */
 export const SEAT_ID = /^[0-9a-hjkmnp-tv-z]{10}$/;
 
-/** A seat id. */
-export const seatIdArb: fc.Arbitrary<string> = fc.stringMatching(SEAT_ID);
+/**
+ * A seat id. One draw in five is all digits and below 2^32, the form JavaScript objects list
+ * before every other key whatever order they were added in, so no test can lean on key order.
+ */
+export const seatIdArb: fc.Arbitrary<string> = fc.oneof(
+  { weight: 4, arbitrary: fc.stringMatching(SEAT_ID) },
+  { weight: 1, arbitrary: fc.integer({ min: 1_000_000_000, max: 4_294_967_294 }).map(String) },
+);
 
 /** A UUIDv7 entity id, canonical and lower case. */
 export const entityIdArb: fc.Arbitrary<string> = fc.uuid({ version: 7 });
@@ -125,10 +131,28 @@ export function splitArb(maxSeats: number): fc.Arbitrary<SkeletonSplit> {
 /** A valid bill and the entity id its owed amounts were computed for. */
 export type BillCase = { readonly entityId: string; readonly state: ExpenseState };
 
-/** A valid bill: an equal or shares split over up to 50 seats, paid by 1 to 4 seats whose amounts add up (spec 12.3). */
+/** The seats a skeleton split lists. */
+function seatsOf(split: SkeletonSplit): string[] {
+  return split.m === 'equal' ? [...split.in.seats] : Object.keys(split.in);
+}
+
+/**
+ * A valid bill: an equal or shares split over up to 50 seats, paid by 1 to 4 seats whose amounts
+ * add up (spec 12.3). The payers are drawn from the split's own seats and from outsiders alike,
+ * so a seat often both pays and owes, as the person who paid for a shared meal does.
+ */
 export const billArb: fc.Arbitrary<BillCase> = fc
-  .tuple(entityIdArb, totalArb, splitArb(50), currencyArb, seatsArb(1, 4))
-  .chain(([entityId, tot, split, cur, payers]) => {
+  .tuple(
+    entityIdArb,
+    totalArb,
+    splitArb(50),
+    currencyArb,
+    seatsArb(1, 4),
+    fc.array(fc.nat(), { minLength: 1, maxLength: 4 }),
+  )
+  .chain(([entityId, tot, split, cur, outsiders, picks]) => {
+    const pool = [...new Set([...seatsOf(split), ...outsiders])];
+    const payers = [...new Set(picks.map((pick) => pool[pick % pool.length] as string))];
     const count = Math.min(payers.length, tot);
     const cuts =
       count === 1

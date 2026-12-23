@@ -82,6 +82,10 @@ const MUTATIONS: readonly unknown[] = [
   0,
   null,
   true,
+  JSON.parse(`{"__proto__":"${SENTINEL}"}`),
+  { constructor: SENTINEL },
+  { prototype: 1 },
+  { m: 'shares', in: JSON.parse(`{"s000000001":1000,"__proto__":"${SENTINEL}"}`) },
 ];
 
 const FIELDS = [
