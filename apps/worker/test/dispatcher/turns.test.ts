@@ -85,6 +85,33 @@ describe('whoever is attacked', () => {
     expect(told['victim#2']).toBeLessThanOrEqual(7);
   }, 120_000);
 
+  it('shares a run with 4 others, also when nothing can be sent', async () => {
+    const all: Person[] = [];
+    for (let i = 0; i < 5; i += 1) all.push(await person(`a${i}`, 20));
+    for (const one of all) await signIn(one, START - 9);
+    await queue({ id: 'sweep:alerts', kind: 'sweep', due_at: START - 9 });
+    // A failure is stored on the device, which costs a run the most.
+    const push = fakeSender(() => 503);
+    const { outcomes } = await runAt(START + MINUTE, undefined, { push });
+    expect(push.sent.map(({ to }) => to.endpoint).sort()).toEqual(
+      all.map(({ name }) => `${APPLE}${name}-0`),
+    );
+    expect(outcomes).toEqual(Array.from({ length: 6 }, () => 'again'));
+  });
+
+  it('waits one run more at most for 10 accounts that have an alert due in each run', async () => {
+    const others: Person[] = [];
+    for (let i = 0; i < 10; i += 1) others.push(await person(`a${i}`, 20));
+    const victim = await person('victim', 1);
+    const told = await play(16, async (minute) => {
+      const now = START + minute * MINUTE;
+      if (minute === 0)
+        for (const other of others) for (let i = 0; i < 20; i += 1) await signIn(other, now - HOUR);
+      if (minute === 12) await signIn(victim, now - 5);
+    });
+    expect(told['victim#1']).toBeLessThanOrEqual(13);
+  }, 120_000);
+
   it('does not stop the purge of a group, whoever has alerts due all the time', async () => {
     const others: Person[] = [];
     for (let i = 0; i < 6; i += 1) others.push(await person(`a${i}`, 20));
@@ -122,7 +149,8 @@ describe('whoever is attacked', () => {
           await signIn(one, now - 4);
         }
       }
-      if (minute === 40) {
+      // Not in the fifth minute, in which it would go before the others anyway.
+      if (minute === 41) {
         await queue({
           id: 'owner_alert:csp:2026-10-15',
           kind: 'owner_alert',
@@ -131,12 +159,12 @@ describe('whoever is attacked', () => {
         });
         await queue({ id: 'sweep:alerts', kind: 'sweep', due_at: now - 1 });
       }
-      if (minute === 41)
+      if (minute === 46)
         swept = ((await waiting())['sweep:alerts'] as { due_at: number }).due_at - now;
     });
     const late = times.map((at) => (told[`v${at}#1`] ?? 999) - at);
     expect(Math.max(...late), JSON.stringify([late, told['owner']])).toBeLessThanOrEqual(1);
-    expect(told['owner']).toBeLessThanOrEqual(41);
+    expect(told['owner']).toBe(41);
     expect(swept).toBeGreaterThan(0);
   }, 300_000);
 
@@ -153,7 +181,7 @@ describe('whoever is attacked', () => {
         if (minute === 4) for (const before of [5, 4]) await signIn(victim, now - before);
       });
       const later = Math.floor(attackers / 5);
-      expect(told['victim#1']).toBeLessThanOrEqual(4 + later);
+      expect(told['victim#1']).toBeLessThanOrEqual(attackers > 5 ? 5 : 4);
       expect(told['victim#2']).toBeLessThanOrEqual(5 + 2 * later);
     },
     120_000,

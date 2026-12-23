@@ -29,7 +29,7 @@ function read(text: string | null): OwnerAlert | null {
 export const ownerAlert: JobDef = {
   kind: 'owner_alert',
   heavy: false,
-  worst: { queries: 4, written: 40 },
+  worst: { queries: 8, written: 40 },
   pausable: false,
   sends: true,
   run: async (job, run) => {

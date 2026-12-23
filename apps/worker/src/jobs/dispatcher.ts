@@ -142,7 +142,7 @@ function pauseCheck({ deps, now }: Run): () => Promise<boolean | null> {
 /**
  * Does the jobs of a run in order, for as long as its budget covers the next one. One that sends when no
  * message is left to send goes back alone: those behind it may have nothing to send. One that sends
- * leaves a message for each account that waits behind it, and for the owner.
+ * leaves a message for each of those behind it.
  */
 async function workAll(
   run: Run,
@@ -158,17 +158,15 @@ async function workAll(
     outcomes.push(...some.map(() => 'released'));
   };
   const defOf = ({ id, kind }: LeasedJob): JobDef | undefined => defs.get(id) ?? defs.get(kind);
-  const sendsOf = (job: LeasedJob): boolean => defOf(job)?.sends === true;
   for (const [at, job] of jobs.entries()) {
     const def = defOf(job);
     if (!budget.covers(def ?? { worst: { queries: 0, written: 0 }, pausable: false })) {
       giveBack(...jobs.slice(at));
       break;
     }
-    const behind = jobs
-      .slice(at + 1)
-      .filter(({ ref_id: ref }) => ref === null || ref !== job.ref_id);
-    run.keep = new Set(behind.filter(sendsOf).map(({ id, ref_id: ref }) => ref ?? id)).size;
+    // No two alerts of a run are of one account.
+    const behind = jobs.slice(at + 1).filter((each) => defOf(each)?.sends === true);
+    run.keep = behind.length;
     // The message kept for the owner is not taken by the last alert before it.
     const kept = job.kind === 'alert' && behind.some(({ kind }) => kind === 'owner_alert') ? 1 : 0;
     if (def?.sends === true && budget.pushesLeft <= kept) {
