@@ -1,0 +1,7 @@
+{
+  "kind": "seat.merge",
+  "entity_kind": "seat",
+  "entity_id": "s000000003",
+  "schema_v": 1,
+  "state": { "name": "Chloe", "st": "merged", "into": "s000000002" }
+}

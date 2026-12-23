@@ -1,0 +1,12 @@
+{
+  "name": "@pitchkin/db",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The ledger and receipt migrations, the row types, the hot statements and the schema snapshot.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

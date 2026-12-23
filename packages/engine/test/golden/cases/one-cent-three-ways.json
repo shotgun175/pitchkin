@@ -1,0 +1,22 @@
+{
+  "feature": "split.equal",
+  "why": "0.01 USD over 3 seats: every floor is 0 and the 1 cent is a full tie. FNV-1a of the id mod 3 = 1, so the second seat owes the cent and the others owe 0, all three listed. The first seat paid 1 and owes 0 (+1).",
+  "seats": ["s000000001", "s000000002", "s000000003"],
+  "steps": [
+    {
+      "do": "put",
+      "bill": "0199f2a0-0000-7000-8000-000000000001",
+      "cur": "USD",
+      "tot": 1,
+      "split": { "m": "equal", "in": { "seats": ["s000000001", "s000000002", "s000000003"] } },
+      "pay": [{ "s": "s000000001", "a": 1 }]
+    }
+  ],
+  "owed": {
+    "0199f2a0-0000-7000-8000-000000000001": { "s000000001": 0, "s000000002": 1, "s000000003": 0 }
+  },
+  "effects": {
+    "0199f2a0-0000-7000-8000-000000000001": { "USD": { "s000000001": 1, "s000000002": -1 } }
+  },
+  "balances": { "USD": { "s000000001": 1, "s000000002": -1 } }
+}

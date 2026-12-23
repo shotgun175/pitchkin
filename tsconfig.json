@@ -2,6 +2,10 @@
   "files": [],
   "references": [
     { "path": "./packages/engine" },
+    { "path": "./packages/engine/test" },
+    { "path": "./packages/testkit" },
+    { "path": "./packages/db" },
+    { "path": "./packages/db/test" },
     { "path": "./apps/worker" },
     { "path": "./apps/web" },
     { "path": "./e2e" }

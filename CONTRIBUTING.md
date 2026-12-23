@@ -71,8 +71,8 @@ Every pull request runs one workflow, `.github/workflows/ci.yml`. Its jobs run i
 | Job                                                      | Locally                                                                                                                                  |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `static`                                                 | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run test:scripts` and every `npm run check:*` script in `package.json` |
-| `engine`                                                 | `npm run test:engine`                                                                                                                    |
-| `worker`                                                 | `npm run test:worker`                                                                                                                    |
+| `engine`                                                 | `npm run test:engine` (install WebKit once first: `npx --no-install playwright install webkit`)                                          |
+| `worker`                                                 | `npm run test:worker`, then `npm run test:db`                                                                                            |
 | `app`                                                    | `npm run test:app`                                                                                                                       |
 | `e2e`                                                    | `npm run test:e2e` (install the browsers first: `npx --no-install playwright install chromium firefox webkit`)                           |
 | `windows`                                                | `npm run test:windows`                                                                                                                   |
@@ -80,7 +80,13 @@ Every pull request runs one workflow, `.github/workflows/ci.yml`. Its jobs run i
 
 ## Adding a golden case
 
-Golden cases will be hand-computed money examples under `packages/engine/test/golden/`; that folder and `tests/parity/features.json` do not exist yet. Each case will hold the input, the expected owed amounts, effect, balances and transfers, a `why` field with the arithmetic done by hand, and a feature id from `tests/parity/features.json`. Compute the values by hand from Pitchkin's rounding rule, never by pasting the engine's output, and explain any changed value in your pull request.
+Golden cases are hand-computed money examples, one JSON file each under `packages/engine/test/golden/cases/`. A case is `{feature, why, seats, steps, owed, effects, balances}`: the steps put, delete or undo bills in a fresh group; `seats` lists the people's ids; `owed`, `effects` and `balances` are what a person should then see; `why` holds the arithmetic done by hand, in at least 80 characters; `feature` is an id from `tests/parity/features.json`. An existing case, such as `shares-ten-dollars-one-cent.json`, is the best template: `tot` and every other amount are whole minor units (1001 for 10.01 USD), shares are thousandths (2000 for 2 shares), and a bill's id is a lower-case UUID.
+
+1. Work out every value by hand from Pitchkin's rounding rule, written out in [handbook/testing.md](handbook/testing.md). Never paste the engine's output and never take a value from another app.
+2. Save the case as `packages/engine/test/golden/cases/<name>.json`, import it in `packages/engine/test/golden/cases/index.ts` and add it to `GOLDEN_CASES` under the same name.
+3. Run `npx --no-install vitest run --project scripts scripts/test/engine-fixtures.test.ts`, then `npm run test:engine`.
+
+Once a release contains a case, the case is append-only, and `npm run check:append-only` compares it with the last `v*` tag. Never delete a released case. To correct one, change it, add an entry to `packages/engine/test/golden/amendments.json` with the date, the file, the tag the check names and the corrected arithmetic, and explain the change in your pull request. Upcaster fixtures under `packages/engine/test/upcast/` never change; freeze a new one instead.
 
 ## Adding a translation key
 

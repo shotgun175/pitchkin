@@ -1,4 +1,117 @@
 {
   "$comment": "Dated exceptions to the license tiers of spec 15.2. Each entry: package, version, license, tier (production or development), reason, added (YYYY-MM-DD).",
-  "exceptions": []
+  "exceptions": [
+    {
+      "package": "@img/sharp-libvips-darwin-arm64",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "The libvips binary that sharp loads, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-libvips-darwin-x64",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "The libvips binary that sharp loads, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-libvips-linux-arm",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "The libvips binary that sharp loads, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-libvips-linux-arm64",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "The libvips binary that sharp loads, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-libvips-linux-ppc64",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "The libvips binary that sharp loads, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-libvips-linux-riscv64",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "The libvips binary that sharp loads, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-libvips-linux-s390x",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "The libvips binary that sharp loads, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-libvips-linux-x64",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "The libvips binary that sharp loads, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-libvips-linuxmusl-arm64",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "The libvips binary that sharp loads, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-libvips-linuxmusl-x64",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "The libvips binary that sharp loads, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-win32-arm64",
+      "version": "0.35.5",
+      "license": "Apache-2.0 AND LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "sharp's Windows build with libvips inside, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-win32-ia32",
+      "version": "0.35.5",
+      "license": "Apache-2.0 AND LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "sharp's Windows build with libvips inside, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-win32-x64",
+      "version": "0.35.5",
+      "license": "Apache-2.0 AND LGPL-3.0-or-later",
+      "tier": "development",
+      "reason": "sharp's Windows build with libvips inside, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    },
+    {
+      "package": "@img/sharp-wasm32",
+      "version": "0.35.5",
+      "license": "Apache-2.0 AND LGPL-3.0-or-later AND MIT",
+      "tier": "development",
+      "reason": "sharp's WebAssembly build with libvips inside, reached only through miniflare, the local Workers runtime of the Vitest plugin; a development tool that never ships, used unmodified.",
+      "added": "2026-12-23"
+    }
+  ]
 }

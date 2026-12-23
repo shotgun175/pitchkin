@@ -1,0 +1,30 @@
+{
+  "feature": "history.restore_deleted",
+  "why": "A 10.00 USD bill over 3 seats (333, 334, 333 by the rotation, as in equal-ten-dollars-first-id) is deleted, which removes its effect, then restored by undoing the delete, which puts the same effect back: the balances end as after the first save.",
+  "seats": ["s000000001", "s000000002", "s000000003"],
+  "steps": [
+    {
+      "do": "put",
+      "bill": "0199f2a0-0000-7000-8000-000000000001",
+      "cur": "USD",
+      "tot": 1000,
+      "split": { "m": "equal", "in": { "seats": ["s000000001", "s000000002", "s000000003"] } },
+      "pay": [{ "s": "s000000001", "a": 1000 }]
+    },
+    { "do": "delete", "bill": "0199f2a0-0000-7000-8000-000000000001" },
+    { "do": "undo", "bill": "0199f2a0-0000-7000-8000-000000000001" }
+  ],
+  "owed": {
+    "0199f2a0-0000-7000-8000-000000000001": {
+      "s000000001": 333,
+      "s000000002": 334,
+      "s000000003": 333
+    }
+  },
+  "effects": {
+    "0199f2a0-0000-7000-8000-000000000001": {
+      "USD": { "s000000001": 667, "s000000002": -334, "s000000003": -333 }
+    }
+  },
+  "balances": { "USD": { "s000000001": 667, "s000000002": -334, "s000000003": -333 } }
+}

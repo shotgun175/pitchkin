@@ -1,0 +1,14 @@
+{
+  "kind": "group.delete",
+  "entity_kind": "group",
+  "entity_id": "0199f2a0-0000-7000-8000-0000000000aa",
+  "schema_v": 1,
+  "state": {
+    "name": "Lakeside cabin weekend",
+    "t": "trip",
+    "cur": "USD",
+    "simp": 0,
+    "del": 1,
+    "why": "dormant"
+  }
+}

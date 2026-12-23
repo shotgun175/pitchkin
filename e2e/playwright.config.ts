@@ -11,8 +11,8 @@ const IPHONE = {
 };
 
 /**
- * The seven Playwright projects of spec 12.6. 1e adds the webServer (the Auth emulator and
- * wrangler dev), the screen inventory and the accessibility exceptions.
+ * The seven Playwright projects of spec 12.6. The webServer (the Auth emulator and wrangler dev),
+ * the screen inventory and the accessibility exceptions come with the app's first screens.
  */
 export default defineConfig<PitchkinOptions>({
   testDir: './specs',

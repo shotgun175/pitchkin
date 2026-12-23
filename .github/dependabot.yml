@@ -33,6 +33,8 @@ updates:
           - '@cloudflare/vitest-plugin'
           - fast-check
           - '@playwright/test'
+          - playwright
+          - '@cloudflare/workers-types'
           - '@axe-core/playwright'
           - axe-core
           - '@stryker-mutator/*'

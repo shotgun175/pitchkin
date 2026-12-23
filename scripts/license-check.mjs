@@ -1,5 +1,5 @@
 // The license tiers of spec 15.2, read from the root package-lock.json only. A package is in the
-// production tier unless the lockfile marks it "dev": true (plan 1b settles 18.6 this way).
+// production tier unless the lockfile marks it "dev": true.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isMain, report } from './lib/cli.mjs';

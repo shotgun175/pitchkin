@@ -65,4 +65,13 @@ describe('git helpers in a folder with spaces (Review Focus 1)', () => {
     expect(readAtRef('HEAD', 'a file.txt', repo.root)).toBe('first\n');
     expect(readAtRef('HEAD', 'missing.txt', repo.root)).toBeNull();
   });
+
+  it('throws when git fails for any reason but a missing file', () => {
+    repo = makeTempRepo();
+    repo.write('a file.txt', 'first\n');
+    repo.run(['add', '.']);
+    repo.run(['commit', '-q', '-m', 'chore: start']);
+    const { root } = repo;
+    expect(() => readAtRef('v9.9.9', 'a file.txt', root)).toThrow(/v9\.9\.9/);
+  });
 });

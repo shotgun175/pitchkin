@@ -1,0 +1,7 @@
+{
+  "kind": "seat.unclaim",
+  "entity_kind": "seat",
+  "entity_id": "s000000001",
+  "schema_v": 1,
+  "state": { "name": "Ana", "st": "active" }
+}

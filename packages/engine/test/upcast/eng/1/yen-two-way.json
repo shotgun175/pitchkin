@@ -1,0 +1,18 @@
+{
+  "why": "JPY has no minor unit: 1001 yen over 2 seats floors to 500 each and leaves 1; FNV-1a of the id mod 2 is 1, so the second seat gets it. Ana paid all 1001.",
+  "entity_id": "0199f2a0-0000-7000-8000-000000000002",
+  "state": {
+    "d": "Groceries for the weekend",
+    "date": "2026-10-15",
+    "cat": "food.groceries",
+    "cur": "JPY",
+    "exp": 0,
+    "tot": 1001,
+    "ref": 0,
+    "pay": [{ "s": "s000000001", "a": 1001 }],
+    "split": { "m": "equal", "in": { "seats": ["s000000001", "s000000002"] } },
+    "owed": { "s000000001": 500, "s000000002": 501 },
+    "eng": 1
+  },
+  "effect": { "JPY": { "s000000001": 501, "s000000002": -501 } }
+}

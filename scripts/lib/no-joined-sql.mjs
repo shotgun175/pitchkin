@@ -1,12 +1,23 @@
-// An ESLint rule: SQL never holds a joined list, written in place or through a variable. An IN list
-// binds one JSON array and reads it with json_each (spec 12.2, T4). no-restricted-syntax cannot say
+// An ESLint rule: every SQL statement is one whole literal. Nothing is added to it or put into it, so
+// no value can become SQL: a value is bound, and an IN list binds one JSON array and reads it with
+// json_each (spec 12.2, T4). A text that only continues a statement which starts elsewhere is refused
+// when a list is joined into it, in place or through a variable; no-restricted-syntax cannot say
 // this, because a selector does not follow a variable to its value.
 
 /** @typedef {import('eslint').Rule.Node} Node */
 
-const STATEMENT = /^\s*(?:SELECT|INSERT|UPDATE|DELETE|WITH)\b/i;
+/** The start of a statement in upper case, as all SQL here is written. */
+const STATEMENT = /^\s*(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|WITH)\b/;
+/**
+ * The start of a statement in lower case. One word is not enough, because "select" and "with" start
+ * ordinary phrases too, so a second word of SQL must follow.
+ */
+const LOWER_STATEMENT =
+  /^\s*(?:select\b[^]*\bfrom\b|(?:insert(?:\s+or\s+\w+)?|replace)\s+into\b|update\s+(?:or\s+\w+\s+)?\S+\s+(?:as\s+\S+\s+)?set\b|delete\s+from\b)/;
+/** What stands for a value when a text is read whole. */
+const VALUE = '?';
 /** The end of a text after which a list follows, for SQL that starts in another variable. */
-const LIST_FOLLOWS = /\bIN\s*\($/i;
+const LIST_FOLLOWS = /\bIN\s*\($/;
 
 /**
  * Says whether a node adds texts together.
@@ -25,22 +36,43 @@ function isConcatenation(node) {
  * @returns {string[]} The texts, in order.
  */
 function textsOf(node) {
-  if (node.type === 'TemplateLiteral') return node.quasis.map((quasi) => quasi.value.raw);
+  if (node.type === 'TemplateLiteral')
+    return node.quasis.map(({ value }) => value.cooked ?? value.raw);
   if (node.type === 'Literal') return typeof node.value === 'string' ? [node.value] : [];
-  if (node.type !== 'BinaryExpression' || node.operator !== '+') return [];
-  return [
-    ...textsOf(/** @type {Node} */ (node.left)),
-    ...textsOf(/** @type {Node} */ (node.right)),
-  ];
+  if (!isConcatenation(node)) return [];
+  const { left, right } = /** @type {import('estree').BinaryExpression} */ (node);
+  return [...textsOf(/** @type {Node} */ (left)), ...textsOf(/** @type {Node} */ (right))];
+}
+
+/**
+ * Returns the whole text a template or a concatenation builds, with VALUE in place of each value.
+ *
+ * @param {Node} node A node.
+ * @returns {string} The text.
+ */
+function wholeText(node) {
+  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
+  if (node.type === 'TemplateLiteral') {
+    return textsOf(node)
+      .map((text, index) => {
+        const value = node.expressions[index];
+        return value === undefined ? text : text + wholeText(/** @type {Node} */ (value));
+      })
+      .join('');
+  }
+  if (!isConcatenation(node)) return VALUE;
+  const { left, right } = /** @type {import('estree').BinaryExpression} */ (node);
+  return wholeText(/** @type {Node} */ (left)) + wholeText(/** @type {Node} */ (right));
 }
 
 /** @type {import('eslint').Rule.RuleModule} */
 export const noJoinedSql = {
   meta: {
     type: 'problem',
-    docs: { description: 'Keep joined lists out of SQL.' },
+    docs: { description: 'Keep every SQL statement one whole literal.' },
     messages: {
-      joined: 'Do not build SQL by joining arrays; bind one JSON array and read it with json_each.',
+      joined:
+        'Write each SQL statement as one whole literal and bind its values; a list binds as one JSON array read with json_each.',
     },
     schema: [],
   },
@@ -81,9 +113,14 @@ export const noJoinedSql = {
     const check = (node) => {
       // The outermost concatenation speaks for its parts.
       if (node.parent && isConcatenation(node.parent)) return;
+      if (node.type === 'TemplateLiteral' && node.expressions.length === 0) return;
       const texts = textsOf(node);
-      const isSql = texts.some((text) => STATEMENT.test(text) || LIST_FOLLOWS.test(text));
-      if (isSql && holdsJoin(node, new Set())) context.report({ node, messageId: 'joined' });
+      const whole = wholeText(node);
+      const isStatement =
+        LOWER_STATEMENT.test(whole) || [whole, ...texts].some((text) => STATEMENT.test(text));
+      const takesList = texts.some((text) => LIST_FOLLOWS.test(text));
+      if (isStatement || (takesList && holdsJoin(node, new Set())))
+        context.report({ node, messageId: 'joined' });
     };
     return { TemplateLiteral: check, BinaryExpression: check };
   },

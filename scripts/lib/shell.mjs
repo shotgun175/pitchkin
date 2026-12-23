@@ -95,10 +95,20 @@ export function programPlaces(words) {
  * @returns {ShellProblem[]} Problems.
  */
 function hiddenCommand({ line, words }) {
-  const programs = programPlaces(words).map((place) => words[place] ?? '');
-  const unclear = programs.find((name) => !PLAIN_NAME.test(name.split('/').pop() ?? ''));
-  if (unclear !== undefined)
-    return [{ line, what: `a command named by a variable or a pattern (${unclear})` }];
+  const places = programPlaces(words);
+  const programs = places.map((place) => words[place] ?? '');
+  const unclear = places.find(
+    (place) => !PLAIN_NAME.test((words[place] ?? '').split('/').pop() ?? ''),
+  );
+  if (unclear !== undefined) {
+    // Only the program knows whether its long option takes the next word as a value.
+    const hint = words.slice(0, unclear).some((word) => /^--[^=]+$/.test(word))
+      ? '; after a long option, write its value as --option="$X", or use the short form of the option'
+      : '';
+    return [
+      { line, what: `a command named by a variable or a pattern (${words[unclear]})${hint}` },
+    ];
+  }
   for (const name of ['eval', 'trap']) if (words.includes(name)) return [{ line, what: name }];
   if (
     programs.some((name) => programName(name) === 'env') &&

@@ -32,13 +32,13 @@ You need Node.js 24 (the version in `.nvmrc`) and Git. On Windows, use Git Bash.
 ```bash
 npm ci
 npm run setup
+npx --no-install playwright install chromium firefox webkit
 npm test
 npm run lint
-npx --no-install playwright install chromium firefox webkit
 npm run test:e2e
 ```
 
-`npm run setup` installs a commit hook in your clone, which adds the sign-off every commit needs (see [CONTRIBUTING.md](CONTRIBUTING.md)). [handbook/getting-started.md](handbook/getting-started.md) explains each step.
+`npm run setup` installs a commit hook in your clone, which adds the sign-off every commit needs (see [CONTRIBUTING.md](CONTRIBUTING.md)). The Playwright line downloads the test browsers; `npm test` needs WebKit. [handbook/getting-started.md](handbook/getting-started.md) explains each step.
 
 ## Handbook
 

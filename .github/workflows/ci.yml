@@ -59,6 +59,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -76,6 +77,8 @@ jobs:
       - run: npm run check:fixtures
       - run: npm run check:security-txt
       - run: npm run check:workflows
+      - run: npm run check:migrations
+      - run: npm run check:append-only
       - name: Install actionlint and zizmor (release binaries with pinned SHA-256)
         run: |
           bin="$RUNNER_TEMP/bin"
@@ -195,6 +198,19 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
+      - id: playwright
+        run: |
+          version="$(npx --no-install playwright --version)"
+          echo "version=${version#Version }" >> "$GITHUB_OUTPUT"
+      - id: browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-webkit
+      - if: steps.browsers.outputs.cache-hit != 'true'
+        run: npx --no-install playwright install --with-deps webkit
+      - if: steps.browsers.outputs.cache-hit == 'true'
+        run: npx --no-install playwright install-deps webkit
       - run: npm run test:engine
 
   worker:
@@ -213,6 +229,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run test:worker
+      - run: npm run test:db
 
   compat:
     name: compat

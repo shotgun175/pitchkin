@@ -1,0 +1,22 @@
+{
+  "feature": "split.equal",
+  "why": "15.01 USD split equally over two of four seats, paid by the fourth: 1501 / 2 = 750.5, floors 750 + 750 leave 1 cent in a tie. n counts the 2 listed seats: FNV-1a of the id is 0xffeaeb0c = 4293585676, mod 2 = 0, so the first listed seat by id gets it. The second seat is not on the bill and owes nothing.",
+  "seats": ["s000000001", "s000000002", "s000000003", "s000000004"],
+  "steps": [
+    {
+      "do": "put",
+      "bill": "0199f2a0-0000-7000-8000-000000000003",
+      "cur": "USD",
+      "tot": 1501,
+      "split": { "m": "equal", "in": { "seats": ["s000000001", "s000000003"] } },
+      "pay": [{ "s": "s000000004", "a": 1501 }]
+    }
+  ],
+  "owed": { "0199f2a0-0000-7000-8000-000000000003": { "s000000001": 751, "s000000003": 750 } },
+  "effects": {
+    "0199f2a0-0000-7000-8000-000000000003": {
+      "USD": { "s000000001": -751, "s000000003": -750, "s000000004": 1501 }
+    }
+  },
+  "balances": { "USD": { "s000000001": -751, "s000000003": -750, "s000000004": 1501 } }
+}

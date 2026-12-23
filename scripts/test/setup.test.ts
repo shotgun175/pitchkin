@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HOOK, setup } from '../setup.mjs';
 import { makeTempRepo, type TempRepo } from './helpers/temp-repo';
 
@@ -91,6 +91,38 @@ describe('npm run setup and the sign-off hook (T14, Review Focus 1 and 2)', () =
     repo.run(['config', '--local', 'core.hooksPath', 'my-hooks']);
     expect(setup(repo.root).join('\n')).toMatch(/core\.hooksPath is my-hooks.*git commit -s/);
     expect(hooksPath(repo)).toBe('my-hooks');
+  });
+
+  it.each([
+    ['by hand to ./.githooks', '--local', (): string => './.githooks'],
+    ['to its absolute path', '--local', (root: string): string => join(root, '.githooks')],
+    ['globally to .githooks', '--global', (): string => '.githooks'],
+  ])(
+    'asks to unset a core.hooksPath set %s, which runs hooks of any branch',
+    (_name, scope, path) => {
+      repo = freshClone();
+      const value = path(repo.root);
+      repo.run(['config', scope, 'core.hooksPath', value]);
+      const notes = setup(repo.root).join('\n');
+      expect(notes).toContain(`core.hooksPath is ${value}, `);
+      expect(notes).toMatch(/any hook that a checked-out branch adds/);
+      expect(notes).toContain(`git config ${scope} --unset-all core.hooksPath`);
+      expect(notes).not.toMatch(/does not run/);
+      // It is the person's own setting, so setup leaves it.
+      expect(repo.run(['config', scope, '--get', 'core.hooksPath']).trim()).toBe(value);
+    },
+  );
+
+  it('names the variables when they set core.hooksPath, because git has no command for that', () => {
+    repo = freshClone();
+    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+    vi.stubEnv('GIT_CONFIG_KEY_0', 'core.hooksPath');
+    vi.stubEnv('GIT_CONFIG_VALUE_0', '.githooks');
+    const notes = setup(repo.root).join('\n');
+    expect(notes).toMatch(
+      /any hook that a checked-out branch adds.*unset the GIT_CONFIG_\* variables/i,
+    );
+    expect(notes).not.toMatch(/git config --/);
   });
 
   it('changes nothing when it runs again', () => {

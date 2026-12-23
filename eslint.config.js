@@ -1,7 +1,8 @@
 // The L0 lint rules of spec 12.2. Pitchkin's own rules use no-restricted-syntax,
-// no-restricted-properties and no-restricted-imports, scoped by path, and one rule of its own for
-// SQL. ESLint keeps the last matching value of a rule, so each narrower block repeats the families
-// it keeps.
+// no-restricted-properties, no-restricted-globals and no-restricted-imports, scoped by path, and one
+// rule of its own for SQL. ESLint keeps the last matching value of a rule, so each narrower block
+// repeats the families it keeps.
+import { builtinModules } from 'node:module';
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
@@ -124,6 +125,64 @@ const CLOUDFLARE_IMPORTS = {
   ],
 };
 
+/** The test kit is test-only: shipped code never imports it (spec 12.11). */
+const TESTKIT = {
+  group: ['@pitchkin/testkit', '@pitchkin/testkit/*', '**/testkit', '**/testkit/**'],
+  message: 'The test kit is test-only; shipped code never imports it (spec 12.11).',
+};
+
+/**
+ * Selectors for import() of a module whose name matches, which no-restricted-imports does not see.
+ * The name may be a string or a template without values.
+ *
+ * @param {string} pattern A regular expression without slashes.
+ * @param {string} message What to say.
+ */
+const importCalls = (pattern, message) => [
+  { selector: `ImportExpression[source.value=/${pattern}/]`, message },
+  {
+    selector: `ImportExpression > TemplateLiteral > TemplateElement[value.raw=/${pattern}/]`,
+    message,
+  },
+];
+
+/** The test kit behind import(), by its package name or by a path. */
+const TESTKIT_CALLS = importCalls('(^|\\W)testkit(\\W|$)', TESTKIT.message);
+
+/**
+ * Node built-ins by their whole names, which the engine and the db package never use: they run on
+ * phones and in the Worker (spec 7.11). A file of the same name, such as ./process, is not one.
+ */
+const NODE_MODULES = {
+  regex: `^(?:node:.+|${builtinModules.join('|')})$`,
+  message: 'The engine runs on phones and in the Worker: no Node APIs (spec 7.11).',
+};
+
+/** The same built-ins behind import(); a selector cannot hold a slash, so a dot stands for it. */
+const NODE_CALLS = importCalls(NODE_MODULES.regex.replaceAll('/', '.'), NODE_MODULES.message);
+
+/** Node and browser globals the engine and the db package never use (spec 7.11). */
+const PORTABLE_GLOBALS = [
+  'process',
+  'Buffer',
+  'global',
+  'require',
+  'module',
+  '__dirname',
+  '__filename',
+  'setImmediate',
+  'window',
+  'document',
+  'navigator',
+  'location',
+  'localStorage',
+  'sessionStorage',
+  'indexedDB',
+].map((name) => ({
+  name,
+  message: 'The engine runs on phones and in the Worker: no Node or DOM APIs (spec 7.11).',
+}));
+
 export default defineConfig([
   globalIgnores([
     '**/node_modules/',
@@ -163,8 +222,25 @@ export default defineConfig([
     rules: { 'pitchkin/no-joined-sql': 'error' },
   },
   {
+    files: [`packages/engine/src/${SOURCE}`, `packages/db/src/${SOURCE}`],
+    rules: {
+      'no-restricted-globals': ['error', ...PORTABLE_GLOBALS],
+      'no-restricted-imports': ['error', { patterns: [NODE_MODULES, TESTKIT] }],
+      'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...TESTKIT_CALLS, ...NODE_CALLS],
+    },
+  },
+  {
     files: [`apps/worker/${SOURCE}`],
     rules: { 'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...WORKER] },
+  },
+  {
+    files: [`apps/*/src/${SOURCE}`],
+    rules: { 'no-restricted-imports': ['error', { patterns: [TESTKIT] }] },
+  },
+  {
+    // The Worker refuses every import() already.
+    files: [`apps/web/src/${SOURCE}`],
+    rules: { 'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...TESTKIT_CALLS] },
   },
   {
     files: [
@@ -175,12 +251,21 @@ export default defineConfig([
     ],
     rules: {
       'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...WORKER, ...CLOUDFLARE_TYPES],
-      'no-restricted-imports': ['error', CLOUDFLARE_IMPORTS],
+      'no-restricted-imports': ['error', { patterns: [...CLOUDFLARE_IMPORTS.patterns, TESTKIT] }],
     },
   },
   {
     files: [`packages/engine/src/money/${SOURCE}`],
-    rules: { 'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...MONEY] },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...CLOCK,
+        ...RANDOM,
+        ...MONEY,
+        ...TESTKIT_CALLS,
+        ...NODE_CALLS,
+      ],
+    },
   },
   // Each adapter may do its own work only: the clock reads the time, the rng draws randomness.
   {
@@ -201,14 +286,14 @@ export default defineConfig([
     files: ['apps/web/src/**/ports/clock*.ts'],
     rules: {
       'no-restricted-properties': ['error', ...RANDOM_PROPERTIES],
-      'no-restricted-syntax': ['error', ...RANDOM],
+      'no-restricted-syntax': ['error', ...RANDOM, ...TESTKIT_CALLS],
     },
   },
   {
     files: ['apps/web/src/**/ports/rng*.ts'],
     rules: {
       'no-restricted-properties': ['error', ...CLOCK_PROPERTIES],
-      'no-restricted-syntax': ['error', ...CLOCK],
+      'no-restricted-syntax': ['error', ...CLOCK, ...TESTKIT_CALLS],
     },
   },
   {

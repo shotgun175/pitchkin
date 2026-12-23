@@ -46,7 +46,8 @@ export function listFiles(root) {
 }
 
 /**
- * Reads a file as it is at a commit.
+ * Reads a file as it is at a commit. Throws when git fails, for example on an unknown commit, so
+ * that a failure never reads as a missing file.
  *
  * @param {string} ref A commit, branch or tag.
  * @param {string} path Path relative to the root.
@@ -54,11 +55,8 @@ export function listFiles(root) {
  * @returns {string | null} The file's text, or null when it does not exist there.
  */
 export function readAtRef(ref, path, root) {
-  try {
-    return git(['show', `${ref}:${path}`], root);
-  } catch {
-    return null;
-  }
+  if (git(['ls-tree', '--name-only', '-z', ref, '--', path], root) === '') return null;
+  return git(['show', `${ref}:${path}`], root);
 }
 
 /**

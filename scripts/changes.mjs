@@ -1,6 +1,6 @@
 // The changes job (spec 12.8): which areas a change touched, so jobs can skip steps nothing could
 // affect, and whether a worker-runtime package or compatibility_date moved, which reruns the staging
-// CPU probe before the next production tag (spec 12.7; plan 1b settles 18.6 this way).
+// CPU probe before the next production tag (spec 12.7).
 import { appendFileSync } from 'node:fs';
 import { isMain, logLine } from './lib/cli.mjs';
 import { git, readAtRef, repoRoot } from './lib/git.mjs';

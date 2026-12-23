@@ -18,7 +18,7 @@ const JOBS = [
   'windows',
   'ci-ok',
 ];
-/** Timeouts in minutes: the spec's, and 2, 2 and 5 where plan 1b settles 18.6. */
+/** Timeouts in minutes: the spec's, and 2, 2 and 5 where it gives none. */
 const TIMEOUTS: Record<string, number> = {
   changes: 1,
   static: 10,
@@ -91,5 +91,45 @@ describe('ci.yml (spec 12.8)', () => {
     const block = jobs.get('ci-ok') ?? [];
     expect(block).toContain('          NEEDS: ${{ toJSON(needs) }}');
     expect(block).toContain('          EVENT: ${{ github.event_name }}');
+  });
+
+  it('checks out the whole history in static, so the release checks see every v* tag (Review Focus 4)', () => {
+    const block = jobs.get('static') ?? [];
+    const checkout = block.findIndex((line) => line.includes('uses: actions/checkout@'));
+    expect(checkout).toBeGreaterThanOrEqual(0);
+    const next = block.findIndex((line, index) => index > checkout && line.startsWith('      - '));
+    expect(block.slice(checkout, next === -1 ? block.length : next)).toContain(
+      '          fetch-depth: 0',
+    );
+  });
+
+  it('runs every check:* script of package.json as a step in static, the release checks included', () => {
+    const scripts = (
+      JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> }
+    ).scripts;
+    const checks = Object.keys(scripts).filter((name) => name.startsWith('check:'));
+    expect(checks).toEqual(expect.arrayContaining(['check:migrations', 'check:append-only']));
+    const block = jobs.get('static') ?? [];
+    for (const name of checks) expect(block, name).toContain(`      - run: npm run ${name}`);
+  });
+
+  it('installs WebKit for engine-webkit before the engine tests, cached by Playwright version', () => {
+    const block = jobs.get('engine') ?? [];
+    const install = block.findIndex(
+      (line) => line.trim() === 'run: npx --no-install playwright install --with-deps webkit',
+    );
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(
+      block.some((line) => line.trim() === 'run: npx --no-install playwright install-deps webkit'),
+    ).toBe(true);
+    expect(block.some((line) => /^ {10}key: playwright-.*-webkit$/.test(line))).toBe(true);
+    expect(install).toBeLessThan(block.indexOf('      - run: npm run test:engine'));
+  });
+
+  it('runs the database tests in worker, after the Worker tests', () => {
+    const block = jobs.get('worker') ?? [];
+    const worker = block.indexOf('      - run: npm run test:worker');
+    expect(worker).toBeGreaterThanOrEqual(0);
+    expect(block.indexOf('      - run: npm run test:db')).toBeGreaterThan(worker);
   });
 });

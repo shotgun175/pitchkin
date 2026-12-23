@@ -1,5 +1,5 @@
 // The repo lint of spec 13.8: line endings, encodings, paths, private folders, secret-shaped
-// files, sizes, the hook's mode and the ignore rules.
+// files, sizes, the hook's mode, the ignore rules and the sources behind the coverage gate.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, extname, join } from 'node:path';
@@ -16,6 +16,11 @@ const PRIVATE_KEY = new RegExp(
   `${'-'.repeat(5)}BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?${'-'.repeat(5)}`,
 );
 const NPM_TOKEN = /(_authToken|_auth\s*=|_password|\bNPM_TOKEN\b|npm_[A-Za-z0-9]{36})/;
+
+/** The sources that run on phones and in the Worker. */
+const GATED_SOURCES = /^packages\/(?:engine|db)\/src\//i;
+/** Comments that leave code out of the coverage report, in every spelling the coverage tool reads. */
+const COVERAGE_IGNORE = /\b(?:v8|c8|istanbul|node:coverage)\s+ignore\b/;
 
 /** The only .npmrc allowed: any other setting could switch off a safety net. */
 const NPMRC = 'ignore-scripts=true\nsave-exact=true\nengine-strict=true\nfund=false\n';
@@ -309,6 +314,33 @@ export function npmrcProblems(path, text) {
 }
 
 /**
+ * Fails what would pass the coverage gate unseen (spec 12.3): in the engine and db sources, a comment
+ * that leaves code out, a file that does not end in .ts, which the gate and the type check skip, and
+ * a file named like a test, which the gate skips and no test project runs.
+ *
+ * @param {string} path The file's path.
+ * @param {string} text The file's text.
+ * @returns {string[]} Problems.
+ */
+export function coverageGapProblems(path, text) {
+  if (!GATED_SOURCES.test(path)) return [];
+  /** @type {string[]} */
+  const problems = [];
+  if (!path.endsWith('.ts'))
+    problems.push(
+      `${path}: only .ts files live here; the coverage gate and the type check skip others`,
+    );
+  if (/\.(?:test|spec)\.ts$/i.test(path))
+    problems.push(
+      `${path}: named like a test, so the coverage gate skips it and no project runs it; tests live under test/`,
+    );
+  const comment = COVERAGE_IGNORE.exec(text)?.[0].replace(/\s+/g, ' ');
+  if (comment !== undefined)
+    problems.push(`${path}: "${comment}" hides code from the coverage gate; test the code instead`);
+  return problems;
+}
+
+/**
  * Requires every tracked hook under .githooks to be executable.
  *
  * @param {string} stageOutput Output of `git ls-files -s -z -- .githooks`.
@@ -430,7 +462,11 @@ export function repoProblems(root) {
     );
     if (isText(path, bytes)) {
       const text = bytes.toString('utf8');
-      problems.push(...secretContentProblems(path, text), ...npmrcProblems(path, text));
+      problems.push(
+        ...secretContentProblems(path, text),
+        ...npmrcProblems(path, text),
+        ...coverageGapProblems(path, text),
+      );
     }
   }
   return problems;

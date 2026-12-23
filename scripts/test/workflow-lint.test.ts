@@ -151,6 +151,14 @@ describe('what the lint cannot read', () => {
     expect(stepProblems(...steps)[0]).toMatch(message);
   });
 
+  it('names the --option="$X" form when a long option makes the command unclear', () => {
+    const hint = [expect.stringMatching(/cannot read.*--option="\$X".*short form/)];
+    expect(scriptProblems('sudo --user "$USER" ls')).toEqual(hint);
+    expect(scriptProblems('find . -print0 | xargs --null rm -f "$FLAG"')).toEqual(hint);
+    expect(scriptProblems('sudo --user="$USER" ls', 'xargs -0 rm -f "$FLAG"')).toEqual([]);
+    expect(scriptProblems('$NPM ci --silent')[0]).not.toMatch(/--option/);
+  });
+
   it('asks once for LF endings in a file with CRLF', () => {
     expect(workflowProblems(CI, GOOD.replaceAll('\n', '\r\n'))).toEqual([
       expect.stringMatching(/ci\.yml:1: .*CRLF line endings; save the file with LF endings/),
@@ -372,6 +380,32 @@ describe('step outputs', () => {
     expect(scriptProblems(script)).toContainEqual(
       expect.stringMatching(/hides a failed command.*tag="\$\(/),
     );
+  });
+
+  it.each([
+    ['export', 'export tag="$(node tag.mjs)"'],
+    ['local', 'local tag="$(node tag.mjs)"'],
+    ['readonly', 'readonly tag=$(node tag.mjs)'],
+    ['declare', 'declare -r tag="$(node tag.mjs)"'],
+    ['typeset', 'typeset tag="$(node tag.mjs)"'],
+    ['export after a condition', 'if true; then export tag="$(node tag.mjs)"; fi'],
+    ['export that writes elsewhere', 'export tag="$(node tag.mjs)" 2> /dev/null'],
+  ])('refuses a command substitution that a declaration would swallow, %s', (_name, script) => {
+    expect(scriptProblems(script, 'echo "tag=$tag" >> "$GITHUB_OUTPUT"')).toEqual([
+      expect.stringMatching(/hides a failed command.*tag="\$\(/),
+    ]);
+  });
+
+  it('accepts a declaration without a command, and the word as an argument', () => {
+    expect(
+      scriptProblems(
+        'tag="$(node tag.mjs)"',
+        'export tag',
+        'declare -i next=$((COUNT + 1))',
+        'node report.mjs export "$(date)" > report.txt',
+        'echo "tag=$tag" >> "$GITHUB_OUTPUT"',
+      ),
+    ).toEqual([]);
   });
 
   it('accepts a variable assigned first, and an echo that writes elsewhere', () => {

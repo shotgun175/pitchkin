@@ -1,0 +1,18 @@
+{
+  "why": "1000 cents over 3 seats floors to 333 each and leaves 1; every remainder ties, FNV-1a of the id mod 3 is 1, so the second seat by id gets it. Ana paid 1000 and owes 333, a net of 667.",
+  "entity_id": "0199f2a0-0000-7000-8000-000000000001",
+  "state": {
+    "d": "Groceries for the weekend",
+    "date": "2026-10-15",
+    "cat": "food.groceries",
+    "cur": "USD",
+    "exp": 2,
+    "tot": 1000,
+    "ref": 0,
+    "pay": [{ "s": "s000000001", "a": 1000 }],
+    "split": { "m": "equal", "in": { "seats": ["s000000001", "s000000002", "s000000003"] } },
+    "owed": { "s000000001": 333, "s000000002": 334, "s000000003": 333 },
+    "eng": 1
+  },
+  "effect": { "USD": { "s000000001": 667, "s000000002": -334, "s000000003": -333 } }
+}

@@ -1,0 +1,18 @@
+{
+  "why": "KWD has 3 decimals: 10.000 KWD is 10000 fils over 3 seats, 3333 each and 1 left; FNV-1a of the id mod 3 is 0, so the first seat gets it. Bruno paid all 10000.",
+  "entity_id": "0199f2a0-0000-7000-8000-000000000005",
+  "state": {
+    "d": "Groceries for the weekend",
+    "date": "2026-10-15",
+    "cat": "food.groceries",
+    "cur": "KWD",
+    "exp": 3,
+    "tot": 10000,
+    "ref": 0,
+    "pay": [{ "s": "s000000002", "a": 10000 }],
+    "split": { "m": "equal", "in": { "seats": ["s000000001", "s000000002", "s000000003"] } },
+    "owed": { "s000000001": 3334, "s000000002": 3333, "s000000003": 3333 },
+    "eng": 1
+  },
+  "effect": { "KWD": { "s000000001": -3334, "s000000002": 6667, "s000000003": -3333 } }
+}

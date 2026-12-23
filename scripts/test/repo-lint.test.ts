@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { repoRoot } from '../lib/git.mjs';
 import {
   caseClashProblems,
+  coverageGapProblems,
   encodingProblems,
   eolProblems,
   forbiddenPathProblems,
@@ -221,6 +222,60 @@ describe('more secrets', () => {
     try {
       repo.write('a.md', 'a\n');
       expect(repoProblems(repo.root)).toContainEqual(expect.stringMatching(/^\.npmrc: missing/));
+    } finally {
+      repo.remove();
+    }
+  });
+});
+
+describe('the sources behind the coverage gate (spec 12.3)', () => {
+  const FOLDERS = ['packages/engine/src/', 'packages/db/src/'];
+
+  it.each([
+    '/* v8 ignore start */',
+    '/* v8 ignore next 3 */',
+    '// c8 ignore next',
+    '/* istanbul ignore else */',
+    '/* node:coverage ignore next */',
+    '/*\n  v8\n  ignore file */',
+  ])('hold no comment that leaves code out: %s', (comment) => {
+    for (const folder of FOLDERS)
+      expect(coverageGapProblems(`${folder}money/x.ts`, `${comment}\nexport {};\n`)).toEqual([
+        expect.stringMatching(/x\.ts: .*ignore.*test the code instead/),
+      ]);
+    expect(coverageGapProblems('scripts/test/x.test.ts', comment)).toEqual([]);
+  });
+
+  it('end in .ts, the only ending the gate, the lint and the type check all read', () => {
+    for (const folder of FOLDERS) {
+      for (const name of ['x.mts', 'x.cts', 'x.js', 'money/x.mjs', 'x.tsx', 'x.json'])
+        expect(coverageGapProblems(folder + name, ''), name).toEqual([
+          expect.stringMatching(/only \.ts files/),
+        ]);
+      expect(coverageGapProblems(`${folder}money/x.ts`, 'export const ignore = 1;\n')).toEqual([]);
+    }
+    expect(coverageGapProblems('packages/engine/test/x.json', '{}')).toEqual([]);
+  });
+
+  it('hold no file named like a test, which the report leaves out and no project runs', () => {
+    for (const folder of FOLDERS) {
+      for (const name of ['money/round.test.ts', 'round.spec.ts', 'money/Round.Test.ts'])
+        expect(coverageGapProblems(folder + name, ''), name).toEqual([
+          expect.stringMatching(/named like a test/),
+        ]);
+      for (const name of ['test.ts', 'money/latest.ts', 'spec.test-data.ts'])
+        expect(coverageGapProblems(folder + name, ''), name).toEqual([]);
+    }
+    expect(coverageGapProblems('packages/engine/test/unit/round.test.ts', '')).toEqual([]);
+  });
+
+  it('are checked by the whole lint', () => {
+    const repo = makeTempRepo();
+    try {
+      repo.write('packages/engine/src/x.mts', '/* v8 ignore start */\n');
+      expect(
+        repoProblems(repo.root).filter((problem) => problem.startsWith('packages/engine/src/')),
+      ).toHaveLength(2);
     } finally {
       repo.remove();
     }
