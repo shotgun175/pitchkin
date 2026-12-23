@@ -315,7 +315,8 @@ describe('a load that the server does not serve', () => {
     phone.clock.advance(7_199_000);
     await phone.client.sync();
     expect(phone.reads).toEqual([]);
-    phone.clock.advance(1_000);
+    // Ten minutes at most come on top, so that not every phone asks at once.
+    phone.clock.advance(601_000);
     await phone.client.sync();
     expect(phone.reads[0]).toBe(FIRST);
     expect(await copyOf(phone, G)).toEqual(truthOf(server, G));

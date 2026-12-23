@@ -2,7 +2,8 @@ import type { Rng } from '@pitchkin/engine';
 import type { SyncMeta } from './types';
 
 const SECOND = 1_000;
-const DAY = 86_400_000;
+const HOUR = 3_600 * SECOND;
+const DAY = 24 * HOUR;
 /** The least time between two rounds. */
 export const GAP = 2 * SECOND;
 /** The least time between two rounds that only the clock asks for. */
@@ -42,6 +43,14 @@ export function waitAfter(n: number, rng: Rng): number {
 /** The next midnight UTC, when Cloudflare's daily limits start over, and up to ten minutes. */
 export const afterMidnight = (now: number, rng: Rng): number =>
   now - (now % DAY) + DAY + drawn(rng, SPREAD);
+
+/** A wait, and from an hour on up to ten minutes more: many phones wait for the same moment then. */
+export const spreadOut = (ms: number, rng: Rng): number =>
+  ms < HOUR ? ms : ms + drawn(rng, SPREAD);
+
+/** The wait after an answer that asks for one in seconds, which is a day at most. */
+export const toldWait = (seconds: number, rng: Rng): number =>
+  spreadOut(Math.ceil(Math.min(seconds * SECOND, DAY)), rng);
 
 /** The wait before trying again what the server was too busy for: 0.2 to 1.5 seconds. */
 export const busyWait = (rng: Rng): number => 200 + drawn(rng, 1_301);
