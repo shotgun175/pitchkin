@@ -25,7 +25,7 @@ beforeEach(() => {
   log = memoryLogger();
   seen.inputs.length = 0;
   seen.params.length = 0;
-  overrideDeps({ log });
+  overrideDeps({ log, usage: new Usage() });
 });
 afterEach(() => {
   overrideDeps(null);

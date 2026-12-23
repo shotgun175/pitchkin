@@ -1,6 +1,7 @@
 import type * as v from 'valibot';
 import type { Session } from './auth/session';
 import type { Deps } from './deps';
+import type { CapName } from './limits';
 import type { Membership } from './mw/member';
 import type { Metric } from './mw/usage';
 import type { AnonGroup } from './ports/rate-limit';
@@ -23,6 +24,8 @@ export type Ctx = {
   session: Session | null;
   /** The caller's place in the group of the path; never null on a member route, null on every other. */
   member: Membership | null;
+  /** The caps the route declares; no other can be taken. */
+  limits: readonly CapName[];
   /**
    * The cookies the answer sets, an error's too. So a handler adds a session's cookie only after the
    * session is stored.
@@ -43,8 +46,8 @@ export type RouteDef<S = unknown> = {
   body: { cap: number; type: 'json' | 'octet' } | null;
   /** The group its anonymous requests are limited in. */
   prefilter?: AnonGroup;
-  /** The counters its handler may take. */
-  limits: readonly string[];
+  /** The caps its handler may take. */
+  limits: readonly CapName[];
   /** The schema of its JSON body, or of its query when it takes none; built on first use, then kept. */
   schema: (() => v.GenericSchema<unknown, S>) | null;
   /** The columns an owner route may read, as table.column. */

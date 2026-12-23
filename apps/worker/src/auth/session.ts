@@ -1,5 +1,5 @@
 import { HOT_STATEMENTS, type SessionRow } from '@pitchkin/db';
-import { utcDay } from '../limits';
+import { utcDay } from '../day';
 import type { Ctx } from '../route';
 import { readSessionCookie } from './cookies';
 import { sameBytes, sha256 } from './keys';

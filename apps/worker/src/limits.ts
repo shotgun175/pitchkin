@@ -1,12 +1,120 @@
-/** The milliseconds of a day. */
-const DAY_MS = 86_400_000;
+import { HOT_STATEMENTS } from '@pitchkin/db';
+import { DAY_MS, HOUR_MS, nextUtcDay, utcDay } from './day';
+import type { Config } from './env';
+import { fail } from './mw/problem';
+import type { Ctx } from './route';
 
-/** The day of a time in UTC, as 2026-10-15. */
-export function utcDay(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
+export { nextUtcDay, utcDay };
+
+/** Everything that is limited by a counter. A name ending in _all is shared by everyone. */
+export type CapName =
+  | 'join'
+  | 'join_fail'
+  | 'invite_fail'
+  | 'signin'
+  | 'fresh'
+  | 'push_sub'
+  | 'reset'
+  | 'reset_all'
+  | 'recovery_fail'
+  | 'recovery_all'
+  | 'pwned'
+  | 'pwned_all'
+  | 'bootstrap'
+  | 'history'
+  | 'forget';
+
+/** A limit: how many in a fixed UTC hour or day, and the code of a refusal. */
+export type Cap = {
+  n: number;
+  window: 'hour' | 'day';
+  /** Null for the one whose refusal must look like a success. */
+  code: 'rate_limited' | 'daily_cap' | 'reset_busy' | null;
+};
+
+/** The limits, before CAP_SCALE. */
+export const CAPS = {
+  join: { n: 30, window: 'day', code: 'rate_limited' },
+  join_fail: { n: 10, window: 'day', code: 'rate_limited' },
+  invite_fail: { n: 10, window: 'day', code: 'rate_limited' },
+  signin: { n: 20, window: 'day', code: 'rate_limited' },
+  fresh: { n: 30, window: 'day', code: 'rate_limited' },
+  push_sub: { n: 20, window: 'day', code: 'rate_limited' },
+  // A refusal here would tell a stranger that an address was asked for before.
+  reset: { n: 3, window: 'day', code: null },
+  // The setting CAP_RESET_DAY takes the place of this number.
+  reset_all: { n: 50, window: 'day', code: 'reset_busy' },
+  recovery_fail: { n: 10, window: 'day', code: 'rate_limited' },
+  recovery_all: { n: 60, window: 'hour', code: 'rate_limited' },
+  pwned: { n: 10, window: 'day', code: 'rate_limited' },
+  pwned_all: { n: 300, window: 'day', code: 'rate_limited' },
+  bootstrap: { n: 3, window: 'day', code: 'daily_cap' },
+  history: { n: 300, window: 'day', code: 'daily_cap' },
+  forget: { n: 3, window: 'day', code: 'daily_cap' },
+} as const satisfies Record<CapName, Cap>;
+
+/** The caps that answer with a code; the others are taken with takeCap alone. */
+export type RefusingCap = Exclude<CapName, 'reset'>;
+
+/** What a device and a group may do in a UTC day, before CAP_SCALE. */
+export const DAILY = { guestOps: 300, accountOps: 1_000, groupOps: 2_000, rowsRead: 50_000 };
+
+/** The counter of a cap for some ids; the caps everyone shares take none. */
+export function bucketName(cap: CapName, ...ids: string[]): string {
+  return cap.endsWith('_all') ? `${cap.slice(0, -4)}:*` : [cap, ...ids].join(':');
 }
 
-/** The time the next day starts in UTC, when the daily limits start again. */
-export function nextUtcDay(ms: number): number {
-  return (Math.floor(ms / DAY_MS) + 1) * DAY_MS;
+/** How many a cap allows with these settings. */
+function limitOf(cap: CapName, config: Config): number {
+  return (cap === 'reset_all' ? config.capResetDay : CAPS[cap].n) * config.capScale;
+}
+
+/** The window of a cap a time is in. */
+function windowOf(cap: CapName, now: number): { start: number; end: number } {
+  const length = CAPS[cap].window === 'hour' ? HOUR_MS : DAY_MS;
+  const start = Math.floor(now / length) * length;
+  return { start, end: start + length };
+}
+
+/** The whole seconds until a time, for Retry-After. */
+const secondsTo = (end: number, now: number): number => Math.ceil((end - now) / 1_000);
+
+/** A route that takes a cap it does not declare. */
+class CapNotListedError extends Error {
+  readonly code = 'cap_not_listed';
+}
+
+/**
+ * Takes one of a cap, in one step, so that two requests together cannot pass it. False when nothing is
+ * left; then nothing is written.
+ */
+export async function takeCap(ctx: Ctx, cap: CapName, ...ids: string[]): Promise<boolean> {
+  const { deps, now, limits } = ctx;
+  if (!limits.includes(cap)) throw new CapNotListedError(cap);
+  const limit = limitOf(cap, deps.env);
+  // The statement lets the first call of a window through whatever the limit is.
+  if (limit < 1) return false;
+  const { start, end } = windowOf(cap, now);
+  const bucket = bucketName(cap, ...ids);
+  return (await deps.db.first(HOT_STATEMENTS.counterTake, bucket, start, end, limit)) !== null;
+}
+
+/** Takes one of a cap, or ends the request with its code and the time its window ends. */
+export async function requireCap(ctx: Ctx, cap: RefusingCap, ...ids: string[]): Promise<void> {
+  if (await takeCap(ctx, cap, ...ids)) return;
+  fail(CAPS[cap].code, { retryAfter: secondsTo(windowOf(cap, ctx.now).end, ctx.now) });
+}
+
+/** Ends the request when its device has read all the rows it may read today. */
+export function requireRowBudget(ctx: Ctx): void {
+  const { session, deps, now } = ctx;
+  if ((session?.rowsToday ?? 0) < DAILY.rowsRead * deps.env.capScale) return;
+  fail('daily_cap', { retryAfter: secondsTo(nextUtcDay(now), now) });
+}
+
+/** Counts rows a device read, once its answer is on its way. */
+export function addRowsRead(ctx: Ctx, rows: number): void {
+  const { session, deps, now } = ctx;
+  if (session === null || rows === 0) return;
+  ctx.wait(deps.db.run(HOT_STATEMENTS.takeRows, session.deviceId, utcDay(now), rows));
 }

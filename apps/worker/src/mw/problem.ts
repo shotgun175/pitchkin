@@ -1,6 +1,6 @@
 import { ERROR_STATUS, type ErrorCode } from '@pitchkin/engine';
 import { DbError } from '../db/errors';
-import { nextUtcDay } from '../limits';
+import { nextUtcDay } from '../day';
 import type { Ctx } from '../route';
 
 /** What an error can carry beside its code; retryAfter is in seconds. */

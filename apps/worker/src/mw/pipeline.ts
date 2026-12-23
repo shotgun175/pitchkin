@@ -1,5 +1,6 @@
 import { HOT_STATEMENTS } from '@pitchkin/db';
 import { parseWith, type Issue } from '@pitchkin/engine';
+import { DAY_MS } from '../day';
 import { makeDeps, rememberWork, type Deps } from '../deps';
 import { clearSessionCookie, SESSION_SECONDS, sessionCookie } from '../auth/cookies';
 import { sha256 } from '../auth/keys';
@@ -7,7 +8,8 @@ import { readSession } from '../auth/session';
 import { errorLine } from '../ports/logger';
 import type { AuthLevel, Ctx, RouteDef } from '../route';
 import { checkType, parseJson, takeBody } from './body';
-import { pinEnvironment } from './envpin';
+import { isPinned, pinEnvironment } from './envpin';
+import { flushUsage } from './usage';
 import { readMemberships } from './member';
 import { finished } from './headers';
 import { fail, HttpError, problem, toHttpError } from './problem';
@@ -147,9 +149,6 @@ function inputOf({ ctx, route, body }: Run): unknown {
   return fail('invalid', { details: { issues } });
 }
 
-/** The milliseconds of a day. */
-const DAY_MS = 86_400_000;
-
 /**
  * Keeps a device that is in use signed in: once a day at most, its session starts its 90 days again. A
  * handler that made, changed or ended the session has said so in its cookies, and that stands.
@@ -203,6 +202,28 @@ async function drain(waiting: Promise<void>[]): Promise<void> {
   while (waiting.length > 0) await Promise.all(waiting.splice(0));
 }
 
+/**
+ * Adds a request to the counts of the day, and writes them when it is time: only to the database of
+ * this environment, and never while that is being worked on.
+ */
+async function account({ deps, now, wait }: Ctx, waiting: Promise<void>[]): Promise<void> {
+  const { db, usage, env } = deps;
+  let counted = { queries: 0, rowsRead: 0, rowsWritten: 0 };
+  const countQueries = (): void => {
+    const { queries, rowsRead, rowsWritten } = db.usage;
+    usage.add('d1_queries', queries - counted.queries);
+    usage.add('d1_rows_read', rowsRead - counted.rowsRead);
+    usage.add('d1_rows_written', rowsWritten - counted.rowsWritten);
+    counted = { queries, rowsRead, rowsWritten };
+  };
+  usage.add('requests', 1);
+  countQueries();
+  if (env.maintenance || !isPinned(env) || !usage.flushDue(now)) return;
+  wait(flushUsage(deps, now));
+  await drain(waiting);
+  countQueries();
+}
+
 /** What the runtime gives a request to go on after its answer. */
 type Background = { waitUntil(work: Promise<unknown>): void };
 
@@ -227,6 +248,7 @@ export async function handle(
     now,
     session: null,
     member: null,
+    limits: [],
     setCookies: [],
     wait: (work) => {
       waiting.push(
@@ -243,6 +265,7 @@ export async function handle(
   let code: string | null = null;
   try {
     const route = match(routes, req.method);
+    ctx.limits = route.limits;
     response = finished(await answer({ ctx, route, body: null }), 'json', ctx.setCookies);
   } catch (error) {
     const failure = toHttpError(error, rid, now);
@@ -255,6 +278,7 @@ export async function handle(
   const ms = deps.clock.now() - now;
   const finish = async (): Promise<void> => {
     await drain(waiting);
+    await account(ctx, waiting);
     const { queries, rowsRead, rowsWritten } = deps.db.usage;
     deps.log.request({
       rid,

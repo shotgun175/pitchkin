@@ -1,4 +1,8 @@
-import type { CSP_DIRECTIVES } from '@pitchkin/engine';
+import { HOT_STATEMENTS } from '@pitchkin/db';
+import { CSP_DIRECTIVES, type SyncRequest } from '@pitchkin/engine';
+import { utcDay } from '../day';
+import type { Deps } from '../deps';
+import type { Ctx } from '../route';
 
 /** Everything that is counted for a day. A name comes from this list only, so none can hold personal data. */
 export type Metric =
@@ -27,13 +31,29 @@ export type Metric =
   | `csp:${(typeof CSP_DIRECTIVES)[number]}`
   | 'wa_counter_regression';
 
+/** How long an isolate counts before it writes, in milliseconds. */
+const FLUSH_MS = 15 * 60_000;
+/** Half of the rows that D1's Free plan reads in a day. */
+const HALF_OF_READS = 2_500_000;
+
 /** What one isolate counted since it last wrote its totals to the database. */
 export class Usage {
   #counts: Record<string, number> = {};
+  #flushedAt: number | null = null;
+  /** The rows read that the database had for a day when this isolate last wrote. */
+  #stored = { day: '', rowsRead: 0 };
 
   /** Adds to a metric. */
   add(metric: Metric, n: number): void {
     this.#counts[metric] = (this.#counts[metric] ?? 0) + n;
+  }
+
+  /** Says whether it is time to write; it says so once, and an isolate's first 15 minutes are quiet. */
+  flushDue(now: number): boolean {
+    this.#flushedAt ??= now;
+    if (now - this.#flushedAt <= FLUSH_MS) return false;
+    this.#flushedAt = now;
+    return true;
   }
 
   /** Gives the counts and starts again from nothing. */
@@ -41,5 +61,55 @@ export class Usage {
     const counts = this.#counts;
     this.#counts = {};
     return counts;
+  }
+
+  /** Puts back counts that could not be written. */
+  restore(counts: Record<string, number>): void {
+    for (const [metric, n] of Object.entries(counts)) this.add(metric as Metric, n);
+  }
+
+  /** Remembers what the database has for a day. */
+  stored(day: string, rowsRead: number): void {
+    this.#stored = { day, rowsRead };
+  }
+
+  /** Says whether more than half of a day's rows have been read, as far as this isolate knows. */
+  pastHalf(now: number): boolean {
+    const { day, rowsRead } = this.#stored;
+    const before = day === utcDay(now) ? rowsRead : 0;
+    return before + (this.#counts['d1_rows_read'] ?? 0) > HALF_OF_READS;
+  }
+}
+
+/** The rows read of a day. */
+const ROWS_READ = "SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1_rows_read'";
+
+/** Adds what an isolate counted to the totals of the day. Counts that cannot be written are kept. */
+export async function flushUsage(
+  { db, usage }: Pick<Deps, 'db' | 'usage'>,
+  now: number,
+): Promise<void> {
+  const counts = usage.take();
+  if (Object.keys(counts).length === 0) return;
+  const day = utcDay(now);
+  try {
+    const [, total] = await db.batch([
+      { sql: HOT_STATEMENTS.usageUpsert, params: [day, JSON.stringify(counts)] },
+      { sql: ROWS_READ, params: [day] },
+    ]);
+    usage.stored(day, Number(total?.rows[0]?.['value'] ?? 0));
+  } catch (error) {
+    usage.restore(counts);
+    throw error;
+  }
+}
+
+/** Counts what a phone tells of violations of the content policy, by directive only. */
+export function countDiag(ctx: Ctx, diag: SyncRequest['diag']): void {
+  if (diag === null) return;
+  if (diag.csp > 0) ctx.count('csp', diag.csp);
+  for (const directive of CSP_DIRECTIVES) {
+    const n = diag.dirs[directive] ?? 0;
+    if (n > 0) ctx.count(`csp:${directive}`, n);
   }
 }
