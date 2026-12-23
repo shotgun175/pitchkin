@@ -15,6 +15,19 @@ describe('the pinned ISO 4217 table (spec 7.7)', () => {
     ]);
   });
 
+  it('puts exactly these codes at 0, 3 and 4 decimals, so every other code has 2', () => {
+    // Read from the list SIX published on 2026-09-17 (list-one.xml, CcyMnrUnts), not from the table.
+    const codesAt = (exponent: number): string =>
+      [...CURRENCY_EXPONENTS]
+        .filter(([, exp]) => exp === exponent)
+        .map(([code]) => code)
+        .sort()
+        .join(' ');
+    expect(codesAt(0)).toBe('BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF');
+    expect(codesAt(3)).toBe('BHD IQD JOD KWD LYD OMR TND');
+    expect(codesAt(4)).toBe('CLF UYW');
+  });
+
   it('gives the exponents spec 7.7 names, and nothing for other codes', () => {
     expect(currencyExponent('USD')).toBe(2);
     expect(currencyExponent('EUR')).toBe(2);

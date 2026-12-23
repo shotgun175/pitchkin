@@ -83,6 +83,25 @@ describe('allocate (spec 7.7, T7)', () => {
     );
   });
 
+  it('counts a zero-share seat in n: 10.01 over shares 1, 1, 0', () => {
+    // Exact shares 1001 * 1/2 = 500.5, 500.5 and 0 floor to 500, 500 and 0; 1 unit is left, and the
+    // first two seats tie at 0.5. E1's hash 0x01eaee32 is 32173618: mod 3 it is 1, so the walk over
+    // all three seats starts at the second, which takes the unit. Over the two paying seats alone
+    // it would be 0 (the hash is even), and the first seat would take it: 501, 500, 0.
+    const shares = new Map([
+      [S1, ratio(1001n, 2n)],
+      [S2, ratio(1001n, 2n)],
+      [S3, ratio(0n, 1n)],
+    ]);
+    expect(allocate(1001n, shares, E1)).toEqual(
+      new Map([
+        [S1, 500n],
+        [S2, 501n],
+        [S3, 0n],
+      ]),
+    );
+  });
+
   it('answers in seat id order whatever order the shares come in', () => {
     const third = ratio(1000n, 3n);
     const shares = new Map([
@@ -127,7 +146,9 @@ describe('allocate (spec 7.7, T7)', () => {
 
   it('refuses shares that do not add up to the total exactly, and an empty split', () => {
     expect(() => allocate(1000n, new Map([[S1, ratio(999n, 1n)]]), E1)).toThrow('bad_shares');
-    expect(() => allocate(1000n, new Map([[S1, ratio(1999n, 2n)]]), E1)).toThrow('bad_shares');
+    // 1000.5 truncates to the total, and 1000/3 has the total as its numerator: both are fractions.
+    expect(() => allocate(1000n, new Map([[S1, ratio(2001n, 2n)]]), E1)).toThrow('bad_shares');
+    expect(() => allocate(1000n, new Map([[S1, ratio(1000n, 3n)]]), E1)).toThrow('bad_shares');
     expect(() => allocate(0n, new Map(), E1)).toThrow('no_seats');
   });
 });
@@ -135,6 +156,8 @@ describe('allocate (spec 7.7, T7)', () => {
 describe('bySeatId', () => {
   it('orders by code units: digits before letters, and never by locale', () => {
     expect(['b0', 'a9', '9z'].sort(bySeatId)).toEqual(['9z', 'a9', 'b0']);
+    // "B" is U+0042 and "a" is U+0061; a locale puts a before B.
+    expect(['a', 'B'].sort(bySeatId)).toEqual(['B', 'a']);
     expect(bySeatId('a', 'a')).toBe(0);
   });
 });

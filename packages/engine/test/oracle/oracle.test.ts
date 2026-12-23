@@ -40,6 +40,16 @@ describe('the oracle (spec 12.3)', () => {
     expect(oracleOwed(101, split, E1)).toEqual({ [S1]: 11, [S2]: 22, [S3]: 23, [S4]: 45 });
   });
 
+  it('counts a zero-weight seat in n: 10.01 over shares 1, 1, 0', () => {
+    // 500.5, 500.5 and 0 floor to 500, 500 and 0; 1 unit is left between two equal remainders.
+    // E1's hash is 32173618: mod 3 it is 1, the second seat; mod 2 it would be 0, the first.
+    expect(oracleOwed(1001, { m: 'shares', in: { [S1]: 1000, [S2]: 1000, [S3]: 0 } }, E1)).toEqual({
+      [S1]: 500,
+      [S2]: 501,
+      [S3]: 0,
+    });
+  });
+
   it('keeps zero-weight seats in the split with nothing owed', () => {
     expect(oracleOwed(1000, { m: 'shares', in: { [S1]: 2000, [S2]: 1000, [S3]: 0 } }, E1)).toEqual({
       [S1]: 667,
