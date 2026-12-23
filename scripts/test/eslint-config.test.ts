@@ -173,10 +173,11 @@ describe('eslint.config.js (spec 12.2)', () => {
   it('keeps Cloudflare types in the adapters under ports/', async () => {
     const code =
       "import type { D1Database } from '@cloudflare/workers-types'; export type Db = D1Database;";
-    expect(await ruleIds('apps/worker/src/handlers/sync.ts', code)).toEqual([
-      'no-restricted-imports',
-      'no-restricted-syntax',
-    ]);
+    for (const folder of ['handlers', 'auth', 'push', 'jobs', 'write', 'sync'])
+      expect(await ruleIds(`apps/worker/src/${folder}/x.ts`, code), folder).toEqual([
+        'no-restricted-imports',
+        'no-restricted-syntax',
+      ]);
     expect(await ruleIds('apps/worker/src/ports/db.ts', code)).toEqual([]);
   });
 
