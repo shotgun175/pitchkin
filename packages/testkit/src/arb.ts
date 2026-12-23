@@ -1,5 +1,6 @@
-import { CURRENCY_EXPONENTS, MAX_AMOUNT } from '@pitchkin/engine';
+import { CURRENCY_EXPONENTS, MAX_AMOUNT, type ExpenseState, type Split } from '@pitchkin/engine';
 import fc from 'fast-check';
+import { billState } from './bill';
 
 /** A seat or item-line id: 10 characters of lower-case Crockford base32 (spec 7.1). */
 export const SEAT_ID = /^[0-9a-hjkmnp-tv-z]{10}$/;
@@ -90,3 +91,57 @@ export const unicodeTextArb: fc.Arbitrary<string> = fc.oneof(
     )
     .map((parts) => parts.join('')),
 );
+
+/** A split the engine skeleton computes: equal or shares. */
+export type SkeletonSplit = Extract<Split, { m: 'equal' | 'shares' }>;
+
+/** A share weight in thousandths: often 0 or one whole share, otherwise anything up to 100 shares. */
+const weightArb = fc.oneof(
+  fc.constant(0),
+  fc.constant(1_000),
+  fc.integer({ min: 0, max: 100_000 }),
+);
+
+/** An equal split over 1 to maxSeats seats, or a shares split with at least one share above zero (spec 7.8). */
+export function splitArb(maxSeats: number): fc.Arbitrary<SkeletonSplit> {
+  const equal = seatsArb(1, maxSeats).map((seats): SkeletonSplit => ({
+    m: 'equal',
+    in: { seats },
+  }));
+  const shares = seatsArb(1, maxSeats).chain((seats) =>
+    fc
+      .array(weightArb, { minLength: seats.length, maxLength: seats.length })
+      .map((weights): SkeletonSplit => {
+        const fixed = weights.some((weight) => weight > 0) ? weights : [1_000, ...weights.slice(1)];
+        return {
+          m: 'shares',
+          in: Object.fromEntries(seats.map((seat, index) => [seat, fixed[index] ?? 0])),
+        };
+      }),
+  );
+  return fc.oneof(equal, shares);
+}
+
+/** A valid bill and the entity id its owed amounts were computed for. */
+export type BillCase = { readonly entityId: string; readonly state: ExpenseState };
+
+/** A valid bill: an equal or shares split over up to 50 seats, paid by 1 to 4 seats whose amounts add up (spec 12.3). */
+export const billArb: fc.Arbitrary<BillCase> = fc
+  .tuple(entityIdArb, totalArb, splitArb(50), currencyArb, seatsArb(1, 4))
+  .chain(([entityId, tot, split, cur, payers]) => {
+    const count = Math.min(payers.length, tot);
+    const cuts =
+      count === 1
+        ? fc.constant<number[]>([])
+        : fc.uniqueArray(fc.integer({ min: 1, max: tot - 1 }), {
+            minLength: count - 1,
+            maxLength: count - 1,
+          });
+    return cuts.map((points): BillCase => {
+      const edges = [0, ...[...points].sort((a, b) => a - b), tot];
+      const pay = payers
+        .slice(0, count)
+        .map((s, index) => ({ s, a: (edges[index + 1] as number) - (edges[index] as number) }));
+      return { entityId, state: billState(entityId, { tot, split, pay, cur }) };
+    });
+  });

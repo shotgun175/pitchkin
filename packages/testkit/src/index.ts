@@ -12,3 +12,5 @@ export {
   totalArb,
   unicodeTextArb,
 } from './arb';
+export { billState, type BillInput } from './bill';
+export { billArb, splitArb, type BillCase, type SkeletonSplit } from './arb';

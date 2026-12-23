@@ -42,3 +42,10 @@ export {
   type ItemLine,
   type Split,
 } from './schemas/expense';
+export {
+  checkExpense,
+  computeOwed,
+  equalShares,
+  weightedShares,
+  type OwedResult,
+} from './splits/owed';
