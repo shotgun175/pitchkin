@@ -91,6 +91,13 @@ function passwordMint(ctx: Ctx, token: IdToken, account: AuthLinkAccountRow, loc
   };
 }
 
+/** Adds what a sign-in learns of its password. One that is newer than the one known was reset. */
+function noticePassword(mint: Mint, account: AuthLinkAccountRow, at: number): void {
+  const { account_id: id, pw_updated_at: known } = account;
+  if (known === null) mint.last?.push(stmt(HOT_STATEMENTS.fillPasswordTime, id, at));
+  else if (at > known + RESET_MS) mint.bumpEpoch = { how: 'reset', pwUpdatedAt: at };
+}
+
 /** Signs in with a password. A password that is newer than the one known ends every other session. */
 export async function signIn(ctx: Ctx, { idToken, locale }: Signin): Promise<Response> {
   const token = await requireToken(ctx, idToken);
@@ -105,10 +112,8 @@ export async function signIn(ctx: Ctx, { idToken, locale }: Signin): Promise<Res
     requireNoOther(ctx, account.account_id);
     const at = await passwordTime();
     const mint = passwordMint(ctx, token, account, locale);
-    const { account_id: id, display_name: name, pw_updated_at: known } = account;
-    if (known === null) mint.last?.push(stmt(HOT_STATEMENTS.fillPasswordTime, id, at));
-    else if (at > known + RESET_MS) mint.bumpEpoch = { how: 'reset', pwUpdatedAt: at };
-    return { name, mint };
+    noticePassword(mint, account, at);
+    return { name: account.display_name, mint };
   });
 }
 
@@ -137,12 +142,15 @@ export async function signUp(ctx: Ctx, input: Signup): Promise<Response> {
   return reply(ctx, session);
 }
 
-/** Proves the password again on a device that is signed in; with changed, it is a new password. */
+/**
+ * Proves the password again on a device that is signed in. With changed, the person changed it in the app
+ * just now, which its time confirms: without a newer one, as when a phone asks again, nothing changed.
+ */
 async function prove(ctx: Ctx, idToken: string, changed: boolean): Promise<Response> {
   const token = await requireToken(ctx, idToken);
   const passwordTime = once(async () => {
     await requireCap(ctx, 'fresh', (ctx.session as Session).deviceId);
-    return changed ? requirePasswordTime(ctx, idToken) : null;
+    return requirePasswordTime(ctx, idToken);
   });
   return signInWith(ctx, changed ? 'fresh' : 'account', async () => {
     const session = ctx.session as Session;
@@ -150,7 +158,9 @@ async function prove(ctx: Ctx, idToken: string, changed: boolean): Promise<Respo
     if (account === null || account.account_id !== session.accountId) fail('forbidden');
     const at = await passwordTime();
     const mint = passwordMint(ctx, token, account, session.locale ?? 'en');
-    if (at !== null) mint.bumpEpoch = { how: 'app', pwUpdatedAt: at };
+    const { pw_updated_at: known } = account;
+    if (!changed) noticePassword(mint, account, at);
+    else if (known === null || at > known) mint.bumpEpoch = { how: 'app', pwUpdatedAt: at };
     return { name: account.display_name, mint };
   });
 }
