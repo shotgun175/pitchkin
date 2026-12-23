@@ -1,3 +1,13 @@
+import type {
+  AccountRow,
+  DeviceRow,
+  EntityRow,
+  GroupRow,
+  GuestGrantRow,
+  OpRow,
+  SeatRow,
+} from './rows';
+
 /**
  * The ledger's hot statements (spec 7.1, 10, 12.4): the reads and counter writes every sync,
  * bootstrap, sign-in and dispatcher run makes. Each binds numbered parameters, a set of ids as one
@@ -9,17 +19,9 @@ export const HOT_STATEMENTS = {
   /** A group's head for the write guard and the sync response. */
   groupHead:
     'SELECT id, kind, name, head_seq, rev, last_seq, balances, link_secret, link_epoch, epoch, deleted_at, purging_at, bulk_job, receipt_bytes FROM groups WHERE id = ?1',
-  /** The heads of the groups a sync names. */
-  groupsByIds:
-    'SELECT id, head_seq, rev, deleted_at, purging_at FROM groups WHERE id IN (SELECT value FROM json_each(?1))',
   /** A group's seats, for membership and the removal guard. */
   seatsOfGroup:
     'SELECT id, name, account_id, household, status, merged_into, rev, last_seq FROM seats WHERE group_id = ?1',
-  /** An account's seats across groups, through the partial index seats_account. */
-  seatsOfAccount: 'SELECT group_id, id, status FROM seats WHERE account_id = ?1',
-  /** A pull page: a group's ops after a seq, in order. */
-  opsAfter:
-    'SELECT seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq, actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at FROM ops WHERE group_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3',
   /** The ops at given seqs of one group, for undo and redaction. */
   opsBySeqs:
     'SELECT seq, kind, entity_kind, entity_id, rev, prev_seq, state FROM ops WHERE group_id = ?1 AND seq IN (SELECT value FROM json_each(?2))',
@@ -29,21 +31,12 @@ export const HOT_STATEMENTS = {
   /** The heads of the entities a write touches. */
   entitiesByIds:
     'SELECT id, kind, rev, last_seq, last_op_id, deleted, effect, file_ids FROM entities WHERE group_id = ?1 AND id IN (SELECT value FROM json_each(?2))',
-  /** A bootstrap page of entity heads, in id order. */
-  entitiesPage:
-    'SELECT id, kind, rev, last_seq, deleted, effect, file_ids, parent_id FROM entities WHERE group_id = ?1 AND id > ?2 ORDER BY id LIMIT ?3',
   /** The files a bill names. */
   filesByIds:
     'SELECT id, status, entity_id, slot, parts, mime, bytes, detached_at FROM files WHERE owner_id = ?1 AND id IN (SELECT value FROM json_each(?2))',
-  /** A device by its cookie's id. */
-  deviceById:
-    'SELECT id, secret_hash, kind, account_id, session_epoch, auth_at, revoked_at, expires_at, ops_day, ops_n, rows_day, rows_n FROM devices WHERE id = ?1',
   /** An account's devices, through the partial index devices_account. */
   devicesOfAccount:
     'SELECT id, kind, label, last_seen_at, revoked_at FROM devices WHERE account_id = ?1',
-  /** A guest device's grants. */
-  grantsOfDevice:
-    'SELECT group_id, seat_id, link_epoch, revoked_at FROM guest_grants WHERE device_id = ?1',
   /** A group's guest grants, through guest_grants_group. */
   grantsOfGroup:
     'SELECT device_id, seat_id, link_epoch, revoked_at FROM guest_grants WHERE group_id = ?1',
@@ -63,15 +56,368 @@ export const HOT_STATEMENTS = {
   /** An account's invites, through invites_creator. */
   invitesOfCreator:
     'SELECT id, group_id, seat_id, expires_at, used_at, revoked_at FROM invites WHERE created_by = ?1',
-  /** The dispatcher's due jobs, through jobs_due. */
-  dueJobs:
-    'SELECT id, kind, group_id, ref_id, payload, attempts, locked_until FROM jobs WHERE due_at <= ?1 ORDER BY due_at LIMIT ?2',
-  /** A fixed-window counter: one upsert, the new count returned. */
-  counterBump:
-    'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, ?2, 1, ?3) ON CONFLICT (bucket, window_start) DO UPDATE SET n = n + 1 RETURNING n',
   /** The meta facts the Worker checks at start. */
   metaRead: 'SELECT key, value FROM meta WHERE key IN (SELECT value FROM json_each(?1))',
+  /** The device a cookie names, with what the session check needs of its account. */
+  sessionRead: `SELECT d.id, d.secret_hash, d.kind, d.account_id, d.session_epoch, d.auth_at, d.challenge_hash, d.label,
+  d.locale, d.last_seen_at, d.expires_at, d.revoked_at, d.push_endpoint, d.ops_day, d.ops_n, d.rows_day,
+  d.rows_n, a.status, a.role, a.display_name, a.session_epoch AS account_epoch, a.rev AS account_rev,
+  a.event_seq
+FROM devices d LEFT JOIN accounts a ON a.id = d.account_id
+WHERE d.id = ?1`,
+  /**
+   * Every group of a caller: ?1 the device, ?2 its account or null. An account has the active names it
+   * claimed; a guest has the grants of the current link whose name is active and unclaimed.
+   */
+  membership: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
+  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq, g.bulk_job, s.id AS seat_id, 'account' AS via
+FROM seats s JOIN groups g ON g.id = s.group_id
+WHERE s.account_id = ?2 AND s.status = 'active' AND g.purging_at IS NULL
+UNION ALL
+SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
+  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq, g.bulk_job, s.id, 'guest'
+FROM guest_grants gg JOIN groups g ON g.id = gg.group_id
+JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
+WHERE gg.device_id = ?1 AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epoch
+  AND s.status = 'active' AND s.account_id IS NULL AND g.purging_at IS NULL`,
+  /**
+   * The same for one group, ?3, at the cost of that group alone. The unary + keeps SQLite from the
+   * index on accounts, through which it would read every name the account has in any group.
+   */
+  membershipOne: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
+  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq, g.bulk_job, s.id AS seat_id, 'account' AS via
+FROM seats s JOIN groups g ON g.id = s.group_id
+WHERE +s.account_id = ?2 AND s.group_id = ?3 AND g.id = ?3 AND s.status = 'active' AND g.purging_at IS NULL
+UNION ALL
+SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
+  g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq, g.bulk_job, s.id, 'guest'
+FROM guest_grants gg JOIN groups g ON g.id = gg.group_id
+JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
+WHERE gg.device_id = ?1 AND gg.group_id = ?3 AND g.id = ?3 AND gg.revoked_at IS NULL
+  AND gg.link_epoch = g.link_epoch AND s.status = 'active' AND s.account_id IS NULL
+  AND g.purging_at IS NULL`,
+  /**
+   * Why each of some groups is no longer the caller's: ?1 group ids, ?2 the device, ?3 its account or
+   * null. One row for each id, also for a group that does not exist. The unary + is membershipOne's.
+   */
+  goneReasons: `SELECT c.value AS group_id, g.purging_at, g.link_epoch, gg.seat_id, gg.link_epoch AS grant_epoch,
+  gg.revoked_at, s.status AS seat_status, s.account_id AS seat_account, own.status AS own_status
+FROM json_each(?1) AS c
+LEFT JOIN groups g ON g.id = c.value
+LEFT JOIN guest_grants gg ON gg.device_id = ?2 AND gg.group_id = c.value
+LEFT JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
+LEFT JOIN seats own ON own.group_id = c.value AND own.id = (
+  SELECT id FROM seats WHERE group_id = c.value AND +account_id = ?3 LIMIT 1)`,
+  /** The heads of some groups, each with its creator and the op id that created it. */
+  groupsByIds: `SELECT g.id, g.head_seq, g.rev, g.deleted_at, g.purging_at, g.created_by, o.op_id AS first_op_id
+FROM groups g LEFT JOIN ops o ON o.group_id = g.id AND o.seq = 1
+WHERE g.id IN (SELECT value FROM json_each(?1))`,
+  /** How many grants of the current link each of some groups has. */
+  grantCounts: `SELECT g.id AS group_id, (
+  SELECT count(*) FROM guest_grants gg
+  WHERE gg.group_id = g.id AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epoch) AS n
+FROM groups g WHERE g.id IN (SELECT value FROM json_each(?1))`,
+  /**
+   * A pull page over [{g, lo, hi}]: each group's ops above lo and up to hi, at most ?2 in all. The
+   * list is the outer loop, so groups come in its order and seqs ascending; an ORDER BY would read
+   * every match before the limit.
+   */
+  pull: `SELECT o.* FROM json_each(?1) AS c CROSS JOIN ops AS o
+  ON o.group_id = c.value->>'g' AND o.seq > c.value->>'lo' AND o.seq <= c.value->>'hi'
+LIMIT ?2`,
+  /** The entities a write names, [{g, e}], each with its current op and the op id that created it. */
+  writeEntities: `SELECT e.group_id, e.id, e.kind, e.rev, e.last_seq, e.last_op_id, e.created_seq, e.deleted, e.effect,
+  e.file_ids, e.parent_id, o.kind AS op_kind, o.state, o.prev_seq, o.schema_v, f.op_id AS created_op_id
+FROM json_each(?1) AS c
+CROSS JOIN entities e ON e.group_id = c.value->>'g' AND e.id = c.value->>'e'
+CROSS JOIN ops o ON o.group_id = e.group_id AND o.seq = e.last_seq
+CROSS JOIN ops f ON f.group_id = e.group_id AND f.seq = e.created_seq`,
+  /** Every seat of some groups. */
+  writeSeats: 'SELECT s.* FROM json_each(?1) AS c CROSS JOIN seats s ON s.group_id = c.value',
+  /** The current op of some groups, [{g, s}] with s the group's last_seq. */
+  writeGroups: `SELECT o.* FROM json_each(?1) AS c
+CROSS JOIN ops o ON o.group_id = c.value->>'g' AND o.seq = c.value->>'s' AND o.entity_kind = 'group'`,
+  /** Whole ops at exact seqs, [{g, s}], for undo and restore. */
+  opsAt: `SELECT o.* FROM json_each(?1) AS c
+CROSS JOIN ops o ON o.group_id = c.value->>'g' AND o.seq = c.value->>'s'`,
+  /**
+   * The ops of some entities since a revision, [{g, s, b}]: the prev_seq chain from seq s down to
+   * revision b + 1, at most 400 rows in all, the entities taking turns.
+   */
+  sinceBase: `WITH RECURSIVE chain (g, seq, b) AS (
+  SELECT c.value->>'g', c.value->>'s', c.value->>'b' FROM json_each(?1) AS c
+  UNION ALL
+  SELECT chain.g, o.prev_seq, chain.b FROM chain
+  CROSS JOIN ops o ON o.group_id = chain.g AND o.seq = chain.seq
+  WHERE o.prev_seq IS NOT NULL AND o.rev > chain.b + 1
+  LIMIT 400)
+SELECT o.* FROM chain CROSS JOIN ops o ON o.group_id = chain.g AND o.seq = chain.seq
+WHERE o.rev > chain.b`,
+  /**
+   * The four guards insert a 0, which the table's CHECK refuses, only when what the write was planned
+   * on is no longer true; the batch then rolls back whole. They never leave a row. Heads are
+   * [{g, h, del}], where del 1 lets the write land on a deleted group.
+   */
+  guardHeads: `INSERT INTO batch_guard (ok)
+SELECT 0 FROM json_each(?1) AS c LEFT JOIN groups g ON g.id = c.value->>'g'
+WHERE g.id IS NULL OR g.head_seq <> c.value->>'h' OR g.purging_at IS NOT NULL
+  OR (g.deleted_at IS NOT NULL AND c.value->>'del' = 0)`,
+  /** Entity revisions, [{g, e, r}]. */
+  guardRevs: `INSERT INTO batch_guard (ok)
+SELECT 0 FROM json_each(?1) AS c
+LEFT JOIN entities e ON e.group_id = c.value->>'g' AND e.id = c.value->>'e'
+WHERE e.rev IS NOT c.value->>'r'`,
+  /** Seat revisions, [{g, e, r}]. */
+  guardSeatRevs: `INSERT INTO batch_guard (ok)
+SELECT 0 FROM json_each(?1) AS c
+LEFT JOIN seats s ON s.group_id = c.value->>'g' AND s.id = c.value->>'e'
+WHERE s.rev IS NOT c.value->>'r'`,
+  /** A meta key that must not exist yet, for what happens only once. */
+  guardOnce: 'INSERT INTO batch_guard (ok) SELECT 0 FROM meta WHERE key = ?1',
+  /** New groups, [{g, kind, name, link_secret, created_by, created_at}]; updateGroups sets the rest. */
+  insertGroups: `INSERT INTO groups (id, kind, name, link_secret, created_by, created_at, last_activity_at)
+SELECT c.value->>'g', c.value->>'kind', c.value->>'name', c.value->>'link_secret',
+  c.value->>'created_by', c.value->>'created_at', c.value->>'created_at'
+FROM json_each(?1) AS c`,
+  /** New ops, by column name but g for the group; state, patch and delta are JSON text. */
+  insertOps: `INSERT INTO ops (group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
+  actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v)
+SELECT c.value->>'g', c.value->>'seq', c.value->>'op_id', c.value->>'bundle_id', c.value->>'kind',
+  c.value->>'entity_kind', c.value->>'entity_id', c.value->>'rev', c.value->>'prev_seq',
+  c.value->>'undoes_seq', c.value->>'actor_seat_id', c.value->>'actor_kind', c.value->>'device_id',
+  c.value->>'state', c.value->>'patch', c.value->>'delta', c.value->>'client_at',
+  c.value->>'created_at', c.value->>'schema_v'
+FROM json_each(?1) AS c`,
+  /** Rewrites stored ops for a redaction, [{g, s, state, patch}] at ?2: the only change ops ever get. */
+  rewriteOps: `UPDATE ops SET state = c.value->>'state', patch = c.value->>'patch', redacted_at = ?2
+FROM json_each(?1) AS c WHERE ops.group_id = c.value->>'g' AND ops.seq = c.value->>'s'`,
+  /** New entity heads, by column name; effect and file_ids are JSON text. */
+  insertEntities: `INSERT INTO entities (group_id, id, kind, rev, last_seq, last_op_id, created_seq, deleted, effect, file_ids,
+  parent_id, updated_at)
+SELECT c.value->>'group_id', c.value->>'id', c.value->>'kind', c.value->>'rev', c.value->>'last_seq',
+  c.value->>'last_op_id', c.value->>'created_seq', c.value->>'deleted', c.value->>'effect',
+  c.value->>'file_ids', c.value->>'parent_id', c.value->>'updated_at'
+FROM json_each(?1) AS c`,
+  /** Changed entity heads, by column name; an entity's kind and first seq never change. */
+  updateEntities: `UPDATE entities SET rev = c.value->>'rev', last_seq = c.value->>'last_seq',
+  last_op_id = c.value->>'last_op_id', deleted = c.value->>'deleted', effect = c.value->>'effect',
+  file_ids = c.value->>'file_ids', parent_id = c.value->>'parent_id', updated_at = c.value->>'updated_at'
+FROM json_each(?1) AS c
+WHERE entities.group_id = c.value->>'group_id' AND entities.id = c.value->>'id'`,
+  /** New seats, by column name. */
+  insertSeats: `INSERT INTO seats (group_id, id, name, account_id, household, status, merged_into, rev, last_seq,
+  claimed_at, created_at)
+SELECT c.value->>'group_id', c.value->>'id', c.value->>'name', c.value->>'account_id',
+  c.value->>'household', c.value->>'status', c.value->>'merged_into', c.value->>'rev',
+  c.value->>'last_seq', c.value->>'claimed_at', c.value->>'created_at'
+FROM json_each(?1) AS c`,
+  /** Changed seats, by column name. A seat's account, status and merge are not this statement's to change. */
+  updateSeats: `UPDATE seats SET name = c.value->>'name', household = c.value->>'household', rev = c.value->>'rev',
+  last_seq = c.value->>'last_seq'
+FROM json_each(?1) AS c WHERE seats.group_id = c.value->>'group_id' AND seats.id = c.value->>'id'`,
+  /** Written groups, by column name but g for the group, last in a batch. */
+  updateGroups: `UPDATE groups SET head_seq = c.value->>'head_seq', name = c.value->>'name', rev = c.value->>'rev',
+  last_seq = c.value->>'last_seq', balances = c.value->>'balances',
+  link_secret = c.value->>'link_secret', link_epoch = c.value->>'link_epoch',
+  deleted_at = c.value->>'deleted_at', purge_after = c.value->>'purge_after',
+  last_activity_at = c.value->>'last_activity_at', quota_day = c.value->>'quota_day',
+  quota_base_seq = c.value->>'quota_base_seq'
+FROM json_each(?1) AS c WHERE groups.id = c.value->>'g'`,
+  /** New jobs, by column name; one already waiting stays as it is, so work coalesces. */
+  upsertJobs: `INSERT INTO jobs (id, kind, due_at, group_id, ref_id, payload, created_at)
+SELECT c.value->>'id', c.value->>'kind', c.value->>'due_at', c.value->>'group_id', c.value->>'ref_id',
+  c.value->>'payload', c.value->>'created_at'
+FROM json_each(?1) AS c WHERE true
+ON CONFLICT (id) DO NOTHING`,
+  /** Deletes the jobs a write cancels, by id. */
+  deleteJobs: 'DELETE FROM jobs WHERE id IN (SELECT value FROM json_each(?1))',
+  /**
+   * New account events, [{a, k, kind, device_id, payload, created_at}], numbered k = 1, 2, 3 after the
+   * account's last one; an account that is gone is skipped. bumpEventSeq must follow with the same list.
+   */
+  insertEvents: `INSERT INTO account_events (account_id, seq, kind, device_id, payload, created_at)
+SELECT a.id, a.event_seq + (c.value->>'k'), c.value->>'kind', c.value->>'device_id',
+  c.value->>'payload', c.value->>'created_at'
+FROM json_each(?1) AS c CROSS JOIN accounts a ON a.id = c.value->>'a'`,
+  /** Moves each account's event_seq past the events just added. */
+  bumpEventSeq: `WITH added (a, k) AS MATERIALIZED (
+  SELECT c.value->>'a', max(c.value->>'k') FROM json_each(?1) AS c GROUP BY 1)
+UPDATE accounts SET event_seq = event_seq + added.k FROM added WHERE accounts.id = added.a`,
+  /** Drops the notice settings of the grants that a link reset ended in some groups. */
+  endGrants: `UPDATE guest_grants SET notify = NULL
+WHERE group_id IN (SELECT value FROM json_each(?1))
+  AND link_epoch < (SELECT g.link_epoch FROM groups g WHERE g.id = guest_grants.group_id)`,
+  /**
+   * Clears the push subscription of the guest devices with a grant in some groups that have no live
+   * grant left, there or anywhere: live is what membership counts.
+   */
+  clearOrphanPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+WHERE id IN (
+    SELECT gg.device_id FROM guest_grants gg WHERE gg.group_id IN (SELECT value FROM json_each(?1)))
+  AND account_id IS NULL AND push_endpoint IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM guest_grants live JOIN groups g ON g.id = live.group_id
+    JOIN seats s ON s.group_id = live.group_id AND s.id = live.seat_id
+    WHERE live.device_id = devices.id AND live.revoked_at IS NULL AND live.link_epoch = g.link_epoch
+      AND s.status = 'active' AND s.account_id IS NULL AND g.purging_at IS NULL)`,
+  /** Adds ?3 changes to a device's count of day ?2, which starts again at 0 on a new day. */
+  takeOps:
+    'UPDATE devices SET ops_n = CASE WHEN ops_day = ?2 THEN ops_n ELSE 0 END + ?3, ops_day = ?2 WHERE id = ?1',
+  /** The same for the rows a device read. */
+  takeRows:
+    'UPDATE devices SET rows_n = CASE WHEN rows_day = ?2 THEN rows_n ELSE 0 END + ?3, rows_day = ?2 WHERE id = ?1',
+  /**
+   * Takes one from a fixed window: ?1 bucket, ?2 its start, ?3 its expiry, ?4 the cap. The new count
+   * comes back only when the call is allowed; past the cap nothing is written.
+   */
+  counterTake: `INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, ?2, 1, ?3)
+ON CONFLICT (bucket, window_start) DO UPDATE SET n = n + 1 WHERE counters.n < ?4 RETURNING n`,
+  /** Several counters, [{b, w}]. */
+  countersRead: `SELECT n.bucket, n.window_start, n.n FROM json_each(?1) AS c
+CROSS JOIN counters n ON n.bucket = c.value->>'b' AND n.window_start = c.value->>'w'`,
+  /** A bootstrap page: the current op of each entity after an id, in id order, tombstones included. */
+  bootstrapPage: `SELECT o.* FROM entities e JOIN ops o ON o.group_id = e.group_id AND o.seq = e.last_seq
+WHERE e.group_id = ?1 AND e.id > ?2 ORDER BY e.id LIMIT ?3`,
+  /** A group's latest ops, newest first. */
+  recentOps: 'SELECT * FROM ops WHERE group_id = ?1 ORDER BY seq DESC LIMIT ?2',
+  /** A group's ops before a seq, newest first. */
+  historyPage: 'SELECT * FROM ops WHERE group_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3',
+  /** An account's events after a seq, in order. */
+  accountEvents:
+    'SELECT seq, kind, payload, created_at FROM account_events WHERE account_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3',
+  /** What an account's phones keep a copy of: t names the part, j holds the row as JSON. */
+  accountSet: `SELECT 'profile' AS t, json_object('id', id, 'name', display_name, 'email', email, 'role', role,
+  'currency', default_currency, 'locale', locale, 'time_zone', time_zone) AS j
+FROM accounts WHERE id = ?1
+UNION ALL
+SELECT 'contact', json_object('id', id, 'name', name, 'linked_account_id', linked_account_id,
+  'created_at', created_at, 'updated_at', updated_at)
+FROM contacts WHERE account_id = ?1
+UNION ALL
+SELECT 'contact_seat', json_object('group_id', group_id, 'seat_id', seat_id, 'contact_id', contact_id,
+  'created_at', created_at)
+FROM contact_seats WHERE account_id = ?1
+UNION ALL
+SELECT 'block', json_object('blocked_id', blocked_id, 'created_at', created_at)
+FROM blocks WHERE account_id = ?1
+UNION ALL
+SELECT 'invite', json_object('id', id, 'group_id', group_id, 'seat_id', seat_id, 'created_at', created_at,
+  'expires_at', expires_at, 'used_at', used_at, 'revoked_at', revoked_at)
+FROM invites WHERE created_by = ?1`,
+  /** Keeps a device signed in: ?2 now, ?3 the new expiry. */
+  slide: 'UPDATE devices SET last_seen_at = ?2, expires_at = ?3 WHERE id = ?1',
+  /**
+   * Leases due jobs for 2 minutes at ?1: at most 7 light ones by priority and 1 heavy one. A lease
+   * never touches attempts. The rows come back in no order.
+   */
+  leaseJobs: `WITH light AS MATERIALIZED (
+  SELECT id FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
+    AND kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge')
+  ORDER BY CASE kind WHEN 'notify' THEN 0 WHEN 'remind' THEN 1 WHEN 'recur' THEN 2
+    WHEN 'owner_alert' THEN 3 WHEN 'fx' THEN 4 ELSE 5 END, due_at LIMIT 7),
+heavy AS MATERIALIZED (
+  SELECT id FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
+    AND kind IN ('purge_group', 'purge_account', 'bulk', 'filepurge')
+  ORDER BY due_at LIMIT 1)
+UPDATE jobs SET locked_until = ?1 + 120000
+WHERE id IN (SELECT id FROM light UNION ALL SELECT id FROM heavy)
+RETURNING id, kind, group_id, ref_id, payload, attempts`,
+  /** Gives back leases that a run did not start, by id. */
+  releaseJobs: 'UPDATE jobs SET locked_until = NULL WHERE id IN (SELECT value FROM json_each(?1))',
+  /** Deletes finished jobs, by id. */
+  finishJobs: 'DELETE FROM jobs WHERE id IN (SELECT value FROM json_each(?1))',
+  /** Adds {metric: n} to the totals of day ?1. */
+  usageUpsert: `INSERT INTO usage_daily (day, metric, value) SELECT ?1, c.key, c.value FROM json_each(?2) AS c WHERE true
+ON CONFLICT (day, metric) DO UPDATE SET value = value + excluded.value`,
+  /** Sets the totals of day ?1 to {metric: n}. */
+  usageSet: `INSERT INTO usage_daily (day, metric, value) SELECT ?1, c.key, c.value FROM json_each(?2) AS c WHERE true
+ON CONFLICT (day, metric) DO UPDATE SET value = excluded.value`,
 } as const;
 
 /** A hot statement's name. */
 export type HotStatement = keyof typeof HOT_STATEMENTS;
+
+/** A row of sessionRead: a device and, when it has an account, what the session check needs of it. */
+export type SessionRow = Pick<
+  DeviceRow,
+  | 'id'
+  | 'secret_hash'
+  | 'kind'
+  | 'account_id'
+  | 'session_epoch'
+  | 'auth_at'
+  | 'challenge_hash'
+  | 'label'
+  | 'locale'
+  | 'last_seen_at'
+  | 'expires_at'
+  | 'revoked_at'
+  | 'push_endpoint'
+  | 'ops_day'
+  | 'ops_n'
+  | 'rows_day'
+  | 'rows_n'
+> & {
+  status: AccountRow['status'] | null;
+  role: AccountRow['role'] | null;
+  display_name: AccountRow['display_name'] | null;
+  account_epoch: AccountRow['session_epoch'] | null;
+  account_rev: AccountRow['rev'] | null;
+  event_seq: AccountRow['event_seq'] | null;
+};
+
+/** A row of membership and membershipOne: a group, the caller's seat in it, and how it got there. */
+export type MembershipRowDb = Pick<
+  GroupRow,
+  | 'id'
+  | 'kind'
+  | 'name'
+  | 'head_seq'
+  | 'rev'
+  | 'last_seq'
+  | 'balances'
+  | 'link_secret'
+  | 'link_epoch'
+  | 'epoch'
+  | 'deleted_at'
+  | 'purge_after'
+  | 'quota_day'
+  | 'quota_base_seq'
+  | 'bulk_job'
+> & { seat_id: SeatRow['id']; via: 'account' | 'guest' };
+
+/** A row of goneReasons; a part that does not exist is null. */
+export type GoneRow = {
+  group_id: GroupRow['id'];
+  purging_at: GroupRow['purging_at'];
+  /** The group's link epoch; null when there is no such group. */
+  link_epoch: GroupRow['link_epoch'] | null;
+  /** This device's grant and its seat. */
+  seat_id: GuestGrantRow['seat_id'] | null;
+  grant_epoch: GuestGrantRow['link_epoch'] | null;
+  revoked_at: GuestGrantRow['revoked_at'];
+  seat_status: SeatRow['status'] | null;
+  seat_account: SeatRow['account_id'];
+  /** The status of a seat the account holds there. */
+  own_status: SeatRow['status'] | null;
+};
+
+/** A row of writeEntities: an entity head, its current op and the op id that created it. */
+export type WriteEntityRow = Pick<
+  EntityRow,
+  | 'group_id'
+  | 'id'
+  | 'kind'
+  | 'rev'
+  | 'last_seq'
+  | 'last_op_id'
+  | 'created_seq'
+  | 'deleted'
+  | 'effect'
+  | 'file_ids'
+  | 'parent_id'
+> &
+  Pick<OpRow, 'state' | 'prev_seq' | 'schema_v'> & {
+    op_kind: OpRow['kind'];
+    created_op_id: OpRow['op_id'];
+  };

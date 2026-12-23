@@ -32,4 +32,12 @@ export {
   type SqlType,
   type UsageDailyRow,
 } from './rows';
-export { HOT_STATEMENTS, type HotStatement } from './statements';
+export {
+  HOT_STATEMENTS,
+  type GoneRow,
+  type HotStatement,
+  type MembershipRowDb,
+  type SessionRow,
+  type WriteEntityRow,
+} from './statements';
+export { epochBump } from './epoch';
