@@ -704,6 +704,8 @@ VALUES (?1->>'id', ?1->>'account', ?2, ?1->>'alg', ?1->>'count', ?1->>'transport
   WHERE i.id = ?1 AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ?2 AND a.status = 'active')`,
   /** Uses invite ?1 up for account ?2. */
   useInvite: 'UPDATE invites SET used_at = ?3, used_by = ?2 WHERE id = ?1',
+  /** Refuses a new account whose id a group has, as guardNewGroups does the other way round. */
+  guardNewAccount: 'INSERT INTO batch_guard (ok) SELECT 0 FROM groups WHERE id = ?1',
   /** A new account, {id, name, email, locale, role, invited_by, pw_updated_at, now}. */
   insertAccount: `INSERT INTO accounts (id, display_name, email, locale, role, invited_by, pw_updated_at, created_at,
   updated_at)

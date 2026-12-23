@@ -85,14 +85,20 @@ export async function makeDevice(
 /** Adds a group and gives its id. */
 export async function makeGroup(
   options: {
+    id?: string;
     name?: string;
     linkEpoch?: number;
     deletedAt?: number | null;
     purgingAt?: number | null;
   } = {},
 ): Promise<string> {
-  const id = newEntityId(clock, rng);
-  const { name = 'Lakeside cabin', linkEpoch = 1, deletedAt = null, purgingAt = null } = options;
+  const {
+    id = newEntityId(clock, rng),
+    name = 'Lakeside cabin',
+    linkEpoch = 1,
+    deletedAt = null,
+    purgingAt = null,
+  } = options;
   await run(
     `INSERT INTO groups (id, kind, name, link_secret, link_epoch, created_at, last_activity_at, deleted_at, purging_at)
     VALUES (?1, 'group', ?2, 'abcdefghijklmnopqrstuv', ?3, ?4, ?4, ?5, ?6)`,

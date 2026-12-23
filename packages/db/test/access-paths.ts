@@ -239,6 +239,7 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
   ],
   useInvite: ['SEARCH invites USING INDEX sqlite_autoindex_invites_1 (id=?)'],
+  guardNewAccount: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id=?)'],
   insertAccount: [],
   insertAuthLink: [],
   insertCodes: [],
