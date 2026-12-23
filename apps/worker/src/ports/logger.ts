@@ -12,6 +12,14 @@ const INTERNAL_CODES = [
   'statement',
   'value',
   'cap_not_listed',
+  /** A write was refused twice by a guard: others changed the group again and again. */
+  'stale_guard',
+  /** A write was refused twice by a key that exists, which no change of others explains for long. */
+  'stale_unique',
+  /** A write touched a group without a guard. */
+  'unguarded_write',
+  /** The Worker made a state that does not fit its op. */
+  'state_misfit',
 ] as const;
 
 /** A code of the Worker's own. A new one must be added here, or the log shows it as unknown. */

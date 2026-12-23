@@ -7,6 +7,7 @@ import {
   type RequestLine,
   type RunLine,
 } from '../../src/ports/logger';
+import { InternalError } from '../../src/write/internal';
 import { consoleLines } from '../helpers/fakes';
 
 afterEach(() => vi.restoreAllMocks());
@@ -106,5 +107,15 @@ describe('errorLine', () => {
     // The id of a seat is one plain word, and a DOMException's code is a number.
     for (const code of ['h6b0kx115w', '0199f2a0-0000-7000-8000-000000000001', 'toString', 11, null])
       expect(codeOf(code)).toBe('unknown');
+  });
+
+  it('shows the code of a fault that a write finds in itself', () => {
+    const codes = ['stale_guard', 'stale_unique', 'unguarded_write', 'state_misfit'] as const;
+    for (const code of codes)
+      expect(errorLine('', new InternalError(code))).toEqual({
+        rid: '',
+        name: 'InternalError',
+        code,
+      });
   });
 });
