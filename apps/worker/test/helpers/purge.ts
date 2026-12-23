@@ -82,7 +82,7 @@ export async function mentions(g: string, account: string): Promise<void> {
     contact,
   );
   await makeInvite(account, { group: g, seat: CY });
-  for (const bucket of [`join:${g}`, `bootstrap:some-device:${g}`])
+  for (const bucket of [`join:${g}:1`, `bootstrap:some-device:${g}`])
     await run(
       'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, 5, 1, ?2)',
       bucket,

@@ -2,7 +2,7 @@ import { HOT_STATEMENTS, type OpRow } from '@pitchkin/db';
 import { UUID } from '@pitchkin/engine';
 import * as v from 'valibot';
 import type { Session } from '../auth/session';
-import { addRowsRead, requireCap, requireRowBudget } from '../limits';
+import { addRowsRead, requireCap, requireRowBudget, tableRows } from '../limits';
 import type { Membership } from '../mw/member';
 import { fail } from '../mw/problem';
 import type { Stmt } from '../ports/db';
@@ -22,12 +22,10 @@ function firstText(
   latest: readonly OpRow[],
   parts: readonly { t: string; j: string }[],
 ): string {
-  // The op of the settings comes on its own as well, however old it is.
-  const bySeq = new Map(latest.map((op) => [op.seq, op]));
-  const settings = bySeq.get(row.last_seq);
+  // The op of the settings comes after all others, however old it is.
+  const settings = latest.at(-1);
   // Only a group that was erased since the membership was read has none.
-  if (settings === undefined) fail('not_found');
-  const recent = [...bySeq.values()].sort((a, b) => b.seq - a.seq).slice(0, limits.recentOps);
+  if (settings?.seq !== row.last_seq) fail('not_found');
   const list = (kind: string): string =>
     parts
       .filter(({ t }) => t === kind)
@@ -37,7 +35,7 @@ function firstText(
     `{"group":${opText(settings)}`,
     `"seats":[${list('seat')}]`,
     `"files":[${list('file')}]`,
-    `"recent":${opsText(recent, limits.pageBytes).text}`,
+    `"recent":${opsText(latest.slice(0, -1), limits.recentBytes).text}`,
     `"balances":${row.balances}}`,
   ].join(',');
 }
@@ -60,17 +58,19 @@ export async function bootstrap(
   // One more than a page holds tells whether something is left.
   const page: Stmt = {
     sql: HOT_STATEMENTS.bootstrapPage,
-    params: [g, after ?? '', limits.bootstrapRows + 1],
+    params: [g, after ?? '', limits.bootstrapRows + 1, limits.pageBytes],
   };
   const rest: Stmt[] = [
-    { sql: HOT_STATEMENTS.recentOps, params: [g, limits.recentOps, row.last_seq] },
+    {
+      sql: HOT_STATEMENTS.recentOps,
+      params: [g, limits.recentOps, row.last_seq, limits.recentBytes],
+    },
     { sql: HOT_STATEMENTS.seatsAndFiles, params: [g] },
   ];
   const results = await db.batch(after === undefined ? [page, ...rest] : [page]);
-  addRowsRead(
-    ctx,
-    results.reduce((sum, { rowsRead }) => sum + rowsRead, 0),
-  );
+  const [paged = 0, recent = 0, parted = 0] = results.map(({ rowsRead }) => rowsRead);
+  // Each thing on the page is a row of its own beside its op.
+  addRowsRead(ctx, tableRows(paged, 2) + tableRows(recent) + parted);
   const [things = [], latest = [], parts = []] = results.map((result) => result.rows);
 
   const rows = things as OpRow[];

@@ -1,6 +1,7 @@
 import { NAMES } from '@pitchkin/testkit';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  BYTES_PER_GRAPHEME,
   graphemeCount,
   isBlank,
   LIMITS,
@@ -8,7 +9,7 @@ import {
   MAX_GROUP_SEATS,
   MAX_LINE_FEEDS,
   normalizeText,
-  UNITS_PER_GRAPHEME,
+  utf8Length,
 } from '../../src/text/normalize';
 
 const line = (text: string): string => normalizeText(text, 'line');
@@ -226,8 +227,16 @@ describe('graphemeCount and the limits (spec 7.11)', () => {
     expect([MAX_GROUP_SEATS, MAX_GROUP_CURRENCIES]).toEqual([200, 20]);
   });
 
-  it('allows 16 code units for each grapheme of a limit', () => {
-    expect(UNITS_PER_GRAPHEME).toBe(16);
+  it('allows 16 bytes for each grapheme of a line and 4 for each of a longer text', () => {
+    expect(BYTES_PER_GRAPHEME).toEqual({ line: 16, multiline: 4 });
+  });
+
+  it('counts the bytes of UTF-8', () => {
+    expect(
+      ['', 'Sam', 'e\u{301}\u{DF}', '\u{7F}\u{80}\u{7FF}\u{800}', '\u{FFFF}', 'a\u{10000}b'].map(
+        utf8Length,
+      ),
+    ).toEqual([0, 3, 5, 8, 3, 6]);
   });
 
   it('pins the limits of spec 7.11', () => {

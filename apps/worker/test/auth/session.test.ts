@@ -71,6 +71,7 @@ describe('a session', () => {
     const guest = await makeDevice({
       opsDay: '2026-10-15',
       opsN: 4,
+      opsBytes: 900,
       rowsDay: '2026-10-14',
       rowsN: 9,
     });
@@ -89,6 +90,7 @@ describe('a session', () => {
       eventSeq: null,
       subscriptionEndpoint: null,
       opsToday: 4,
+      bytesToday: 900,
       // Yesterday's rows are not today's.
       rowsToday: 0,
       cookieValue: guest.cookie,
@@ -100,6 +102,7 @@ describe('a session', () => {
       authAt: TEST_EPOCH - 1,
       opsDay: '2026-10-14',
       opsN: 4,
+      opsBytes: 900,
       endpoint: 'https://push.example/x',
       rowsDay: '2026-10-15',
       rowsN: 9,
@@ -115,6 +118,7 @@ describe('a session', () => {
       eventSeq: 0,
       subscriptionEndpoint: 'https://push.example/x',
       opsToday: 0,
+      bytesToday: 0,
       rowsToday: 9,
     });
     expect(log.requests.map(({ kind }) => kind)).toEqual(['guest', 'account']);

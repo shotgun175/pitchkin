@@ -5,4 +5,6 @@ export type Actor = {
   deviceId: string;
   /** The changes this device has made today. */
   opsToday: number;
+  /** The bytes they stored. */
+  bytesToday: number;
 };

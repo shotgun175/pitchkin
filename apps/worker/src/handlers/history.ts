@@ -1,7 +1,7 @@
 import { HOT_STATEMENTS, type OpRow } from '@pitchkin/db';
 import * as v from 'valibot';
 import type { Session } from '../auth/session';
-import { addRowsRead, requireCap, requireRowBudget } from '../limits';
+import { addRowsRead, requireCap, requireRowBudget, tableRows } from '../limits';
 import type { Membership } from '../mw/member';
 import type { Ctx } from '../route';
 import { opsText } from '../sync/pull';
@@ -35,8 +35,9 @@ export async function history(
     g,
     before,
     limits.historyRows,
+    limits.pageBytes,
   );
-  addRowsRead(ctx, rowsRead);
+  addRowsRead(ctx, tableRows(rowsRead));
   const ops = rows as OpRow[];
   const { text, count } = opsText(ops, limits.pageBytes);
   const more = (ops[count - 1]?.seq ?? 1) > 1;

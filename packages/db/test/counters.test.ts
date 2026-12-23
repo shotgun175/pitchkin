@@ -36,15 +36,27 @@ describe('the counters', () => {
   it("starts a device's daily counts again on a new day", async () => {
     await addDevice('d');
     const counts = async (): Promise<unknown> =>
-      (await sql('SELECT ops_day, ops_n, rows_day, rows_n FROM devices')).results[0];
-    await run('takeOps', 'd', '2026-10-15', 3);
-    await run('takeOps', 'd', '2026-10-15', 4);
+      (await sql('SELECT ops_day, ops_n, ops_bytes, rows_day, rows_n FROM devices')).results[0];
+    await run('takeOps', 'd', '2026-10-15', 3, 1_000);
+    await run('takeOps', 'd', '2026-10-15', 4, 234);
     await run('takeRows', 'd', '2026-10-15', 100);
-    const day = { ops_day: '2026-10-15', ops_n: 7, rows_day: '2026-10-15', rows_n: 100 };
+    const day = {
+      ops_day: '2026-10-15',
+      ops_n: 7,
+      ops_bytes: 1_234,
+      rows_day: '2026-10-15',
+      rows_n: 100,
+    };
     expect(await counts()).toEqual(day);
-    await run('takeOps', 'd', '2026-10-16', 2);
+    await run('takeOps', 'd', '2026-10-16', 2, 50);
     await run('takeRows', 'd', '2026-10-15', 50);
-    expect(await counts()).toEqual({ ...day, ops_day: '2026-10-16', ops_n: 2, rows_n: 150 });
+    expect(await counts()).toEqual({
+      ...day,
+      ops_day: '2026-10-16',
+      ops_n: 2,
+      ops_bytes: 50,
+      rows_n: 150,
+    });
   });
 
   it('adds up the usage of a day, or sets it', async () => {

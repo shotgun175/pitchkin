@@ -10,6 +10,7 @@ export { nextUtcDay, utcDay };
 /** Everything that is limited by a counter. A name ending in _all is shared by everyone. */
 export type CapName =
   | 'join'
+  | 'rejoin'
   | 'join_fail'
   | 'invite_fail'
   | 'signin'
@@ -36,6 +37,7 @@ export type Cap = {
 /** The limits, before CAP_SCALE. */
 export const CAPS = {
   join: { n: 30, window: 'day', code: 'rate_limited' },
+  rejoin: { n: 10, window: 'day', code: 'rate_limited' },
   join_fail: { n: 10, window: 'day', code: 'rate_limited' },
   invite_fail: { n: 10, window: 'day', code: 'rate_limited' },
   signin: { n: 20, window: 'day', code: 'rate_limited' },
@@ -58,7 +60,21 @@ export const CAPS = {
 export type RefusingCap = Exclude<CapName, 'reset'>;
 
 /** What a device and a group may do in a UTC day, before CAP_SCALE. */
-export const DAILY = { guestOps: 300, accountOps: 1_000, groupOps: 2_000, rowsRead: 50_000 };
+export const DAILY = {
+  guestOps: 300,
+  accountOps: 1_000,
+  groupOps: 2_000,
+  /** Bytes of ops, counted as the JSON text of their state, patch and delta. */
+  deviceBytes: 4_194_304,
+  groupBytes: 16_777_216,
+  /** Resets of a group's link, by its guests and by the accounts in it. */
+  guestResets: 10,
+  accountResets: 20,
+  rowsRead: 50_000,
+};
+
+/** The ops on a page of a device that has read all of them: it goes on, but slowly. */
+export const SLOW_PAGE_ROWS = 50;
 
 /** The counter of a cap for some ids; the caps everyone shares take none. */
 export function bucketName(cap: CapName, ...ids: string[]): string {
@@ -122,11 +138,34 @@ export async function requireLeft(ctx: Ctx, cap: RefusingCap, ...ids: string[]):
   fail(CAPS[cap].code, { retryAfter: secondsTo(end, ctx.now) });
 }
 
+/** Says whether a device has read all the rows it may read today. */
+export function hasReadAll({ session, deps }: Ctx): boolean {
+  return (session?.rowsToday ?? 0) >= DAILY.rowsRead * deps.env.capScale;
+}
+
+/** The whole seconds until the daily limits start again. */
+export const secondsToNextDay = ({ now }: Ctx): number => secondsTo(nextUtcDay(now), now);
+
 /** Ends the request when its device has read all the rows it may read today. */
 export function requireRowBudget(ctx: Ctx): void {
-  const { session, deps, now } = ctx;
-  if ((session?.rowsToday ?? 0) < DAILY.rowsRead * deps.env.capScale) return;
-  fail('daily_cap', { retryAfter: secondsTo(nextUtcDay(now), now) });
+  if (hasReadAll(ctx)) fail('daily_cap', { retryAfter: secondsToNextDay(ctx) });
+}
+
+/**
+ * How many rows of tables are in what D1 counts for a page that ends by its bytes. It steps through
+ * each of its ops two times more to add those up, which must not use up a device's day.
+ *
+ * @param perOp - The rows of tables that the page reads for each of its ops.
+ */
+export const tableRows = (rowsRead: number, perOp = 1): number =>
+  Math.round((rowsRead * perOp) / (perOp + 2));
+
+/** The rows a sync may read uncounted: 100 new ops, its own few, and the caller's place in each group. */
+const FREE_ROWS = { sync: 110, perGroup: 3 };
+
+/** Counts what a sync read beyond what one that keeps up reads. */
+export function addSyncRows(ctx: Ctx, rows: number, groups: number): void {
+  addRowsRead(ctx, Math.max(0, rows - FREE_ROWS.sync - FREE_ROWS.perGroup * groups));
 }
 
 /** Counts rows a device read, once its answer is on its way. */

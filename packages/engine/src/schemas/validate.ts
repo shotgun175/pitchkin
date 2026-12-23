@@ -5,6 +5,7 @@ import { SHORT_ID, UUID } from './common';
 import { ExpenseStateSchema, TombstoneSchema, type ExpenseState } from './expense';
 import { parseWith, type Issue, type IssueCode, type Result } from './issues';
 import { KIND_ENTITY, OpRecordSchema, type EntityKind, type OpKind, type OpRecord } from './op';
+import { utf8Length } from '../text/normalize';
 import {
   CommentStateSchema,
   DeviceJoinStateSchema,
@@ -68,6 +69,12 @@ const EVENT_STATES: Partial<Readonly<Record<OpKind, v.GenericSchema>>> = {
   'file.purge': FilePurgeStateSchema,
 };
 
+/**
+ * The most bytes one state takes as JSON. The largest bill people make, 200 of them on 200 item lines
+ * with 4 names each and a full note, takes 54,000; a page of ops holds several of the largest.
+ */
+export const MAX_STATE_BYTES = 65_536;
+
 /** The fields of an op that its state is validated against. */
 export type OpStateInput = Pick<OpRecord, 'kind' | 'entity_kind' | 'entity_id' | 'state'>;
 
@@ -76,15 +83,21 @@ function refuse(path: string, code: IssueCode): Result<never> {
   return { ok: false, issues: [{ path, code }] };
 }
 
+/** Refuses a valid state that is too large to store; the size is that of the normalized value. */
+function sized<T>(result: Result<T>): Result<T> {
+  if (!result.ok || utf8Length(JSON.stringify(result.value)) <= MAX_STATE_BYTES) return result;
+  return refuse('', 'too_large');
+}
+
 /** Validates a live state of one entity kind; a seat never merges into itself, and every kind reaching the end is an expense, which also passes the money recheck. */
 function liveResult(entityKind: EntityKind, state: unknown, entityId: string): Result<unknown> {
-  if (entityKind === 'group') return parseWith(GroupStateSchema, state);
+  if (entityKind === 'group') return sized(parseWith(GroupStateSchema, state));
   if (entityKind === 'seat') {
-    const seat = parseWith(SeatStateSchema, state);
+    const seat = sized(parseWith(SeatStateSchema, state));
     return seat.ok && seat.value.into === entityId ? refuse('into', 'same_seat') : seat;
   }
-  if (entityKind === 'comment') return parseWith(CommentStateSchema, state);
-  const parsed = parseWith(ExpenseStateSchema, state);
+  if (entityKind === 'comment') return sized(parseWith(CommentStateSchema, state));
+  const parsed = sized(parseWith(ExpenseStateSchema, state));
   if (!parsed.ok) return parsed;
   const money = checkExpense(parsed.value as ExpenseState, entityId);
   return money.length === 0 ? parsed : { ok: false, issues: money };

@@ -160,11 +160,22 @@ export function isBlank(text: string): boolean {
 }
 
 /**
- * The most UTF-16 code units a limit allows per grapheme. Graphemes do not bound size: one
- * grapheme can hold any number of joined code points. The longest emoji sequences in use take 15
- * units, so 16 leaves every real name alone.
+ * The most bytes of UTF-8 a limit allows for each grapheme. Graphemes do not bound size: one can hold
+ * any number of joined code points. A line has room for emoji with skin tones and flags (8 bytes) as
+ * long as its limit; notes and comments have room for as many letters of any script (at most 4).
  */
-export const UNITS_PER_GRAPHEME = 16;
+export const BYTES_PER_GRAPHEME: Readonly<Record<TextKind, number>> = { line: 16, multiline: 4 };
+
+/** Counts the bytes of a text in UTF-8, as it is sent and stored; half a surrogate pair counts 3. */
+export function utf8Length(text: string): number {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.codePointAt(index) as number;
+    if (code > 0xffff) index += 1;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
 
 let segmenter: Intl.Segmenter | null = null;
 

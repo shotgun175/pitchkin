@@ -92,7 +92,8 @@ async function rowsOf(bucket: string): Promise<unknown[]> {
 
 /** Every cap: what it is taken for, its bucket, its limit, its window and what a refusal says. */
 const TABLE: [CapName, string[], string, number, 'hour' | 'day', string | null][] = [
-  ['join', ['g1'], 'join:g1', 30, 'day', 'rate_limited'],
+  ['join', ['g1', '1'], 'join:g1:1', 30, 'day', 'rate_limited'],
+  ['rejoin', ['d1', 'g1'], 'rejoin:d1:g1', 10, 'day', 'rate_limited'],
   ['join_fail', ['d1'], 'join_fail:d1', 10, 'day', 'rate_limited'],
   ['invite_fail', ['d1'], 'invite_fail:d1', 10, 'day', 'rate_limited'],
   ['signin', ['s1'], 'signin:s1', 20, 'day', 'rate_limited'],

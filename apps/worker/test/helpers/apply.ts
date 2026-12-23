@@ -22,6 +22,7 @@ export type Applying = {
   db?: Db;
   now?: number;
   opsToday?: number;
+  bytesToday?: number;
   maxQueries?: number;
   capScale?: number;
 };
@@ -29,7 +30,14 @@ export type Applying = {
 /** A context as the pipeline makes it for a device, with its counts and its log kept. */
 export function ctxOf(
   { device, account }: Who,
-  { db = ledger(), now = TEST_EPOCH, opsToday = 0, maxQueries, capScale = 1 }: Applying = {},
+  {
+    db = ledger(),
+    now = TEST_EPOCH,
+    opsToday = 0,
+    bytesToday = 0,
+    maxQueries,
+    capScale = 1,
+  }: Applying = {},
 ): Ctx & {
   counts: Record<string, number>;
   log: ReturnType<typeof memoryLogger>;
@@ -65,6 +73,7 @@ export function ctxOf(
       eventSeq: account === null ? null : 0,
       subscriptionEndpoint: null,
       opsToday,
+      bytesToday,
       rowsToday: 0,
       cookieValue: '',
     },

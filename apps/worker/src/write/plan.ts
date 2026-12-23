@@ -6,7 +6,6 @@ import {
   type PhoneOp,
 } from '@pitchkin/engine';
 import {
-  BUSY,
   conflictAt,
   FORBIDDEN,
   invalid,
@@ -22,7 +21,7 @@ import type { PlanInput } from './input';
 import { linkedBefore, planLink } from './links';
 import { capAnswer } from './quota';
 import type { WriteSet } from './types';
-import { keyOf, Working, type GroupWork } from './working';
+import { Working, type GroupWork } from './working';
 
 /** An op on something in a group that exists. */
 type GroupOp = Exclude<PhoneOp, { k: 'group.create' | 'unsupported' | 'malformed' }>;
@@ -51,12 +50,9 @@ function createdBefore(
       ? replayed(thing.createdSeq, 1)
       : rejected('id_taken');
   }
-  if (!seats.has(e)) return null;
-  if (work.changed(g, e)) return rejected('id_taken');
-  // A name's row does not say which op added it, but the first op of its chain is that one.
-  const first = work.input.chains.get(keyOf(g, e))?.[0];
-  if (first?.rev !== 1) return BUSY;
-  return first.op_id === id ? replayed(first.seq, 1) : rejected('id_taken');
+  const seat = seats.get(e);
+  if (seat === undefined) return null;
+  return seat.created_op_id === id ? replayed(seat.created_seq, 1) : rejected('id_taken');
 }
 
 /**
@@ -125,6 +121,15 @@ function planOne(work: Working, group: GroupWork, op: GroupOp): Answer {
   }
 }
 
+/**
+ * Says whether an op is a way out of what somebody else did to a group: nobody may close these by using
+ * up the group's day, and a link can be taken from a group that was deleted, before it comes back.
+ */
+function isWayOut(op: GroupOp): boolean {
+  if (op.k === 'link.set') return op.link.to === null;
+  return op.k === 'link.reset' || op.k === 'group.delete' || op.k === 'group.restore';
+}
+
 /** Decides one op. The first check that fails gives the answer. */
 function decide(work: Working, op: PhoneOp): Answer {
   // A group that is to be made has no members yet, whose business it could be.
@@ -140,13 +145,16 @@ function decide(work: Working, op: PhoneOp): Answer {
   const before = donePreviously(work, group, subject, op);
   if (before !== null) return before;
   if (base !== null && !isThere(work, group, subject)) return rejected('target_missing');
-  if (group.row.deleted_at !== null && op.k !== 'group.restore') return rejected('group_deleted');
-  const full = capAnswer(work, group, 1);
+  const wayOut = isWayOut(op);
+  if (group.row.deleted_at !== null && (op.k === 'group.delete' || !wayOut))
+    return rejected('group_deleted');
+  const full = capAnswer(work, group, { wayOut, isReset: op.k === 'link.reset' });
   if (full !== null) return full;
   // Whatever revision it is made on: nobody renames somebody who has an account.
   if (op.k === 'seat.set' && Object.hasOwn(op.p, 'name') && isClaimed(group, e)) return FORBIDDEN;
   // The copy the phone read was replaced by a restored one, so its revisions mean nothing here.
-  if (base !== null && op.ep !== group.row.epoch) return conflictAt(work.headOf(group, kind, e));
+  if (base !== null && op.ep !== group.row.epoch)
+    return conflictAt(work, work.headOf(group, kind, e));
   return planOne(work, group, op);
 }
 
@@ -156,9 +164,13 @@ function decide(work: Working, op: PhoneOp): Answer {
  */
 export function planOps(input: PlanInput): { results: OpResult[]; writes: WriteSet } {
   const work = new Working(input);
+  /** The groups that are to be made later, with the answer to the op that makes each. */
+  const later = new Map<string, Answer>();
   const results = input.ops.map((op): OpResult => {
-    const answer = decide(work, op);
+    // What is to be in such a group waits with it: to its phone, not found would be the end of it.
+    const answer = later.get(op.g) ?? decide(work, op);
     if (answer.status === 200 && !('replay' in answer)) work.accept();
+    if (op.k === 'group.create' && answer.status === 429) later.set(op.g, answer);
     return { id: op.id, ...answer } as OpResult;
   });
   return { results, writes: work.finish() };

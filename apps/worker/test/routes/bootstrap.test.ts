@@ -139,6 +139,29 @@ describe('a group loaded from the start', () => {
     ]);
   });
 
+  it('names the epoch of the group, and everybody who was ever in it', async () => {
+    const { g, ana } = await started();
+    const [gone, merged] = [seatNo(2), seatNo(3)];
+    await apply(ana, [adds(gone, 'Cy', { g }), adds(merged, 'Di', { g })]);
+    await run('UPDATE groups SET epoch = 2 WHERE id = ?1', g);
+    await run("UPDATE seats SET status = 'removed' WHERE group_id = ?1 AND id = ?2", g, gone);
+    await run(
+      "UPDATE seats SET status = 'merged', merged_into = ?3 WHERE group_id = ?1 AND id = ?2",
+      g,
+      merged,
+      S1,
+    );
+    const { epoch, first } = await boot(ana, g);
+    // By another epoch a phone finds out that the group was restored.
+    expect(epoch).toBe(2);
+    expect(first?.seats.map(({ id, st, into }) => [id, st, into])).toEqual([
+      [S0, 'active', null],
+      [S1, 'active', null],
+      [gone, 'removed', null],
+      [merged, 'merged', S1],
+    ]);
+  });
+
   it('has the latest 100 ops, and the op of the settings however old it is', async () => {
     const { g, ana } = await started();
     await fill(g, 250);

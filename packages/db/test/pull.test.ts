@@ -20,11 +20,11 @@ describe('pull', () => {
       { g: 'b', lo: 3, hi: 3 },
       { g: 'a', lo: 5, hi: 10 },
     ];
-    const page = await read<OpRow>('pull', list, 300);
+    const page = await read<OpRow>('pull', list, 300, 1_000_000);
     expect(page.map((row) => row.group_id)).toEqual(Array(300).fill('c'));
     expect(page.map((row) => row.seq)).toEqual(seqs(1, 300));
 
-    const other = await read<OpRow>('pull', [list[2], list[1], list[0]], 300);
+    const other = await read<OpRow>('pull', [list[2], list[1], list[0]], 300, 1_000_000);
     const of = (g: string): number[] =>
       other.filter((row) => row.group_id === g).map((row) => row.seq);
     expect(other.slice(0, 5).map((row) => row.group_id)).toEqual(Array(5).fill('a'));
@@ -34,12 +34,12 @@ describe('pull', () => {
   });
 
   it('compares seqs as numbers: 10 comes after 9', async () => {
-    const page = await read<OpRow>('pull', [{ g: 'a', lo: 9, hi: 10 }], 300);
+    const page = await read<OpRow>('pull', [{ g: 'a', lo: 9, hi: 10 }], 300, 1_000_000);
     expect(page.map((row) => row.seq)).toEqual([10]);
   });
 
   it('stops at hi, below the head', async () => {
-    const page = await read<OpRow>('pull', [{ g: 'c', lo: 2, hi: 12 }], 300);
+    const page = await read<OpRow>('pull', [{ g: 'c', lo: 2, hi: 12 }], 300, 1_000_000);
     expect(page.map((row) => row.seq)).toEqual(seqs(3, 12));
   });
 });

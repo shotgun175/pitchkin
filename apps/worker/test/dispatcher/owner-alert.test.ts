@@ -153,7 +153,7 @@ describe('a join that alerts the owner', () => {
     overrideDeps({ clock: testClock(QUIET) });
     const { g } = await shared();
     await join(g, { seat: BO });
-    await run('UPDATE counters SET n = 29 WHERE bucket = ?1', `join:${g}`);
+    await run('UPDATE counters SET n = 29 WHERE bucket = ?1', `join:${g}:1`);
     await join(g, { seat: BO });
     expect(await alerts()).toEqual([]);
     for (let i = 0; i < 2; i += 1) expect((await askJoin(g, { seat: BO })).status).toBe(429);

@@ -1,4 +1,4 @@
-import type { OpResult, PhoneOp } from '@pitchkin/engine';
+import { utf8Length, type OpResult, type PhoneOp } from '@pitchkin/engine';
 import { describe, expect, it } from 'vitest';
 import { omit } from '../../src/write/omit';
 import {
@@ -10,6 +10,7 @@ import {
   op,
   opId,
   puts,
+  renames,
   refused,
   seatNo,
   startedGroup,
@@ -90,7 +91,7 @@ describe('an edit of a bill', () => {
     expect(conflictOf(late)).toEqual({ head: 6, since: [], more: false });
   });
 
-  it('far behind brings the 100 oldest of the ops since and says that there are more', () => {
+  it('far behind brings the 100 ops next to its base and says that there are more', () => {
     const tables = billed();
     for (let b = 1; b <= 120; b += 1) tables.one(ana, puts(E, b, costing(600 + b)));
     const late = conflictOf(refused(tables, puts(E, 1, costing(5))));
@@ -110,6 +111,14 @@ describe('an edit of a bill', () => {
     };
     const late = refused(tables, puts(E, 1, costing(5)), ana, { input });
     expect(conflictOf(late)).toEqual({ head: 11, since: [10, 11], more: true });
+    // When its bytes were cut, the current op stands apart from those next to the base.
+    const apart = (whole: object): never => {
+      const log = tables.logOf(G);
+      const chains = new Map([[`${G}/${E}`, [log[7], log[8], log[10]]]]);
+      return { ...whole, chains } as never;
+    };
+    const gap = refused(tables, puts(E, 1, costing(5)), ana, { input: apart });
+    expect(conflictOf(gap)).toEqual({ head: 11, since: [8, 9], more: true });
   });
 
   it('that was applied and then superseded finds its own op in the answer', () => {
@@ -128,6 +137,22 @@ describe('an edit of a bill', () => {
     const again = refused(tables, mine, guest());
     expect(conflictOf(again)).toEqual({ head: 9, since: [8, 9], more: false });
     expect('since' in again && again.since[0]?.op_id).toBe(mine.id);
+  });
+
+  it('finds its own op also after 120 others, and when the bytes cut what there is to show', () => {
+    const tables = billed();
+    const mine = puts(E, 1, costing(600));
+    tables.one(guest(), mine);
+    for (let b = 2; b <= 121; b += 1) tables.one(ana, puts(E, b, costing(600 + b)));
+    const again = refused(tables, mine, guest());
+    expect(conflictOf(again)).toMatchObject({ head: 128, more: true });
+    expect('since' in again && [again.since.length, again.since[0]?.op_id]).toEqual([100, mine.id]);
+    const size = (seq: number): number => utf8Length(JSON.stringify(tables.at(G, seq)));
+    // Room for the current op and three more.
+    const caps = { conflictBytes: size(128) + size(8) + size(9) + size(10) };
+    const cut = refused(tables, mine, guest(), { caps });
+    expect(conflictOf(cut)).toEqual({ head: 128, since: [8, 9, 10], more: true });
+    expect('since' in cut && cut.since[0]?.op_id).toBe(mine.id);
   });
 
   it('cannot reach a deleted bill, nor can a second delete', () => {
@@ -269,6 +294,16 @@ describe('an edit made before the group was restored', () => {
     });
   });
 
+  it('waits for the next day like any other when the day is over', () => {
+    const tables = startedGroup();
+    const late = renames(seatNo(1), 1, { name: 'Zoe' }, { ep: 9 });
+    expect(refused(tables, late)).toMatchObject({ status: 409, code: 'conflict' });
+    expect(refused(tables, late, ana, { opsToday: 1_000 })).toMatchObject({
+      status: 429,
+      code: 'daily_cap',
+    });
+  });
+
   it('does not hold back what is new', () => {
     const tables = billed();
     tables.changeGroup({ epoch: 9 });
@@ -276,5 +311,64 @@ describe('an edit made before the group was restored', () => {
     const { results } = tables.send(ana, [puts(E2, 0, bill(E2, [S1])), comments(C2, E)]);
     expect(results.map(({ status }) => status)).toEqual([200, 200]);
     expect(opId()).not.toBe(opId());
+  });
+});
+
+describe('the conflicts of one answer', () => {
+  const bills = [1, 2, 3].map((n) => uuid(n, 5));
+  /** Three bills of three revisions each; the first has the seqs 6, 9 and 12. */
+  function changed(): Tables {
+    const tables = startedGroup();
+    for (const b of [0, 1, 2])
+      tables.send(
+        ana,
+        bills.map((e) => puts(e, b, bill(e, [S0, S1], { tot: 600 + b }))),
+      );
+    return tables;
+  }
+  const late = bills.map((e) => puts(e, 1, bill(e, [S0], { tot: 5 })));
+  /** The bytes of an op as the answer has it. */
+  const sizeOf = (tables: Tables, seq: number): number =>
+    utf8Length(JSON.stringify(tables.at(G, seq)));
+
+  it('share one number of bytes: the ops next to the base stay, then the current one, then none', () => {
+    const tables = changed();
+    const send = (conflictBytes: number): OpResult[] =>
+      tables.send(ana, late, { caps: { conflictBytes } }).results;
+    // Each current op comes twice, by itself and as the last of those since.
+    const [a, b, c] = [0, 1, 2].map((n) => 2 * sizeOf(tables, 12 + n) + sizeOf(tables, 9 + n)) as [
+      number,
+      number,
+      number,
+    ];
+    expect(send(a + b + c).map(conflictOf)).toEqual([
+      { head: 12, since: [9, 12], more: false },
+      { head: 13, since: [10, 13], more: false },
+      { head: 14, since: [11, 14], more: false },
+    ]);
+    expect(send(a + b + c - 1).map(conflictOf)[2]).toEqual({ head: 14, since: [11], more: true });
+    const [one, two, three] = send(a + sizeOf(tables, 13));
+    expect([one, two].map((each) => conflictOf(each as OpResult))).toEqual([
+      { head: 12, since: [9, 12], more: false },
+      { head: 13, since: [], more: true },
+    ]);
+    // Sent again, it may be the first of its request.
+    expect(three).toEqual({ id: late[2]?.id, status: 409, code: 'busy' });
+  });
+
+  it('bring at least the current op of the first, whatever that weighs', () => {
+    const { results } = changed().send(ana, late, { caps: { conflictBytes: 0 } });
+    expect(conflictOf(results[0] as OpResult)).toEqual({ head: 12, since: [], more: true });
+    expect(results.slice(1)).toMatchObject([{ code: 'busy' }, { code: 'busy' }]);
+  });
+
+  it('count one with nothing since as well', () => {
+    const tables = changed();
+    const old = late.map((each) => ({ ...each, ep: 7 }));
+    const caps = { conflictBytes: sizeOf(tables, 12) };
+    const { results } = tables.send(ana, old, { caps });
+    expect(results.map(({ status }) => status)).toEqual([409, 409, 409]);
+    expect(conflictOf(results[0] as OpResult)).toEqual({ head: 12, since: [], more: false });
+    expect(results.slice(1)).toMatchObject([{ code: 'busy' }, { code: 'busy' }]);
   });
 });

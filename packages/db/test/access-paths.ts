@@ -85,6 +85,7 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   sinceBase: [
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
+    'SEARCH p USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
   ],
   guardHeads: ['SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?) LEFT-JOIN'],
   guardRevs: ['SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id=?) LEFT-JOIN'],

@@ -104,6 +104,8 @@ const refuseSeat = (reason: 'seat_inactive' | 'seat_taken'): never =>
 /** What a join is decided on, read after the head of the group, which guards the write. */
 type Found = Opened & {
   seats: SeatRow[];
+  /** The name that the caller's account has in the group, or null. */
+  own: string | null;
   /** The place this phone has or had. */
   grant: GuestGrantRow | null;
   /** How many phones that are new here joined today; null when the link was not reset lately. */
@@ -133,11 +135,16 @@ async function find(ctx: Ctx, input: Join): Promise<Found> {
   if (session !== null) statements.push({ sql: H.grantOf, params: [session.deviceId, g] });
   const [seats, counts, grants] = await deps.db.batch(statements);
   const rows = (counts?.rows ?? []) as CounterRow[];
+  const people = (seats?.rows ?? []) as SeatRow[];
+  const accountId = session?.accountId ?? null;
+  const isOwn = ({ status, account_id }: SeatRow): boolean =>
+    status === 'active' && accountId !== null && account_id === accountId;
   // The sweep deletes a watch that is over some time later.
   const watched = rows.some(({ bucket, expires_at }) => bucket === watch && expires_at > now);
   return {
     ...opened,
-    seats: (seats?.rows ?? []) as SeatRow[],
+    seats: people,
+    own: people.find(isOwn)?.id ?? null,
     grant: (grants?.rows[0] as GuestGrantRow | undefined) ?? null,
     newJoins: watched ? (rows.find(({ bucket }) => bucket === fresh)?.n ?? 0) : null,
   };
@@ -146,20 +153,16 @@ async function find(ctx: Ctx, input: Join): Promise<Found> {
 /**
  * The name the caller holds already, for which nothing is to be done, or null: the one its account
  * claimed, whatever it picked, or the one its phone is a guest as, picked again. A new name that is just
- * that one was sent twice, and must not become a second one.
+ * that one was sent twice, and must not become a second one. In a group that was put away nobody is done:
+ * it has to come back first.
  */
 function heldSeat(
-  { session }: Ctx,
-  { row, seats, grant, dormant }: Found,
+  { row, seats, own, grant, dormant }: Found,
   { seat, newSeatName }: Join,
 ): string | null {
-  const accountId = session?.accountId ?? null;
-  const own = seats.find(
-    ({ status, account_id }) =>
-      status === 'active' && accountId !== null && account_id === accountId,
-  );
-  if (own !== undefined) return own.id;
-  if (dormant || grant === null || grant.revoked_at !== null) return null;
+  if (dormant) return null;
+  if (own !== null) return own;
+  if (grant === null || grant.revoked_at !== null) return null;
   if (grant.link_epoch !== row.link_epoch) return null;
   const held = seats.find(({ id }) => id === grant.seat_id);
   if (held === undefined || !isOpen(held)) return null;
@@ -179,24 +182,29 @@ function refuseName(refused: Answer): never {
   return fail(refused.code, { details: { reason: refused.reason } });
 }
 
-/** Everything a join writes: the phone when it is new, the ops, its place, and a count to watch. */
+/**
+ * Everything a join writes: the phone when it is new, the ops, its place, and a count to watch. Whoever
+ * has a name of their account there brings the group back as that, and needs no place.
+ */
 async function writesOf(
   ctx: Ctx,
   input: Join,
-  { row, settings, dormant, seats, grant, newJoins }: Found,
+  { row, settings, dormant, seats, own, grant, newJoins }: Found,
   guest: NewGuest | null,
 ): Promise<{ seat: string; writes: WriteSet }> {
   const { deps, now, session } = ctx;
   const { id: g } = row;
-  const { seat: picked, newSeatName = null } = input;
-  const seatId = picked === undefined ? newShortId(deps.rng) : requireOpen(seats, picked);
+  const { seat: picked } = input;
+  const newName = own === null ? (input.newSeatName ?? null) : null;
+  const seatId = own ?? (picked === undefined ? newShortId(deps.rng) : requireOpen(seats, picked));
+  const via = own === null ? 'guest' : 'account';
   const deviceId = session?.deviceId ?? guest?.id ?? '';
   const deviceKind = session?.kind ?? 'guest';
   const member: Membership = {
     g,
     seatId,
-    via: 'guest',
-    row: { ...row, seat_id: seatId, via: 'guest' },
+    via,
+    row: { ...row, seat_id: seatId, via },
   };
   const plan = planJoin({
     now,
@@ -205,18 +213,20 @@ async function writesOf(
       accountId: session?.accountId ?? null,
       deviceId,
       opsToday: session?.opsToday ?? 0,
+      bytesToday: session?.bytesToday ?? 0,
     },
     caps: capsOf(deps, deviceKind),
     member,
     alias: await deviceAlias(g, deviceId),
     seats,
     settings,
-    newName: newSeatName,
+    newName,
     restore: dormant,
     opId: newEntityId(deps.clock, deps.rng),
   });
   if ('refused' in plan) return refuseName(plan.refused);
   const { writes } = plan;
+  if (own !== null) return { seat: seatId, writes };
   if (guest !== null) writes.first.push(guest.insert);
   writes.last.push({ sql: H.upsertGrant, params: [deviceId, g, seatId, row.link_epoch, now] });
   if (newJoins !== null && grant === null) {
@@ -230,9 +240,15 @@ async function writesOf(
   return { seat: seatId, writes };
 }
 
-/** Takes one of the joins a group may have in a day. */
-async function requireJoin(ctx: Ctx, g: string): Promise<void> {
-  if (await takeCap(ctx, 'join', g)) return;
+/**
+ * Takes one of the joins of a day. A link has some for phones that are new to the group; a phone that is
+ * or was in it has a few of its own there, so strangers with an old link cannot use up its way back. An
+ * account that has a name there does not join.
+ */
+async function requireJoin(ctx: Ctx, { row, own, grant }: Found): Promise<void> {
+  if (own !== null) return;
+  if (grant !== null) return requireCap(ctx, 'rejoin', grant.device_id, row.id);
+  if (await takeCap(ctx, 'join', row.id, String(row.link_epoch))) return;
   ctx.count('join_cap');
   await ctx.deps.db.batch([ownerAlertStmt('join_cap', ctx.now)]);
   refuseCap(ctx, 'join');
@@ -251,22 +267,23 @@ export async function join(ctx: Ctx, input: Join): Promise<Response> {
   let stale: 'guard' | 'unique' | null = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const found = await find(ctx, input);
-    const held = heldSeat(ctx, found, input);
+    const held = heldSeat(found, input);
     if (held !== null) return reply(ctx, { group: g, seat: held } satisfies JoinReply);
     if (found.dormant && input.restore !== true) fail('conflict');
     if (session === null) guest ??= await newGuest(ctx, input.locale);
     const { seat, writes } = await writesOf(ctx, input, found, guest);
     // Whatever refuses a join has been checked by now, so only one that is to land takes from the cap.
-    if (stale === null) await requireJoin(ctx, g);
+    if (stale === null) await requireJoin(ctx, found);
     const committed = await commitWrites(deps.db, now, writes);
     if (committed !== 'ok') {
       stale = committed;
       continue;
     }
     if (guest !== null) ctx.setCookies.push(guest.cookie);
-    ctx.count('join');
     ctx.count('ops', writes.ops.length);
-    const { newJoins, grant } = found;
+    const { newJoins, own, grant } = found;
+    if (own !== null) return reply(ctx, { group: g, seat } satisfies JoinReply);
+    ctx.count('join');
     if (newJoins !== null && grant === null && newJoins >= QUIET_JOINS)
       ctx.count('join_after_reset');
     return reply(ctx, { group: g, seat } satisfies JoinReply);

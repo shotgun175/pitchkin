@@ -42,6 +42,8 @@ const seatRow = (id: string, status = 'active'): SeatRow => ({
   merged_into: null,
   rev: 1,
   last_seq: 1,
+  created_seq: 1,
+  created_op_id: 'op-1',
   claimed_at: null,
   created_at: 0,
 });
@@ -140,14 +142,23 @@ describe('the most names of a group', () => {
     expect(tables.one(ana, puts(E, 0, bill(E, [seatNo(0), seatNo(3)]))).status).toBe(200);
   });
 
-  it('is 150 for the phone of a guest, by the kind of the device', () => {
+  it('is 150 for everybody who is there by the link, whatever their phone', () => {
     const tables = crowded(149);
     expect(tables.one(guest(), adds(seatNo(3))).status).toBe(200);
     expect(refused(tables, adds(seatNo(4)), guest())).toMatchObject({ reason: 'seat_cap' });
-    // An account that is a guest here still has an account's phone.
+    // An account that is a guest here has a phone of its own, and no more names for that.
     const visitor = { ...guest(), account: uuid(9, 0xc) };
-    expect(tables.one(visitor, adds(seatNo(4))).status).toBe(200);
+    expect(refused(tables, adds(seatNo(4)), visitor)).toMatchObject({ reason: 'seat_cap' });
     expect(tables.one(ana, adds(seatNo(5))).status).toBe(200);
+  });
+
+  it('counts the names that the request added before', () => {
+    const tables = crowded(198);
+    const { results } = tables.send(
+      ana,
+      [3, 4, 5].map((i) => adds(seatNo(i))),
+    );
+    expect(results.map(reasonOf)).toEqual([200, 200, 'seat_cap']);
   });
 
   it('does not count names that were added and removed again', () => {

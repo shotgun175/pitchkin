@@ -1,5 +1,5 @@
 import { HOT_STATEMENTS, SWEEP_STATEMENTS, type DormantRow } from '@pitchkin/db';
-import { newEntityId, SCHEMA_VERSION } from '@pitchkin/engine';
+import { newEntityId, SCHEMA_VERSION, utf8Length } from '@pitchkin/engine';
 import { DAY_MS, utcDay } from '../day';
 import { KEPT_MS } from '../write/changes';
 import { commitWrites } from '../write/commit';
@@ -32,7 +32,7 @@ function putAway(writes: WriteSet, row: DormantRow, { deps, now }: Run): void {
     deps.log.error({ rid: '', name: 'JobError', code: 'state_misfit' });
     return;
   }
-  const [seq, today, until] = [head + 1, utcDay(now), now + KEPT_MS];
+  const [seq, until, text] = [head + 1, now + KEPT_MS, JSON.stringify(state)];
   writes.heads.push({ g, h: head, del: 0 });
   writes.ops.push({
     ...op,
@@ -45,7 +45,7 @@ function putAway(writes: WriteSet, row: DormantRow, { deps, now }: Run): void {
     actor_seat_id: null,
     actor_kind: 'system',
     device_id: null,
-    state: JSON.stringify(state),
+    state: text,
     patch: null,
     delta: null,
     client_at: null,
@@ -66,8 +66,12 @@ function putAway(writes: WriteSet, row: DormantRow, { deps, now }: Run): void {
     purge_after: until,
     // Nobody used it: whoever looks at it later should see since when.
     last_activity_at: row.last_activity_at,
-    quota_day: today,
-    quota_base_seq: row.quota_day === today ? (row.quota_base_seq ?? head) : head,
+    // After a year without a change this is the first op of its day.
+    quota_day: utcDay(now),
+    quota_base_seq: head,
+    quota_bytes: utf8Length(text),
+    quota_guest_resets: 0,
+    quota_account_resets: 0,
   });
   writes.jobsUp.push({
     id: `purge_group:${g}`,

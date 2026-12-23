@@ -11,6 +11,7 @@ export const ISSUE_CODES = [
   'invalid',
   'name_invalid',
   'too_long',
+  'too_large',
   'empty',
   'duplicate',
   'id',

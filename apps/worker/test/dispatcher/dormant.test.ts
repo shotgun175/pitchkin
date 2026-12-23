@@ -70,6 +70,7 @@ describe('the sweep that puts groups away', () => {
       purge_after: LATER + 90 * DAY,
       quota_day: '2027-10-16',
       quota_base_seq: before.ops.length,
+      quota_bytes: JSON.stringify(last?.state).length,
     });
     expect([after.seats, after.entities]).toEqual([before.seats, before.entities]);
     expect(await waiting()).toMatchObject({
