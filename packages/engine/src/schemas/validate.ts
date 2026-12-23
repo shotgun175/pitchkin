@@ -1,0 +1,137 @@
+import { isTombstone, TOMBSTONE } from '../fold/history';
+import { checkExpense } from '../splits/owed';
+import { SHORT_ID, UUID } from './common';
+import { ExpenseStateSchema, TombstoneSchema, type ExpenseState } from './expense';
+import { parseWith, type Issue, type IssueCode, type Result } from './issues';
+import { KIND_ENTITY, OpRecordSchema, type EntityKind, type OpKind, type OpRecord } from './op';
+import {
+  CommentStateSchema,
+  FilePurgeStateSchema,
+  GroupStateSchema,
+  RedactStateSchema,
+  SeatStateSchema,
+  type GroupState,
+  type SeatState,
+} from './states';
+
+/**
+ * The op kinds this engine version accepts end to end. Payments, item claims, recurrences,
+ * bundles and the device and link events arrive with the pieces and plans that build them
+ * (piece 2, pieces 5 and 7, plan 1d); until then they answer kind_not_supported.
+ */
+export const SUPPORTED_KINDS: ReadonlySet<OpKind> = new Set<OpKind>([
+  'group.create',
+  'group.set',
+  'group.delete',
+  'group.restore',
+  'seat.add',
+  'seat.set',
+  'seat.claim',
+  'seat.unclaim',
+  'seat.remove',
+  'seat.merge',
+  'seat.forget',
+  'expense.put',
+  'expense.delete',
+  'comment.add',
+  'comment.delete',
+  'undo',
+  'version.restore',
+  'redact',
+  'file.purge',
+]);
+
+/** Entity kinds an undo or a version restore may target in this engine version. */
+const RESTORABLE: ReadonlySet<EntityKind> = new Set<EntityKind>([
+  'group',
+  'seat',
+  'expense',
+  'comment',
+]);
+
+/** The fields of an op that its state is validated against. */
+export type OpStateInput = Pick<OpRecord, 'kind' | 'entity_kind' | 'entity_id' | 'state'>;
+
+/** A failed result with one issue. */
+function refuse(path: string, code: IssueCode): Result<never> {
+  return { ok: false, issues: [{ path, code }] };
+}
+
+/** Validates a live state of one entity kind; every kind reaching the end is an expense, which also passes the money recheck. */
+function liveResult(entityKind: EntityKind, state: unknown, entityId: string): Result<unknown> {
+  if (entityKind === 'group') return parseWith(GroupStateSchema, state);
+  if (entityKind === 'seat') return parseWith(SeatStateSchema, state);
+  if (entityKind === 'comment') return parseWith(CommentStateSchema, state);
+  const parsed = parseWith(ExpenseStateSchema, state);
+  if (!parsed.ok) return parsed;
+  const money = checkExpense(parsed.value as ExpenseState, entityId);
+  return money.length === 0 ? parsed : { ok: false, issues: money };
+}
+
+/**
+ * What a seat op's own kind demands of its state (spec 7.5), as far as the op alone shows it:
+ * seat.add writes an active, unclaimed seat; seat.claim an active seat with its account;
+ * seat.unclaim no account; seat.remove the status removed; seat.merge the status merged into
+ * another seat; seat.forget no household label (spec 11.14). What needs the state before (a
+ * seat.set that keeps acct, st and into, a claim on an unclaimed seat) is the Worker's to check.
+ */
+function seatMisfit(kind: OpKind, entityId: string, seat: SeatState): Issue | null {
+  const at = (path: string, code: IssueCode = 'invalid'): Issue => ({ path, code });
+  if (kind === 'seat.add')
+    return seat.st !== 'active' ? at('st') : seat.acct !== undefined ? at('acct') : null;
+  if (kind === 'seat.claim')
+    return seat.acct === undefined ? at('acct') : seat.st !== 'active' ? at('st') : null;
+  if (kind === 'seat.unclaim') return seat.acct !== undefined ? at('acct') : null;
+  if (kind === 'seat.remove') return seat.st !== 'removed' ? at('st') : null;
+  if (kind === 'seat.merge')
+    return seat.st !== 'merged'
+      ? at('st')
+      : seat.into === entityId
+        ? at('into', 'same_seat')
+        : null;
+  if (kind === 'seat.forget') return seat.hh !== undefined ? at('hh') : null;
+  return null;
+}
+
+/**
+ * Validates one op's state the way the phone does before sending and the Worker does before
+ * writing (spec 7.11): the kind must be supported and match its entity kind; the entity id must
+ * have its kind's shape; deletes write the tombstone, and only an undo of a bill or comment
+ * create may write it otherwise; among the group's own kinds only group.delete writes del; a seat
+ * op's state must fit its kind; every other state must pass its schema, which normalizes typed
+ * text, and an expense must pass the money recheck. It never throws for any input: it answers
+ * issues. Answers the state to store: store that value, never the input, which may hold text not
+ * yet normalized.
+ */
+export function validateOpState(op: OpStateInput): Result<unknown> {
+  if (!SUPPORTED_KINDS.has(op.kind)) return refuse('kind', 'kind_not_supported');
+  const expected = KIND_ENTITY[op.kind];
+  if (expected === null ? !RESTORABLE.has(op.entity_kind) : expected !== op.entity_kind)
+    return refuse('entity_kind', 'entity_kind');
+  if (op.entity_kind === 'seat' ? !SHORT_ID.test(op.entity_id) : !UUID.test(op.entity_id)) {
+    return refuse('entity_id', op.entity_kind === 'seat' ? 'seat_id' : 'id');
+  }
+  if (op.kind === 'redact') return parseWith(RedactStateSchema, op.state);
+  if (op.kind === 'file.purge') return parseWith(FilePurgeStateSchema, op.state);
+  if (op.kind === 'expense.delete' || op.kind === 'comment.delete')
+    return parseWith(TombstoneSchema, op.state);
+  if (isTombstone(op.state)) {
+    const undoesCreate =
+      op.kind === 'undo' && (op.entity_kind === 'expense' || op.entity_kind === 'comment');
+    return undoesCreate ? { ok: true, value: TOMBSTONE } : refuse('state', 'invalid');
+  }
+  const result = liveResult(op.entity_kind, op.state, op.entity_id);
+  if (!result.ok || op.kind === 'undo' || op.kind === 'version.restore') return result;
+  if (op.entity_kind === 'seat') {
+    const misfit = seatMisfit(op.kind, op.entity_id, result.value as SeatState);
+    return misfit === null ? result : { ok: false, issues: [misfit] };
+  }
+  if (op.entity_kind !== 'group') return result;
+  const deleted = (result.value as GroupState).del === 1;
+  return deleted === (op.kind === 'group.delete') ? result : refuse('del', 'invalid');
+}
+
+/** Validates an op's envelope as phones receive it (spec 7.3). */
+export function parseOpRecord(input: unknown): Result<OpRecord> {
+  return parseWith(OpRecordSchema, input);
+}

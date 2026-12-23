@@ -94,3 +94,9 @@ export {
   type Head,
   type OpKey,
 } from './fold/fold';
+export {
+  parseOpRecord,
+  SUPPORTED_KINDS,
+  validateOpState,
+  type OpStateInput,
+} from './schemas/validate';
