@@ -82,7 +82,7 @@ async function refuseCounter(
       ...(session === null ? [] : [await guardSession(session)]),
       await useUp(ceremony, now),
     ],
-    events: [{ ...refused, a, k: 1 }],
+    events: [{ ...refused, device_id: session?.deviceId ?? null, a, k: 1 }],
   });
   if (committed !== 'ok') return 'stale';
   ctx.count('wa_counter_regression');

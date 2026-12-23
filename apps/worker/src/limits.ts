@@ -111,11 +111,10 @@ export async function requireCap(ctx: Ctx, cap: RefusingCap, ...ids: string[]): 
  * uses nothing up and must still answer as one that does.
  */
 export async function requireLeft(ctx: Ctx, cap: RefusingCap, ...ids: string[]): Promise<void> {
-  const { start, end } = windowOf(ctx.now);
+  const { start } = windowOf(ctx.now);
   const wanted = JSON.stringify([{ b: bucketName(cap, ...ids), w: start }]);
   const row = await ctx.deps.db.first<{ n: number }>(HOT_STATEMENTS.countersRead, wanted);
-  if ((row?.n ?? 0) < limitOf(cap, ctx.deps.env)) return;
-  fail(CAPS[cap].code, { retryAfter: secondsTo(end, ctx.now) });
+  if ((row?.n ?? 0) >= limitOf(cap, ctx.deps.env)) refuseCap(ctx, cap);
 }
 
 /** Ends the request when its device has read all the rows it may read today. */

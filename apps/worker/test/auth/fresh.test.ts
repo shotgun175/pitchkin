@@ -73,6 +73,7 @@ const meanwhile = (sql: string, ...values: (string | number)[]): Partial<Deps> =
 describe('a fresh sign-in', () => {
   it('sets when the person last proved who they are and replaces the secret', async () => {
     const device = await makeDevice({ account, authAt: TEST_EPOCH - HOUR });
+    await env.LEDGER.prepare("UPDATE devices SET locale = 'es'").run();
     await makeDevice({ account, endpoint: 'https://push.example.com/1' });
     const response = await prove(device.cookie);
     expect(await response.clone().json()).toEqual({
@@ -85,7 +86,7 @@ describe('a fresh sign-in', () => {
       auth_at: TEST_EPOCH,
       last_seen_at: TEST_EPOCH,
       session_epoch: 1,
-      locale: 'en',
+      locale: 'es',
     });
     expect(await eventsOf(account)).toEqual([
       ['device.signin', device.id, { m: 'password', f: 1, l: LABEL }],

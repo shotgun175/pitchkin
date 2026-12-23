@@ -284,6 +284,14 @@ describe('signing in with a passkey', () => {
     expect(await problemOf(await signIn(other))).toEqual([409, 'already_signed_in']);
   });
 
+  it('on the phone of a guest tells the other devices: anybody can begin as one', async () => {
+    await makeDevice({ account, endpoint: 'https://push.example.com/1' });
+    expect((await signIn(await makeDevice())).status).toBe(200);
+    expect(await jobsNow()).toEqual([
+      { id: `alert:${account}:1`, payload: { e: 'device.signin', l: LABEL } },
+    ]);
+  });
+
   it('takes the same answer once, on a new phone and on a known one', async () => {
     for (const session of [undefined, await makeDevice()]) {
       const challenge = newChallenge();
@@ -345,6 +353,17 @@ describe('signing in with a passkey', () => {
     expect(await rowsOf('devices')).toEqual(devices);
     expect((await rowsOf('passkeys'))[0]).toMatchObject({ sign_count: 2 });
     expect((await signIn(undefined, { count: 3 })).status).toBe(200);
+  });
+
+  it('names the device whose count went back in the history', async () => {
+    await env.LEDGER.prepare('UPDATE passkeys SET sign_count = 5').run();
+    const [mine, guest] = [await makeDevice({ account }), await makeDevice()];
+    await signIn(mine, { count: 1 }, 'fresh', account);
+    await signIn(guest, { count: 1 });
+    expect((await eventsOf(account)).map(([kind, device]) => [kind, device])).toEqual([
+      ['passkey.refused', mine.id],
+      ['passkey.refused', guest.id],
+    ]);
   });
 
   it('counts an answer with an old count once, however often it is sent', async () => {
@@ -556,7 +575,8 @@ describe('a fresh sign-in with a passkey', () => {
     const response = await signIn(device, {}, 'fresh', account);
     expect(response.status).toBe(200);
     expect(cookieNames(response)).toEqual(['pk_c', 'pk_s']);
-    expect((await deviceRow(device.id))['auth_at']).toBe(TEST_EPOCH);
+    // The language of the device stays, whatever the request says.
+    expect(await deviceRow(device.id)).toMatchObject({ auth_at: TEST_EPOCH, locale: 'en' });
     expect(await jobsNow()).toEqual([]);
   });
 

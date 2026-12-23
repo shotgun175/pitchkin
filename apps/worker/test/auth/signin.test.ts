@@ -220,6 +220,14 @@ describe('signing in with a password', () => {
     });
   });
 
+  it('tells them of a phone that was a guest until now: anybody can begin as one', async () => {
+    await makeDevice({ account, endpoint: 'https://push.example.com/1' });
+    expect((await signIn((await makeDevice()).cookie)).status).toBe(200);
+    expect(await jobsNow()).toEqual([
+      { id: `alert:${account}:1`, payload: { e: 'device.signin', l: HERE } },
+    ]);
+  });
+
   it('tells nobody when every other device is signed out', async () => {
     await makeDevice({ account, revokedAt: TEST_EPOCH - 1 });
     await makeDevice({ account, expiresAt: TEST_EPOCH });
