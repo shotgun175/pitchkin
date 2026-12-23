@@ -30,6 +30,46 @@ describe('titleProblems (spec 12.8)', () => {
   });
 });
 
+describe('titles that hide something', () => {
+  const char = String.fromCodePoint;
+
+  it('rejects control, zero-width and direction-changing characters', () => {
+    for (const code of [0x07, 0x1b, 0x85, 0xad, 0x200b, 0x200d, 0x202e, 0x2028, 0x2066, 0xfeff]) {
+      const hex = `U+${code.toString(16).toUpperCase().padStart(4, '0')}`;
+      expect(titleProblems(`Add${char(code)}shares`), hex).toEqual([
+        `the title has the invisible character ${hex}`,
+      ]);
+    }
+    expect(titleProblems(`${char(0xfeff)}Add shares`)).toHaveLength(1);
+  });
+
+  it('leaves emoji joiners between emoji alone', () => {
+    const joiner = char(0x200d);
+    const technician = `${char(0x1f469, 0x1f3fd)}${joiner}${char(0x1f4bb)}`;
+    const heart = `${char(0x2764, 0xfe0f)}${joiner}${char(0x1f525)}`;
+    expect(titleProblems(`Add ${technician} and ${heart}`)).toEqual([]);
+    expect(titleProblems(`Add ${char(0x1f4bb)}${joiner} shares`)).toHaveLength(1);
+  });
+
+  it('finds a type prefix with spaces or another colon', () => {
+    for (const title of [
+      'feat : add shares',
+      'feat (sync) ! : add shares',
+      `feat${char(0xff1a)} add shares`,
+      `feat${char(0xfe55)} add shares`,
+      `fix(sync)${char(0x2236)} add shares`,
+    ])
+      expect(titleProblems(title), title).toEqual([expect.stringMatching(/type prefix/)]);
+    expect(titleProblems('Test the sync: faster rounds')).toEqual([]);
+  });
+
+  it('rejects a figure dash', () => {
+    expect(titleProblems(`Shares ${char(0x2012)} and percentages`)).toEqual([
+      'the title has U+2012 FIGURE DASH',
+    ]);
+  });
+});
+
 describe('bodyProblems', () => {
   it("rejects attribution, dashes and tool co-authors in a person's pull request", () => {
     expect(

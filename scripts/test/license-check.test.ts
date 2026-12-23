@@ -123,3 +123,16 @@ describe('bundled entries', () => {
     expect(problems[1]).toMatch(/GPL-3\.0-only/);
   });
 });
+
+describe('aliased packages', () => {
+  it("uses the entry's own name, not its install path", () => {
+    const aliased = { ...pkg('1.0.0', 'OFL-1.1'), name: 'not-a-font' };
+    expect(
+      licenseProblems(lockOf({ 'node_modules/@fontsource/inter': aliased }), { exceptions: [] }),
+    ).toEqual([expect.stringMatching(/^not-a-font@1\.0\.0: license OFL-1\.1/)]);
+    const font = { ...pkg('5.0.0', 'OFL-1.1'), name: '@fontsource/inter' };
+    expect(licenseProblems(lockOf({ 'node_modules/heading': font }), { exceptions: [] })).toEqual(
+      [],
+    );
+  });
+});

@@ -22,6 +22,20 @@ export function isMain(moduleUrl) {
 }
 
 /**
+ * Makes text from a commit, a title or a body safe to print in a GitHub Actions log, where a line
+ * that starts with "::", or holds "##[" anywhere, is a command to the runner.
+ *
+ * @param {string} text The text.
+ * @returns {string} The text on one line, holding no such command.
+ */
+export function logLine(text) {
+  return text
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
+    .replace(/^\s*::/, ': :')
+    .replaceAll('##[', '# #[');
+}
+
+/**
  * Prints a check's problems and sets a failing exit code, or prints that it passed.
  *
  * @param {string} name The check's name.
@@ -34,7 +48,7 @@ export function report(name, problems, note = '') {
     console.log(`${name}: ok${note}`);
     return;
   }
-  for (const problem of problems) console.error(`${name}: ${problem}`);
+  for (const problem of problems) console.error(`${name}: ${logLine(problem)}`);
   console.error(`${name}: ${problems.length} problem(s)`);
   process.exitCode = 1;
 }

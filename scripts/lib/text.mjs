@@ -3,6 +3,7 @@ import { extname } from 'node:path';
 
 /** Dash characters the house style forbids, by code point. */
 export const FORBIDDEN_DASHES = new Map([
+  [0x2012, 'FIGURE DASH'],
   [0x2013, 'EN DASH'],
   [0x2014, 'EM DASH'],
   [0x2015, 'HORIZONTAL BAR'],

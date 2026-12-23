@@ -1,6 +1,6 @@
 // Conventional Commits 1.0.0 on branch commits (spec 12.8, 13.4): blocking for the owner's commits,
 // advisory for outside contributors, whose branch commit text the squash drops anyway.
-import { isMain, requireEnv } from './lib/cli.mjs';
+import { isMain, logLine, requireEnv } from './lib/cli.mjs';
 import { commitsBetween, repoRoot } from './lib/git.mjs';
 import { findAttribution, findDashes } from './lib/text.mjs';
 
@@ -68,11 +68,10 @@ if (isMain(import.meta.url)) {
     const problems = commitProblems(commit.message);
     const own = isOwnerEmail(commit.authorEmail, owner);
     for (const problem of problems) {
-      if (own) console.error(`commit-lint: ${commit.sha.slice(0, 12)}: ${problem}`);
-      else
-        console.log(
-          `::warning title=commit-lint (advisory)::${commit.sha.slice(0, 12)}: ${problem}`,
-        );
+      const line = `${commit.sha.slice(0, 12)}: ${logLine(problem)}`;
+      if (own) console.error(`commit-lint: ${line}`);
+      // In a command's text GitHub decodes %0A and the like, so a percent sign is escaped.
+      else console.log(`::warning title=commit-lint (advisory)::${line.replaceAll('%', '%25')}`);
     }
     if (own) blocking += problems.length;
   }

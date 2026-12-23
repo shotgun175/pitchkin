@@ -152,7 +152,8 @@ export function licenseProblems(lock, document) {
         );
       continue;
     }
-    const name = packageName(key);
+    // An aliased package is installed under another name; its entry then holds its own.
+    const name = entry.name ?? packageName(key);
     const tier = entry.dev === true ? 'development' : 'production';
     const allowed = tier === 'production' ? PRODUCTION_LICENSES : DEVELOPMENT_LICENSES;
     if (

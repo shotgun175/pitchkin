@@ -15,5 +15,6 @@ case "$identity" in
     ;;
 esac
 
-git interpret-trailers --in-place --if-exists addIfDifferent \
+# --no-divider: git commit -s signs below a "---" line, so look for its line there too.
+git interpret-trailers --in-place --no-divider --if-exists addIfDifferent \
   --trailer "Signed-off-by: $identity" "$message_file"

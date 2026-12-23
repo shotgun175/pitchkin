@@ -51,6 +51,16 @@ describe('npm run setup and the sign-off hook (T14, Review Focus 1 and 2)', () =
     expect(signoffCount(repo)).toBe(1);
   });
 
+  it('keeps one sign-off, at the end, when the message holds a --- line', () => {
+    repo = preparedRepo();
+    repo.write('message.txt', 'chore: a divider\n\nBefore.\n\n---\n\nAfter.\n');
+    repo.run(['commit', '-q', '--allow-empty', '-s', '-F', join(repo.root, 'message.txt')]);
+    expect(signoffCount(repo)).toBe(1);
+    repo.run(['commit', '-q', '--allow-empty', '-F', join(repo.root, 'message.txt')]);
+    expect(signoffCount(repo)).toBe(1);
+    expect(repo.run(['log', '-1', '--format=%B']).trimEnd().split('\n').at(-1)).toBe(SIGNOFF);
+  });
+
   it('keeps one sign-off when the message file has CRLF endings', () => {
     repo = preparedRepo();
     repo.write('message.txt', 'chore: written on Windows\r\n\r\nA body line.\r\n');
