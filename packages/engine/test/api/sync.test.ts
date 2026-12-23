@@ -220,7 +220,7 @@ describe('SyncRequestSchema', () => {
     ['a version with a line break', { client_version: '1.0\n' }, 'client_version', 'invalid'],
     ['a version with an accent', { client_version: '1.0\u{e9}' }, 'client_version', 'invalid'],
     ['too many groups off', { diag: { csp: 0, dirs: {}, sums: 1_001 } }, 'diag.sums', 'amount'],
-    ['no word on the sums', { diag: { csp: 0, dirs: {} } }, 'diag.sums', 'type'],
+    ['no word on the sums', { diag: { csp: 0, dirs: {} } }, 'diag.sums', 'missing'],
     ['too many violations', { diag: { csp: 1_001, dirs: {}, sums: 0 } }, 'diag.csp', 'amount'],
     [
       'too many violations of one directive',

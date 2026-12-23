@@ -108,7 +108,7 @@ describe('a server that takes no ops for now', () => {
   });
 
   it('is asked twice in a round, then less and less often, when it names no time', async () => {
-    const { server, phone } = await typed(40);
+    const { server, phone } = await typed(8);
     phone.before = (r) => (hasOps(r) ? problem(500, 'internal') : null);
     expect((await phone.client.sync()).status).toBe('waiting');
     expect(sends(phone)).toHaveLength(2);
@@ -124,7 +124,7 @@ describe('a server that takes no ops for now', () => {
     expect(sends(phone).length).toBeLessThanOrEqual(2 * 288 + 14);
     // The pulls of the day, and one after each send.
     expect(phone.requests.length).toBeLessThanOrEqual(2_880 + 3 * 288 + 14);
-    expect(await phone.memory.outbox()).toHaveLength(40);
+    expect(await phone.memory.outbox()).toHaveLength(8);
     phone.before = () => null;
     await ticking(phone, 2 * HOUR);
     expect(await phone.memory.outbox()).toEqual([]);
@@ -157,19 +157,26 @@ describe('a server that takes no ops for now', () => {
     expect(sends(phone)).toEqual([]);
   });
 
-  it('is not asked sooner because one group has a shorter wait', async () => {
-    const { server, phone } = await typed(1);
-    let wait = 7_200;
-    answering(server, phone, () => {
-      wait -= 7_100;
-      return { status: 429, code: 'daily_cap', retry_after: wait + 7_100 };
-    });
+  it('is not asked sooner because it named a shorter wait too', async () => {
+    const { server, phone } = await typed(2);
+    answering(server, phone, (id) => ({
+      status: 429,
+      code: 'daily_cap',
+      retry_after: id === uuid('op', 1) ? 7_200 : 100,
+    }));
     await phone.client.sync();
-    expect(await phone.client.sendNow(addBill(9))).toMatchObject({ result: { status: 429 } });
     phone.requests.length = 0;
     phone.clock.advance(HOUR);
     await phone.client.sync();
     expect(sends(phone)).toEqual([]);
+  });
+
+  it('is asked less and less often, however many bills wait', async () => {
+    const { phone } = await typed(40);
+    phone.before = (r) => (hasOps(r) ? problem(500, 'internal') : null);
+    await ticking(phone, HOUR);
+    // Waits of 5, 10, 20 ... 300 seconds, with two requests after each.
+    expect(sends(phone).length).toBeLessThanOrEqual(2 * 19);
   });
 });
 
@@ -344,6 +351,21 @@ describe('a group whose load has to wait', () => {
   });
 });
 
+describe('a group whose pull keeps failing', () => {
+  it('is asked for less and less often, and a load of it is another matter', async () => {
+    const { server, phone } = await typed(0);
+    server.broken.group = G;
+    await ticking(phone, 6 * HOUR);
+    const asked = phone.syncs.filter(({ cursors }) => G in cursors);
+    // At first twice, then after 1, 2, 4 ... 60 minutes.
+    expect(asked.length).toBeLessThanOrEqual(16);
+    server.broken.group = null;
+    server.addName(G, seat(7), 'Chandra');
+    await ticking(phone, 1.5 * HOUR);
+    expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
+  });
+});
+
 describe('what a round writes', () => {
   it('is only the groups that changed', async () => {
     const { server, phone } = await typed(0);
@@ -387,6 +409,13 @@ describe('an app that is too old', () => {
     expect((await phone.client.sync()).status).toBe('done');
     expect(await phone.memory.outbox()).toEqual([]);
     expect((await phone.memory.meta()).refresh).toBeNull();
+  });
+
+  it('does not wait for a clock that was set back', async () => {
+    const { server, phone } = await tooOld();
+    server.config = { ...server.config, min_version: '0.0.0' };
+    phone.clock.advance(-30 * DAY);
+    expect((await phone.client.sync()).status).toBe('done');
   });
 
   it('asks once an hour, for the server may take it back', async () => {

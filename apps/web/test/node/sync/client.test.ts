@@ -125,6 +125,28 @@ describe('a round', () => {
     expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
   });
 
+  it('waits for the next page of a group that a page had no room for', async () => {
+    const { server, phone } = world();
+    addShared(server, G2);
+    await phone.client.sync();
+    server.limits.rows = 1;
+    for (const g of [G, G2]) for (const n of [7, 8]) server.addName(g, seat(n), 'Chandra');
+    phone.requests.length = 0;
+    expect((await phone.client.sync()).status).toBe('done');
+    // It is not taken for a group with a hole in it, which would load from the start.
+    expect(phone.reads).toEqual([]);
+    for (const g of [G, G2]) expect(await copyOf(phone, g)).toEqual(truthOf(server, g));
+  });
+
+  it('does not ask for more when the server says so and sends nothing', async () => {
+    const { phone } = world();
+    await phone.client.sync();
+    phone.requests.length = 0;
+    phone.after = (_r, reply) => edited(reply, (body) => void (body.more = true));
+    expect((await phone.client.sync()).status).toBe('done');
+    expect(phone.requests).toHaveLength(1);
+  });
+
   it('stops after 50 requests and goes on the next time', async () => {
     const { server, phone } = world();
     await phone.client.sync();
@@ -295,6 +317,19 @@ describe('what an answer does to an item', () => {
     expect(await left(phone)).toEqual([]);
   });
 
+  it('pauses all groups at the limit of the day, whichever of them met it', async () => {
+    const { server, phone } = world();
+    addShared(server, G2);
+    await phone.client.sync();
+    await type(phone, addBill(1));
+    resulting(phone, (id) => ({ id, status: 429, code: 'daily_cap', retry_after: 7_200 }));
+    await phone.client.sync();
+    phone.before = () => null;
+    await type(phone, addBill(2, undefined, { g: G2 }));
+    await phone.client.sync();
+    expect(await left(phone)).toHaveLength(2);
+  });
+
   it('pauses one group at its own limit, and sends to the others', async () => {
     const { server, phone } = world();
     addShared(server, G2);
@@ -340,6 +375,22 @@ describe('what an answer does to an item', () => {
     ]);
   });
 
+  it('keeps a comment waiting while the bill it is on has to wait', async () => {
+    const { phone } = world();
+    await phone.client.sync();
+    await type(phone, addBill(1), addComment(2, uuid('thing', 1)));
+    resulting(phone, (id) =>
+      id === uuid('op', 1)
+        ? { id, status: 429, code: 'daily_cap', retry_after: 60 }
+        : { id, status: 422, code: 'rejected', reason: 'target_missing' },
+    );
+    await phone.client.sync();
+    expect(await left(phone)).toEqual([
+      [1, null],
+      [2, null],
+    ]);
+  });
+
   it('says not found when nothing is on its way that would help', async () => {
     const { phone } = world();
     await phone.client.sync();
@@ -359,6 +410,22 @@ describe('what an answer does to an item', () => {
     resulting(phone, (id) => ({ id, status: 409, code: 'conflict', head: own, since: [row] }));
     await phone.client.sync();
     expect(await left(phone)).toEqual([]);
+  });
+
+  it('calls nothing a conflict that the server did not list whole', async () => {
+    const { phone } = world();
+    await phone.client.sync();
+    await type(phone, addBill(1));
+    resulting(phone, (id) => ({
+      id,
+      status: 409,
+      code: 'conflict',
+      head: null,
+      since: [],
+      more: 1,
+    }));
+    expect((await phone.client.sync()).status).toBe('waiting');
+    expect(await left(phone)).toEqual([[1, null]]);
   });
 
   it('lets a refused item go once its op turns up after all', async () => {
@@ -761,6 +828,30 @@ describe('a group that left', () => {
       expect(await left(phone)).toEqual(unsent ? [[1, 'removed']] : []);
     },
   );
+
+  it('stays when the same answer lists it', async () => {
+    const { phone } = world();
+    await phone.client.sync();
+    phone.after = (_r, reply) =>
+      edited(reply, (body) => void body.gone.push({ g: G, why: 'removed' }));
+    expect(await phone.client.sync()).toMatchObject({ status: 'done', gone: [] });
+    expect(await phone.memory.group(G)).not.toBeNull();
+  });
+
+  it('takes its limits with it, and starts without them when it is back', async () => {
+    const { server, phone } = world();
+    await phone.client.sync();
+    await type(phone, addBill(1));
+    resulting(phone, (id) => ({ id, status: 429, code: 'group_daily_cap', retry_after: 7_200 }));
+    await phone.client.sync();
+    phone.before = () => null;
+    server.leave(G, `a:${ANA.account}`, 'link_reset');
+    await phone.client.sync();
+    expect(await left(phone)).toEqual([[1, 'link_reset']]);
+    server.enter(G, `a:${ANA.account}`, seat(1));
+    await phone.client.sync();
+    expect(await left(phone)).toEqual([]);
+  });
 
   it('is listed once when two answers name it', async () => {
     const { server, phone } = world();

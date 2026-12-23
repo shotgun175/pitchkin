@@ -52,6 +52,17 @@ describe('a group with a queue laid over it', () => {
     expect(view?.balances).toEqual({ USD: { [seat(1)]: 650, [seat(2)]: -650 } });
   });
 
+  it('leaves out of the balances what is too much to add up', async () => {
+    const { phone } = await synced();
+    const huge = Number.MAX_SAFE_INTEGER;
+    await type(phone, addBill(1, undefined, { tot: huge }), addBill(2, undefined, { tot: huge }));
+    await type(phone, addBill(3, undefined, { tot: huge }), addBill(4, undefined, { tot: 200 }));
+    const view = await viewGroup(phone.memory, G);
+    expect(view?.entities.filter(({ item }) => item)).toHaveLength(4);
+    const mine = view?.balances['USD']?.[seat(1)] as number;
+    expect(Number.isSafeInteger(mine)).toBe(true);
+  });
+
   it('shows a refused bill with its reason, and does not count it', async () => {
     const { phone } = await synced();
     await phone.memory.commit({ outboxPut: [queued(addBill(1), 1, { reason: 'seat_cap' })] });

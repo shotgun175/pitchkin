@@ -57,6 +57,16 @@ describe('older history', () => {
     expect(await seqs(phone)).toEqual(down(20, 14));
   });
 
+  it('ends at the first op, whatever the server says of more', async () => {
+    const { phone } = await synced();
+    phone.after = (_r, reply) =>
+      reply.kind === 'ok'
+        ? { kind: 'ok', body: { ...(reply.body as HistoryReply), more: true } }
+        : reply;
+    const answers = [1, 2, 3].map(() => phone.client.history(G));
+    expect(await Promise.all(answers)).toEqual([{ more: true }, { more: true }, { more: false }]);
+  });
+
   it.each([
     [{ kind: 'offline' } as const, 'offline'],
     [problem(429, 'daily_cap', { retryAfter: 60 }), 'daily_cap'],

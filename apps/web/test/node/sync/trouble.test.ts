@@ -325,6 +325,17 @@ describe('a round that gets nowhere', () => {
     expect(phone.reads).toHaveLength(2);
   });
 
+  it('ends then for a change made at once too, which landed', async () => {
+    const { phone } = world();
+    await phone.client.sync();
+    phone.requests.length = 0;
+    breaking(phone, 'sync', (body) => {
+      for (const row of (body as unknown as SyncReply).groups) row.epoch = 9;
+    });
+    expect(await phone.client.sendNow(addBill(1))).toMatchObject({ result: { status: 200 } });
+    expect(phone.reads).toHaveLength(2);
+  });
+
   it('ends soon when the answers are of two people in turn', async () => {
     const { phone } = world();
     await phone.client.sync();

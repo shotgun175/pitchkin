@@ -151,6 +151,17 @@ describe('a group loads from the start', () => {
     expect(phone.reads).toEqual([FIRST]);
   });
 
+  it('but not for a balance of nothing', async () => {
+    const { phone } = await synced(1);
+    phone.after = (_r, reply) =>
+      edited(reply, ({ groups }) => {
+        for (const row of groups) row.balances['EUR'] = { [seat(1)]: 0, [seat(2)]: 0 };
+      });
+    phone.start();
+    await phone.client.sync();
+    expect(phone.reads).toEqual([]);
+  });
+
   it('when its balances are more than a number can hold', async () => {
     const { server, phone } = await synced(1);
     const huge = (n: number): LocalEntity => ({
@@ -218,6 +229,41 @@ describe('a load that was stopped', () => {
     await phone.client.sync();
     expect((await phone.memory.group(G))?.cursor).toBeGreaterThanOrEqual(cursor + 4);
     expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
+  });
+
+  it('shows the balances and the head of its first page meanwhile', async () => {
+    const { server, phone } = await synced(3);
+    await reload(phone);
+    // Something happens between the sync that lists the group and the page.
+    phone.script.push(
+      () => null,
+      () => {
+        put(server, 4, 500);
+        return null;
+      },
+    );
+    await stopAfter(phone, FIRST);
+    expect((await phone.memory.group(G))?.cursor).toBe(server.fold(G).headSeq);
+    const group = await phone.memory.group(G);
+    expect(group?.loading).not.toBeNull();
+    expect(group?.member).toMatchObject({
+      head_seq: group?.cursor,
+      balances: balancesOf(server.fold(G)),
+    });
+  });
+
+  it('keeps a bill that lands below a cursor of before a restore', async () => {
+    const { server, phone } = world();
+    const copy = server.copy();
+    for (let n = 1; n <= 3; n += 1) put(server, n);
+    await phone.client.sync();
+    server.restore(copy);
+    await type(phone, addBill(9));
+    phone.before = (r) =>
+      r.path === FIRST ? problem(429, 'daily_cap', { retryAfter: 7_200 }) : null;
+    await phone.client.sync();
+    expect(await phone.memory.outbox()).toEqual([]);
+    expect(await phone.memory.entity(G, uuid('thing', 9))).toMatchObject({ rev: 1 });
   });
 
   it('is followed by one more pull, for what happened while the pages came', async () => {
@@ -391,6 +437,11 @@ describe('a load that the server does not serve', () => {
     [
       'with a row of another group',
       (body: BootstrapReply) => void Object.assign(body.ops[0] as OpRecord, { group_id: G2 }),
+    ],
+    [
+      'with a recent op of another group',
+      (body: BootstrapReply) =>
+        void Object.assign(body.first?.recent.at(-1) as OpRecord, { group_id: G2 }),
     ],
   ])('stores nothing of a page %s', async (_name, damage) => {
     const { phone } = await synced(3);

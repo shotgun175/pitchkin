@@ -124,6 +124,14 @@ describe('another person on the phone', () => {
     expect(server.head(G, uuid('thing', 1))).toBeUndefined();
   });
 
+  it('does not see what became of a change the last one made at once', async () => {
+    const { server, phone } = world();
+    await phone.client.sync();
+    phone.after = (_r, reply) => edited(reply, (body) => void Object.assign(body.me, BRUNO));
+    expect(await phone.client.sendNow(addBill(1))).toEqual({ problem: 'identity' });
+    expect(server.landed.has(uuid('op', 1))).toBe(true);
+  });
+
   it('who comes back finds what they typed, when nobody was there between', async () => {
     const { server, phone } = world();
     await phone.client.sync();
