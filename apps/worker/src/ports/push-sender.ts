@@ -28,13 +28,31 @@ const TIMEOUT_MS = 10_000;
 const JWT_SECONDS = 12 * 3_600;
 const REUSE_MS = 11 * 3_600_000;
 
-/** The signatures of this isolate, by the origin of the push service. */
+/** How many signatures an isolate keeps. A phone chooses the origin, so there is no end of them. */
+const MAX_SIGNATURES = 20;
+
+/** The signatures of this isolate, by the origin of the push service, the one used last at the end. */
 const signatures = new Map<string, { header: Promise<string>; until: number }>();
+/** The key that signs, by its text: reading it is the slow part. */
+let signer: { text: string; key: ReturnType<typeof importJWK> } | null = null;
+
+/** Reads the key that signs, once in an isolate. */
+function signerOf({ vapidPrivateKey: text }: Config): ReturnType<typeof importJWK> {
+  if (signer?.text === text) return signer.key;
+  const read = async (): ReturnType<typeof importJWK> =>
+    importJWK(JSON.parse(text) as JWK, 'ES256');
+  const made = { text, key: read() };
+  signer = made;
+  made.key.catch(() => {
+    if (signer === made) signer = null;
+  });
+  return made.key;
+}
 
 /** Signs who sends, for one push service. */
 async function sign(cfg: Config, origin: string, now: number): Promise<string> {
   try {
-    const key = await importJWK(JSON.parse(cfg.vapidPrivateKey) as JWK, 'ES256');
+    const key = await signerOf(cfg);
     const jwt = await new SignJWT({
       aud: origin,
       exp: Math.floor(now / 1_000) + JWT_SECONDS,
@@ -52,9 +70,17 @@ async function sign(cfg: Config, origin: string, now: number): Promise<string> {
 /** The signature for a push service: one is made for all sends to it, those under way at once included. */
 function authorization(cfg: Config, origin: string, now: number): Promise<string> {
   const known = signatures.get(origin);
-  if (known !== undefined && now < known.until) return known.header;
+  signatures.delete(origin);
+  if (known !== undefined && now < known.until) {
+    signatures.set(origin, known);
+    return known.header;
+  }
   const made = { header: sign(cfg, origin, now), until: now + REUSE_MS };
   signatures.set(origin, made);
+  if (signatures.size > MAX_SIGNATURES) {
+    const [oldest = ''] = signatures.keys();
+    signatures.delete(oldest);
+  }
   made.header.catch(() => {
     if (signatures.get(origin) === made) signatures.delete(origin);
   });

@@ -2,7 +2,8 @@ import { env } from 'cloudflare:workers';
 import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { describe, expect, it, vi } from 'vitest';
 import { parseConfig, type Config } from '../../src/env';
-import { fromB64url } from '../../src/ports/b64';
+import { hmacSha256, serverSubkey } from '../../src/auth/keys';
+import { fromB64url, toB64url } from '../../src/ports/b64';
 import { webPush } from '../../src/ports/push-sender';
 import type { Send } from '../../src/ports/upstream';
 import { padPayload } from '../../src/push/payload';
@@ -143,6 +144,47 @@ describe('the push sender', () => {
     expect(new Set(calls.slice(0, 11).map((call) => tokenOf(call).jwt)).size).toBe(1);
   });
 
+  it('keeps the signatures of the 20 services that were used last, and reads the key once', async () => {
+    const { send } = network();
+    const read = vi.spyOn(crypto.subtle, 'importKey');
+    const sign = vi.spyOn(crypto.subtle, 'sign');
+    const ec = (how: unknown): boolean =>
+      typeof how === 'object' && how !== null && 'name' in how && how.name === 'ECDSA';
+    const keys = (): number => read.mock.calls.filter(([, , how]) => ec(how)).length;
+    const signatures = (): number => sign.mock.calls.filter(([how]) => ec(how)).length;
+    const fresh = { ...config, vapidPrivateKey: ` ${config.vapidPrivateKey}` };
+    const sender = webPush(fresh, testClock(TEST_EPOCH), send);
+    const to = freshSubscription();
+    const go = (host: number): Promise<unknown> =>
+      sender.send(
+        { ...to, endpoint: `https://t${host}.push.apple.com/x` },
+        padPayload(NOTE),
+        OPTIONS,
+      );
+    for (let i = 0; i < 20; i += 1) await go(i);
+    await go(0);
+    expect([signatures(), keys()]).toEqual([20, 1]);
+    // The 21st takes the place of the one that was used longest ago, which is not the first.
+    await go(20);
+    await go(0);
+    expect(signatures()).toBe(21);
+    await go(1);
+    expect([signatures(), keys()]).toEqual([22, 1]);
+    sign.mockRestore();
+    read.mockRestore();
+  });
+
+  it('closes the answer, which nobody reads', async () => {
+    const answer = new Response('SENTINEL', { status: 201 });
+    const { send } = network(() => answer);
+    await webPush(config, testClock(TEST_EPOCH), send).send(
+      freshSubscription(),
+      padPayload(NOTE),
+      OPTIONS,
+    );
+    expect(await answer.text().catch(() => 'closed')).not.toContain('SENTINEL');
+  });
+
   it('tries again after a signature that failed, and never takes that for the phone', async () => {
     const { calls, send } = network();
     const to = freshSubscription();
@@ -195,6 +237,13 @@ describe('a topic', () => {
     expect(await of('group', 'one')).toBe(topic);
     const others = [await of('group', 'two'), await of('other', 'one')];
     expect(new Set([topic, ...others]).size).toBe(3);
+    // Its key is for topics alone: one that also names emails would tie the two together.
+    const made = async (purpose: 'topic' | 'email'): Promise<string> => {
+      const key = await serverSubkey(config.serverKey, purpose);
+      return toB64url(await hmacSha256(key, 'group:one')).slice(0, 32);
+    };
+    expect([await made('topic'), topic]).not.toContain(await made('email'));
+    expect(topic).toBe(await made('topic'));
     const elsewhere = { ...config, serverKey: 'A'.repeat(43) };
     expect(await topicFor(elsewhere, 'group', 'one')).not.toBe(topic);
   });
