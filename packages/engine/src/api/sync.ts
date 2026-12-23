@@ -224,24 +224,26 @@ function entityOf(op: PhoneOp): string {
 }
 
 /**
- * The ops of one request, each entity at most once: a second change would need the first one's result.
- * An op that is refused on its own changes nothing, so it does not count.
+ * The ops of one request. Each id comes once, because a result is matched to its op by the id. Each
+ * entity comes once too: a second change would need the first one's result. An op that is refused on
+ * its own changes nothing, so only its id counts.
  */
 const ops = v.pipe(
   cappedList(PhoneOpSchema, SYNC_LIMITS.ops),
   v.rawCheck(({ dataset, addIssue }) => {
     if (!dataset.typed) return;
-    const seen = new Set<string>();
+    const ids = new Set<string>();
+    const entities = new Set<string>();
     dataset.value.forEach((op, index) => {
-      if (op.k === 'unsupported' || op.k === 'malformed') return;
-      const entity = entityOf(op);
-      if (seen.has(entity)) {
+      const entity = op.k === 'unsupported' || op.k === 'malformed' ? null : entityOf(op);
+      if (ids.has(op.id) || (entity !== null && entities.has(entity))) {
         addIssue({
           message: 'invalid',
           path: [{ type: 'array', origin: 'value', input: dataset.value, key: index, value: op }],
         });
       }
-      seen.add(entity);
+      ids.add(op.id);
+      if (entity !== null) entities.add(entity);
     });
   }),
 );

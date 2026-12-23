@@ -176,7 +176,7 @@ describe('SyncRequestSchema', () => {
     const renamed = opOf('seat.set', { e: S1 });
     expect(issuesOf({ ops: [seat, renamed] })).toEqual([{ path: 'ops.1', code: 'invalid' }]);
     // The same name id in two groups is two names.
-    expect(issuesOf({ ops: [seat, { ...seat, g: uuid(0xb1) }] })).toEqual([]);
+    expect(issuesOf({ ops: [seat, { ...seat, id: uuid(0xb2), g: uuid(0xb1) }] })).toEqual([]);
   });
 
   it.each<[string, Record<string, unknown>, string, string]>([
@@ -302,6 +302,20 @@ describe('SyncRequestSchema', () => {
       const [e, code] = k.startsWith('seat.') ? [uuid(9), 'seat_id'] : [S1, 'id'];
       expect(malformed(opOf(k, { e })), k).toEqual([{ path: 'e', code }]);
     }
+  });
+
+  it('refuses two ops with one id, whatever their kinds, because a result is found by its id', () => {
+    const { id } = BILL;
+    const twice = [{ path: 'ops.1', code: 'invalid' }];
+    expect(issuesOf({ ops: [BILL, opOf('seat.add', { id })] })).toEqual(twice);
+    const refused = [{ ...later, id }, opOf('seat.add', { id, ep: 0 })];
+    for (const op of refused) {
+      expect(issuesOf({ ops: [BILL, op] })).toEqual(twice);
+      expect(issuesOf({ ops: [op, BILL] })).toEqual(twice);
+    }
+    expect(issuesOf({ ops: refused })).toEqual(twice);
+    // One op sent twice breaks this rule and the next one, and is named once.
+    expect(issuesOf({ ops: [BILL, BILL] })).toEqual(twice);
   });
 
   it('leaves a malformed op out of the rule of one op for each entity, and caps its issues', () => {
