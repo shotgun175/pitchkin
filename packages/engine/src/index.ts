@@ -5,3 +5,4 @@ export { CURRENCY_EXPONENTS, CURRENCY_LIST_DATE, currencyExponent } from './mone
 export { EngineError, type EngineErrorCode } from './errors';
 export { addRational, compareRational, floorOf, ratio, type Rational } from './money/rational';
 export { fnv1a32, rotationStart, uuidBytes } from './money/rotation';
+export { allocate, bySeatId } from './money/round';
