@@ -33,6 +33,8 @@ export type Mint = {
   last?: Stmt[];
   /** The caller's events, which come before the sign-in's own; without a device they get this one. */
   events?: ReturnType<typeof event>[];
+  /** Events of other accounts, one for each at most. */
+  others?: WriteSet['events'];
 };
 
 /** An event about an account, whose number and device the write fills in. */
@@ -57,6 +59,11 @@ export async function guardSession(session: Session, epoch = session.epoch): Pro
 /** Ends the request when its device is signed in to another account: it signs out of that one first. */
 export function requireNoOther({ session }: Ctx, accountId: string): void {
   if (session?.kind === 'account' && session.accountId !== accountId) fail('already_signed_in');
+}
+
+/** Ends the request when its device is signed in to any account, for what starts a new one. */
+export function requireSignedOut({ session }: Ctx): void {
+  if (session?.kind === 'account') fail('already_signed_in');
 }
 
 /** The event that the other devices are told of, by its place in the write: the gravest one. */
@@ -140,7 +147,7 @@ export async function mintAccountSession(ctx: Ctx, m: Mint): Promise<'ok' | 'sta
 
   const committed = await commitWrites(deps.db, now, {
     ...emptyWriteSet(),
-    events,
+    events: [...events, ...(m.others ?? [])],
     first: [
       stmt(H.guardEventSeq, accountId, m.eventSeq),
       ...(guard ? [guard] : []),

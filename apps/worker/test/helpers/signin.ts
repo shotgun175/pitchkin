@@ -3,7 +3,7 @@ import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { expect } from 'vitest';
 import { BUDGETS } from '../../src/budgets';
 import type { Deps } from '../../src/deps';
-import { d1Db, type Db } from '../../src/ports/db';
+import { d1Db, type Db, type Param, type StmtResult } from '../../src/ports/db';
 import { CountingDb } from '../../src/db/counting';
 import { dumpAll, type Dump, type TableName } from './db';
 import { memoryLogger } from './fakes';
@@ -23,9 +23,10 @@ const EMPTY = [
   'DELETE FROM recovery_codes',
   'DELETE FROM auth_links',
   'DELETE FROM accounts',
+  "DELETE FROM meta WHERE key IN ('owner_invite_hash', 'owner_setup_done')",
 ];
 
-/** Empties the ledger but for its meta rows. */
+/** Empties the ledger but for the meta rows of its environment. */
 export async function emptyLedger(): Promise<void> {
   await env.LEDGER.batch(EMPTY.map((sql) => env.LEDGER.prepare(sql)));
 }
@@ -98,6 +99,22 @@ export function beforeBatch(statement: string, work: () => Promise<unknown>, tim
         await work();
       }
       return inner.batch(stmts);
+    },
+  };
+}
+
+/** Lets other work happen once, right before a statement is read. */
+export function beforeRead(statement: string, work: () => Promise<unknown>): Db {
+  const inner = d1Db(env.LEDGER);
+  let left = 1;
+  return {
+    ...inner,
+    run: async (sql: string, ...params: Param[]): Promise<StmtResult> => {
+      if (left > 0 && sql === statement) {
+        left -= 1;
+        await work();
+      }
+      return inner.run(sql, ...params);
     },
   };
 }

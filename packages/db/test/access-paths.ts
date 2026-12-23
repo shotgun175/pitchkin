@@ -28,8 +28,15 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
   ],
   passkeysOfAccount: ['SEARCH passkeys USING INDEX passkeys_account (account_id=?)'],
-  recoveryCode: [
-    'SEARCH recovery_codes USING INDEX sqlite_autoindex_recovery_codes_1 (code_hash=?)',
+  codeByHash: [
+    'SEARCH c USING INDEX sqlite_autoindex_recovery_codes_1 (code_hash=?)',
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+  ],
+  inviteById: [
+    'SEARCH i USING INDEX sqlite_autoindex_invites_1 (id=?)',
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+    'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?) LEFT-JOIN',
+    'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?) LEFT-JOIN',
   ],
   invitesOfCreator: ['SEARCH invites USING INDEX invites_creator (created_by=?)'],
   metaRead: ['SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)'],
@@ -156,4 +163,15 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   guardChallenge: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   setChallenge: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   useChallenge: [],
+  guardInvite: [
+    'SEARCH i USING INDEX sqlite_autoindex_invites_1 (id=?)',
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+  ],
+  useInvite: ['SEARCH invites USING INDEX sqlite_autoindex_invites_1 (id=?)'],
+  insertAccount: [],
+  insertAuthLink: [],
+  insertCodes: [],
+  guardCode: ['SEARCH recovery_codes USING INDEX sqlite_autoindex_recovery_codes_1 (code_hash=?)'],
+  useCode: ['SEARCH recovery_codes USING INDEX sqlite_autoindex_recovery_codes_1 (code_hash=?)'],
+  metaPut: [],
 };

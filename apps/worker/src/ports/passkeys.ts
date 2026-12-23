@@ -78,10 +78,8 @@ async function orNull<T>(work: () => Promise<T | null>): Promise<T | null> {
  * passkey's own signature. Pitchkin asks for none, and the library would follow the certificates of any
  * other kind.
  */
-function claimsNothing(attestationObject: string): boolean {
-  const bytes = fromB64url(attestationObject);
-  if (bytes === null) return false;
-  const attestation = decodeAttestationObject(own(bytes));
+export function claimsNothing(attestationObject: string): boolean {
+  const attestation = decodeAttestationObject(fromB64url(attestationObject));
   const format = attestation.get('fmt');
   return (
     format === 'none' ||

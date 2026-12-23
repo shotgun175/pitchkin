@@ -6,6 +6,7 @@ import { overrideDeps, type Deps } from '../../src/deps';
 import { problemOf } from '../helpers/request';
 import {
   beforeBatch,
+  beforeRead,
   cookieOf,
   deviceRow,
   emptyLedger,
@@ -162,6 +163,24 @@ describe('a fresh sign-in', () => {
     ]);
     expect(await problemOf(response)).toEqual([401, 'signed_out']);
     expect((await deviceRow(device.id))['session_epoch']).toBe(1);
+  });
+});
+
+describe('a session that ends while its request is read', () => {
+  it('is not brought back: the account is of a newer epoch than the device', async () => {
+    const device = await makeDevice({ account, authAt: TEST_EPOCH });
+    const bump = (): Promise<unknown> =>
+      env.LEDGER.prepare(
+        'UPDATE accounts SET session_epoch = session_epoch + 1, event_seq = event_seq + 1',
+      ).run();
+    for (const path of [FRESH, CHANGED]) {
+      given(withDb(beforeRead(HOT_STATEMENTS.authLink, bump)));
+      const response = await prove(device.cookie, path);
+      expect(await problemOf(response)).toEqual([401, 'signed_out']);
+      await env.LEDGER.prepare('UPDATE accounts SET session_epoch = 1').run();
+    }
+    expect(await eventsOf(account)).toEqual([]);
+    expect(await deviceRow(device.id)).toMatchObject({ session_epoch: 1 });
   });
 });
 

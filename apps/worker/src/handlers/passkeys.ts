@@ -1,6 +1,7 @@
 import { HOT_STATEMENTS, type AccountRow, type PasskeyAccountRow } from '@pitchkin/db';
-import type { PasskeyOptions, PasskeyVerify } from '@pitchkin/engine';
+import { newEntityId, type PasskeyOptions, type PasskeyVerify } from '@pitchkin/engine';
 import type { Challenge } from '../auth/challenge-cookie';
+import { requireInvite, type GoodInvite } from '../auth/invite';
 import type { Session } from '../auth/session';
 import {
   event,
@@ -8,15 +9,15 @@ import {
   mintAccountSession,
   queueAlert,
   requireNoOther,
+  requireSignedOut,
   sessionReply,
   stmt,
 } from '../auth/sign-in';
+import { createAccount, insertPasskey } from '../auth/signup';
 import { beginCeremony, openCeremony, refusePasskey, useCeremony, useUp } from '../auth/webauthn';
 import { labelOf } from '../auth/label';
 import { requireLevel } from '../mw/level';
 import { fail, reply } from '../mw/problem';
-import type { NewPasskey } from '../ports/passkeys';
-import type { Stmt } from '../ports/db';
 import type { Ctx } from '../route';
 import { commitWrites } from '../write/commit';
 import { emptyWriteSet } from '../write/types';
@@ -34,10 +35,22 @@ async function ownAccount(ctx: Ctx): Promise<OwnAccount> {
   return row ?? fail('signed_out');
 }
 
+/** What a phone lists the passkey of a new account under: the person has not given a name yet. */
+const NEW_USER = 'Pitchkin';
+
 /** Begins a passkey ceremony: what the phone passes to its browser, and the cookie that binds it. */
-export async function passkeyOptions(ctx: Ctx, { purpose }: PasskeyOptions): Promise<Response> {
-  const { passkeys, db } = ctx.deps;
-  if (purpose === 'signup') return fail('invite_invalid');
+export async function passkeyOptions(ctx: Ctx, input: PasskeyOptions): Promise<Response> {
+  const { passkeys, db, clock, rng } = ctx.deps;
+  const { purpose } = input;
+  if (purpose === 'signup') {
+    const { id: i } = await requireInvite(ctx, input.invite);
+    requireSignedOut(ctx);
+    // The passkey is made for the id that the account will have.
+    const a = newEntityId(clock, rng);
+    const challenge = await beginCeremony(ctx, { p: purpose, a, i });
+    const about = { accountId: a, userName: NEW_USER, exclude: [] };
+    return reply(ctx, { options: await passkeys.registration({ challenge, ...about }) });
+  }
   if (purpose !== 'add') {
     if (purpose === 'fresh') await requireLevel(ctx, 'account');
     const a = purpose === 'fresh' ? (ctx.session as Session).accountId : null;
@@ -51,27 +64,6 @@ export async function passkeyOptions(ctx: Ctx, { purpose }: PasskeyOptions): Pro
   const challenge = await beginCeremony(ctx, { p: purpose, a: accountId, i: null });
   const options = await passkeys.registration({ challenge, accountId, userName, exclude });
   return reply(ctx, { options });
-}
-
-/** The statement that stores a new passkey. */
-export function insertPasskey(
-  p: NewPasskey,
-  account: string,
-  label: string | null,
-  now: number,
-): Stmt {
-  const row = {
-    id: p.credentialId,
-    account,
-    alg: p.alg,
-    count: p.signCount,
-    transports: JSON.stringify(p.transports),
-    aaguid: p.aaguid,
-    backed_up: p.backedUp ? 1 : 0,
-    label,
-    now,
-  };
-  return stmt(HOT_STATEMENTS.insertPasskey, JSON.stringify(row), p.publicKey);
 }
 
 /** Refuses a sign-in whose count went back, and tells the account's history of it, once. */
@@ -173,10 +165,42 @@ async function addPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): 
   );
 }
 
+/** Makes an account from an invite and a new passkey. */
+async function signUp(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Promise<Response> {
+  const { deps, now } = ctx;
+  const { response, displayName, locale, label = null } = input;
+  if (displayName === undefined) {
+    const issues = [{ path: 'displayName', code: 'missing' }];
+    return fail('name_invalid', { details: { reason: 'invalid', issues } });
+  }
+  const passkey = await deps.passkeys.verifyRegistration({ response, challenge: ceremony.c });
+  if (passkey === null) return refusePasskey(ctx);
+  // The invite is checked by its secret again, since the cookie gives no right to anything.
+  const read = async (): Promise<GoodInvite & { event_seq: number }> => ({
+    ...(await requireInvite(ctx, input.invite)),
+    event_seq: 0,
+  });
+  return useCeremony(ctx, ceremony, 'none', read, async (invite) => {
+    requireSignedOut(ctx);
+    const made = await createAccount(ctx, {
+      id: ceremony.a ?? '',
+      displayName,
+      email: null,
+      locale,
+      invite,
+      passkey,
+      passkeyLabel: label,
+      label: labelOf(ctx),
+      first: await useUp(ceremony, now),
+    });
+    return made === 'stale' ? made : reply(ctx, made);
+  });
+}
+
 /** Finishes a passkey ceremony. Nothing is written before the answer of the passkey is checked. */
 export async function verifyPasskey(ctx: Ctx, input: PasskeyVerify): Promise<Response> {
   const ceremony = await openCeremony(ctx, input);
-  if (ceremony.p === 'signup') return fail('invite_invalid');
+  if (ceremony.p === 'signup') return signUp(ctx, ceremony, input);
   return ceremony.p === 'add'
     ? addPasskey(ctx, ceremony, input)
     : assertPasskey(ctx, ceremony, input);

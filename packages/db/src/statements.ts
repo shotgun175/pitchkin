@@ -4,8 +4,10 @@ import type {
   EntityRow,
   GroupRow,
   GuestGrantRow,
+  InviteRow,
   OpRow,
   PasskeyRow,
+  RecoveryCodeRow,
   SeatRow,
 } from './rows';
 
@@ -55,8 +57,15 @@ FROM passkeys p JOIN accounts a ON a.id = p.account_id WHERE p.credential_id = ?
   /** An account's passkeys, through passkeys_account. */
   passkeysOfAccount:
     'SELECT credential_id, label, backed_up, last_used_at FROM passkeys WHERE account_id = ?1',
-  /** A recovery code by its hash, naming no account. */
-  recoveryCode: 'SELECT account_id, used_at FROM recovery_codes WHERE code_hash = ?1',
+  /** A recovery code by its hash, and the account it opens, read in one step. */
+  codeByHash: `SELECT a.id AS account_id, a.display_name, a.role, a.status, a.session_epoch, a.event_seq, c.used_at
+FROM recovery_codes c JOIN accounts a ON a.id = c.account_id WHERE c.code_hash = ?1`,
+  /** An invite, whether its creator may still invite, and the names it is bound to. */
+  inviteById: `SELECT i.secret_hash, i.created_by, i.group_id, i.seat_id, i.expires_at, i.used_at, i.revoked_at,
+  a.status AS creator_status, g.name AS group_name, s.name AS seat_name
+FROM invites i JOIN accounts a ON a.id = i.created_by LEFT JOIN groups g ON g.id = i.group_id
+  LEFT JOIN seats s ON s.group_id = i.group_id AND s.id = i.seat_id
+WHERE i.id = ?1`,
   /** An account's invites, through invites_creator. */
   invitesOfCreator:
     'SELECT id, group_id, seat_id, expires_at, used_at, revoked_at FROM invites WHERE created_by = ?1',
@@ -422,6 +431,33 @@ VALUES (?1->>'id', ?1->>'account', ?2, ?1->>'alg', ?1->>'count', ?1->>'transport
   setChallenge: 'UPDATE devices SET challenge_hash = ?2 WHERE id = ?1',
   /** Notes the challenge ?1 that a phone without a device used, until ?2; a second time it fails. */
   useChallenge: 'INSERT INTO counters (bucket, window_start, n, expires_at) VALUES (?1, 0, 1, ?2)',
+
+  // New accounts and recovery codes.
+
+  /** Refuses a write that uses invite ?1 at ?2 unless it is still good. */
+  guardInvite: `INSERT INTO batch_guard (ok) SELECT 0 WHERE NOT EXISTS (
+  SELECT 1 FROM invites i JOIN accounts a ON a.id = i.created_by
+  WHERE i.id = ?1 AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ?2 AND a.status = 'active')`,
+  /** Uses invite ?1 up for account ?2. */
+  useInvite: 'UPDATE invites SET used_at = ?3, used_by = ?2 WHERE id = ?1',
+  /** A new account, {id, name, email, locale, role, invited_by, pw_updated_at, now}. */
+  insertAccount: `INSERT INTO accounts (id, display_name, email, locale, role, invited_by, pw_updated_at, created_at,
+  updated_at)
+VALUES (?1->>'id', ?1->>'name', ?1->>'email', ?1->>'locale', ?1->>'role', ?1->>'invited_by',
+  ?1->>'pw_updated_at', ?1->>'now', ?1->>'now')`,
+  /** Lets a login of another service open an account. */
+  insertAuthLink: `INSERT INTO auth_links (issuer, subject, account_id, email, created_at, last_used_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?5)`,
+  /** The ten recovery codes of account ?2: ?1 is their hashes, one after the other, 32 bytes each. */
+  insertCodes: `INSERT INTO recovery_codes (code_hash, account_id, created_at)
+SELECT substr(?1, 32 * value + 1, 32), ?2, ?3 FROM json_each('[0,1,2,3,4,5,6,7,8,9]')`,
+  /** Refuses a write that uses a recovery code which was used or replaced since. */
+  guardCode: `INSERT INTO batch_guard (ok) SELECT 0 WHERE NOT EXISTS (
+  SELECT 1 FROM recovery_codes WHERE code_hash = ?1 AND used_at IS NULL)`,
+  /** Uses a recovery code up. */
+  useCode: 'UPDATE recovery_codes SET used_at = ?2 WHERE code_hash = ?1',
+  /** A new meta row; it fails when the key exists. */
+  metaPut: 'INSERT INTO meta (key, value) VALUES (?1, ?2)',
 } as const;
 
 /** A hot statement's name. */
@@ -464,6 +500,19 @@ export type SignInRow = Pick<
 
 /** A row of authLink. */
 export type AuthLinkAccountRow = SignInRow & Pick<AccountRow, 'pw_updated_at'>;
+
+/** A row of codeByHash. */
+export type CodeAccountRow = SignInRow & Pick<RecoveryCodeRow, 'used_at'>;
+
+/** A row of inviteById. */
+export type InviteCheckRow = Pick<
+  InviteRow,
+  'secret_hash' | 'created_by' | 'group_id' | 'seat_id' | 'expires_at' | 'used_at' | 'revoked_at'
+> & {
+  creator_status: AccountRow['status'];
+  group_name: GroupRow['name'] | null;
+  seat_name: SeatRow['name'] | null;
+};
 
 /** A row of passkeyById. */
 export type PasskeyAccountRow = SignInRow &

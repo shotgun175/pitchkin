@@ -7,7 +7,7 @@ import { sha256 } from '../../src/auth/keys';
 import { overrideDeps, type Deps } from '../../src/deps';
 import { parseConfig } from '../../src/env';
 import { fromB64url, toB64url } from '../../src/ports/b64';
-import { passkeyLibrary } from '../../src/ports/passkeys';
+import { claimsNothing, passkeyLibrary } from '../../src/ports/passkeys';
 import registration257 from '../fixtures/webauthn/registration-257.json';
 import registration7 from '../fixtures/webauthn/registration-7.json';
 import registration8 from '../fixtures/webauthn/registration-8.json';
@@ -18,6 +18,7 @@ import { memoryLogger } from '../helpers/fakes';
 import { call, problemOf } from '../helpers/request';
 import {
   beforeBatch,
+  beforeRead,
   cookieOf,
   deviceRow,
   emptyLedger,
@@ -629,6 +630,18 @@ describe('adding a passkey', () => {
     expect(await rowsOf('passkeys')).toHaveLength(1);
   });
 
+  it('adds nothing on a session that ended while its request was read', async () => {
+    const device = await makeDevice({ account, authAt: TEST_EPOCH });
+    const bump = (): Promise<unknown> =>
+      env.LEDGER.prepare(
+        'UPDATE accounts SET session_epoch = session_epoch + 1, event_seq = event_seq + 1',
+      ).run();
+    given(withDb(beforeRead(HOT_STATEMENTS.accountById, bump)));
+    const response = await add(device, await Authenticator.create());
+    expect(await problemOf(response)).toEqual([401, 'signed_out']);
+    expect(await rowsOf('passkeys')).toHaveLength(1);
+  });
+
   it('succeeds at the second try when the account gained an event in between', async () => {
     const device = await makeDevice({ account, authAt: TEST_EPOCH });
     const change = (): Promise<unknown> =>
@@ -636,6 +649,35 @@ describe('adding a passkey', () => {
     given(withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, change)));
     expect((await add(device, await Authenticator.create())).status).toBe(200);
     expect(await rowsOf('passkeys')).toHaveLength(2);
+  });
+});
+
+describe('an attestation', () => {
+  /** The attestation object of an answer. */
+  const attested = async (o: Partial<AnswerOptions>): Promise<string> => {
+    const answer = await phone.register({ challenge: 'AAAA', ...o });
+    return (answer['response'] as { attestationObject: string }).attestationObject;
+  };
+
+  it('reaches the library only when it says nothing of the authenticator', async () => {
+    expect(claimsNothing(await attested({}))).toBe(true);
+    expect(claimsNothing(await attested({ fmt: 'packed', statement: 'own' }))).toBe(true);
+    expect(claimsNothing(await attested({ fmt: 'packed', statement: 'x5c' }))).toBe(false);
+    for (const fmt of ['fido-u2f', 'apple', 'tpm', 'android-key', 'android-safetynet', 'x'])
+      expect(claimsNothing(await attested({ fmt })), fmt).toBe(false);
+  });
+
+  it('that a passkey signed itself is taken, and only with a good signature', async () => {
+    const challenge = newChallenge();
+    const made = await Authenticator.create();
+    const library = passkeyLibrary(config);
+    const own = { challenge, fmt: 'packed', statement: 'own' } as const;
+    const response = await made.register(own);
+    expect(await library.verifyRegistration({ response, challenge })).toMatchObject({
+      credentialId: made.id,
+    });
+    const other = await made.register({ ...own, signFor: 'AAAA' });
+    expect(await library.verifyRegistration({ response: other, challenge })).toBeNull();
   });
 });
 

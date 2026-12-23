@@ -1,15 +1,28 @@
 import {
   FreshSchema,
+  InviteCheckSchema,
   PasskeyOptionsSchema,
   PasskeyVerifySchema,
   PasswordChangedSchema,
   PwnedRangeSchema,
+  RecoverySchema,
   ResetSchema,
   SigninSchema,
+  SignupSchema,
 } from '@pitchkin/engine';
-import { fresh, passwordChanged, pwnedRange, requestReset, signIn, signOut } from './handlers/auth';
+import {
+  fresh,
+  passwordChanged,
+  pwnedRange,
+  requestReset,
+  signIn,
+  signOut,
+  signUp,
+} from './handlers/auth';
 import { health } from './handlers/health';
+import { checkInviteLink } from './handlers/invites';
 import { passkeyOptions, verifyPasskey } from './handlers/passkeys';
+import { recover } from './handlers/recovery';
 import { defineRoute, type RouteDef } from './route';
 
 /** What a small JSON body may weigh. */
@@ -92,7 +105,7 @@ export const ROUTES: readonly RouteDef[] = [
     auth: 'none',
     body: SMALL,
     prefilter: 'passkey',
-    limits: [],
+    limits: ['invite_fail'],
     schema: () => PasskeyOptionsSchema,
     handler: passkeyOptions,
   }),
@@ -102,8 +115,38 @@ export const ROUTES: readonly RouteDef[] = [
     auth: 'none',
     body: SMALL,
     prefilter: 'passkey',
-    limits: [],
+    limits: ['invite_fail'],
     schema: () => PasskeyVerifySchema,
     handler: verifyPasskey,
+  }),
+
+  // New accounts, and the way back in without a password or a passkey.
+  defineRoute({
+    method: 'POST',
+    path: '/api/invites/check',
+    auth: 'none',
+    body: SMALL,
+    limits: ['invite_fail'],
+    schema: () => InviteCheckSchema,
+    handler: checkInviteLink,
+  }),
+  defineRoute({
+    method: 'POST',
+    path: '/api/auth/signup',
+    auth: 'none',
+    body: SMALL,
+    limits: ['invite_fail'],
+    schema: () => SignupSchema,
+    handler: signUp,
+  }),
+  defineRoute({
+    method: 'POST',
+    path: '/api/auth/recovery',
+    auth: 'none',
+    body: SMALL,
+    prefilter: 'recovery',
+    limits: ['recovery_fail', 'recovery_all'],
+    schema: () => RecoverySchema,
+    handler: recover,
   }),
 ];

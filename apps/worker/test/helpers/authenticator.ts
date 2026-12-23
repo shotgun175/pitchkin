@@ -14,6 +14,10 @@ export type AnswerOptions = {
   /** User present is 1 and user verified is 4. */
   flags?: number;
   fmt?: string;
+  /** The attestation's statement: none, the passkey's own signature, or a list of certificates. */
+  statement?: 'own' | 'x5c';
+  /** The challenge that the passkey's own signature is made for, when it is not the one answered. */
+  signFor?: string;
 };
 
 /** The ids of the passkeys and of whom they are for. */
@@ -76,6 +80,18 @@ export class Authenticator {
     };
   }
 
+  /** The statement of an attestation, in CBOR. */
+  private async statement(o: AnswerOptions, data: Uint8Array): Promise<number[]> {
+    if (o.statement === undefined) return [0xa0];
+    if (o.statement === 'x5c') return [0xa1, ...cborText('x5c'), 0x81, 0x41, 0];
+    const about = this.clientData({ ...o, challenge: o.signFor ?? o.challenge }, 'webauthn.create');
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', about));
+    const signed = joined(data, digest);
+    const signature = await crypto.subtle.sign('Ed25519', this.keys.privateKey, signed);
+    const bytes = new Uint8Array(signature);
+    return [0xa2, ...cborText('alg'), 0x27, ...cborText('sig'), 0x58, bytes.length, ...bytes];
+  }
+
   /** The answer to a registration. */
   async register(o: AnswerOptions): Promise<Record<string, unknown>> {
     const id = [...bigEndian(this.rawId.length, 2), ...this.rawId];
@@ -85,7 +101,7 @@ export class Authenticator {
       cborText('fmt'),
       cborText(o.fmt ?? 'none'),
       cborText('attStmt'),
-      [0xa0],
+      await this.statement(o, data),
       cborText('authData'),
       [0x58, data.length],
       data,

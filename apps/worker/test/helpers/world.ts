@@ -2,7 +2,9 @@ import { env } from 'cloudflare:workers';
 import { newEntityId, newShortId } from '@pitchkin/engine';
 import { seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { deviceTag } from '../../src/auth/alias';
-import { newDevice } from '../../src/auth/mint';
+import { sha256 } from '../../src/auth/keys';
+import { newDevice, newSecret } from '../../src/auth/mint';
+import { toB64url } from '../../src/ports/b64';
 
 const rng = seededRng(6);
 const clock = testClock(TEST_EPOCH);
@@ -140,4 +142,57 @@ export async function makeGrant(
 /** The tag of a device, which its syncs carry. */
 export function tagOf(deviceId: string): Promise<string> {
   return deviceTag(deviceId);
+}
+
+/** An invite as its link carries it. */
+export type Invite = { id: string; secret: string };
+
+/** Adds an invite, good for 14 days unless a test says otherwise. */
+export async function makeInvite(
+  createdBy: string,
+  options: {
+    expiresAt?: number;
+    usedAt?: number;
+    revokedAt?: number;
+    group?: string;
+    seat?: string;
+  } = {},
+): Promise<Invite> {
+  const id = (await newDevice(rng)).id;
+  const { secret, hash } = await newSecret(rng);
+  await run(
+    `INSERT INTO invites (id, secret_hash, created_by, group_id, seat_id, created_at, expires_at, used_at, revoked_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+    id,
+    hash,
+    createdBy,
+    options.group ?? null,
+    options.seat ?? null,
+    TEST_EPOCH,
+    options.expiresAt ?? TEST_EPOCH + 14 * DAY,
+    options.usedAt ?? null,
+    options.revokedAt ?? null,
+  );
+  return { id, secret };
+}
+
+/** Stores the hash of the invite that starts an environment, as the owner's script does. */
+export async function makeOwnerInvite(): Promise<Invite> {
+  const { secret } = await newSecret(rng);
+  await run(
+    "INSERT INTO meta (key, value) VALUES ('owner_invite_hash', ?1)",
+    toB64url(await sha256(secret)),
+  );
+  return { id: 'owner', secret };
+}
+
+/** Adds a recovery code of an account, by the text whose hash is stored. */
+export async function makeCode(account: string, code: string, usedAt?: number): Promise<void> {
+  await run(
+    'INSERT INTO recovery_codes (code_hash, account_id, created_at, used_at) VALUES (?1, ?2, ?3, ?4)',
+    await sha256(code),
+    account,
+    TEST_EPOCH,
+    usedAt ?? null,
+  );
 }

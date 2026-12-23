@@ -1,10 +1,28 @@
 import { HOT_STATEMENTS, type AuthLinkAccountRow } from '@pitchkin/db';
-import type { Fresh, PasswordChanged, PwnedRange, Reset, Signin } from '@pitchkin/engine';
+import {
+  newEntityId,
+  type Fresh,
+  type PasswordChanged,
+  type PwnedRange,
+  type Reset,
+  type Signin,
+  type Signup,
+} from '@pitchkin/engine';
 import { clearSessionCookie } from '../auth/cookies';
 import { hmacSha256, serverSubkey } from '../auth/keys';
 import { labelOf } from '../auth/label';
-import { guardSession, requireNoOther, signInWith, stmt, type Mint } from '../auth/sign-in';
+import { requireInvite } from '../auth/invite';
+import {
+  guardSession,
+  planTwice,
+  requireNoOther,
+  requireSignedOut,
+  signInWith,
+  stmt,
+  type Mint,
+} from '../auth/sign-in';
 import type { Session } from '../auth/session';
+import { createAccount } from '../auth/signup';
 import { requireCap, requireLeft, takeCap } from '../limits';
 import { loadSession, WIPE } from '../mw/level';
 import { fail, reply } from '../mw/problem';
@@ -92,6 +110,31 @@ export async function signIn(ctx: Ctx, { idToken, locale }: Signin): Promise<Res
     else if (at > known + RESET_MS) mint.bumpEpoch = { how: 'reset', pwUpdatedAt: at };
     return { name, mint };
   });
+}
+
+/**
+ * Makes an account from an invite and a login whose email was verified. The login comes first: when its
+ * account is there already, an answer that was lost had used the invite, and the phone must keep it.
+ */
+export async function signUp(ctx: Ctx, input: Signup): Promise<Response> {
+  const { invite, idToken, displayName, locale } = input;
+  const { deps, now } = ctx;
+  const link = await deps.tokens.verify(idToken, now);
+  // When the password was typed says nothing here: the email may be verified much later.
+  if (link === null || !link.emailVerified || !isRecent(link.iat, now)) return refuseToken(ctx);
+  const session = await planTwice(ctx, 'none', async () => {
+    const taken = await deps.db.first(HOT_STATEMENTS.authLink, link.iss, link.sub);
+    if (taken !== null) fail('conflict');
+    const good = await requireInvite(ctx, invite);
+    // The owner has passkeys only.
+    if (good.owner) fail('forbidden');
+    requireSignedOut(ctx);
+    const id = newEntityId(deps.clock, deps.rng);
+    const account = { id, displayName, email: link.email, locale, invite: good, link };
+    const made = await createAccount(ctx, { ...account, label: labelOf(ctx) });
+    return made === 'stale' ? made : { done: made };
+  });
+  return reply(ctx, session);
 }
 
 /** Proves the password again on a device that is signed in; with changed, it is a new password. */
