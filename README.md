@@ -6,16 +6,16 @@ Pitchkin is a free, open-source app for sharing costs with friends and family. N
 
 Pre-release and invite-only. Pitchkin is built in eight pieces, in order, and nobody uses it until all eight are done. This repository is at piece 1, the foundation.
 
-## What it does
+## What it will do
 
 - Groups for trips, homes, couples or anything else; a private two-person link for a friend outside any group; a personal group for your own spending.
 - Add a bill and split it any way: equally (everyone or some), exact amounts, percentages, shares, adjustments, or item by item with tax, tip and discounts. Several people can pay one bill.
-- Snap a receipt and Pitchkin reads it, with Cloudflare's AI (which does not train on it) or on your phone when you are offline or over the day's limit; people claim their own items.
-- Balances per person and per currency. "Square up" records payments people make elsewhere; Pitchkin never moves money. A group can switch on fewest payments.
+- Snap a receipt and Pitchkin will read it, with Cloudflare's AI (which does not train on it) or on your phone when you are offline or over the day's limit; people will claim their own items.
+- Balances per person and per currency. "Square up" will record payments people make elsewhere; Pitchkin will never move money. A group will be able to switch on fewest payments.
 - Comments, full history, undo, restoring deleted bills, recurring bills, currency conversion, totals and charts, search, a printable summary and exports.
 - Import your history from a spreadsheet you export from Splitwise yourself. Pitchkin is not affiliated with or endorsed by Splitwise Inc.
-- Push notices that name the group and who acted, never the amounts Pitchkin works out.
-- Installs from the browser, with no app store. Anything new (bills, payments, comments, people, groups) can be added offline and is sent later.
+- Push notices that will name the group and who acted, never the amounts Pitchkin works out.
+- Installing from the browser, with no app store. Anything new (bills, payments, comments, people, groups) will be addable offline and sent later.
 - Light, dark or follow the phone; screen readers and larger text; every word translatable.
 
 ## Supported phones
@@ -23,7 +23,7 @@ Pre-release and invite-only. Pitchkin is built in eight pieces, in order, and no
 - iPhone and iPad with iOS or iPadOS 16.4 or later (iPhone 8 and newer).
 - Android with Chrome 111 or later.
 
-Older phones see a page asking to update instead of a blank screen.
+Older phones will see a page asking to update instead of a blank screen.
 
 ## Quick start
 

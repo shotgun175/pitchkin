@@ -4,7 +4,7 @@ Thank you for helping. Pitchkin has one maintainer, so these rules keep reviews 
 
 ## Start with an issue
 
-Open an issue (a bug report or an idea) before you write code, and wait for a reply. Pull requests are welcome after an issue. Security problems never go in an issue: see [SECURITY.md](SECURITY.md). Code of conduct reports go through the private channel described in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+Open an issue (a bug report or an idea) before you write code, and wait for a reply. Pull requests are welcome after an issue. Security problems never go in an issue: see [SECURITY.md](SECURITY.md). For code of conduct reports, see [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md); its private report form is not open yet.
 
 ## Set up
 
@@ -50,7 +50,7 @@ Signed-off-by: Your Name <your email>
 ## Where ideas and code may come from
 
 - Behavior and ideas come from public documentation, your own use of other apps, and Pitchkin's own feature list.
-- No Splitwise code, assets, strings or screenshots, and nothing from Splitwise's help pages, apps or emails. The column and row labels of Splitwise's own export appear only in the import module and in synthetic test files, and a lint keeps them out everywhere else.
+- No Splitwise code, assets, strings or screenshots, and nothing from Splitwise's help pages, apps or emails. The column and row labels of Splitwise's own export may appear only in the import module and in synthetic test files; a lint will keep them out everywhere else.
 - Nobody reads AGPL source code (for example Balancia or Peanut Split) while writing Pitchkin code. If you have read it, say so in your pull request so the reviewer can compare. Nothing is copied from AGPL projects. Peanut Split's CC BY 4.0 documentation may be adapted with attribution.
 - No code or text from another project unless its license allows it here, its notices are kept, the file header names the source (`Adapted from <project> at <commit URL>, MIT; see THIRD_PARTY_NOTICES.md`), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists it and your pull request says so.
 - You are responsible for everything you submit, however you produced it, and you must be able to certify the DCO for it.
@@ -80,16 +80,16 @@ Every pull request runs one workflow, `.github/workflows/ci.yml`. Its jobs run i
 
 ## Adding a golden case
 
-Golden cases are hand-computed money examples under `packages/engine/test/golden/`. Each case holds the input, the expected owed amounts, effect, balances and transfers, a `why` field with the arithmetic done by hand, and a feature id from `tests/parity/features.json`. Compute the values by hand from Pitchkin's rounding rule, never by pasting the engine's output, and explain any changed value in your pull request.
+Golden cases will be hand-computed money examples under `packages/engine/test/golden/`; that folder and `tests/parity/features.json` do not exist yet. Each case will hold the input, the expected owed amounts, effect, balances and transfers, a `why` field with the arithmetic done by hand, and a feature id from `tests/parity/features.json`. Compute the values by hand from Pitchkin's rounding rule, never by pasting the engine's output, and explain any changed value in your pull request.
 
 ## Adding a translation key
 
-Every word on screen goes through the translation layer. Add the key to the English catalog with a note for translators and use it through the translation helper. Never build a sentence from pieces or put a word straight into a template.
+Every word on screen will go through a translation layer; it and the English catalog do not exist yet. Once they do, add the key to the English catalog with a note for translators and use it through the translation helper. Never build a sentence from pieces or put a word straight into a template.
 
 ## What the maintainer does
 
-The maintainer answers issues, reviews pull requests, squash-merges them under their plain-language title and publishes releases. Every merge bumps the patch version and deploys to staging; production deploys only from a release tag the maintainer creates and approves.
+The maintainer answers issues, reviews pull requests, squash-merges them under their plain-language title and publishes releases. Every merge bumps the patch version. Once the app exists, every merge will also deploy to staging, and production will deploy only from a release tag the maintainer creates and approves.
 
 ## Where to ask
 
-Ask in the issue for your change; Discussions are off. Private matters (privacy, support or a code of conduct report) go through the private channel described in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+Ask in the issue for your change; Discussions are off. There is no private channel yet for privacy, support or code of conduct matters. A private report form is being set up, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) will carry its link. Until then, keep private details out of issues.

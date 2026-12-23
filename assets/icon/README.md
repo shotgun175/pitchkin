@@ -19,4 +19,4 @@ These files are not under the repository's MIT license: see [LICENSE](LICENSE) i
 
 ## Changing the icon
 
-The shapes change only with the owner's approval and must keep matching the chosen sketch in the owner's design log. App icon sizes, the favicon and splash screens are made from `pitchkin-icon.svg`.
+The shapes change only with the owner's approval. App icon sizes, the favicon and splash screens will be made from `pitchkin-icon.svg`.

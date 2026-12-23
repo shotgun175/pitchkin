@@ -1,5 +1,6 @@
-# Tells license tools that the name and icon files are not MIT (spec 13.1, T16).
-# Their license text is assets/icon/LICENSE; everything else is MIT (LICENSE).
+# Tells license tools which files are not MIT (spec 13.1, T16): the name and icon
+# files, whose license text is assets/icon/LICENSE, and the code of conduct, which
+# is CC BY-SA 4.0. Everything else is MIT (LICENSE).
 version = 1
 
 [[annotations]]
@@ -7,3 +8,9 @@ path = "assets/icon/**"
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Pitchkin contributors"
 SPDX-License-Identifier = "LicenseRef-Pitchkin-Brand"
+
+[[annotations]]
+path = "CODE_OF_CONDUCT.md"
+precedence = "override"
+SPDX-FileCopyrightText = "Organization for Ethical Source"
+SPDX-License-Identifier = "CC-BY-SA-4.0"

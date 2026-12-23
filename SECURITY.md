@@ -2,7 +2,7 @@
 
 ## Scope
 
-- The production Pitchkin app: the Worker named `app` on Pitchkin's workers.dev address, the origin set as `APP_ORIGIN` in `wrangler.jsonc`.
+- The production Pitchkin app, once it exists: the Worker named `app` on Pitchkin's workers.dev address, the origin that `wrangler.jsonc` will set as `APP_ORIGIN`.
 - This repository.
 
 ## How to report
@@ -27,7 +27,7 @@ Good-faith research is welcome, and we will not pursue it, as long as you:
 ## Out of scope
 
 - Cloudflare, Google and GitHub themselves.
-- The public Firebase Web API key, which is public by Firebase's design and restricted to Pitchkin's host.
+- The Firebase Web API key the app will use, which is public by Firebase's design and will be restricted to Pitchkin's host.
 - The daily quotas.
 - Denial of service.
 

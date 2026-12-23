@@ -1,6 +1,6 @@
 # Third-party notices
 
-Pitchkin's own code is under the MIT license in [LICENSE](LICENSE). This file names the part of this repository that is not, and what Pitchkin uses from others.
+Pitchkin's own code is under the MIT license in [LICENSE](LICENSE). This file names the parts of this repository that are not (the name and icon, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), which is under CC BY-SA 4.0), and what Pitchkin takes from others.
 
 ## The Pitchkin name and icon
 
@@ -8,11 +8,11 @@ The name Pitchkin and the files under [assets/icon/](assets/icon/) are not cover
 
 ## Font
 
-Bricolage Grotesque, Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage), is used under the SIL Open Font License 1.1. Its license text ships beside the font files as `OFL.txt`. The font's license declares no Reserved Font Name, so the subset files keep the name.
+Bricolage Grotesque, Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage), will be used under the SIL Open Font License 1.1. Its license text will ship beside the font files as `OFL.txt`. The font's license declares no Reserved Font Name, so the subset files will keep the name.
 
 ## Packages that ship
 
-The app's About screen links `/licenses.txt`, which the build generates with `scripts/third-party-notices.mjs` from the license and NOTICE texts of every package that ships to phones or the Worker, including Tesseract.js and its language data.
+The app's About screen will link `/licenses.txt`, which the build will generate with `scripts/third-party-notices.mjs` from the license and NOTICE texts of every package that ships to phones or the Worker, including Tesseract.js and its language data.
 
 ## Texts
 
