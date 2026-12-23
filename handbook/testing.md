@@ -13,7 +13,7 @@ The engine (`packages/engine`) turns bills into what each person owes. The phone
 | `worker` and `app-node` | Node                                | The Worker's and the web app's own tests                                                                                                                                                           |
 | `scripts`               | Node                                | The repository checks, the migration lint and the release comparisons                                                                                                                              |
 
-`npm run test:engine` runs `engine-node` with coverage, then `engine-workerd` and `engine-webkit` in a second run, because coverage is measured in Node only. Install WebKit once with `npx --no-install playwright install webkit`. `npm run test:db` runs the `db` project and `npm run test:scripts` the `scripts` project.
+`npm run test:engine` runs `engine-node` with coverage, then `engine-workerd` and `engine-webkit` in a second run, because coverage is measured in Node only. Before the first run of it or of `npm test`, install WebKit once with `npx --no-install playwright install webkit`. `npm run test:db` runs the `db` project and `npm run test:scripts` the `scripts` project.
 
 ## Rules for every test
 

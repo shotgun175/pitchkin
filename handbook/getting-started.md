@@ -31,35 +31,42 @@ GitHub shows your noreply address under Settings, Emails, when "Keep my email ad
 
 ## Run the checks
 
-| Command                      | What it runs                                                                                                                  |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `npm test`                   | Every Vitest project: `scripts`, `engine-node`, `worker`, `app-node`, `engine-workerd`, `engine-webkit`, `db`                 |
-| `npm run typecheck`          | TypeScript project references, then the scripts' JSDoc types                                                                  |
-| `npm run lint`               | ESLint, with the rules of the project's testing design                                                                        |
-| `npm run format:check`       | Prettier (`npm run format` fixes)                                                                                             |
-| `npm run check:dashes`       | No em or en dashes in any file                                                                                                |
-| `npm run check:repo`         | Line endings, encodings, paths, private folders, secret-shaped files, sizes, the hook's mode, the ignore rules                |
-| `npm run check:lockfile`     | Registry sources, integrity hashes, workspace links, the Svelte floor                                                         |
-| `npm run check:licenses`     | The production and development license tiers                                                                                  |
-| `npm run check:fixtures`     | Test data uses example.com emails and no phone numbers                                                                        |
-| `npm run check:security-txt` | `security.txt` fields and its Expires date                                                                                    |
-| `npm run check:workflows`    | Workflow pins, installs, step outputs and token rules                                                                         |
-| `npm run check:audit`        | `npm audit` of shipped packages, with the dated allowlist                                                                     |
-| `npm run check:migrations`   | The migration lint, the schema snapshot, and against the last `v*` tag and `main` the expand-only and frozen-migration checks |
-| `npm run check:append-only`  | Golden and upcaster fixtures against their index files and the last `v*` tag                                                  |
-| `npm run test:engine`        | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                               |
-| `npm run test:db`            | The ledger schema on local D1: columns, keys, indexes, query plans, running a migration twice, the snapshot                   |
-| `npm run db:snapshot`        | Rewrites `packages/db/schema.snapshot.sql` from the migrations; commit it with every new migration                            |
-| `npm run test:windows`       | The Windows job's tests: `scripts`, `engine-node`, `app-node`                                                                 |
-
-`engine-webkit` runs in WebKit, so install it once with `npx --no-install playwright install webkit` (the end-to-end section below installs all three browsers). The two release checks need the whole history; in a shallow clone they stop and say so. [testing.md](testing.md) explains the engine and database tests.
-
-Code comments cite "spec 12.8", "T14" and the like. These point to the maintainer's private design document; each comment stands on its own without it.
-
-## End-to-end tests
+`npm test` and `npm run test:engine` run some tests in WebKit, so install the browsers first, once, and again when the Playwright version changes. This line installs all three that the tests use:
 
 ```bash
 npx --no-install playwright install chromium firefox webkit
+```
+
+| Command                      | What it runs                                                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`                   | Every Vitest project: `scripts`, `engine-node`, `worker`, `app-node`, `engine-workerd`, `engine-webkit`, `db`. Install the browsers first (above) |
+| `npm run typecheck`          | TypeScript project references, then the scripts' JSDoc types                                                                                      |
+| `npm run lint`               | ESLint, with the rules of the project's testing design                                                                                            |
+| `npm run format:check`       | Prettier (`npm run format` fixes)                                                                                                                 |
+| `npm run check:dashes`       | No em or en dashes in any file                                                                                                                    |
+| `npm run check:repo`         | Line endings, encodings, paths, private folders, secret-shaped files, sizes, the hook's mode, the ignore rules                                    |
+| `npm run check:lockfile`     | Registry sources, integrity hashes, workspace links, the Svelte floor                                                                             |
+| `npm run check:licenses`     | The production and development license tiers                                                                                                      |
+| `npm run check:fixtures`     | Test data uses example.com emails and no phone numbers                                                                                            |
+| `npm run check:security-txt` | `security.txt` fields and its Expires date                                                                                                        |
+| `npm run check:workflows`    | Workflow pins, installs, step outputs and token rules                                                                                             |
+| `npm run check:audit`        | `npm audit` of shipped packages, with the dated allowlist                                                                                         |
+| `npm run check:migrations`   | The migration lint, the schema snapshot, and against the last `v*` tag and `main` the expand-only and frozen-migration checks                     |
+| `npm run check:append-only`  | Golden and upcaster fixtures against their index files and the last `v*` tag                                                                      |
+| `npm run test:engine`        | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                                                   |
+| `npm run test:db`            | The ledger schema on local D1: columns, keys, indexes, query plans, running a migration twice, the snapshot                                       |
+| `npm run db:snapshot`        | Rewrites `packages/db/schema.snapshot.sql` from the migrations; commit it with every new migration                                                |
+| `npm run test:windows`       | The Windows job's tests: `scripts`, `engine-node`, `app-node`                                                                                     |
+
+The two release checks need the whole history; in a shallow clone they stop and say so. [testing.md](testing.md) explains the engine and database tests.
+
+Code comments, messages and test names cite "spec 12.8", "T14", "S5", "Review Focus 3" and the like. These point to the maintainer's private design documents; each comment stands on its own without them.
+
+## End-to-end tests
+
+These run in the browsers installed above.
+
+```bash
 npm run test:e2e
 npm run test:e2e -- --project=iphone-webkit
 ```
