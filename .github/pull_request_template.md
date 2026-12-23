@@ -37,9 +37,9 @@ Closes #
 
 ## Checklist
 
-- [ ] An issue came first, and the change stays inside an approved spec and plan.
+- [ ] An issue came first, and the change stays inside what the issue agreed.
 - [ ] Tests sit at the lowest layer that proves the behavior; no `test.only`, no unexplained skip, no new flaky test.
-- [ ] `ci-ok` and CodeQL are green.
+- [ ] `ci-ok` is green. CodeQL will also scan every pull request once it is turned on.
 - [ ] UI changes: light and dark screenshots of every new or changed screen on the phone profile (390 by 664, device scale 3), in en and en-XA, with `scrollWidth` equal to `innerWidth`.
 - [ ] Accessibility: axe is clean in both color schemes; the 44 px, 200% text, text spacing, reflow and reduced motion checks pass; the hand checks above are filled in.
 - [ ] Every UI string goes through the translation layer, and new keys have a translator note.

@@ -16,7 +16,7 @@ npm ci
 npm run setup
 ```
 
-`.npmrc` turns off install scripts (`ignore-scripts=true`), saves exact versions and refuses an unsupported Node. Because install scripts are off, npm also skips any `pre` or `post` script; this repository has none and calls every script by name.
+`.npmrc` turns off install scripts (`ignore-scripts=true`), saves exact versions and refuses an unsupported Node. Because install scripts are off, npm also skips any `pre` or `post` script; this repository has none and calls every script by name. The first `npm ci` reports moderate advisories; they are in development tools only, and `npm run check:audit` is the check that must pass.
 
 `npm run setup` copies the `prepare-commit-msg` hook from `.githooks/` into your clone's own hooks folder (`.git/hooks/`), where it adds your `Signed-off-by` line to every commit. Git never runs hooks from `.githooks/` itself, so checking out someone else's branch does not run a hook they added. Run it again when `.githooks/prepare-commit-msg` changes; running it twice does no harm. If you already have your own `prepare-commit-msg` hook, setup leaves it alone and stops; sign off with `git commit -s` instead. It also tells you when your Node version or your repository email needs attention.
 
@@ -43,9 +43,11 @@ GitHub shows your noreply address under Settings, Emails, when "Keep my email ad
 | `npm run check:licenses`     | The production and development license tiers                                                                   |
 | `npm run check:fixtures`     | Test data uses example.com emails and no phone numbers                                                         |
 | `npm run check:security-txt` | `security.txt` fields and its Expires date                                                                     |
-| `npm run check:workflows`    | Workflow pins and token rules                                                                                  |
+| `npm run check:workflows`    | Workflow pins, installs, step outputs and token rules                                                          |
 | `npm run check:audit`        | `npm audit` of shipped packages, with the dated allowlist                                                      |
 | `npm run test:windows`       | The Windows job's tests: `scripts`, `engine-node`, `app-node`                                                  |
+
+Code comments cite "spec 12.8", "T14" and the like. These point to the maintainer's private design document; each comment stands on its own without it.
 
 ## End-to-end tests
 

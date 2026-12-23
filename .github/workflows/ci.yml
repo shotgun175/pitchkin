@@ -244,7 +244,7 @@ jobs:
           else
             echo "No migration, Worker or shared package changed: the N-1 run against $TAG is not needed." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Run the last release's behavioral suites on the current migrations (T12)
+      - name: Run the last release's behavioral suites on the current migrations
         if: steps.base.outputs.tag != '' && needs.changes.outputs.compat == 'true'
         env:
           TAG: ${{ steps.base.outputs.tag }}

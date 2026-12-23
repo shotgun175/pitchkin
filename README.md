@@ -1,6 +1,6 @@
 # Pitchkin
 
-Pitchkin is a free, open-source app for sharing costs with friends and family. Nobody needs an account to take part: someone shares a group's link, you open it, pick your name, and you're in. Everyone pitches in, and kin are your people.
+Pitchkin is a free, open-source app for sharing costs with friends and family. Nobody will need an account to take part: someone will share a group's link, and you will open it, pick your name and be in. Everyone pitches in, and kin are your people.
 
 ## Status
 

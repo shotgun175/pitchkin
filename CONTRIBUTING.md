@@ -42,10 +42,10 @@ Signed-off-by: Your Name <your email>
 ```
 
 - The name and email must match the commit's author. `npm run setup` copies a hook into your clone's `.git/hooks/` folder that adds the line for you, and `git commit -s` adds it too. There is no CLA.
-- Pitchkin is MIT licensed, so by the DCO's own terms your contribution is MIT licensed as well.
+- Pitchkin is MIT licensed, so by the DCO's own terms your contribution is MIT licensed as well. Two parts are not MIT, and a change to them stays under their own license: the files under `assets/icon/` ([assets/icon/LICENSE](assets/icon/LICENSE)) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) (CC BY-SA 4.0).
 - The `dco` job checks every commit in your pull request that `git rev-list --no-merges base..head` lists, so merge commits from updating your branch do not fail it. If it fails, add the missing sign-offs with `git rebase --signoff main` and push your branch again with `git push --force-with-lease`.
 - `main` keeps only squash commits whose message is the pull request title. The sign-offs live in your pull request's commits, which GitHub keeps with the merged pull request (`refs/pull/<number>/head`).
-- Commits made in GitHub's web editor are signed off automatically; the repository requires it.
+- GitHub's web editor signs off commits made in this repository; check yours if you edit in a fork.
 
 ## Where ideas and code may come from
 
@@ -66,7 +66,7 @@ Signed-off-by: Your Name <your email>
 
 ## How CI works
 
-Every pull request runs one workflow, `.github/workflows/ci.yml`. Its jobs run in parallel and the `ci-ok` job sums them up; `ci-ok` and CodeQL must be green before a merge. Pull request CI holds no secrets. A flaky test gets one retry on a pull request. Run the same checks locally:
+Every pull request runs one workflow, `.github/workflows/ci.yml`. Its jobs run in parallel and the `ci-ok` job sums them up; `ci-ok` must be green before a merge. CodeQL will also scan every pull request once it is turned on. Pull request CI holds no secrets. A flaky test gets one retry on a pull request. Run the same checks locally:
 
 | Job                                                      | Locally                                                                                                                                  |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
