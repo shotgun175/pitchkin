@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CountingDb } from '../../src/db/counting';
-import { commitWrites } from '../../src/write/commit';
+import { commitWrites, type Committed } from '../../src/write/commit';
 import { emptyWriteSet, type GroupAfter, type NewOp, type WriteSet } from '../../src/write/types';
 import { dumpAll, ledger } from '../helpers/db';
 import { recordingDb } from '../helpers/fakes';
@@ -11,7 +11,7 @@ import { makeAccount, makeDevice, makeGrant, makeGroup, makeSeat } from '../help
 const NOW = TEST_EPOCH + 1_000;
 
 /** Commits a write set with only some parts filled in. */
-const commit = (parts: Partial<WriteSet>): Promise<'ok' | 'stale'> =>
+const commit = (parts: Partial<WriteSet>): Promise<Committed> =>
   commitWrites(ledger(), NOW, { ...emptyWriteSet(), ...parts });
 
 /** The rows of a statement. */
@@ -252,7 +252,7 @@ describe('a write', () => {
       { account_id: account, claimed_at: NOW },
     ]);
     const before = await dumpAll();
-    expect(await commit(set)).toBe('stale');
+    expect(await commit(set)).toBe('unique');
     expect(await dumpAll()).toEqual(before);
   });
 
@@ -341,11 +341,136 @@ describe('a write', () => {
   });
 });
 
+describe('a write of more than one value holds', () => {
+  /** Text of n letters of 3 bytes each, so counting letters would not do. */
+  const wide = (n: number): string => '\u{20ac}'.repeat(n);
+  /** The bytes of each value that the statements starting so were given. */
+  const sizesOf = (db: ReturnType<typeof recordingDb>, start: string): number[] =>
+    db.calls
+      .flat()
+      .filter(({ sql }) => sql.startsWith(start))
+      .map(({ params }) => new TextEncoder().encode(String(params[0])).byteLength);
+
+  it('splits the balances of 20 groups', async () => {
+    const groups = [];
+    for (let i = 0; i < 20; i += 1) groups.push((await startedGroup()).g);
+    // Balances are of plain letters; the name of a group is not.
+    const balances = JSON.stringify({ USD: { a: 'x'.repeat(100_000) } });
+    const name = wide(5_000);
+    const db = recordingDb(ledger());
+    const set: WriteSet = {
+      ...emptyWriteSet(),
+      heads: groups.map((g) => ({ g, h: 1, del: 0 })),
+      groupsAfter: groups.map((g) => groupAfter(g, 2, { balances, name })),
+    };
+    expect(await commitWrites(db, NOW, set)).toBe('ok');
+    const sizes = sizesOf(db, 'UPDATE groups');
+    expect(sizes).toHaveLength(2);
+    for (const size of sizes) expect(size).toBeLessThanOrEqual(1_500_000);
+    const [last] = await rows(
+      'SELECT count(*) AS n FROM groups WHERE balances = ?1 AND name = ?2',
+      balances,
+      name,
+    );
+    expect(last).toEqual({ n: 20 });
+  });
+
+  it('splits every other list that can grow, and nothing of it is lost', async () => {
+    const { g, seat } = await startedGroup();
+    const { g: h } = await startedGroup();
+    const account = await makeAccount();
+    const text = wide(140_000);
+    const five = [2, 3, 4, 5, 6];
+    const db = recordingDb(ledger());
+    const set: WriteSet = {
+      ...emptyWriteSet(),
+      heads: [
+        { g, h: 1, del: 0 },
+        { g: h, h: 1, del: 0 },
+      ],
+      ops: five.map((seq) => opOf(g, seq)),
+      entityInserts: five.map((seq) => entityOf(opOf(g, seq), { effect: text })),
+      seatInserts: five.map((n) => seatOf(g, `seat-${n}`, { name: text })),
+      seatUpdates: [
+        ...[1, 2, 3, 4].map((n) => seatOf(g, `nobody-${n}`, { name: text })),
+        seatOf(g, seat, { name: text }),
+      ],
+      jobsUp: five.map((n) => ({
+        id: `wide-${g}-${n}`,
+        kind: 'x',
+        due_at: 1,
+        group_id: g,
+        ref_id: null,
+        payload: text,
+      })),
+      events: five.map((n) => ({
+        a: account,
+        k: n - 1,
+        kind: 'device.signin' as const,
+        device_id: null,
+        payload: text,
+      })),
+      groupsAfter: [groupAfter(g, 6)],
+    };
+    expect(await commitWrites(db, NOW, set)).toBe('ok');
+    for (const start of [
+      'INSERT INTO entities ',
+      'INSERT INTO seats ',
+      'INSERT INTO jobs ',
+      'INSERT INTO account_events ',
+      'UPDATE seats ',
+    ])
+      expect(sizesOf(db, start), start).toHaveLength(2);
+    for (const size of sizesOf(db, '')) expect(size).toBeLessThanOrEqual(1_500_000);
+    expect(
+      await rows('SELECT count(*) AS n FROM entities WHERE group_id = ?1 AND effect = ?2', g, text),
+    ).toEqual([{ n: 5 }]);
+    expect(
+      await rows('SELECT count(*) AS n FROM seats WHERE group_id = ?1 AND name = ?2', g, text),
+    ).toEqual([{ n: 6 }]);
+    // The events of one account are numbered across the parts, and counted once.
+    expect(
+      await rows('SELECT seq FROM account_events WHERE account_id = ?1 ORDER BY seq', account),
+    ).toEqual([1, 2, 3, 4, 5].map((seq) => ({ seq })));
+    expect(await rows('SELECT event_seq FROM accounts WHERE id = ?1', account)).toEqual([
+      { event_seq: 5 },
+    ]);
+  });
+});
+
+describe('a write to a group that nothing guards', () => {
+  const PARTS: [string, (g: string, seat: string) => Partial<WriteSet>][] = [
+    ['ops', (g) => ({ ops: [opOf(g, 2)] })],
+    ['entityInserts', (g) => ({ entityInserts: [entityOf(opOf(g, 2))] })],
+    ['entityUpdates', (g) => ({ entityUpdates: [entityOf(opOf(g, 1))] })],
+    ['seatInserts', (g) => ({ seatInserts: [seatOf(g, 'new')] })],
+    ['seatUpdates', (g, seat) => ({ seatUpdates: [seatOf(g, seat)] })],
+    ['groupsAfter', (g) => ({ groupsAfter: [groupAfter(g, 2)] })],
+    ['endGrants', (g) => ({ endGrants: [g] })],
+    ['rewrites', (g) => ({ rewrites: [{ g, s: 1, state: '{}', patch: null }] })],
+  ];
+
+  it.each(PARTS)('is refused before anything is written: %s', async (_name, part) => {
+    // A group that is being erased, which a guard would have refused, beside one that is guarded.
+    const { g, seat } = await startedGroup({ purgingAt: 5 });
+    const { g: guarded } = await startedGroup();
+    const before = await dumpAll();
+    const db = recordingDb(ledger());
+    const set = { ...emptyWriteSet(), heads: [{ g: guarded, h: 1, del: 0 as const }] };
+    await expect(commitWrites(db, NOW, { ...set, ...part(g, seat) })).rejects.toMatchObject({
+      code: 'unguarded_write',
+    });
+    expect(db.calls).toEqual([]);
+    expect(await dumpAll()).toEqual(before);
+  });
+});
+
 describe('a write planned on what is no longer true', () => {
   /** What has changed, and the write that did not know. */
-  const CASES: [string, () => Promise<Partial<WriteSet>>][] = [
+  const CASES: [string, 'guard' | 'unique', () => Promise<Partial<WriteSet>>][] = [
     [
       'a moved head',
+      'guard',
       async () => {
         const { g } = await startedGroup();
         return { ...oneMore(g), heads: [{ g, h: 0, del: 0 }] };
@@ -353,6 +478,7 @@ describe('a write planned on what is no longer true', () => {
     ],
     [
       'a group that is gone',
+      'guard',
       async () => {
         const { g } = await startedGroup();
         return {
@@ -366,6 +492,7 @@ describe('a write planned on what is no longer true', () => {
     ],
     [
       'a moved entity',
+      'guard',
       async () => {
         const { g } = await startedGroup();
         return { ...oneMore(g), revs: [{ g, e: 'e1', r: 2 }] };
@@ -373,18 +500,21 @@ describe('a write planned on what is no longer true', () => {
     ],
     [
       'a moved seat',
+      'guard',
       async () => {
         const { g, seat } = await startedGroup();
         return { ...oneMore(g), seatRevs: [{ g, e: seat, r: 2 }] };
       },
     ],
-    ['a deleted group', async () => oneMore((await startedGroup({ deletedAt: 5 })).g)],
+    ['a deleted group', 'guard', async () => oneMore((await startedGroup({ deletedAt: 5 })).g)],
     [
       'a group being erased, even for a write to a deleted one',
+      'guard',
       async () => oneMore((await startedGroup({ deletedAt: 5, purgingAt: 6 })).g, 1),
     ],
     [
       'an entity that exists',
+      'unique',
       async () => {
         const { g } = await startedGroup();
         const op = opOf(g, 2, { entity_id: 'e1' });
@@ -393,6 +523,7 @@ describe('a write planned on what is no longer true', () => {
     ],
     [
       'an op number that is taken',
+      'unique',
       async () => {
         const { g } = await startedGroup();
         return { ...oneMore(g), ops: [opOf(g, 1, { op_id: 'other' })] };
@@ -400,7 +531,7 @@ describe('a write planned on what is no longer true', () => {
     ],
   ];
 
-  it.each(CASES)('is stale for %s, and changes nothing', async (_name, make) => {
+  it.each(CASES)('says for %s that a %s refused it, and changes nothing', async (_, why, make) => {
     const account = await makeAccount();
     const { id: device } = await makeDevice();
     const set: Partial<WriteSet> = {
@@ -411,7 +542,7 @@ describe('a write planned on what is no longer true', () => {
       first: [{ sql: 'UPDATE accounts SET rev = 9 WHERE id = ?1', params: [account] }],
     };
     const before = await dumpAll();
-    expect(await commit(set)).toBe('stale');
+    expect(await commit(set)).toBe(why);
     expect(await dumpAll()).toEqual(before);
   });
 
@@ -424,8 +555,6 @@ describe('a write planned on what is no longer true', () => {
   it('throws every other failure, and changes nothing', async () => {
     const { g } = await startedGroup();
     const before = await dumpAll();
-    const orphan = { ...oneMore(g), seatInserts: [seatOf('no-group', 's1')] };
-    await expect(commit(orphan)).rejects.toMatchObject({ name: 'DbError' });
     const wrong = { sql: 'SELECT nothing FROM nowhere', params: [] };
     await expect(commit({ ...oneMore(g), last: [wrong] })).rejects.toMatchObject({
       name: 'DbError',
@@ -465,7 +594,8 @@ describe('what goes with a write', () => {
     const { g } = await startedGroup();
     const [before] = await rows('SELECT * FROM ops WHERE group_id = ?1 AND seq = 1', g);
     const state = JSON.stringify({ note: '' });
-    expect(await commit({ rewrites: [{ g, s: 1, state, patch: null }] })).toBe('ok');
+    const heads: WriteSet['heads'] = [{ g, h: 1, del: 0 }];
+    expect(await commit({ heads, rewrites: [{ g, s: 1, state, patch: null }] })).toBe('ok');
     const [after] = await rows('SELECT * FROM ops WHERE group_id = ?1 AND seq = 1', g);
     expect(after).toEqual({ ...before, state, patch: null, redacted_at: NOW });
   });
@@ -489,6 +619,7 @@ describe('what goes with a write', () => {
     };
     expect(
       await commit({
+        heads: [{ g, h: 0, del: 0 }],
         seatUpdates: [seatOf(g, seat, { account_id: null, status: 'removed', merged_into: 'x' })],
         groupsAfter: [{ ...groupAfter(g, 3), ...extra }],
       }),
@@ -521,7 +652,11 @@ describe('what goes with a write', () => {
     await env.LEDGER.prepare("UPDATE guest_grants SET notify = '{}' WHERE device_id = ?1")
       .bind(guest.id)
       .run();
-    const reset = { groupsAfter: [groupAfter(g, 1, { link_epoch: 2 })], endGrants: [g] };
+    const reset: Partial<WriteSet> = {
+      heads: [{ g, h: 1, del: 0 }],
+      groupsAfter: [groupAfter(g, 1, { link_epoch: 2 })],
+      endGrants: [g],
+    };
     expect(await commit(reset)).toBe('ok');
     expect(await rows('SELECT notify FROM guest_grants WHERE device_id = ?1', guest.id)).toEqual([
       { notify: null },

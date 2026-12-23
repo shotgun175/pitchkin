@@ -1,0 +1,137 @@
+import {
+  KIND_ENTITY,
+  PHONE_KINDS,
+  type EntityKind,
+  type OpResult,
+  type PhoneOp,
+} from '@pitchkin/engine';
+import { BUSY, conflictAt, invalid, NOT_FOUND, rejected, replayed, type Answer } from './answers';
+import { changeThing, moveGroup } from './changes';
+import { createGroup, createThing } from './creates';
+import type { PlanInput } from './input';
+import { capAnswer } from './quota';
+import type { WriteSet } from './types';
+import { keyOf, Working, type GroupWork } from './working';
+
+/** An op on something in a group that exists. */
+type GroupOp = Exclude<PhoneOp, { k: 'group.create' | 'unsupported' | 'malformed' }>;
+
+/** What an op is about: a thing of its group, and the revision it was made on, null when it is new. */
+type Subject = { kind: EntityKind; e: string; base: number | null };
+
+/** Finds what an op is about. */
+function subjectOf(op: GroupOp): Subject {
+  const kind = 'ek' in op ? op.ek : (KIND_ENTITY[op.k] as EntityKind);
+  const base = 'b' in op && !(op.k === 'expense.put' && op.b === 0) ? op.b : null;
+  return { kind, e: 'e' in op ? op.e : op.g, base };
+}
+
+/** The answer to an op that adds a thing whose id exists, or null: a replay only for the op that did. */
+function createdBefore(
+  work: Working,
+  { g, seats }: GroupWork,
+  { kind, e }: Subject,
+  id: string,
+): Answer | null {
+  if (kind !== 'seat') {
+    const thing = work.entity(g, e);
+    if (thing === undefined) return null;
+    return thing.kind === kind && thing.createdOpId === id
+      ? replayed(thing.createdSeq, 1)
+      : rejected('id_taken');
+  }
+  if (!seats.has(e)) return null;
+  if (work.changed(g, e)) return rejected('id_taken');
+  // A name's row does not say which op added it, but the first op of its chain is that one.
+  const first = work.input.chains.get(keyOf(g, e))?.[0];
+  if (first?.rev !== 1) return BUSY;
+  return first.op_id === id ? replayed(first.seq, 1) : rejected('id_taken');
+}
+
+/**
+ * The answer to an edit whose id is that of the current op, or null. It is a replay only when it asks
+ * for what that op did: an id alone could be used again for something that was never stored.
+ */
+function editedBefore(
+  work: Working,
+  group: GroupWork,
+  { kind, e, base }: Subject,
+  op: GroupOp,
+): Answer | null {
+  const head = work.headOf(group, kind, e);
+  if (head?.op_id !== op.id || base === null) return null;
+  const patches = op.k === 'group.set' || op.k === 'seat.set';
+  const same =
+    head.kind === op.k &&
+    head.entity_kind === kind &&
+    (patches ? base < head.rev : base + 1 === head.rev) &&
+    (!('u' in op) || head.undoes_seq === op.u);
+  return same ? replayed(head.seq, head.rev) : rejected('id_taken');
+}
+
+/** Says whether the thing an edit is about is there, and of the kind the op says. */
+function isThere(work: Working, { g, seats }: GroupWork, { kind, e }: Subject): boolean {
+  if (kind === 'group') return e === g;
+  return kind === 'seat' ? seats.has(e) : work.entity(g, e)?.kind === kind;
+}
+
+/** Plans an op that passed every check that is the same for all of them. */
+function planOne(work: Working, group: GroupWork, op: GroupOp): Answer {
+  switch (op.k) {
+    case 'seat.add':
+    case 'comment.add':
+      return createThing(work, group, op);
+    case 'expense.put':
+      return op.b === 0 ? createThing(work, group, op) : changeThing(work, group, op);
+    case 'expense.delete':
+    case 'comment.delete':
+      return changeThing(work, group, op);
+    case 'group.delete':
+    case 'group.restore':
+      return moveGroup(work, group, op);
+    default:
+      return rejected('kind_not_supported');
+  }
+}
+
+/** Decides one op. The first check that fails gives the answer. */
+function decide(work: Working, op: PhoneOp): Answer {
+  // A group that is to be made has no members yet, whose business it could be.
+  if (op.k === 'malformed' && op.of === 'group.create') return invalid(op.issues);
+  if (op.k === 'group.create') return createGroup(work, op);
+  const group = work.group(op.g);
+  if (group === undefined) return NOT_FOUND;
+  if (op.k === 'malformed') return invalid(op.issues);
+  if (op.k === 'unsupported' || !PHONE_KINDS.has(op.k)) return rejected('kind_not_supported');
+
+  const subject = subjectOf(op);
+  const { kind, e, base } = subject;
+  const before =
+    base === null
+      ? kind === 'event'
+        ? null
+        : createdBefore(work, group, subject, op.id)
+      : editedBefore(work, group, subject, op);
+  if (before !== null) return before;
+  if (base !== null && !isThere(work, group, subject)) return rejected('target_missing');
+  if (group.row.deleted_at !== null && op.k !== 'group.restore') return rejected('group_deleted');
+  const full = capAnswer(work, group, 1);
+  if (full !== null) return full;
+  // The copy the phone read was replaced by a restored one, so its revisions mean nothing here.
+  if (base !== null && op.ep !== group.row.epoch) return conflictAt(work.headOf(group, kind, e));
+  return planOne(work, group, op);
+}
+
+/**
+ * Decides every op of a request, in its order, on what was read for it, and gives what to write. It
+ * looks at nothing else and changes nothing.
+ */
+export function planOps(input: PlanInput): { results: OpResult[]; writes: WriteSet } {
+  const work = new Working(input);
+  const results = input.ops.map((op): OpResult => {
+    const answer = decide(work, op);
+    if (answer.status === 200 && !('replay' in answer)) work.accept();
+    return { id: op.id, ...answer } as OpResult;
+  });
+  return { results, writes: work.finish() };
+}

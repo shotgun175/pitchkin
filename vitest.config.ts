@@ -153,6 +153,7 @@ export default defineConfig({
           name: 'worker',
           include: ['apps/worker/test/**/*.test.ts'],
           setupFiles: ['apps/worker/test/net-guard.ts', 'apps/worker/test/setup.ts'],
+          provide: { runtime: 'workerd', fcRuns: 100, fcSeed: SEED },
         },
       },
       {

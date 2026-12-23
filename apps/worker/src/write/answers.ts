@@ -1,0 +1,82 @@
+import {
+  SYNC_LIMITS,
+  type EntityKind,
+  type Issue,
+  type OpRecord,
+  type OpResult,
+  type RejectReason,
+} from '@pitchkin/engine';
+import { keyOf, type GroupWork, type Working } from './working';
+
+/** Takes the id off each kind of result, which planOps puts back. */
+type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
+
+/** What becomes of one op. */
+export type Answer = WithoutId<OpResult>;
+
+export const NOT_FOUND: Answer = { status: 404, code: 'not_found' };
+export const FORBIDDEN: Answer = { status: 403, code: 'forbidden' };
+export const BUSY: Answer = { status: 409, code: 'busy' };
+
+/** Refuses an op for a reason, and for a seat where one is the cause. */
+export function rejected(reason: RejectReason, seat?: string): Answer {
+  return { status: 422, code: 'rejected', reason, ...(seat === undefined ? {} : { seat }) };
+}
+
+/** Says whether an issue is about the name of a person or a group. */
+const aboutName = ({ path, code }: Issue): boolean =>
+  code === 'name_invalid' || path === 'name' || path.endsWith('.name');
+
+/** Refuses an op for what is wrong in it; a phone shows a bad name at the name. */
+export function invalid(issues: readonly Issue[]): Answer {
+  const code = issues.length > 0 && issues.every(aboutName) ? 'name_invalid' : 'rejected';
+  return { status: 422, code, reason: 'invalid', issues: [...issues] };
+}
+
+/** Says that an op landed before, and where. */
+export const replayed = (seq: number, rev: number): Answer => ({
+  status: 200,
+  seq,
+  rev,
+  replay: 1,
+});
+
+/** A conflict that shows what a thing is now, and none of its ops. */
+export function conflictAt(head: OpRecord | undefined): Answer {
+  return { status: 409, code: 'conflict', head: head ?? null, since: [] };
+}
+
+/** The ops of a thing after a revision, oldest first, and whether that is all of them. */
+export type Since = { ops: readonly OpRecord[]; whole: boolean };
+
+/**
+ * What happened to a thing since a revision, as far as it was read. The rows of one read are shared by
+ * all ops of a request, and it is the oldest that are left out, so only a chain that starts right after
+ * the revision is whole.
+ */
+export function sinceOf(work: Working, { g }: GroupWork, e: string, base: number): Since {
+  const chain = work.input.chains.get(keyOf(g, e)) ?? [];
+  const ops = chain.filter(({ rev }) => rev > base);
+  return { ops, whole: ops[0]?.rev === base + 1 };
+}
+
+/** A conflict with the ops a phone has not seen: the oldest of them, and a sign when there are more. */
+export function conflictSince(
+  work: Working,
+  group: GroupWork,
+  kind: EntityKind,
+  e: string,
+  base: number,
+): Answer {
+  const head = work.headOf(group, kind, e);
+  if (head === undefined || base >= head.rev) return conflictAt(head);
+  const { ops, whole } = sinceOf(work, group, e, base);
+  const more = !whole || ops.length > SYNC_LIMITS.sinceRows;
+  return {
+    status: 409,
+    code: 'conflict',
+    head,
+    since: ops.slice(0, SYNC_LIMITS.sinceRows),
+    ...(more ? { more: 1 } : {}),
+  };
+}

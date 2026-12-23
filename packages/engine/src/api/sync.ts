@@ -75,8 +75,11 @@ export type PhoneOp = { id: string; g: string; at: number; ep?: number } & (
   | { k: 'link.set' | 'link.reset'; link: LinkChange }
   /** Any other kind, from a newer phone: it is refused on its own, so nothing else of it is kept. */
   | { k: 'unsupported' }
-  /** An op that does not fit its kind, with what is wrong at paths inside it; refused on its own too. */
-  | { k: 'malformed'; issues: readonly Issue[] }
+  /**
+   * An op that does not fit its kind, `of`, with what is wrong at paths inside it; refused on its own
+   * too. A kind that is no text at all leaves `of` null.
+   */
+  | { k: 'malformed'; of: OpKind | null; issues: readonly Issue[] }
 );
 
 /** The body of a sync. */
@@ -188,10 +191,10 @@ const KnownOpSchema = v.variant(
 /** Reads one op that has its id, group and time. */
 function readOp(op: Record<string, unknown>): PhoneOp {
   const { id, g, at } = op as Pick<PhoneOp, 'id' | 'g' | 'at'>;
-  if (typeof op['k'] === 'string' && !PHONE_KINDS.has(op['k'] as OpKind))
-    return { id, g, at, k: 'unsupported' };
+  const of = typeof op['k'] === 'string' ? (op['k'] as OpKind) : null;
+  if (of !== null && !PHONE_KINDS.has(of)) return { id, g, at, k: 'unsupported' };
   const known = parseWith(KnownOpSchema, op);
-  return known.ok ? known.value : { id, g, at, k: 'malformed', issues: known.issues };
+  return known.ok ? known.value : { id, g, at, k: 'malformed', of, issues: known.issues };
 }
 
 /**
