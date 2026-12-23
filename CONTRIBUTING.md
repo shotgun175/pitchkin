@@ -41,7 +41,7 @@ Every commit carries a sign-off line that certifies the [Developer Certificate o
 Signed-off-by: Your Name <your email>
 ```
 
-- The name and email must match the commit's author. `npm run setup` installs a hook that adds the line for you, and `git commit -s` adds it too. There is no CLA.
+- The name and email must match the commit's author. `npm run setup` copies a hook into your clone's `.git/hooks/` folder that adds the line for you, and `git commit -s` adds it too. There is no CLA.
 - Pitchkin is MIT licensed, so by the DCO's own terms your contribution is MIT licensed as well.
 - The `dco` job checks every commit in your pull request that `git rev-list --no-merges base..head` lists, so merge commits from updating your branch do not fail it. If it fails, add the missing sign-offs with `git rebase --signoff main` and push your branch again with `git push --force-with-lease`.
 - `main` keeps only squash commits whose message is the pull request title. The sign-offs live in your pull request's commits, which GitHub keeps with the merged pull request (`refs/pull/<number>/head`).

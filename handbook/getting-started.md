@@ -16,7 +16,9 @@ npm ci
 npm run setup
 ```
 
-`.npmrc` turns off install scripts (`ignore-scripts=true`), saves exact versions and refuses an unsupported Node. Because install scripts are off, npm also skips any `pre` or `post` script; this repository has none and calls every script by name. `npm run setup` sets `core.hooksPath` to `.githooks`, so the `prepare-commit-msg` hook adds your `Signed-off-by` line to every commit, and it tells you when your Node version or your repository email needs attention.
+`.npmrc` turns off install scripts (`ignore-scripts=true`), saves exact versions and refuses an unsupported Node. Because install scripts are off, npm also skips any `pre` or `post` script; this repository has none and calls every script by name.
+
+`npm run setup` copies the `prepare-commit-msg` hook from `.githooks/` into your clone's own hooks folder (`.git/hooks/`), where it adds your `Signed-off-by` line to every commit. Git never runs hooks from `.githooks/` itself, so checking out someone else's branch does not run a hook they added. Run it again when `.githooks/prepare-commit-msg` changes; running it twice does no harm. If you already have your own `prepare-commit-msg` hook, setup leaves it alone and stops; sign off with `git commit -s` instead. It also tells you when your Node version or your repository email needs attention.
 
 ## Your commit identity
 

@@ -38,7 +38,7 @@ npx --no-install playwright install chromium firefox webkit
 npm run test:e2e
 ```
 
-`npm run setup` connects the repository's commit hook, which adds the sign-off every commit needs (see [CONTRIBUTING.md](CONTRIBUTING.md)). [handbook/getting-started.md](handbook/getting-started.md) explains each step.
+`npm run setup` installs a commit hook in your clone, which adds the sign-off every commit needs (see [CONTRIBUTING.md](CONTRIBUTING.md)). [handbook/getting-started.md](handbook/getting-started.md) explains each step.
 
 ## Handbook
 
