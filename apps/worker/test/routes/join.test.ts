@@ -63,6 +63,9 @@ const setCounter = (bucket: string, n: number, start = TEST_EPOCH): Promise<unkn
     start + DAY,
   );
 
+/** Counts that no request stores, so that a test finds all of them here. */
+const keepingUsage = (): Usage => Object.assign(new Usage(), { flushDue: () => false as const });
+
 describe('a phone that joins for the first time', () => {
   it('becomes a guest with a name, a place and a cookie', async () => {
     const { g } = await shared();
@@ -385,7 +388,7 @@ describe('a link that does not open', () => {
   it('is refused 10 times a day for a phone, then as too many; a good link still works', async () => {
     const { g } = await shared();
     const phone = await bystander();
-    const usage = new Usage();
+    const usage = keepingUsage();
     given({ usage });
     for (let i = 0; i < 10; i += 1)
       expect(await refusal(await askJoin(g, { seat: BO, secret: WRONG }, phone.cookie))).toEqual([
@@ -426,7 +429,7 @@ describe('how many may join', () => {
 
   it('is 30 new phones a day for a group; whoever has their name already does not count', async () => {
     const { g, ana } = await shared();
-    const usage = new Usage();
+    const usage = keepingUsage();
     given({ usage });
     const { phone } = await join(g, { seat: BO });
     expect(await counter(joins(g))).toBe(1);

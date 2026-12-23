@@ -218,6 +218,14 @@ LEFT JOIN seats s ON s.group_id = c.value->>'g' AND s.id = c.value->>'e'
 WHERE s.rev IS NOT c.value->>'r'`,
   /** A meta key that must not exist yet, for what happens only once. */
   guardOnce: 'INSERT INTO batch_guard (ok) SELECT 0 FROM meta WHERE key = ?1',
+  /** Which of some ids are those of accounts. */
+  accountsByIds: 'SELECT id FROM accounts WHERE id IN (SELECT value FROM json_each(?1))',
+  /**
+   * Refuses new groups whose ids, a list, are those of accounts: a phone chooses the id of a group, and
+   * files and counters are kept under the id of their owner, which is a group or an account.
+   */
+  guardNewGroups: `INSERT INTO batch_guard (ok) SELECT 0 FROM accounts
+WHERE id IN (SELECT value FROM json_each(?1))`,
   /** New groups, [{g, kind, name, link_secret, created_by, created_at}]; updateGroups sets the rest. */
   insertGroups: `INSERT INTO groups (id, kind, name, link_secret, created_by, created_at, last_activity_at)
 SELECT c.value->>'g', c.value->>'kind', c.value->>'name', c.value->>'link_secret',
@@ -746,9 +754,14 @@ SELECT (SELECT count(*) FROM c) AS counters, (SELECT count(*) FROM j) AS jobs,
   old_secret_hash = NULL
 WHERE id IN (SELECT value FROM json_each(?1)) AND expires_at <= ?2
   AND (push_endpoint IS NOT NULL OR old_secret_hash IS NOT NULL)`,
-  /** Deletes the devices of a page whose session ended before ?2, their grants with them. */
+  /**
+   * Deletes the devices of a page whose session ended before ?2, their grants with them. A new password
+   * ends the sessions of an account without a word on their devices; they ended after they were last seen.
+   */
   dropDevices: `DELETE FROM devices
-WHERE id IN (SELECT value FROM json_each(?1)) AND min(expires_at, coalesce(revoked_at, expires_at)) < ?2`,
+WHERE id IN (SELECT value FROM json_each(?1)) AND (min(expires_at, coalesce(revoked_at, expires_at)) < ?2
+  OR (last_seen_at < ?2 AND EXISTS (SELECT 1 FROM accounts a
+    WHERE a.id = devices.account_id AND a.session_epoch <> devices.session_epoch)))`,
   /** Deletes events of accounts by their keys, [{a, s}]. */
   dropEvents: `DELETE FROM account_events WHERE (account_id, seq) IN (
   SELECT c.value->>'a', c.value->>'s' FROM json_each(?1) AS c)`,
@@ -813,12 +826,13 @@ FROM page WHERE group_id = ?2`,
 SELECT (SELECT json_array(bucket, window_start) FROM page LIMIT 1 OFFSET 999) AS last,
   count(*) AS found, json_group_array(json_object('b', bucket, 'w', window_start)) AS hits
 FROM page WHERE expires_at <= ?2`,
-  /** The devices that expired by ?2 or were revoked, 200 rows a page. */
+  /** The devices that expired by ?2, were revoked or have a session of an old epoch, 200 rows a page. */
   oldDevices: `WITH page AS MATERIALIZED (
-  SELECT id, expires_at, revoked_at FROM devices WHERE id > ?1->>0 ORDER BY id LIMIT 200)
+  SELECT d.id, d.expires_at, d.revoked_at, a.session_epoch <> d.session_epoch AS stale
+  FROM devices d LEFT JOIN accounts a ON a.id = d.account_id WHERE d.id > ?1->>0 ORDER BY d.id LIMIT 200)
 SELECT (SELECT json_array(id) FROM page LIMIT 1 OFFSET 199) AS last,
   count(*) AS found, json_group_array(id) AS hits
-FROM page WHERE expires_at <= ?2 OR revoked_at IS NOT NULL`,
+FROM page WHERE expires_at <= ?2 OR revoked_at IS NOT NULL OR stale = 1`,
   /** The invites that were used, revoked or over before ?2. */
   oldInvites: `WITH page AS MATERIALIZED (
   SELECT id, expires_at, used_at, revoked_at FROM invites WHERE id > ?1->>0 ORDER BY id LIMIT 1000)
@@ -847,7 +861,7 @@ FROM page WHERE (page.purging_at IS NOT NULL OR page.purge_after <= ?2)
   /** The key a page of 200 groups ends with; nothing when it is the last page. */
   groupsPageEnd: 'SELECT id FROM groups WHERE id > ?1 ORDER BY id LIMIT 1 OFFSET 199',
   /**
-   * The first 50 groups after ?1 and up to ?2 that nobody used since ?3: no account has a name there,
+   * The first ?4 groups, 50 at most, after ?1 and up to ?2 that nobody used since ?3: no account has a name there,
    * nothing changed, and no phone with a live grant was seen.
    */
   dormantGroups: `SELECT g.id, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
@@ -862,7 +876,7 @@ WHERE g.id > ?1 AND g.id <= ?2 AND g.kind <> 'personal' AND g.deleted_at IS NULL
     JOIN devices d ON d.id = gg.device_id
     WHERE gg.group_id = g.id AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epoch
       AND own.status = 'active' AND own.account_id IS NULL AND d.last_seen_at >= ?3)
-ORDER BY g.id LIMIT 50`,
+ORDER BY g.id LIMIT min(50, ?4)`,
   /** The first group after ?1 that is not being erased. */
   nextGroup: 'SELECT id FROM groups WHERE id > ?1 AND purging_at IS NULL ORDER BY id LIMIT 1',
 } as const;

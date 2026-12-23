@@ -187,7 +187,7 @@ describe('the request that needs the most statements', () => {
     expect(unsent).toEqual([]);
     expect(queries).toBeLessThanOrEqual(40);
     // What it takes today. A statement more is no fault, but should be meant.
-    expect(queries).toBe(34);
+    expect(queries).toBe(36);
   });
 
   it('is sent once only when somebody else writes in between, and all of it can be sent again', async () => {

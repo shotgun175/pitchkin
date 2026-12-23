@@ -211,12 +211,39 @@ describe('the sweep that puts groups away', () => {
     expect([await awayAt(g), await awayAt(h)]).toEqual([null, LATER + MINUTE]);
 
     const third = await idle();
-    await run("UPDATE jobs SET due_at = 5 WHERE id = 'sweep:dormant'");
+    await run("UPDATE jobs SET due_at = 5, payload = NULL WHERE id = 'sweep:dormant'");
     const taken = beforeBatch(HOT_STATEMENTS.guardHeads, () =>
       run("UPDATE jobs SET locked_until = NULL WHERE id = 'sweep:dormant'"),
     );
     expect((await sweep(LATER + 2 * MINUTE, withDb(taken))).outcomes).toEqual(['stale']);
     expect(await awayAt(third)).toBeNull();
+  });
+});
+
+describe('a group that cannot be put away', () => {
+  it('is left out by a code, and those before and after it go', async () => {
+    const groups: string[] = [];
+    for (let i = 0; i < 5; i += 1) groups.push(await idle());
+    groups.sort();
+    const [, , damaged = ''] = groups;
+    // An op after the head: every write to the group meets it.
+    await run(
+      `INSERT INTO ops (group_id, seq, op_id, kind, entity_kind, entity_id, rev, actor_kind, state, created_at)
+      SELECT o.group_id, g.head_seq + 1, 'stray', o.kind, o.entity_kind, o.entity_id, o.rev, o.actor_kind, o.state, 5
+      FROM groups g JOIN ops o ON o.group_id = g.id AND o.seq = 1 WHERE g.id = ?1`,
+      damaged,
+    );
+    const before = await stored(damaged);
+    await queued();
+    const codes: string[] = [];
+    for (let i = 0; i < 12; i += 1)
+      codes.push(...(await sweep(LATER + i * MINUTE)).log.errors.map(({ code }) => code));
+    expect(codes).toEqual(['dormant_skipped']);
+    expect(await stored(damaged)).toEqual(before);
+    expect(await putAwayNow()).toBe(4);
+    const jobs = await waiting();
+    expect(jobs['sweep:dormant']).toMatchObject({ due_at: SUNDAY, payload: null, attempts: 0 });
+    expect(Object.keys(jobs).filter((id) => id.startsWith('owner_alert:'))).toEqual([]);
   });
 });
 

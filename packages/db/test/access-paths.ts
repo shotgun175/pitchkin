@@ -65,6 +65,8 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH own USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?) LEFT-JOIN',
     'SEARCH seats USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
   ],
+  accountsByIds: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
+  guardNewGroups: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
   groupsByIds: [
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
     'SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?) LEFT-JOIN',
@@ -267,7 +269,10 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   dropGroup: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id=?)'],
   dropRefoldCursor: ['SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)'],
   clearExpired: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
-  dropDevices: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
+  dropDevices: [
+    'SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)',
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+  ],
   dropEvents: [
     'SEARCH account_events USING INDEX sqlite_autoindex_account_events_1 (account_id=? AND seq=?)',
   ],
@@ -296,7 +301,10 @@ export const SWEEP_PATHS: Readonly<Record<SweepStatement, readonly string[]>> = 
   oldCounters: [
     'SEARCH counters USING INDEX sqlite_autoindex_counters_1 ((bucket,window_start)>(?,?))',
   ],
-  oldDevices: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id>?)'],
+  oldDevices: [
+    'SEARCH d USING INDEX sqlite_autoindex_devices_1 (id>?)',
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?) LEFT-JOIN',
+  ],
   oldInvites: ['SEARCH invites USING INDEX sqlite_autoindex_invites_1 (id>?)'],
   oldEvents: [
     'SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id>?)',

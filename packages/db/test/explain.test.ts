@@ -149,7 +149,7 @@ describe('statements that page a whole table', () => {
       expect(clashes(sql)).toEqual([]);
       expect(details.join()).not.toContain('TEMP B-TREE');
       expect(searches(sql, details)).toEqual(SWEEP_PATHS[name as SweepStatement]);
-      const limits = [...sql.matchAll(/LIMIT (\d+)/g)].map(([, n]) => Number(n));
+      const limits = [...sql.matchAll(/LIMIT (?:min\()?(\d+)/g)].map(([, n]) => Number(n));
       expect(limits.length).toBeGreaterThan(0);
       expect(Math.max(...limits)).toBeLessThanOrEqual(1_000);
     });

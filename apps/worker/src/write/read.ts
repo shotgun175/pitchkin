@@ -135,7 +135,10 @@ async function readChains(
 function firstReads(ops: readonly PhoneOp[], members: ReadonlyMap<string, Membership>): Wanted {
   const wanted = new Wanted();
   for (const op of ops) {
-    if (op.k === 'group.create') wanted.add(H.groupsByIds, op.g);
+    if (op.k === 'group.create') {
+      wanted.add(H.groupsByIds, op.g);
+      wanted.add(H.accountsByIds, op.g);
+    }
     const row = members.get(op.g)?.row;
     const reads = readsOf(op);
     if (row === undefined || reads === null) continue;
@@ -221,6 +224,7 @@ export async function readInput(
     H.writeGroups,
     H.opsAt,
     H.groupsByIds,
+    H.accountsByIds,
     H.grantCounts,
   ]);
 
@@ -280,11 +284,17 @@ export async function readInput(
     },
     members,
     aliases: new Map(aliases),
-    taken: new Map(
-      rowsOf<{ id: string; created_by: string | null; first_op_id: string | null }>(
+    taken: new Map([
+      // The id of an account is taken as well, and by nobody's op.
+      ...rowsOf<{ id: string }>(H.accountsByIds).map(
+        ({ id }) => [id, { createdBy: null, firstOpId: '' }] as const,
+      ),
+      ...rowsOf<{ id: string; created_by: string | null; first_op_id: string | null }>(
         H.groupsByIds,
-      ).map((row) => [row.id, { createdBy: row.created_by, firstOpId: row.first_op_id ?? '' }]),
-    ),
+      ).map(
+        (row) => [row.id, { createdBy: row.created_by, firstOpId: row.first_op_id ?? '' }] as const,
+      ),
+    ]),
     seats,
     entities,
     groupOps,

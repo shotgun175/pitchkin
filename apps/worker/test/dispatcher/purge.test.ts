@@ -7,8 +7,8 @@ import type { Db } from '../../src/ports/db';
 import { apply, stored, type Who } from '../helpers/apply';
 import { ledger } from '../helpers/db';
 import { MINUTE, queue, QUIET, runAt, waiting } from '../helpers/jobs';
-import { askJoin, BO, CY, DAY, DI, putAway, run, shared } from '../helpers/join';
-import { op } from '../helpers/plan';
+import { askJoin, BO, CY, DAY, DI, newId, putAway, run, shared } from '../helpers/join';
+import { creates, op } from '../helpers/plan';
 import {
   addFile,
   fakeBlobs,
@@ -223,6 +223,32 @@ describe('the purge of a deleted group', () => {
   });
 });
 
+describe('a group with the id of an account', () => {
+  it('cannot be made, so its purge takes nothing of the account', async () => {
+    const { ana } = await shared();
+    const account = ana.account ?? '';
+    await addFile(account);
+    const made = await apply(ana, [{ ...creates(account), id: newId() }]);
+    expect(made.results).toMatchObject([{ status: 422, code: 'rejected', reason: 'id_taken' }]);
+    expect(await groupOf(account)).toBeNull();
+    expect(await rowsOf('files')).toHaveLength(1);
+  });
+
+  it('cannot be made either when the account is made at the same moment', async () => {
+    const { ana } = await shared();
+    const id = newId();
+    const db = beforeBatch(HOT_STATEMENTS.guardNewGroups, () =>
+      run(
+        "INSERT INTO accounts (id, display_name, locale, created_at, updated_at) VALUES (?1, 'Bo', 'en', 1, 1)",
+        id,
+      ),
+    );
+    const made = await apply(ana, [{ ...creates(id), id: newId() }], { db });
+    expect(made.results).toMatchObject([{ status: 422, code: 'rejected', reason: 'id_taken' }]);
+    expect(await groupOf(id)).toBeNull();
+  });
+});
+
 describe('a purge that must not start', () => {
   it('needs the head that was read, a deletion, the end of the 90 days and no mark', async () => {
     const guard = (g: string, head: number, now: number): Promise<unknown> =>
@@ -292,6 +318,17 @@ describe('a purge that must not start', () => {
       expect(Object.keys(await waiting())).not.toContain(purgeOf(g));
       expect(await eventsOf(ana.account ?? '')).toEqual([]);
     }
+  });
+
+  it('has a job after a restore and a deletion in one request', async () => {
+    const { g, ana } = await small();
+    await move(ana, 'group.delete', g, 1);
+    const both = [op('group.restore', { g, b: 2 }), op('group.delete', { g, b: 3 })];
+    const { results } = await apply(ana, both, { now: DELETED + DAY });
+    expect(results.map(({ status }) => status)).toEqual([200, 200]);
+    expect((await waiting())[purgeOf(g)]).toMatchObject({ due_at: DELETED + 91 * DAY });
+    await runOut(OVER + DAY);
+    expect(await tablesWith(g)).toEqual([]);
   });
 
   it('leaves the new time of a group that was restored and deleted again meanwhile', async () => {

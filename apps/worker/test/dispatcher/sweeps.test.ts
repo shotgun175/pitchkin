@@ -81,6 +81,15 @@ describe('the sweep of the devices', () => {
     ];
     const gone = await phone({ revokedAt: month - 1 });
     const revoked = await phone({ revokedAt: month, endpoint: null });
+    // A new password ended the sessions of these without a word on their rows.
+    const account = await makeAccount();
+    await run('UPDATE accounts SET session_epoch = 2 WHERE id = ?1', account);
+    const old = await phone({ account, lastSeenAt: month - 1 });
+    const kept = [
+      await phone({ account, lastSeenAt: month }),
+      await phone({ account, epoch: 2, lastSeenAt: month - 1 }),
+      await phone({ account, epoch: 2, lastSeenAt: month - 1, expiresAt: QUIET }),
+    ];
     const { g } = await shared();
     const seat = await makeSeat(g);
     await run("UPDATE devices SET old_secret_hash = x'01'");
@@ -89,7 +98,8 @@ describe('the sweep of the devices', () => {
     await sweep('devices');
     await sweepAll('devices', NEXT_DAY);
     const left = new Map((await rowsOf('devices')).map((row) => [row['id'], row['push_endpoint']]));
-    expect([oldest, gone].filter((id) => left.has(id))).toEqual([]);
+    expect([oldest, gone, old].filter((id) => left.has(id))).toEqual([]);
+    expect(kept.filter((id) => left.has(id))).toEqual(kept);
     expect([live, expired, newest, revoked].map((id) => left.get(id))).toEqual([
       endpoint,
       null,
