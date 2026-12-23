@@ -1,7 +1,7 @@
 // The schema snapshot and schema shapes (spec 10.10, 12.4), built with Node's own SQLite. Only the
 // repository scripts use this file: it imports node:sqlite, which the Worker and the phone lack.
 import { DatabaseSync } from 'node:sqlite';
-import { splitStatements } from './sql.mjs';
+import { classify, splitStatements } from './sql.mjs';
 
 /** Where the tracked snapshot lives, relative to the repository root. */
 export const SNAPSHOT_PATH = 'packages/db/schema.snapshot.sql';
@@ -184,30 +184,53 @@ function phrase(column) {
 }
 
 /**
+ * Lists what migration files drop by name, for the releases where spec 10.10 allows it.
+ *
+ * @param {string[]} texts The texts of one set's contract files.
+ * @returns {Set<string>} Entries such as "table notes", "index notes_kind" and "column notes.body".
+ */
+export function droppedBy(texts) {
+  /** @type {Set<string>} */
+  const dropped = new Set();
+  for (const { kind, table, name } of texts.flatMap(splitStatements).map(classify)) {
+    if (kind === 'drop_table') dropped.add(`table ${table}`);
+    if (kind === 'drop_index') dropped.add(`index ${name}`);
+    if (kind === 'drop_column') dropped.add(`column ${table}.${name}`);
+  }
+  return dropped;
+}
+
+/**
  * The expand-only rule of spec 10.10 between two shapes of one set: every table, column, foreign
  * key and index the released shape had is still there unchanged, and a new column of an old table
- * is nullable or has a default and stays out of the key. New tables and new indexes pass.
+ * is nullable or has a default and stays out of the key. New tables and new indexes pass, and so
+ * does the absence of what a contract file dropped by name, with the indexes of a dropped table.
  *
  * @param {SchemaShape} before The released shape.
  * @param {SchemaShape} after The current shape.
  * @param {string} set The migration set, for messages.
+ * @param {Set<string>} [dropped] What the set's new contract files drop (droppedBy).
  * @returns {string[]} Problems.
  */
-export function expandOnlyProblems(before, after, set) {
+export function expandOnlyProblems(before, after, set, dropped = new Set()) {
   /** @type {string[]} */
   const problems = [];
+  /** @param {string} what @returns {boolean} */
+  const mayGo = (what) => dropped.has(what.toLowerCase());
   for (const [table, old] of Object.entries(before.tables)) {
     const now = after.tables[table];
     if (now === undefined) {
-      problems.push(`${set}: table ${table} is gone; a release only adds (spec 10.10)`);
+      if (!mayGo(`table ${table}`))
+        problems.push(`${set}: table ${table} is gone; a release only adds (spec 10.10)`);
       continue;
     }
     for (const column of old.columns) {
       const match = now.columns.find((candidate) => candidate.name === column.name);
       if (match === undefined) {
-        problems.push(
-          `${set}: column ${table}.${column.name} is gone; a release only adds (spec 10.10)`,
-        );
+        if (!mayGo(`column ${table}.${column.name}`))
+          problems.push(
+            `${set}: column ${table}.${column.name} is gone; a release only adds (spec 10.10)`,
+          );
       } else if (phrase(match) !== phrase(column)) {
         problems.push(
           `${set}: column ${table}.${column.name} changed from ${phrase(column)} to ${phrase(match)}; released columns never change (spec 10.10)`,
@@ -234,10 +257,12 @@ export function expandOnlyProblems(before, after, set) {
   }
   for (const [index, sql] of Object.entries(before.indexes)) {
     const now = after.indexes[index];
-    if (now === undefined)
-      problems.push(`${set}: index ${index} is gone; a release only adds (spec 10.10)`);
-    else if (now !== sql)
+    if (now === undefined) {
+      if (!mayGo(`index ${index}`) && !mayGo(`table ${classify(sql).table}`))
+        problems.push(`${set}: index ${index} is gone; a release only adds (spec 10.10)`);
+    } else if (now !== sql) {
       problems.push(`${set}: index ${index} changed; released indexes never change (spec 10.10)`);
+    }
   }
   return problems;
 }
@@ -248,11 +273,17 @@ export function expandOnlyProblems(before, after, set) {
  *
  * @param {string} before The released snapshot.
  * @param {string} after The current snapshot.
+ * @param {Map<string, Set<string>>} [dropped] By set, what its new contract files drop.
  * @returns {string[]} Problems.
  */
-export function expandOnlyBetween(before, after) {
+export function expandOnlyBetween(before, after, dropped = new Map()) {
   const now = sectionsOf(after);
   return [...sectionsOf(before)].flatMap(([set, statements]) =>
-    expandOnlyProblems(describeSchema(statements), describeSchema(now.get(set) ?? []), set),
+    expandOnlyProblems(
+      describeSchema(statements),
+      describeSchema(now.get(set) ?? []),
+      set,
+      dropped.get(set),
+    ),
   );
 }

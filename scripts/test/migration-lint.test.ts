@@ -279,6 +279,7 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
     for (const sql of [
       "INSERT INTO notes (id, n) VALUES ('a', 1) ON CONFLICT (id) DO UPDATE SET n = n + 1",
       "INSERT INTO notes (id, n) VALUES ('a', 1) ON CONFLICT (id) DO UPDATE SET n = n + excluded.n",
+      "INSERT INTO notes (id, n, m) VALUES ('a', 1, 2) ON CONFLICT (id) DO UPDATE SET n = excluded.m",
       "INSERT OR IGNORE INTO notes (id, n) VALUES ('a', 1) ON CONFLICT (id) DO UPDATE SET n = n + 1",
       "INSERT INTO notes (id, body) VALUES ('a', ' ON CONFLICT DO NOTHING')",
       "INSERT OR REPLACE INTO notes (id, n) VALUES ('a', 1)",

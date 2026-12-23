@@ -1,0 +1,4 @@
+{
+  "$comment": "The version of the first v* release, such as \"0.0.7\", or null before there is one. Once it is set, scripts/lib/release.mjs refuses a clone that has no v* tag instead of reading it as 'nothing released yet'. Set it in the first pull request after the first release.",
+  "version": null
+}

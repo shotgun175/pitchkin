@@ -1,3 +1,5 @@
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { snapshotOf } from '../lib/schema.mjs';
 import { frozenProblems, releaseProblems } from '../migration-check.mjs';
@@ -135,5 +137,111 @@ describe('releaseProblems (spec 10.10, 12.4)', () => {
     expect(releaseProblems(made.root)).toEqual([
       'against v0.0.1: ledger: column notes.body is gone; a release only adds (spec 10.10)',
     ]);
+  });
+
+  it('fails a released migration with only its spacing changed, byte for byte', () => {
+    const made = history(RELEASED, 'v0.0.1');
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    for (const edited of [`${M1}\n`, M1.replace('  key TEXT', '   key TEXT'), M1.trimEnd()]) {
+      made.write(FIRST, edited);
+      expect(releaseProblems(made.root)).toEqual([
+        `${FIRST} changed since v0.0.1; released migrations are frozen, so add a new migration instead (spec 10.10)`,
+      ]);
+    }
+  });
+
+  it('fails when the snapshot file is missing now', () => {
+    const made = history(RELEASED, 'v0.0.1');
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    rmSync(join(made.root, SNAPSHOT));
+    expect(releaseProblems(made.root)).toEqual([
+      `${SNAPSHOT} is missing; run npm run db:snapshot and commit it (spec 12.4)`,
+    ]);
+  });
+
+  it('fails when the release holds migrations but no snapshot that covers them', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    for (const snapshot of [
+      null,
+      '',
+      '-- set: ledger\n',
+      '-- set: receipts\n\nCREATE TABLE a (x);\n',
+    ]) {
+      const files: Record<string, string> = { [FIRST]: M1 };
+      if (snapshot !== null) files[SNAPSHOT] = snapshot;
+      const made = history(files, 'v0.0.1');
+      made.write(SNAPSHOT, RELEASED[SNAPSHOT] ?? '');
+      expect(releaseProblems(made.root), String(snapshot)).toEqual([
+        `v0.0.1 holds ledger migrations, but its ${SNAPSHOT} does not list their tables, so the expand-only check has nothing to compare with (spec 10.10)`,
+      ]);
+      made.remove();
+    }
+  });
+});
+
+describe('contract files (spec 10.10)', () => {
+  const INDEX = 'CREATE INDEX IF NOT EXISTS notes_body ON notes (body);\n';
+  const TAGS =
+    'CREATE TABLE IF NOT EXISTS tags (id TEXT NOT NULL, label TEXT NULL);\nCREATE INDEX IF NOT EXISTS tags_id ON tags (id);\n';
+  const OLD = `${TAGS}${M1}${INDEX}`;
+  const CONTRACT = 'packages/db/migrations/ledger/0002_old_contract.sql';
+
+  /** The problems of a release that adds one file to a release that holds notes and tags. */
+  function after(path: string, sql: string, snapshotTexts: string[] = [OLD, sql]): string[] {
+    const made = history(
+      { [FIRST]: OLD, [SNAPSHOT]: snapshotOf([{ set: 'ledger', texts: [OLD] }]) },
+      'v0.0.1',
+    );
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    made.write(path, sql);
+    made.write(SNAPSHOT, snapshotOf([{ set: 'ledger', texts: snapshotTexts }]));
+    const problems = releaseProblems(made.root);
+    made.remove();
+    return problems;
+  }
+
+  it('allows exactly the table, index or column that a new contract file drops', () => {
+    for (const sql of [
+      'DROP TABLE IF EXISTS "Tags";',
+      'DROP INDEX main.notes_body;',
+      'DROP INDEX notes_body;\nALTER TABLE Notes DROP COLUMN Body;',
+    ])
+      expect(after(CONTRACT, sql), sql).toEqual([]);
+  });
+
+  it('fails anything else that goes or changes with it', () => {
+    const gone = (what: string): string =>
+      `against v0.0.1: ledger: ${what} is gone; a release only adds (spec 10.10)`;
+    const drop = 'DROP INDEX notes_body;';
+    expect(after(CONTRACT, drop, [OLD, drop, 'DROP TABLE tags;'])).toEqual([
+      gone('table tags'),
+      gone('index tags_id'),
+    ]);
+    expect(after(CONTRACT, 'ALTER TABLE tags RENAME TO labels;')).toEqual([
+      gone('table tags'),
+      expect.stringMatching(/index tags_id changed/),
+    ]);
+    expect(after(CONTRACT, 'DROP TABLE tags;\nCREATE TABLE tags (id TEXT NOT NULL);')).toEqual([
+      gone('column tags.label'),
+    ]);
+    expect(after(CONTRACT, `${drop}\nCREATE INDEX notes_body ON notes (id);`)).toEqual([
+      expect.stringMatching(/index notes_body changed/),
+    ]);
+  });
+
+  it('allows no drop from a file without the contract name, or from a contract file already released', () => {
+    expect(after('packages/db/migrations/ledger/0002_old.sql', 'DROP TABLE tags;')).toHaveLength(2);
+    const drop = 'DROP TABLE IF EXISTS tags;';
+    const made = history(
+      {
+        [FIRST]: OLD,
+        [CONTRACT]: drop,
+        [SNAPSHOT]: snapshotOf([{ set: 'ledger', texts: [OLD, drop, TAGS] }]),
+      },
+      'v0.0.2',
+    );
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    made.write(SNAPSHOT, snapshotOf([{ set: 'ledger', texts: [OLD, drop] }]));
+    expect(releaseProblems(made.root)).toHaveLength(2);
   });
 });

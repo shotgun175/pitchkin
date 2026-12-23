@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { filesAtRef, isShallow, releaseTag, summary } from '../lib/release.mjs';
+import { repoRoot } from '../lib/git.mjs';
+import { FIRST_RELEASE_PATH, filesAtRef, isShallow, releaseTag, summary } from '../lib/release.mjs';
 import { makeTempRepo, type TempRepo } from './helpers/temp-repo';
 
 let repo: TempRepo | null = null;
@@ -31,6 +32,25 @@ describe('releaseTag (spec 12.11; plan 1b settles 18.6)', () => {
     const made = committed({ 'README.md': 'x\n' });
     for (const tag of ['v0.0.1', 'v0.0.10', 'v0.0.9', 'v0.1.0-rc.1']) made.run(['tag', tag]);
     expect(releaseTag(made.root)).toBe('v0.0.10');
+  });
+
+  it('refuses a clone without tags once a first release is recorded', () => {
+    const made = committed({ 'package.json': '{ "version": "0.0.8" }\n' });
+    made.write(FIRST_RELEASE_PATH, '{ "version": null }\n');
+    expect(releaseTag(made.root)).toBeNull();
+    made.write(FIRST_RELEASE_PATH, '{ "version": "0.0.8" }\n');
+    expect(releaseTag(made.root)).toBeNull();
+    made.write(FIRST_RELEASE_PATH, '{ "version": "0.0.7" }\n');
+    expect(() => releaseTag(made.root)).toThrow(/no v\* tag.*0\.0\.7.*git fetch --tags/);
+    made.run(['tag', 'v0.0.7']);
+    expect(releaseTag(made.root)).toBe('v0.0.7');
+  });
+
+  it('finds the record of the first release in this repository', () => {
+    const record = JSON.parse(readFileSync(join(repoRoot(), FIRST_RELEASE_PATH), 'utf8')) as {
+      version: unknown;
+    };
+    expect(String(record.version)).toMatch(/^(null|\d+\.\d+\.\d+)$/);
   });
 
   it('refuses a shallow clone, where a missing tag cannot be told from no release (Review Focus 4)', () => {
