@@ -258,7 +258,8 @@ describe('ignore rules come from the root .gitignore alone', () => {
     const repo = makeTempRepo();
     try {
       repo.write('.gitignore', readFileSync('.gitignore', 'utf8'));
-      repo.write('.superpowers/.gitignore', '*\n');
+      // What a SvelteKit scaffold adds, in a folder the root rules do not ignore.
+      repo.write('apps/web/.gitignore', '/build\n.svelte-kit\nnode_modules\n');
       expect(ignoreProblems(repo.root)).toEqual([]);
     } finally {
       repo.remove();

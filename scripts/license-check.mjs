@@ -142,7 +142,7 @@ export function licenseProblems(lock, document) {
     }
   }
   for (const [key, entry] of Object.entries(lock.packages ?? {})) {
-    if (entry.inBundle === true) problems.push(inBundleProblem(`license-check: ${key}`));
+    if (entry.inBundle === true) problems.push(inBundleProblem(key));
     if (entry.link === true) continue;
     const license = licenseText(entry.license);
     if (key === '' || !key.includes('node_modules/')) {

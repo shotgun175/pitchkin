@@ -119,7 +119,8 @@ describe('bundled entries', () => {
       { exceptions: [] },
     );
     expect(problems).toHaveLength(2);
-    expect(problems[0]).toMatch(/left is marked inBundle/);
+    // report() adds the check's name, so the message must not carry it too.
+    expect(problems[0]).toMatch(/^node_modules\/left is marked inBundle/);
     expect(problems[1]).toMatch(/GPL-3\.0-only/);
   });
 });

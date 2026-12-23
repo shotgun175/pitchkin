@@ -16,11 +16,19 @@ const SERVICE_ADDRESSES = new Set([
   'noreply@github.com',
   'noreply@anthropic.com',
 ]);
+/** Ten North American digits with nothing between them. */
+const BARE = String.raw`[2-9]\d{2}[2-9]\d{6}`;
+/** Words after which bare digits are read as a phone number. */
+const PHONE_WORD = String.raw`\b(?:phone(?:[_ ]?(?:number|no))?|tel|call|mobile|sms)\b`;
 const PHONES = [
   // With a country code and no separators.
   /\+\d{8,15}\b/g,
-  // Ten North American digits on their own: not part of an id, a decimal or a longer number.
-  /(?<![\w.+-])[2-9]\d{2}[2-9]\d{6}(?![\w-]|\.\d)/g,
+  // Bare digits are usually a hash, a limit or an id, so they count only as a whole quoted
+  // string or after a phone word.
+  new RegExp(`(?<=["'\`])${BARE}(?=["'\`])`, 'g'),
+  new RegExp(`(?<=${PHONE_WORD}[^\\w\\n]{0,4})(?<!["'\`])${BARE}(?![\\w-]|\\.\\d)`, 'gi'),
+  // An area code set apart from seven digits.
+  /(?<![\w.+-])(?:\([2-9]\d{2}\) ?|[2-9]\d{2}-)[2-9]\d{6}(?![\w-]|\.\d)/g,
   // With separators.
   /\(?\b[2-9]\d{2}\)?[ .-]\d{3}[ .-]\d{4}\b/g,
   /\+\d{1,3}[ .-]\d{1,4}(?:[ .-]\d{2,5}){1,4}\b/g,

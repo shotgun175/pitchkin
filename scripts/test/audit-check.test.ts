@@ -1,3 +1,6 @@
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   AUDIT_ARGS,
@@ -6,6 +9,7 @@ import {
   seriousAdvisories,
   type AuditReport,
 } from '../audit-check.mjs';
+import { makeTempRepo } from './helpers/temp-repo';
 
 const report: AuditReport = {
   vulnerabilities: {
@@ -87,5 +91,42 @@ describe('auditNote', () => {
     };
     expect(auditNote(nothing)).toMatch(/nothing ships yet/);
     expect(auditNote({ packages: { 'node_modules/hono': {} } })).toBe('');
+  });
+});
+
+describe('the command', () => {
+  it('runs npm with the arguments that keep the audit online and on the public registry', () => {
+    const repo = makeTempRepo();
+    try {
+      // Stands in for npm: records its arguments and reports nothing.
+      repo.write(
+        'fake-npm.mjs',
+        "import { writeFileSync } from 'node:fs';\n" +
+          "writeFileSync('args.json', JSON.stringify(process.argv.slice(2)));\n" +
+          "process.stdout.write('{}');\n",
+      );
+      repo.write('audit-allowlist.json', '{ "exceptions": [] }');
+      repo.write('package-lock.json', '{ "packages": {} }');
+      // Windows ignores the case of variable names, so drop every spelling before setting one.
+      const env = Object.fromEntries(
+        Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'npm_execpath'),
+      );
+      env['npm_execpath'] = join(repo.root, 'fake-npm.mjs');
+      const result = spawnSync(process.execPath, [resolve('scripts/audit-check.mjs')], {
+        cwd: repo.root,
+        encoding: 'utf8',
+        env,
+      });
+      expect(result.status).toBe(0);
+      expect(JSON.parse(readFileSync(join(repo.root, 'args.json'), 'utf8'))).toEqual([
+        'audit',
+        '--omit=dev',
+        '--json',
+        '--offline=false',
+        '--registry=https://registry.npmjs.org/',
+      ]);
+    } finally {
+      repo.remove();
+    }
   });
 });

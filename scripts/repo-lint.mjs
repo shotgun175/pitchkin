@@ -1,6 +1,7 @@
 // The repo lint of spec 13.8: line endings, encodings, paths, private folders, secret-shaped
 // files, sizes, the hook's mode and the ignore rules.
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, extname, join } from 'node:path';
 import { isMain, report } from './lib/cli.mjs';
 import { git, listFiles, repoRoot } from './lib/git.mjs';
@@ -328,8 +329,8 @@ export function hookModeProblems(stageOutput) {
 
 /**
  * Returns which of the given paths a rule from an accepted file ignores. git names the file
- * behind each match, so .git/info/exclude or a nested .gitignore cannot stand in for a rule
- * that the root .gitignore lost. The person's global excludes file is left out altogether.
+ * behind each match, so .git/info/exclude cannot stand in for a rule in a .gitignore. The
+ * person's global excludes file is left out altogether.
  *
  * @param {string} root The repository root.
  * @param {string[]} paths Paths to probe.
@@ -361,13 +362,35 @@ function ignoredAmong(root, paths, accepts) {
 }
 
 /**
+ * Returns which of the given paths the root .gitignore ignores on its own, probed in an empty
+ * repository that holds nothing else. In the working tree git names only the nearest rule, so a
+ * nested .gitignore that repeats a root rule would look like the root rule was lost.
+ *
+ * @param {string} root The repository root.
+ * @param {string[]} paths Paths to probe.
+ * @returns {Set<string>} The ignored ones.
+ */
+function ignoredByRootAlone(root, paths) {
+  // Without the file nothing is ignored, and every path is reported.
+  if (!existsSync(join(root, '.gitignore'))) return new Set();
+  const alone = mkdtempSync(join(tmpdir(), 'pitchkin ignore '));
+  try {
+    git(['init', '-q'], alone);
+    writeFileSync(join(alone, '.gitignore'), readFileSync(join(root, '.gitignore')));
+    return ignoredAmong(alone, paths, (source) => source === '.gitignore');
+  } finally {
+    rmSync(alone, { recursive: true, force: true });
+  }
+}
+
+/**
  * Checks the ignore rules against MUST_IGNORE and MUST_NOT_IGNORE.
  *
  * @param {string} root The repository root.
  * @returns {string[]} Problems.
  */
 export function ignoreProblems(root) {
-  const ignored = ignoredAmong(root, MUST_IGNORE, (source) => source === '.gitignore');
+  const ignored = ignoredByRootAlone(root, MUST_IGNORE);
   // Any .gitignore in the tree can wrongly hide a file that must be tracked.
   const kept = ignoredAmong(root, MUST_NOT_IGNORE, (source) => basename(source) === '.gitignore');
   return [

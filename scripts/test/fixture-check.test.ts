@@ -47,6 +47,31 @@ describe('numbers without separators, and more test files', () => {
     expect(fixtureProblems('a.test.ts', `phone: ${bare}.`)).toHaveLength(1);
   });
 
+  it('flags bare digits that are a whole quoted string or follow a phone word', () => {
+    for (const text of [
+      `'${bare}'`,
+      `"${bare}"`,
+      `tel:${bare}`,
+      `SMS ${bare}`,
+      `mobile = ${bare}`,
+    ]) {
+      expect(fixtureProblems('a.test.ts', text), text).toHaveLength(1);
+    }
+    expect(fixtureProblems('a.json', `{ "phone": ${bare} }`)).toHaveLength(1);
+  });
+
+  it('fails an area code set apart from seven digits', () => {
+    for (const text of [`(${'415'})${'5550100'}`, `${'415'}-${'5550100'}`]) {
+      expect(fixtureProblems('a.test.ts', text), text).toHaveLength(1);
+    }
+  });
+
+  it('leaves ordinary ten-digit numbers alone', () => {
+    const why = 'the FNV-1a value is 4293585676, above 2147483647 and below 4294967295';
+    const text = `{ "why": "${why}" } limit: 9999999999 recall 2147483647`;
+    expect(fixtureProblems('a.json', text)).toEqual([]);
+  });
+
   it('leaves timestamps, ids and hashes alone', () => {
     const text = `1700000000000 1700000000 id-${bare} v${bare} 0.${bare} ${bare}ab 1_000_001 +05:30`;
     expect(fixtureProblems('a.test.ts', text)).toEqual([]);
