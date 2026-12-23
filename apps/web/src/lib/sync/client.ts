@@ -73,6 +73,8 @@ const BUSY_TRIES = 5;
 const FAILED_LOADS = 3;
 /** How many answers in a row may change nothing before the round takes it for a failure too. */
 const IDLE_ANSWERS = 3;
+/** How many requests of a round may look for the group that makes a pull fail. */
+const HUNT_REQUESTS = 8;
 /** How often a round loads one group from the start. */
 const LOADS = 2;
 /** The first time something that failed by itself is left alone, and the longest. */
@@ -117,6 +119,8 @@ type Round = {
   failed: OutboxItem[] | null;
   /** Looks for the group that makes a pull fail: first a pull of none, then halves. */
   hunt: 'none' | 'control' | 'halves';
+  /** How many requests looked for it. */
+  hunted: number;
   busy: number;
   busyTries: Map<string, number>;
   failedLoads: number;
@@ -169,6 +173,8 @@ export class SyncClient {
   private readonly aside = new Map<string, Rest>();
   /** Groups whose pages failed. */
   private readonly rests = new Map<string, Rest>();
+  /** The sets of groups among which one makes a pull fail, where the last round stopped looking. */
+  private suspects: string[][] = [];
   /** Until when nothing is sent, by group, '' for all of them. */
   private readonly paused = new Map<string, number>();
   /** The head of each group whose balances were compared, so each is compared once. */
@@ -243,6 +249,7 @@ export class SyncClient {
       bytes: BATCH_LIMITS.bytes,
       failed: null,
       hunt: 'none',
+      hunted: 0,
       busy: 0,
       busyTries: new Map(),
       failedLoads: 0,
@@ -271,6 +278,12 @@ export class SyncClient {
       round.hunt = 'none';
       return null;
     }
+    if (this.suspects.length > 0) {
+      round.asks = this.suspects;
+      this.suspects = [];
+      round.hunt = 'halves';
+      return null;
+    }
     const toLoad = (await this.p.store.groups()).filter(
       ({ id, loading }) => loading !== null && !this.isResting(this.rests.get(id)),
     );
@@ -296,7 +309,7 @@ export class SyncClient {
     }
     // Its own groups come with a batch, so that what lands is on the phone at once.
     const own = new Set([...batch, ...(round.failed ?? [])].map(({ g }) => g));
-    if (own.size > 0) return [...own].filter((g) => askable.has(g));
+    if (own.size > 0) return [...own].filter((g) => askable.has(g) && !this.isLeftOut(g));
     return !round.isConfirmed || round.hasMoreEvents ? [] : null;
   }
 
@@ -317,12 +330,17 @@ export class SyncClient {
   private async asksOf({ only }: Round): Promise<string[][]> {
     if (only !== null) return [[only]];
     const ids = (await this.p.store.groups()).map(({ id }) => id);
-    const well = ids.filter((id) => !this.rests.has(id));
+    const well = ids.filter((id) => !this.rests.has(id) && !this.isLeftOut(id));
     const asks: string[][] = [];
     for (let at = 0; at < well.length; at += SYNC_LIMITS.groupsPerRequest)
       asks.push(well.slice(at, at + SYNC_LIMITS.groupsPerRequest));
-    const back = ids.filter((id) => this.rests.has(id) && !this.isResting(this.rests.get(id)));
+    const back = ids.filter((id) => this.rests.has(id) && !this.isLeftOut(id));
     return [...asks, ...back.map((id) => [id])];
+  }
+
+  /** Says whether a group is not to be pulled with others, because it makes a pull fail or may do so. */
+  private isLeftOut(g: string): boolean {
+    return this.isResting(this.rests.get(g)) || this.suspects.some((ids) => ids.includes(g));
   }
 
   /** Says whether something is still to be left alone. */
@@ -450,6 +468,13 @@ export class SyncClient {
     batch: OutboxItem[],
     op: PhoneOp | null,
   ): Promise<{ end: End | null; result: OpResult | null; reply: Reply | null }> {
+    if (round.hunt !== 'none') {
+      if (round.hunted === HUNT_REQUESTS) {
+        this.suspects = round.asks ?? [];
+        return { end: FAILED, result: null, reply: null };
+      }
+      round.hunted += 1;
+    }
     const { store } = this.p;
     const meta = await store.meta();
     const stored = new Map((await store.groups()).map((group) => [group.id, group]));
@@ -520,6 +545,7 @@ export class SyncClient {
   private forget(): void {
     for (const memory of [this.aside, this.rests, this.paused, this.compared]) memory.clear();
     this.rememberedFor = null;
+    this.suspects = [];
     this.failedPulls = 0;
     this.failedBatches = 0;
     this.mostOps = BATCH_LIMITS.ops;
@@ -800,7 +826,9 @@ export class SyncClient {
       round.failed = batch;
       return null;
     }
-    if (reply.kind === 'offline' || round.failed !== null) return end;
+    if (reply.kind === 'offline') return end;
+    // The pull fails without the ops too, so they are not to blame.
+    round.failed = null;
     return this.huntDown(round, ask, end);
   }
 
@@ -981,7 +1009,7 @@ export class SyncClient {
         return { problem: 'identity' };
       const isKnown = identity !== null;
       const askable = await this.askable(round);
-      const ask = [op.g].filter((g) => askable.has(g));
+      const ask = [op.g].filter((g) => askable.has(g) && !this.isLeftOut(g));
       const { end, result, reply } = await this.exchange(round, ask, [], isKnown ? op : null);
       if (end !== null) return problemOf(end, reply);
       if (result === null) continue;

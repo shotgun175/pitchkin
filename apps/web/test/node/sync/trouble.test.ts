@@ -451,3 +451,93 @@ describe('a server that names its own wait', () => {
     expect(seconds).toBe(3_599);
   });
 });
+
+describe('the search for a group that makes a pull fail', () => {
+  /** A phone in some groups, in each of which something happened since. */
+  async function inGroups(
+    count: number,
+  ): Promise<{ server: LedgerServer; phone: Phone; ids: string[] }> {
+    const server = new LedgerServer();
+    const ids = Array.from({ length: count }, (_, n) => uuid('group', n + 1));
+    for (const g of ids) addShared(server, g);
+    const phone = new Phone(server, ANA);
+    do phone.clock.advance(HOUR);
+    while ((await phone.client.sync()).status !== 'done' || (await isLoading(phone)));
+    for (const g of ids) server.addName(g, seat(7), 'Chandra');
+    phone.requests.length = 0;
+    return { server, phone, ids };
+  }
+
+  const isLoading = async (phone: Phone): Promise<boolean> =>
+    (await phone.memory.groups()).some(({ loading }) => loading !== null);
+
+  /** Has every request fail that asks for one of these groups. */
+  function failing(phone: Phone, bad: readonly string[]): void {
+    phone.before = (r) =>
+      r.path === '/api/sync' && bad.some((g) => g in (r.body as SyncRequest).cursors)
+        ? problem(500, 'internal')
+        : null;
+  }
+
+  it('sends eight requests in a round, and goes on in the next', async () => {
+    const { server, phone, ids } = await inGroups(60);
+    failing(phone, ids);
+    const rounds: number[] = [];
+    for (let n = 0; n < 40; n += 1) {
+      phone.requests.length = 0;
+      const { status } = await phone.client.sync();
+      rounds.push(phone.requests.length);
+      if (status === 'done') break;
+      phone.clock.advance(1_000);
+    }
+    expect(Math.max(...rounds)).toBeLessThanOrEqual(10);
+    // Every group was asked for by itself, and none of them is asked for now.
+    expect(rounds.reduce((sum, n) => sum + n, 0)).toBeGreaterThan(120);
+    expect(rounds.length).toBeLessThan(40);
+    failing(phone, []);
+    phone.clock.advance(HOUR);
+    for (let n = 0; n < 3; n += 1) await phone.client.sync();
+    for (const g of ids) expect(await copyOf(phone, g)).toEqual(truthOf(server, g));
+  });
+
+  it('waits between two such rounds, and sends what was typed in every one', async () => {
+    const { server, phone, ids } = await inGroups(60);
+    const bad = ids[37] as string;
+    failing(phone, [bad]);
+    await phone.client.sync();
+    await phone.client.sync();
+    expect((await phone.memory.meta()).backoff).toBe(2);
+    await type(
+      phone,
+      addBill(1, undefined, { g: ids[3] as string }),
+      addBill(2, undefined, { g: bad }),
+    );
+    for (let n = 0; n < 3; n += 1) await phone.client.sync();
+    expect(await phone.memory.outbox()).toEqual([]);
+    for (const g of ids) if (g !== bad) expect(await copyOf(phone, g)).toEqual(truthOf(server, g));
+    // The bill in the group that is left alone went out without a pull of it, and it shows.
+    expect(await phone.memory.entity(bad, uuid('thing', 2))).toMatchObject({ rev: 1 });
+  });
+
+  it('starts also when a bill waits in the queue, in that group or in another', async () => {
+    for (const n of [0, 1]) {
+      const { server, phone, ids } = await inGroups(3);
+      const [bad = ''] = ids;
+      failing(phone, [bad]);
+      await type(phone, addBill(1, undefined, { g: ids[n] as string }));
+      for (let round = 0; round < 3; round += 1) await phone.client.sync();
+      expect((await phone.client.sync()).status).toBe('done');
+      expect(await phone.memory.outbox()).toEqual([]);
+      for (const g of ids.slice(1)) expect(await copyOf(phone, g)).toEqual(truthOf(server, g));
+    }
+  });
+
+  it('does not keep a change from being made at once in that group', async () => {
+    const { phone, ids } = await inGroups(3);
+    const [bad = ''] = ids;
+    failing(phone, [bad]);
+    for (let round = 0; round < 3; round += 1) await phone.client.sync();
+    const answer = await phone.client.sendNow(addBill(1, undefined, { g: bad }));
+    expect(answer).toMatchObject({ result: { status: 200 } });
+  });
+});
