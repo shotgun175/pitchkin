@@ -23,7 +23,8 @@
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check:dashes": "node scripts/dash-check.mjs"
+    "check:dashes": "node scripts/dash-check.mjs",
+    "check:repo": "node scripts/repo-lint.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
