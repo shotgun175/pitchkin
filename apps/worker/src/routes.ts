@@ -176,7 +176,7 @@ export const ROUTES: readonly RouteDef[] = [
     auth: 'none',
     body: SMALL,
     prefilter: 'passkey',
-    limits: ['invite_fail'],
+    limits: ['invite_fail', 'passkey'],
     schema: () => PasskeyVerifySchema,
     handler: verifyPasskey,
   }),

@@ -437,21 +437,28 @@ WHERE id = ?1 AND secret_hash = ?4 AND revoked_at IS NULL`,
   /**
    * Leases due jobs for 2 minutes at ?1: at most 7 light ones by priority and 1 heavy one. A lease
    * never touches attempts. The rows come back in no order, each with the locked_until that names its
-   * lease. Each part repeats the words of its index, which SQLite only uses for a condition that is
+   * lease. An account with many alerts comes after one with few, whatever waits longer, and more than 5
+   * alerts are taken only when nothing else is due: nobody holds up others by being told a lot. For
+   * that an alert has n, how many of its account are due. Each part repeats the words of its index, which SQLite only uses for a condition that is
    * the same, so that a thousand heavy jobs that wait cost a run nothing.
    */
   leaseJobs: `WITH light AS MATERIALIZED (
-  SELECT id FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
-    AND kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge')
-  ORDER BY CASE kind WHEN 'alert' THEN 0 WHEN 'owner_alert' THEN 1 WHEN 'notify' THEN 2
-    WHEN 'remind' THEN 3 WHEN 'recur' THEN 4 WHEN 'fx' THEN 5 ELSE 6 END, due_at LIMIT 7),
+  SELECT id FROM (
+    SELECT id, kind, due_at, n, row_number() OVER (PARTITION BY kind ORDER BY n, due_at) AS nth FROM (
+      SELECT id, kind, due_at, CASE kind WHEN 'alert' THEN count(*) OVER (PARTITION BY kind, ref_id) END AS n
+      FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
+        AND kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge')))
+  ORDER BY kind = 'alert' AND nth > 5, CASE kind WHEN 'alert' THEN 0 WHEN 'owner_alert' THEN 1 WHEN 'notify' THEN 2
+    WHEN 'remind' THEN 3 WHEN 'recur' THEN 4 WHEN 'fx' THEN 5 ELSE 6 END, n, due_at LIMIT 7),
 heavy AS MATERIALIZED (
   SELECT id FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
     AND kind IN ('purge_group', 'purge_account', 'bulk', 'filepurge')
   ORDER BY due_at LIMIT 1)
 UPDATE jobs SET locked_until = ?1 + 120000
 WHERE id IN (SELECT id FROM light UNION ALL SELECT id FROM heavy)
-RETURNING id, kind, due_at, group_id, ref_id, payload, attempts, locked_until`,
+RETURNING id, kind, due_at, group_id, ref_id, payload, attempts, locked_until,
+  CASE kind WHEN 'alert' THEN (SELECT count(*) FROM jobs w WHERE w.due_at <= ?1
+    AND w.id >= 'alert:' || jobs.ref_id || ':' AND w.id < 'alert:' || jobs.ref_id || ';') END AS n`,
   /**
    * Gives back leases that a run did not start, [{id, l}] with l the lease's locked_until. A job that
    * another run leased since, or that a write put back, has another one and stays as it is.
@@ -509,17 +516,26 @@ ON CONFLICT (day, metric) DO UPDATE SET value = excluded.value`,
   guardDevice: `INSERT INTO batch_guard (ok) SELECT 0 WHERE NOT EXISTS (
   SELECT 1 FROM devices WHERE id = ?1 AND secret_hash = ?2 AND revoked_at IS NULL AND session_epoch IS ?3)`,
   /**
-   * Queues a security alert ?2 of account ?1 at ?5, unless no device but ?4 is signed in to it. With ?6
-   * at 1 the payload ?3 takes a copy of their push subscriptions, for a write that then clears them.
+   * Queues a security alert ?2 of account ?1 at ?5, unless no device but ?4 is signed in to it. It is due
+   * a minute later for each alert of the account that waits already, 30 at most: the first one of anybody
+   * goes before the many of somebody else. With ?6 at 1 the payload ?3 takes a copy of the push
+   * subscriptions of the 20 devices that were made first, for a write that then clears them.
    */
-  queueAlert: `INSERT INTO jobs (id, kind, due_at, ref_id, payload, created_at)
-SELECT ?2, 'alert', ?5, ?1, CASE WHEN ?6 = 1 THEN json_set(?3, '$.subs', json(json_group_array(
-    json_object('endpoint', d.push_endpoint, 'keys', json_object('p256dh', d.push_p256dh, 'auth', d.push_auth)))
-    FILTER (WHERE d.push_endpoint IS NOT NULL))) ELSE ?3 END, ?5
-FROM accounts a JOIN devices d ON d.account_id = a.id
-WHERE a.id = ?1 AND d.id <> ?4 AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?5
-  AND d.session_epoch = a.session_epoch
-HAVING count(*) > 0
+  queueAlert: `WITH firsts AS MATERIALIZED (
+  SELECT s.push_endpoint, s.push_p256dh, s.push_auth FROM accounts o JOIN devices s ON s.account_id = o.id
+  WHERE o.id = ?1 AND s.id <> ?4 AND s.kind = 'account' AND s.revoked_at IS NULL AND s.expires_at > ?5
+    AND s.session_epoch = o.session_epoch AND s.push_endpoint IS NOT NULL
+  ORDER BY s.created_at, s.id LIMIT 20)
+INSERT INTO jobs (id, kind, due_at, ref_id, payload, created_at)
+SELECT ?2, 'alert', ?5 + 60000 * (SELECT count(*) FROM (
+    SELECT 1 FROM jobs w WHERE w.id >= 'alert:' || ?1 || ':' AND w.id < 'alert:' || ?1 || ';' LIMIT 30)),
+  ?1, CASE WHEN ?6 = 1 THEN json_set(?3, '$.subs', json((SELECT json_group_array(json_object(
+      'endpoint', push_endpoint, 'keys', json_object('p256dh', push_p256dh, 'auth', push_auth)))
+    FROM firsts))) ELSE ?3 END, ?5
+FROM accounts a
+WHERE a.id = ?1 AND EXISTS (SELECT 1 FROM devices d
+  WHERE d.account_id = ?1 AND d.id <> ?4 AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?5
+    AND d.session_epoch = a.session_epoch)
 ON CONFLICT (id) DO NOTHING`,
   /** A new device of an account: ?1 {id, account, epoch, auth, label, locale, now, expires}, ?2 the hash. */
   insertAccountDevice: `INSERT INTO devices (id, secret_hash, kind, account_id, session_epoch, auth_at, label, locale,
@@ -561,35 +577,47 @@ WHERE account_id = ?1 AND id <> ?2 AND (push_endpoint IS NOT NULL OR old_secret_
   /** The keys of a device's push subscription. */
   pushKeys: 'SELECT push_p256dh, push_auth FROM devices WHERE id = ?1',
   /** Stores a push subscription of device ?1, while its secret has the hash ?2 and its session lives. */
-  storePush: `UPDATE devices SET push_endpoint = ?3, push_p256dh = ?4, push_auth = ?5, push_failures = 0
+  storePush: `UPDATE devices SET push_endpoint = ?3, push_p256dh = ?4, push_auth = ?5, push_failures = 0,
+  push_failed_at = NULL
 WHERE id = ?1 AND secret_hash = ?2 AND revoked_at IS NULL AND (account_id IS NULL OR EXISTS (
   SELECT 1 FROM accounts a
   WHERE a.id = devices.account_id AND a.status = 'active' AND a.session_epoch = devices.session_epoch))`,
+  /**
+   * Takes the address ?2 from the other devices of the account of device ?1, which has just stored it: a
+   * phone whose cookie was lost comes back as a new device, and must not be told everything twice.
+   */
+  clearSamePush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
+WHERE account_id = (SELECT mine.account_id FROM devices mine WHERE mine.id = ?1 AND mine.push_endpoint = ?2)
+  AND id <> ?1 AND push_endpoint = ?2`,
   /** Drops the push subscription of a device. */
   clearPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
 WHERE id = ?1 AND push_endpoint IS NOT NULL`,
   /**
-   * Stores what came of sends: ?1 [{d, e, o}], the device, the address that was used and 'done', 'failed'
-   * or 'dead'. A subscription that is over or failed 5 times in a row goes; one that the phone replaced
-   * since is left alone.
+   * Stores what came of sends at ?2: ?1 [{d, e, o}], the device, the address that was used and 'done',
+   * 'failed' or 'dead'. A subscription that is over goes, and one that failed 5 times in a row. Of the
+   * failures of an hour one counts, or a push service that is down for some minutes would lose them all.
+   * One that the phone replaced since is left alone.
    */
   pushOutcomes: `UPDATE devices SET
   push_failures = CASE WHEN x.o = 'failed' AND devices.push_failures < 4 THEN devices.push_failures + 1 ELSE 0 END,
+  push_failed_at = CASE WHEN x.o = 'failed' AND devices.push_failures < 4 THEN ?2 END,
   push_endpoint = CASE WHEN x.o = 'done' OR (x.o = 'failed' AND devices.push_failures < 4) THEN devices.push_endpoint END,
   push_p256dh = CASE WHEN x.o = 'done' OR (x.o = 'failed' AND devices.push_failures < 4) THEN devices.push_p256dh END,
   push_auth = CASE WHEN x.o = 'done' OR (x.o = 'failed' AND devices.push_failures < 4) THEN devices.push_auth END
 FROM (SELECT value->>'d' AS d, value->>'e' AS e, value->>'o' AS o FROM json_each(?1)) x
-WHERE devices.id = x.d AND devices.push_endpoint = x.e AND (x.o <> 'done' OR devices.push_failures > 0)`,
+WHERE devices.id = x.d AND devices.push_endpoint = x.e AND CASE x.o WHEN 'done' THEN devices.push_failures > 0
+  WHEN 'failed' THEN coalesce(devices.push_failed_at, 0) <= ?2 - 3600000 ELSE true END`,
   /**
-   * The devices of account ?1 that take messages at ?3, the last seen first, but for the one that did the
-   * account's event ?2. A device that was signed out in any way is none of them.
+   * The devices of account ?1 that take messages at ?3, but for the one that did the account's event ?2:
+   * the 20 that were made first, so that nobody who signs in again and again can push the others out. A
+   * device that was signed out in any way is none of them.
    */
   pushTargets: `SELECT d.id, d.push_endpoint AS endpoint, d.push_p256dh AS p256dh, d.push_auth AS auth, d.last_seen_at
 FROM accounts a JOIN devices d ON d.account_id = a.id
 WHERE a.id = ?1 AND a.status = 'active' AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?3
   AND d.session_epoch = a.session_epoch AND d.push_endpoint IS NOT NULL
   AND d.id IS NOT (SELECT e.device_id FROM account_events e WHERE e.account_id = ?1 AND e.seq = ?2)
-ORDER BY d.last_seen_at DESC, d.id`,
+ORDER BY d.created_at, d.id LIMIT 20`,
   /** Signs a device out at ?2, while its secret is the one whose hash is ?3. */
   revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL,
   old_secret_hash = NULL

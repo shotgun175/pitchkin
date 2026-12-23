@@ -2,7 +2,13 @@ import { HOT_STATEMENTS } from '@pitchkin/db';
 import type { PushPayload } from '@pitchkin/engine';
 import type { Stmt } from '../ports/db';
 import { padPayload } from '../push/payload';
-import { outcomeStmts, sendWaves, type Target, type WaveResult } from '../push/send';
+import {
+  outcomeStmts,
+  sendWaves,
+  type Target,
+  type WaveOptions,
+  type WaveResult,
+} from '../push/send';
 import type { Run } from './types';
 
 /** How long a push service keeps a message for a phone that is off, in seconds. */
@@ -56,7 +62,7 @@ export async function pushTo(
   run: Run,
   targets: Target[],
   payload: PushPayload,
-  o: { scope: string; urgency: 'normal' | 'high'; rotatedAt: number | null },
+  o: Pick<WaveOptions, 'scope' | 'urgency' | 'rotatedAt' | 'maxWait'>,
 ): Promise<{ result: WaveResult; writes: Stmt[] }> {
   const { deps, now, budget, limited } = run;
   const body = padPayload(payload);
@@ -77,6 +83,14 @@ export async function pushTo(
   });
   if (result.sent > 0) run.count('push_sent', result.sent);
   if (result.authErrors > 0) run.count('push_auth_errors', result.authErrors);
-  if (result.refused > 0) deps.log.error({ rid: '', name: 'PushError', code: 'push_refused' });
-  return { result, writes: outcomeStmts(result) };
+  const { lost, refused, authErrors } = result;
+  // What never reaches a phone is told by a code and counted, since nobody would miss it otherwise.
+  if (lost + refused > 0) run.count('push_lost', lost + refused);
+  const codes = [
+    ...(authErrors > 0 ? (['push_auth'] as const) : []),
+    ...(refused > 0 ? (['push_refused'] as const) : []),
+    ...(lost > 0 ? (['push_lost'] as const) : []),
+  ];
+  for (const code of codes) deps.log.error({ rid: '', name: 'PushError', code });
+  return { result, writes: outcomeStmts(result, now) };
 }

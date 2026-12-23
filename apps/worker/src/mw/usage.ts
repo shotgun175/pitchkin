@@ -19,6 +19,7 @@ export type Metric =
   | 'receipt_bytes'
   | 'push_sent'
   | 'push_auth_errors'
+  | 'push_lost'
   | 'purge_rows'
   | 'job_failed'
   | 'join'

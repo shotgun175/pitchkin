@@ -97,6 +97,7 @@ const TABLE: [CapName, string[], string, number, string | null][] = [
   ['join_fail', ['d1'], 'join_fail:d1', 10, 'rate_limited'],
   ['invite_fail', ['d1'], 'invite_fail:d1', 10, 'rate_limited'],
   ['signin', ['s1'], 'signin:s1', 20, 'rate_limited'],
+  ['passkey', ['a1'], 'passkey:a1', 20, 'rate_limited'],
   ['fresh', ['d1'], 'fresh:d1', 30, 'rate_limited'],
   ['push_sub', ['d1'], 'push_sub:d1', 20, 'rate_limited'],
   ['reset', ['h1'], 'reset:h1', 3, null],

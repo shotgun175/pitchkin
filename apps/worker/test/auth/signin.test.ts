@@ -93,6 +93,7 @@ describe('signing in with a password', () => {
       push_p256dh: null,
       push_auth: null,
       push_failures: 0,
+      push_failed_at: null,
       ops_day: null,
       ops_n: 0,
       ops_bytes: 0,

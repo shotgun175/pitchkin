@@ -201,7 +201,7 @@ export async function runDispatcher(
     deps,
     now,
     budget,
-    limited: new Map(),
+    limited: new Set(),
     count: (metric, n = 1) => usage.add(metric, n),
   };
   let jobs: LeasedJob[] = [];

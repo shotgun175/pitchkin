@@ -7,6 +7,8 @@ import { sha256 } from '../../src/auth/keys';
 import { overrideDeps, type Deps } from '../../src/deps';
 import { ROUTES } from '../../src/routes';
 import { Authenticator, storePasskey } from '../helpers/authenticator';
+import { QUIET, runAt } from '../helpers/jobs';
+import { fakeSender } from '../helpers/push';
 import { call } from '../helpers/request';
 import {
   beforeBatch,
@@ -104,13 +106,18 @@ function deviceOf(response: Response): Phone {
   return { id: cookie.split('.')[0] as string, cookie };
 }
 
-/** The groups in the first sync of a phone. */
-async function groupsOf({ id, cookie }: Phone): Promise<string[]> {
+/** The first sync of a phone. */
+async function sync({ id, cookie }: Phone): Promise<Response> {
   const body = {
     ...{ tag: await tagOf(id), cursors: {}, account_seq: null, account_rev: null },
     ...{ client_version: '1.0.0', ops: [], diag: null },
   };
-  const response = await call('/api/sync', { method: 'POST', body, cookie });
+  return call('/api/sync', { method: 'POST', body, cookie });
+}
+
+/** The groups in it. */
+async function groupsOf(phone: Phone): Promise<string[]> {
+  const response = await sync(phone);
   expect(response.status).toBe(200);
   return ((await response.json()) as SyncReply).groups.map(({ g }) => g);
 }
@@ -202,15 +209,32 @@ describe('a guest whose sign-in is never answered', () => {
 
   it('gets one device when two more tries come at once', async () => {
     await signIn(phone.cookie);
-    let inner: Phone | undefined;
+    const handed: Phone[] = [];
+    const opens = async (): Promise<number[]> =>
+      Promise.all(handed.map(async (each) => (await sync(each)).status));
     const second = async (): Promise<unknown> => {
       given();
-      return (inner = deviceOf(await signIn(phone.cookie)));
+      handed.push(deviceOf(await signIn(phone.cookie)));
+      return expect(await opens()).toEqual([200]);
     };
     given(withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, second)));
-    expect(deviceOf(await signIn(phone.cookie)).id).toBe(phone.id);
-    expect(inner?.id).toBe(phone.id);
+    handed.push(deviceOf(await signIn(phone.cookie)));
+    // Each cookie was good when it was given, and the one given last is the one that stays.
+    expect(await opens()).toEqual([401, 200]);
+    expect(handed.map(({ id }) => id)).toEqual([phone.id, phone.id]);
     expect(await rowsOf('devices')).toHaveLength(1);
+  });
+
+  it('never gets a cookie that opens nothing when its device changed in between', async () => {
+    await signIn(phone.cookie);
+    const changes = (): Promise<unknown> =>
+      env.LEDGER.prepare("UPDATE devices SET secret_hash = x'01' WHERE id = ?1")
+        .bind(phone.id)
+        .run();
+    given(withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, changes)));
+    const again = deviceOf(await signIn(phone.cookie));
+    expect(again.id).toBe(phone.id);
+    expect(await groupsOf(again)).toEqual([group]);
   });
 
   it('costs what the budget says', async () => {
@@ -236,6 +260,49 @@ describe('a device of an account whose fresh sign-in is never answered', () => {
     deviceOf(await signIn(next.cookie));
     expect((await deviceRow(mine.id))['old_secret_hash']).toEqual(await hashOf(next.cookie));
     expect(deviceOf(await signIn(mine.cookie)).id).not.toBe(mine.id);
+  });
+});
+
+describe('a phone whose device somebody takes over by the secret that it replaced', () => {
+  const APPLE = 'https://web.push.apple.com/victim';
+
+  /** Whom the alerts reach, by the last part of the address. */
+  async function reached(): Promise<string[]> {
+    const push = fakeSender();
+    await runAt(QUIET, undefined, { push });
+    return push.sent.map(({ to: { endpoint } }) => endpoint.split('/').at(-1) ?? '').sort();
+  }
+
+  it.each([
+    ['a password', false],
+    ['a new password', true],
+  ])('is told of a sign-in with %s, and so is every other device', async (_, reset) => {
+    const mine = await makeDevice({ account, endpoint: APPLE });
+    await makeDevice({ account, endpoint: 'https://web.push.apple.com/other' });
+    const owner = await post('/api/auth/fresh', { idToken: await makeToken() }, mine.cookie);
+    expect(owner.status).toBe(200);
+    expect(await rowsOf('jobs')).toEqual([]);
+    if (reset) passwords = fakePasswords(PW + 5_000);
+    given();
+    expect(deviceOf(await signIn(mine.cookie)).id).toBe(mine.id);
+    expect(await reached()).toEqual(['other', 'victim']);
+  });
+
+  it('is told when it is the only device', async () => {
+    const mine = await makeDevice({ account, endpoint: APPLE });
+    await post('/api/auth/fresh', { idToken: await makeToken() }, mine.cookie);
+    await signIn(mine.cookie);
+    expect(await reached()).toEqual(['victim']);
+  });
+
+  it('is told again by the run that comes after a failure', async () => {
+    const mine = await makeDevice({ account, endpoint: APPLE });
+    await post('/api/auth/fresh', { idToken: await makeToken() }, mine.cookie);
+    await signIn(mine.cookie);
+    await runAt(QUIET, undefined, { push: fakeSender(() => 503) });
+    const push = fakeSender();
+    await runAt(QUIET + 60_000, undefined, { push });
+    expect(push.sent.map(({ to }) => to.endpoint)).toEqual([APPLE]);
   });
 });
 

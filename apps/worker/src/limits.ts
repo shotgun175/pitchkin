@@ -14,6 +14,7 @@ export type CapName =
   | 'join_fail'
   | 'invite_fail'
   | 'signin'
+  | 'passkey'
   | 'fresh'
   | 'push_sub'
   | 'reset'
@@ -39,6 +40,8 @@ export const CAPS = {
   join_fail: { n: 10, code: 'rate_limited' },
   invite_fail: { n: 10, code: 'rate_limited' },
   signin: { n: 20, code: 'rate_limited' },
+  // By account, and apart from the passwords: who has only the one must not lock out the other.
+  passkey: { n: 20, code: 'rate_limited' },
   fresh: { n: 30, code: 'rate_limited' },
   push_sub: { n: 20, code: 'rate_limited' },
   // A refusal here would tell a stranger that an address was asked for before.

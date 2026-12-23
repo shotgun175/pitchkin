@@ -16,6 +16,7 @@ import {
 import { createAccount, insertPasskey } from '../auth/signup';
 import { beginCeremony, openCeremony, refusePasskey, useCeremony, useUp } from '../auth/webauthn';
 import { labelOf } from '../auth/label';
+import { requireCap } from '../limits';
 import { requireLevel } from '../mw/level';
 import { fail, reply } from '../mw/problem';
 import type { Ctx } from '../route';
@@ -99,6 +100,7 @@ function assertPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Pro
   const read = async (): Promise<PasskeyAccountRow> =>
     (await deps.db.first<PasskeyAccountRow>(HOT_STATEMENTS.passkeyById, id)) ?? refusePasskey(ctx);
   const fresh = ceremony.p === 'fresh';
+  let taken = false;
 
   return useCeremony(ctx, ceremony, fresh ? 'account' : 'none', read, async (row) => {
     // D1 gives a blob as an array of numbers.
@@ -111,6 +113,10 @@ function assertPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Pro
     if (fresh && accountId !== ctx.session?.accountId) return fail('forbidden');
     if (row.status !== 'active') return fail('account_deactivated');
     requireNoOther(ctx, accountId);
+    // Only who holds the passkey comes this far, so nobody else can use up its day. Once is enough for
+    // a write that is planned twice.
+    if (!taken) await requireCap(ctx, 'passkey', accountId);
+    taken = true;
     const outcome = await mintAccountSession(ctx, {
       accountId,
       eventSeq: row.event_seq,

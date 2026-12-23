@@ -31,15 +31,13 @@ export async function subscribe(ctx: Ctx, input: PushSubscriptionBody): Promise<
   if (await isStored(ctx, session, s)) return reply(ctx, { ok: true });
   await requireCap(ctx, 'push_sub', session.deviceId);
   const [, secret = ''] = session.cookieValue.split('.');
-  const { changes } = await ctx.deps.db.run(
-    HOT_STATEMENTS.storePush,
-    session.deviceId,
-    await sha256(secret),
-    s.endpoint,
-    s.p256dh,
-    s.auth,
-  );
-  if (changes === 0) {
+  const { deviceId } = session;
+  const hash = await sha256(secret);
+  const [stored] = await ctx.deps.db.batch([
+    { sql: HOT_STATEMENTS.storePush, params: [deviceId, hash, s.endpoint, s.p256dh, s.auth] },
+    { sql: HOT_STATEMENTS.clearSamePush, params: [deviceId, s.endpoint] },
+  ]);
+  if (stored?.changes !== 1) {
     // The session ended since it was read. Reading it again tells the phone how.
     await loadSession(ctx, 'device');
     fail('busy');

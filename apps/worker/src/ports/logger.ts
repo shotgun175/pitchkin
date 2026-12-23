@@ -50,6 +50,10 @@ const INTERNAL_CODES = [
   'job_payload',
   /** A push service refused a message for what it was. */
   'push_refused',
+  /** A push service refused a message for who signed it. */
+  'push_auth',
+  /** A message was given up after the last try to reach its push service. */
+  'push_lost',
   /** Cloudflare's own numbers could not be had. */
   'analytics_failed',
   /** The parts of a file are in a receipt database that the Worker does not have. */

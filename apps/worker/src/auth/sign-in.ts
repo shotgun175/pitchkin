@@ -107,20 +107,28 @@ function alarming(m: Mint, events: WriteSet['events']): number {
 }
 
 /**
- * Queues the notice for the other devices of an account about its event of number seq. With their
- * subscriptions copied into it, it still reaches devices that the same write signs out.
+ * Queues the notice for the other devices of an account about its event of number seq, and with own for
+ * the device behind it too. With their subscriptions copied into it, it still reaches devices that the
+ * same write signs out.
  */
 export function queueAlert(
   ctx: Ctx,
-  a: { accountId: string; deviceId: string; seq: number; kind: string; label: string },
+  a: {
+    accountId: string;
+    deviceId: string;
+    seq: number;
+    kind: string;
+    label: string;
+    own?: boolean;
+  },
   copy = false,
 ): Stmt {
   return stmt(
     HOT_STATEMENTS.queueAlert,
     a.accountId,
     `alert:${a.accountId}:${a.seq}`,
-    JSON.stringify({ e: a.kind, l: a.label }),
-    a.deviceId,
+    JSON.stringify({ e: a.kind, l: a.label, ...(a.own === true ? { own: 1 } : {}) }),
+    a.own === true ? '' : a.deviceId,
     ctx.now,
     copy ? 1 : 0,
   );
@@ -163,6 +171,8 @@ export async function mintAccountSession(ctx: Ctx, m: Mint): Promise<'ok' | 'sta
     seq: m.eventSeq + at + 1,
     kind: events[at]?.kind ?? 'device.signin',
     label,
+    // A replaced secret may have been copied, and then the phone that is left out is the one to tell.
+    own: known !== null && session === null,
   };
   const row = JSON.stringify({
     id: made.id,
@@ -183,7 +193,7 @@ export async function mintAccountSession(ctx: Ctx, m: Mint): Promise<'ok' | 'sta
       ...(known ? [stmt(H.guardDevice, known.id, known.stored, known.epoch)] : []),
       ...(m.first ?? []),
       // Before the epoch moves on: the notice looks for the devices of the old one.
-      ...(again ? [] : [queueAlert(ctx, alert, bumpEpoch !== undefined || m.how === 'code')]),
+      ...(again ? [] : [queueAlert(ctx, alert, bumpEpoch !== undefined)]),
     ],
     last: [
       ...(bumpEpoch

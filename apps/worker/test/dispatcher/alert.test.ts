@@ -14,6 +14,7 @@ let account = '';
 beforeEach(async () => {
   await emptyLedger();
   await env.LEDGER.prepare("DELETE FROM meta WHERE key = 'vapid_rotated_at'").run();
+  await env.LEDGER.prepare('DELETE FROM usage_daily').run();
   account = await makeAccount();
 });
 afterEach(() => overrideDeps(null));
@@ -125,23 +126,69 @@ describe('the alert about an account', () => {
     expect(push.sent).toHaveLength(5);
   });
 
-  it('tries a phone again that could not be reached, until its subscription is given up', async () => {
+  /** Lets a push service fail for some minutes, and gives the minutes at which something was sent. */
+  async function outage(
+    minutes: number,
+    answer: 503 | 0,
+  ): Promise<{ sent: number[]; log: string[] }> {
     await signedIn(null);
-    const id = await phone('one');
-    const push = fakeSender(() => 500);
-    let runs = 0;
-    for (; runs < 9 && Object.keys(await waiting()).length > 0; runs += 1)
-      await runAt(QUIET + runs * MINUTE, undefined, { push });
-    // The run after the fifth failure finds no subscription any more.
-    expect([push.sent.length, runs]).toEqual([5, 6]);
-    expect(await rowsOf('devices')).toMatchObject([{ id, push_endpoint: null }]);
+    await phone('one');
+    const [sent, log]: [number[], string[]] = [[], []];
+    for (let next = 0; next < 1_000;) {
+      const push = fakeSender(() =>
+        next >= minutes ? 201 : answer === 0 ? { status: 0 } : answer,
+      );
+      const line = await runAt(QUIET + next * MINUTE, undefined, { push });
+      if (push.sent.length > 0) sent.push(next);
+      log.push(...line.log.errors.map(({ code }) => code));
+      const job = (await waiting())[`alert:${account}:3`] as { due_at: number } | undefined;
+      if (job === undefined) break;
+      next = (job.due_at - QUIET) / MINUTE;
+    }
+    return { sent, log };
+  }
+
+  it.each([
+    [5, 503, [0, 1, 6]],
+    [40, 503, [0, 1, 6, 36, 156]],
+    [40, 0, [0, 1, 6, 36, 156]],
+  ] as const)(
+    'comes through after %i minutes of trouble at a push service (%i), and the phone keeps its subscription',
+    async (minutes, answer, times) => {
+      expect(await outage(minutes, answer)).toEqual({ sent: [...times], log: [] });
+      expect(await rowsOf('devices')).toMatchObject([
+        { push_endpoint: `${APPLE}one`, push_failures: 0 },
+      ]);
+    },
+  );
+
+  it('is given up after the fifth try, which is logged and counted', async () => {
+    expect(await outage(999, 503)).toEqual({ sent: [0, 1, 6, 36, 156], log: ['push_lost'] });
+    expect(await waiting()).not.toHaveProperty(`alert:${account}:3`);
+    expect(await rowsOf('usage_daily')).toContainEqual(
+      expect.objectContaining({ metric: 'push_lost', value: 1 }),
+    );
+  });
+
+  it('leaves a phone alone for the time it failed, and tries the others each minute', async () => {
+    await signedIn(null);
+    await phone('bad', { lastSeenAt: TEST_EPOCH - 1 });
+    for (let i = 0; i < 9; i += 1) await phone(`${i}`, { lastSeenAt: TEST_EPOCH + i });
+    const push = fakeSender(({ endpoint }) => (endpoint.endsWith('bad') ? 500 : 201));
+    await runAt(QUIET, undefined, { push });
+    await runAt(QUIET + MINUTE, undefined, { push });
+    expect(toWhom(push)).toEqual(['0', '1', '2', '3', '4', '5', '6', '7', 'bad', 'bad']);
+    await runAt(QUIET + 2 * MINUTE, undefined, { push });
+    expect(toWhom(push)).toContain('8');
+    expect(push.sent).toHaveLength(11);
+    expect(await rowsOf('jobs')).toMatchObject([{ due_at: QUIET + 6 * MINUTE }]);
   });
 
   it('waits as long as a service asks, and not for the others', async () => {
     await signedIn(null);
-    await phone('slow');
+    await phone('slow', { lastSeenAt: TEST_EPOCH - 1 });
     for (let i = 0; i < 5; i += 1)
-      await phone('', { endpoint: `${GOOGLE}${i}`, lastSeenAt: TEST_EPOCH - 1 - i });
+      await phone('', { endpoint: `${GOOGLE}${i}`, lastSeenAt: TEST_EPOCH + i });
     const answers = { status: 429, retryAfter: 600 };
     const push = fakeSender(({ endpoint }) => (endpoint.startsWith(APPLE) ? answers : 201));
     await runAt(QUIET, undefined, { push });
@@ -156,8 +203,10 @@ describe('the alert about an account', () => {
     expect(await rowsOf('devices')).toContainEqual(expect.objectContaining({ push_failures: 1 }));
   });
 
-  it('stops for a service in the whole run, whichever job was told to wait', async () => {
-    const push = fakeSender(() => ({ status: 429, retryAfter: null }));
+  it('stops for a service in the whole run, but only who was told to wait does so later', async () => {
+    const push = fakeSender(({ endpoint }) =>
+      endpoint.endsWith('a') ? { status: 429, retryAfter: 86_400 } : 201,
+    );
     const keys = { p256dh: 'key', auth: 'auth' };
     await queue(
       ...['a', 'b'].map((n, i) => ({
@@ -169,7 +218,44 @@ describe('the alert about an account', () => {
       })),
     );
     expect((await runAt(QUIET, undefined, { push })).outcomes).toEqual(['again', 'again']);
-    expect(push.sent).toHaveLength(1);
+    expect(toWhom(push)).toEqual(['a']);
+    // The other one was never answered: it goes a minute later, and no try was counted.
+    const jobs = await waiting();
+    expect(jobs['alert:b:1']).toMatchObject({ due_at: QUIET + MINUTE });
+    expect(String((jobs['alert:b:1'] as { payload: string }).payload)).not.toContain('runs');
+    // No service holds up an alert for more than a quarter of an hour.
+    expect(jobs['alert:a:1']).toMatchObject({ due_at: QUIET + 15 * MINUTE });
+    const next = fakeSender();
+    await runAt(QUIET + MINUTE, undefined, { push: next });
+    expect(toWhom(next)).toEqual(['b']);
+    expect(Object.keys(await waiting())).toEqual(['alert:a:1']);
+  });
+
+  it('counts and logs that a copied subscription was refused, also after a new key', async () => {
+    await env.LEDGER.prepare("INSERT INTO meta VALUES ('vapid_rotated_at', ?1)")
+      .bind(String(QUIET - 24 * HOUR))
+      .run();
+    const keys = { p256dh: 'key', auth: 'auth' };
+    await signedIn(null, { subs: [{ endpoint: `${APPLE}copied`, keys }] });
+    const { log } = await runAt(QUIET, undefined, { push: fakeSender(() => 403) });
+    expect(log.errors).toEqual([{ rid: '', name: 'PushError', code: 'push_auth' }]);
+    expect(await rowsOf('usage_daily')).toContainEqual(
+      expect.objectContaining({ metric: 'push_auth_errors', value: 1 }),
+    );
+  });
+
+  it('is a message of its own on a phone that is off, beside the one before it', async () => {
+    await phone('one');
+    for (const n of [4, 5])
+      await queue({
+        id: `alert:${account}:${n}`,
+        kind: 'alert',
+        ref_id: account,
+        payload: { e: 'device.signin', l: 'x' },
+      });
+    const push = fakeSender();
+    await runAt(QUIET, undefined, { push });
+    expect(new Set(push.sent.map(({ topic }) => topic)).size).toBe(2);
   });
 
   it('drops a subscription that a new key made useless, and else counts the refusal', async () => {
@@ -219,13 +305,15 @@ describe('the addresses in an alert', () => {
   it('leave one by one as they are served, and after 5 tries at the latest', async () => {
     await signedIn(null, { subs });
     const push = fakeSender(({ endpoint }) => (endpoint.startsWith(APPLE) ? 201 : 503));
-    for (let i = 0; i < 4; i += 1) {
-      expect((await runAt(QUIET + i * MINUTE, undefined, { push })).outcomes).toEqual(['again']);
+    for (const minutes of [0, 1, 6, 36]) {
+      const { outcomes } = await runAt(QUIET + minutes * MINUTE, undefined, { push });
+      expect(outcomes[0]).toBe('again');
       expect(await payloadNow()).not.toContain(APPLE);
       expect(await payloadNow()).toContain(GOOGLE);
     }
-    expect((await runAt(QUIET + 4 * MINUTE, undefined, { push })).outcomes).toEqual(['done']);
-    expect(await rowsOf('jobs')).toEqual([]);
+    const { outcomes } = await runAt(QUIET + 156 * MINUTE, undefined, { push });
+    expect(outcomes[0]).toBe('done');
+    expect(Object.keys(await waiting()).filter((id) => id.startsWith('alert:'))).toEqual([]);
   });
 
   it('leave with the job after its fifth failure', async () => {

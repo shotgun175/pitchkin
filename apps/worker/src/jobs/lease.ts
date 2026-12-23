@@ -20,10 +20,16 @@ function rank({ kind }: LeasedJob): number {
   return at === -1 ? PRIORITY.length : at;
 }
 
-/** Takes the jobs of this run, the first to do first: by kind, then the one that waits longest. */
+/**
+ * Takes the jobs of this run, the first to do first: by kind, then the alerts of the accounts that have
+ * the fewest, then the one that waits longest.
+ */
 export async function leaseJobs(db: Db, now: number): Promise<LeasedJob[]> {
   const jobs = await db.all<LeasedJob>(HOT_STATEMENTS.leaseJobs, now);
-  return jobs.sort((a, b) => rank(a) - rank(b) || a.due_at - b.due_at || (a.id < b.id ? -1 : 1));
+  return jobs.sort(
+    (a, b) =>
+      rank(a) - rank(b) || (a.n ?? 0) - (b.n ?? 0) || a.due_at - b.due_at || (a.id < b.id ? -1 : 1),
+  );
 }
 
 /** A list of leases, as the statements over them take it. */

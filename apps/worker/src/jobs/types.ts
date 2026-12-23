@@ -16,6 +16,8 @@ export type LeasedJob = {
   attempts: number;
   /** When the lease ends, which also tells it from any other lease of the job. */
   locked_until: number;
+  /** For an alert, how many of its account are due. */
+  n: number | null;
 };
 
 /**
@@ -33,8 +35,8 @@ export type Run = {
   deps: Deps;
   now: number;
   budget: RunBudget;
-  /** The push services that asked to wait, by origin, and until when. They get nothing more in this run. */
-  limited: Map<string, number>;
+  /** The push services that asked to wait, by origin. They get nothing more in this run. */
+  limited: Set<string>;
   /** Counts something for the day. */
   count(metric: Metric, n?: number): void;
 };

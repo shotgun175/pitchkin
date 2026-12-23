@@ -53,7 +53,8 @@ export const ownerAlert: JobDef = {
     const devices = owner === undefined ? [] : await liveDevices(run, owner, null);
     const { result, writes } = await pushTo(
       run,
-      devices.map(targetOf),
+      // Only a phone in use closes the alert, so those come first: a run may not reach all of them.
+      devices.toSorted((a, b) => b.last_seen_at - a.last_seen_at).map(targetOf),
       { v: 1, k: 'owner', m },
       { scope: `owner:${m}`, urgency: 'high', rotatedAt: timeOf(meta.get(ROTATED)) },
     );
@@ -62,8 +63,7 @@ export const ownerAlert: JobDef = {
     );
     if (result.done.some(({ d }) => inUse.has(d))) return { result: close('sent'), writes };
     if (now - at >= OPEN_MS) return { result: close('late'), writes };
-    const asked = result.left.map(({ sub }) => result.limited.get(new URL(sub.endpoint).origin));
-    const dueAt = Math.max(now + HOUR_MS, ...asked.map((until) => until ?? 0));
+    const dueAt = Math.max(now + HOUR_MS, ...result.left.map(({ at: until }) => until ?? 0));
     return { result: { r: 'again', dueAt, payload: JSON.stringify({ m, at }) }, writes };
   },
 };

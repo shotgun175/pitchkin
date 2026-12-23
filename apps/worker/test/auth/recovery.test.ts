@@ -95,16 +95,16 @@ describe('signing in with a recovery code', () => {
     },
   );
 
-  it('tells the other devices, with their subscriptions, and signs none of them out', async () => {
+  it('tells the other devices, copies no address, and signs none of them out', async () => {
     const other = await makeDevice({ account, endpoint: 'https://push.example.com/1' });
     await makeDevice({ account });
     await recover(CODE);
-    const sub = { endpoint: 'https://push.example.com/1', keys: { p256dh: 'key', auth: 'auth' } };
+    // They stay signed in, so each is told once, at the address it has when its turn comes.
     expect(await jobsNow()).toEqual([
-      { id: `alert:${account}:1`, payload: { e: 'code.used', l: LABEL, subs: [sub] } },
+      { id: `alert:${account}:1`, payload: { e: 'code.used', l: LABEL } },
     ]);
     expect((await rowsOf('accounts'))[0]).toMatchObject({ session_epoch: 1 });
-    expect((await deviceRow(other.id))['push_endpoint']).toBe(sub.endpoint);
+    expect((await deviceRow(other.id))['push_endpoint']).toBe('https://push.example.com/1');
     expect((await post('/api/auth/signout', undefined, other.cookie)).status).toBe(200);
   });
 
@@ -112,8 +112,8 @@ describe('signing in with a recovery code', () => {
     const known = await makeDevice({ account, authAt: TEST_EPOCH });
     await makeDevice({ account, endpoint: 'https://push.example.com/1' });
     await recover(CODE, known.cookie);
-    expect(await jobsNow()).toMatchObject([
-      { id: `alert:${account}:1`, payload: { e: 'code.used', subs: [{ keys: { auth: 'auth' } }] } },
+    expect(await jobsNow()).toEqual([
+      { id: `alert:${account}:1`, payload: { e: 'code.used', l: LABEL } },
     ]);
   });
 

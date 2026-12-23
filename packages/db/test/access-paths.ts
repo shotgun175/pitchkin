@@ -166,6 +166,7 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)',
     'SEARCH jobs USING INDEX jobs_light (due_at<?)',
     'SEARCH jobs USING INDEX jobs_heavy (due_at<?)',
+    'SEARCH w USING INDEX sqlite_autoindex_jobs_1 (id>? AND id<?)',
   ],
   releaseJobs: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
   finishJobs: ['SEARCH jobs USING INDEX sqlite_autoindex_jobs_1 (id=?)'],
@@ -175,7 +176,10 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   guardDevice: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   queueAlert: [
     'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
-    'SEARCH d USING INDEX devices_account (account_id=?)',
+    'SEARCH d EXISTS USING INDEX devices_account (account_id=?)',
+    'SEARCH w USING INDEX sqlite_autoindex_jobs_1 (id>? AND id<?)',
+    'SEARCH o USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+    'SEARCH s USING INDEX devices_account (account_id=?)',
   ],
   insertAccountDevice: [],
   deviceByOldSecret: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
@@ -187,6 +191,10 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   storePush: [
     'SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)',
     'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+  ],
+  clearSamePush: [
+    'SEARCH devices USING INDEX devices_account (account_id=?)',
+    'SEARCH mine USING INDEX sqlite_autoindex_devices_1 (id=?)',
   ],
   clearPush: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   pushOutcomes: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
