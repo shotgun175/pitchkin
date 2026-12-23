@@ -61,7 +61,13 @@ const WATCH_MS = 7 * DAY_MS;
 /** What a group's row counts of a day. */
 type Quota = Pick<
   MembershipRowDb,
-  'quota_day' | 'quota_base_seq' | 'quota_bytes' | 'quota_guest_resets' | 'quota_account_resets'
+  | 'quota_day'
+  | 'quota_base_seq'
+  | 'quota_bytes'
+  | 'quota_guest_resets'
+  | 'quota_account_resets'
+  | 'quota_guest_deletes'
+  | 'quota_account_deletes'
 >;
 
 /** The key of a thing of a group. */
@@ -107,7 +113,13 @@ export class Working {
     const quota_day = utcDay(this.input.now);
     if (row.quota_day === quota_day)
       return { ...row, quota_base_seq: row.quota_base_seq ?? row.head_seq };
-    const none = { quota_bytes: 0, quota_guest_resets: 0, quota_account_resets: 0 };
+    const none = {
+      quota_bytes: 0,
+      quota_guest_resets: 0,
+      quota_account_resets: 0,
+      quota_guest_deletes: 0,
+      quota_account_deletes: 0,
+    };
     return { ...row, quota_day, quota_base_seq: row.head_seq, ...none };
   }
 
@@ -159,6 +171,8 @@ export class Working {
         quota_bytes: 0,
         quota_guest_resets: 0,
         quota_account_resets: 0,
+        quota_guest_deletes: 0,
+        quota_account_deletes: 0,
         bulk_job: null,
       }),
       seats: new Map(),
@@ -426,6 +440,8 @@ export class Working {
         quota_bytes: row.quota_bytes,
         quota_guest_resets: row.quota_guest_resets,
         quota_account_resets: row.quota_account_resets,
+        quota_guest_deletes: row.quota_guest_deletes,
+        quota_account_deletes: row.quota_account_deletes,
       });
     }
     for (const { head, start } of this.#entities.values()) {

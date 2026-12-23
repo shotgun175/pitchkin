@@ -113,6 +113,8 @@ CREATE TABLE IF NOT EXISTS groups (
   quota_bytes INTEGER NOT NULL DEFAULT 0,
   quota_guest_resets INTEGER NOT NULL DEFAULT 0,
   quota_account_resets INTEGER NOT NULL DEFAULT 0,
+  quota_guest_deletes INTEGER NOT NULL DEFAULT 0,
+  quota_account_deletes INTEGER NOT NULL DEFAULT 0,
   deleted_at INTEGER NULL,
   purge_after INTEGER NULL,
   purging_at INTEGER NULL,

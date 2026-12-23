@@ -143,6 +143,8 @@ describe('the statements of a write', () => {
       quota_bytes: 11,
       quota_guest_resets: 12,
       quota_account_resets: 13,
+      quota_guest_deletes: 15,
+      quota_account_deletes: 16,
     };
     const all = async (): Promise<unknown[]> =>
       (await sql('SELECT * FROM groups ORDER BY id')).results;

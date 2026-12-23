@@ -94,6 +94,8 @@ function groupAfter(g: string, head: number, change: Partial<GroupAfter> = {}): 
     quota_bytes: 900,
     quota_guest_resets: 1,
     quota_account_resets: 2,
+    quota_guest_deletes: 3,
+    quota_account_deletes: 4,
     ...change,
   };
 }

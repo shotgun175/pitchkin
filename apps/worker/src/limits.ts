@@ -70,6 +70,9 @@ export const DAILY = {
   /** Resets of a group's link, by its guests and by the accounts in it. */
   guestResets: 10,
   accountResets: 20,
+  /** Deletions of a group, by the same. A restore has no limit but that something was deleted. */
+  guestDeletes: 10,
+  accountDeletes: 20,
   rowsRead: 50_000,
 };
 

@@ -33,6 +33,8 @@ export const CAPS: PlanInput['caps'] = {
   groupBytes: 16_777_216,
   guestResets: 10,
   accountResets: 20,
+  guestDeletes: 10,
+  accountDeletes: 20,
   conflictBytes: 262_144,
 };
 
@@ -235,7 +237,13 @@ export class Tables {
   keep(writes: WriteSet): void {
     for (const { g, kind, name, link_secret, created_by } of writes.groups) {
       const none = { deleted_at: null, purge_after: null, quota_day: null, quota_base_seq: null };
-      const spent = { quota_bytes: 0, quota_guest_resets: 0, quota_account_resets: 0 };
+      const spent = {
+        quota_bytes: 0,
+        quota_guest_resets: 0,
+        quota_account_resets: 0,
+        quota_guest_deletes: 0,
+        quota_account_deletes: 0,
+      };
       const counts = {
         head_seq: 0,
         rev: 1,

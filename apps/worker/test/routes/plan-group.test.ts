@@ -308,3 +308,86 @@ describe('the resets of a day', () => {
     ]);
   });
 });
+
+describe('the deletions of a day', () => {
+  /** Ana's group, whose day is full on both counts. */
+  const full = (): Tables => {
+    const tables = startedGroup();
+    tables.changeGroup({ quota_base_seq: -1_995, quota_bytes: CAPS.groupBytes });
+    return tables;
+  };
+  /** The next deletion or restore of the group. */
+  const next = (tables: Tables, k: 'group.delete' | 'group.restore'): PhoneOp =>
+    op(k, { b: tables.groups.get(G)?.rev });
+  const spent = { status: 429, code: 'group_daily_cap', retry_after: 86_400 };
+
+  it('are 10 by guests and 20 by the accounts, and whoever deletes last can be undone', () => {
+    const tables = full();
+    // A guest that deletes and restores in turn, for as long as anything lands.
+    let landed = 0;
+    for (let i = 0; i < 300; i += 1) {
+      const k = i % 2 === 0 ? 'group.delete' : 'group.restore';
+      if (tables.one(guest(), next(tables, k)).status === 200) landed += 1;
+    }
+    expect(landed).toBe(20);
+    expect(tables.groups.get(G)).toMatchObject({ deleted_at: null, quota_guest_deletes: 10 });
+    // An account whose place comes from the link is counted with the guests.
+    for (const who of [guest(), { ...guest(), account: BO }])
+      expect(refused(tables, next(tables, 'group.delete'), who)).toMatchObject(spent);
+
+    // The accounts have all of theirs, and the restore after the last one lands.
+    for (let i = 0; i < 20; i += 1) {
+      expect(tables.one(ana, next(tables, 'group.delete'))).toMatchObject({ status: 200 });
+      expect(tables.one(guest(), next(tables, 'group.restore'))).toMatchObject({ status: 200 });
+    }
+    expect(refused(tables, next(tables, 'group.delete'), ana)).toMatchObject(spent);
+    expect(tables.groups.get(G)).toMatchObject({
+      deleted_at: null,
+      quota_guest_deletes: 10,
+      quota_account_deletes: 20,
+      // The resets are counted by themselves.
+      quota_guest_resets: 0,
+      quota_account_resets: 0,
+    });
+    expect(tables.one(guest(), links('link.reset', SECRET, linkNo(1)))).toMatchObject({
+      status: 200,
+    });
+
+    const { writes } = tables.send(guest(), [next(tables, 'group.delete')], {
+      now: TEST_EPOCH + DAY,
+    });
+    expect(writes.groupsAfter).toMatchObject([
+      { quota_guest_deletes: 1, quota_account_deletes: 0, quota_guest_resets: 0 },
+    ]);
+  });
+
+  it('are counted when one lands, not when it is refused or sent again', () => {
+    const tables = startedGroup();
+    const away = op('group.delete', { b: 1 });
+    expect(refused(tables, op('group.delete', { b: 7 }))).toMatchObject({ code: 'conflict' });
+    tables.one(guest(), away);
+    expect(refused(tables, away, guest())).toMatchObject({ replay: 1 });
+    expect(refused(tables, op('group.delete', { b: 2 }), guest())).toMatchObject({
+      reason: 'group_deleted',
+    });
+    expect(tables.groups.get(G)).toMatchObject({ quota_guest_deletes: 1 });
+  });
+
+  it('are what bounds the restores, and no other way out lands when there is nothing to do', () => {
+    const tables = full();
+    // Every one of these writes nothing, which refused checks.
+    expect(refused(tables, op('group.restore', { b: 1 }))).toMatchObject({
+      reason: 'group_not_deleted',
+    });
+    tables.one(ana, links('link.set', SECRET, null));
+    for (const from of [null, SECRET])
+      expect(refused(tables, links('link.set', from, null))).toMatchObject({ replay: 1 });
+    expect(refused(tables, links('link.reset', null, null))).toMatchObject({ reason: 'invalid' });
+    tables.one(ana, op('group.delete', { b: 1 }));
+    for (const from of [null, SECRET])
+      expect(refused(tables, links('link.set', from, null))).toMatchObject({ replay: 1 });
+    expect(refused(tables, op('group.delete', { b: 2 }))).toMatchObject({
+      reason: 'group_deleted',
+    });
+  });
+});

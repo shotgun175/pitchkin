@@ -156,6 +156,8 @@ export const LEDGER_TABLES = {
     quota_bytes: req('INTEGER', { default: '0' }),
     quota_guest_resets: req('INTEGER', { default: '0' }),
     quota_account_resets: req('INTEGER', { default: '0' }),
+    quota_guest_deletes: req('INTEGER', { default: '0' }),
+    quota_account_deletes: req('INTEGER', { default: '0' }),
     deleted_at: opt('INTEGER'),
     purge_after: opt('INTEGER'),
     purging_at: opt('INTEGER'),

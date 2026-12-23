@@ -65,7 +65,9 @@ export function moveGroup(
   const job = `purge_group:${g}`;
   row.deleted_at = away ? work.input.now : null;
   row.purge_after = away ? work.input.now + KEPT_MS : null;
-  if (away)
+  if (away) {
+    if (group.via === 'guest') row.quota_guest_deletes += 1;
+    else row.quota_account_deletes += 1;
     work.job({
       id: job,
       kind: 'purge_group',
@@ -74,6 +76,6 @@ export function moveGroup(
       ref_id: null,
       payload: null,
     });
-  else work.cancelJob(job);
+  } else work.cancelJob(job);
   return { status: 200, seq: row.head_seq, rev: row.rev };
 }

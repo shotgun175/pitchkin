@@ -45,6 +45,8 @@ export type GroupAfter = {
   quota_bytes: number;
   quota_guest_resets: number;
   quota_account_resets: number;
+  quota_guest_deletes: number;
+  quota_account_deletes: number;
 };
 
 /** The head of an entity; the commit adds the time. A change leaves its kind and first seq as they are. */
