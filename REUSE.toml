@@ -1,0 +1,9 @@
+# Tells license tools that the name and icon files are not MIT (spec 13.1, T16).
+# Their license text is assets/icon/LICENSE; everything else is MIT (LICENSE).
+version = 1
+
+[[annotations]]
+path = "assets/icon/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Pitchkin contributors"
+SPDX-License-Identifier = "LicenseRef-Pitchkin-Brand"
