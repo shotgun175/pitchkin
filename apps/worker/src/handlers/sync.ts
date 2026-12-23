@@ -20,6 +20,7 @@ import { configPart } from '../sync/config';
 import { goneFor } from '../sync/gone';
 import { pullPage, type Want } from '../sync/pull';
 import { applyOps, type Applied } from '../write/apply';
+import { isWayOut } from '../write/plan';
 
 /** Refuses more work than one request may bring. It reads the raw body, since checking is that work. */
 function requireWeight({ deps }: Ctx, body: unknown): void {
@@ -38,20 +39,21 @@ function requireWeight({ deps }: Ctx, body: unknown): void {
  */
 async function applied(ctx: Ctx, req: SyncRequest, tag: string): Promise<Applied> {
   const members = await readMemberships(ctx);
-  const refused = (answer: {
-    code: 'busy' | 'daily_cap';
-    status: number;
-    retry_after?: number;
-  }): Applied => ({
-    results: req.ops.map(({ id }) => ({ id, ...answer }) as OpResult),
-    heads: new Map(),
-    created: [],
-    members,
-  });
-  if (req.tag !== tag) return refused({ status: 409, code: 'busy' });
-  // Whatever an op is about has to be read first.
-  if (hasReadAll(ctx))
-    return refused({ status: 429, code: 'daily_cap', retry_after: secondsToNextDay(ctx) });
+  if (req.tag !== tag) {
+    const results = req.ops.map(({ id }): OpResult => ({ id, status: 409, code: 'busy' }));
+    return { results, heads: new Map(), created: [], members };
+  }
+  if (hasReadAll(ctx)) {
+    // Whatever an op is about has to be read first. Who fills a group must not close its ways out.
+    const ways = req.ops.filter(isWayOut);
+    const done = await applyOps(ctx, members, ways);
+    const answers = new Map(done.results.map((result) => [result.id, result]));
+    const retry_after = secondsToNextDay(ctx);
+    const results = req.ops.map(
+      ({ id }): OpResult => answers.get(id) ?? { id, status: 429, code: 'daily_cap', retry_after },
+    );
+    return { ...done, results };
+  }
   return applyOps(ctx, members, req.ops);
 }
 

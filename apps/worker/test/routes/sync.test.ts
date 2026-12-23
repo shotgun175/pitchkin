@@ -16,7 +16,9 @@ import {
   op,
   puts,
   seatNo,
+  SECRET,
   startedGroup,
+  TRIP,
 } from '../helpers/plan';
 import { call, problemOf } from '../helpers/request';
 import { fill, given, log, post, rowIn, sync } from '../helpers/sync';
@@ -29,6 +31,12 @@ const [S0, S1] = [seatNo(0), seatNo(1)] as const;
 
 beforeEach(() => given());
 afterEach(() => overrideDeps(null));
+
+/** What the last request read, as the database counts it. To write the count reads a row more. */
+function readLast(): number {
+  const { rr = 0, rw = 0 } = log.requests.at(-1) ?? {};
+  return rr - rw;
+}
 
 /** Ana's group with Bo in it and a bill, and what her phone holds of it. */
 async function started(): Promise<{
@@ -198,12 +206,6 @@ describe('what a sync reads', () => {
     }
     return cursors;
   }
-  /** What the last request read, as the database counts it. To write the count reads a row more. */
-  function readLast(): number {
-    const { rr = 0, rw = 0 } = log.requests.at(-1) ?? {};
-    return rr - rw;
-  }
-
   it('is free up to 40, as the database counts them, whatever they were for', async () => {
     for (const who of [await person(), await visitor()]) {
       const cursors = await inGroups(who, 5);
@@ -306,6 +308,131 @@ describe('what a sync reads', () => {
       expect([next.results[0]?.status, next.ops.length]).toEqual([200, 101]);
     },
   );
+});
+
+describe('the ways out, for a device that has read all its rows', () => {
+  const daily = { status: 429, code: 'daily_cap', retry_after: 86_400 };
+  /** Uses up the rows of a device for today, for a phone of either kind. */
+  const spend = (who: Who): Promise<unknown> =>
+    env.LEDGER.prepare("UPDATE devices SET rows_day = '2026-10-15', rows_n = 100000 WHERE id = ?1")
+      .bind(who.device)
+      .run();
+  /** Ana's group, filled for days, with a guest in it who then deletes it. */
+  async function spammed(): Promise<{ g: string; e: string; ana: Who; guest: Who }> {
+    const { g, e, ana } = await started();
+    const guest = await visitor(g, S1);
+    await fill(g, 2_500);
+    await env.LEDGER.prepare(
+      "UPDATE groups SET quota_day = '2026-10-15', quota_base_seq = 0, quota_bytes = 16777216 WHERE id = ?1",
+    )
+      .bind(g)
+      .run();
+    await spend(ana);
+    const { results } = await sync(guest, { ops: [op('group.delete', { g, b: 1 })] });
+    expect(results).toMatchObject([{ status: 200 }]);
+    return { g, e, ana, guest };
+  }
+  const [next, last] = ['B'.repeat(22), 'C'.repeat(22)] as const;
+  const links = (g: string, k: string, from: string | null, to: string | null): PhoneOp =>
+    op(k, { g, link: { from, to } });
+
+  it('stay open: the group comes back, its link changes and goes off, and nothing else lands', async () => {
+    const { g, e, ana, guest } = await spammed();
+    // Behind by so much that it has to load the group, which it may not.
+    const cursors = { [g]: 5 };
+    /** One way out, between a bill and a name, which wait for the next day. */
+    const leaves = async (way: PhoneOp): Promise<SyncReply> => {
+      const late = newId();
+      const reply = await sync(ana, {
+        cursors,
+        ops: [puts(late, 0, bill(late, [S0]), { g }), way, adds(seatNo(7), 'Di', { g })],
+      });
+      expect([reply.results[0], reply.results[2]]).toMatchObject([daily, daily]);
+      const { rr = 0, rw = 0 } = log.requests.at(-1) ?? {};
+      expect([way.k, rr < 40, rw <= 6]).toEqual([way.k, true, true]);
+      return reply;
+    };
+    // The row of the group says what became of it, though its ops do not come.
+    const back = await leaves(op('group.restore', { g, b: 2 }));
+    expect(back.results[1]).toMatchObject({ status: 200, seq: 2_502, rev: 3 });
+    const alive = { deleted_at: null, purge_after: null, head_seq: 2_502, boot: 1 };
+    expect(rowIn(back, g)).toMatchObject(alive);
+    const reset = await leaves(links(g, 'link.reset', SECRET, next));
+    expect(reset.results[1]).toMatchObject({ status: 200, seq: 2_503 });
+    expect(rowIn(reset, g)).toMatchObject({ link_secret: next, link_epoch: 2, head_seq: 2_503 });
+    expect((await sync(guest)).groups).toEqual([]);
+    const off = await leaves(links(g, 'link.set', next, null));
+    expect(off.results[1]).toMatchObject({ status: 200, seq: 2_504 });
+    expect(rowIn(off, g)).toMatchObject({ link_secret: null, head_seq: 2_504 });
+
+    const after = await dumpAll();
+    for (const no of [
+      links(g, 'link.set', null, last),
+      op('group.set', { g, b: 3, p: { name: 'Mine' } }),
+      op('group.delete', { g, b: 3 }),
+      op('undo', { g, ek: 'expense', e, b: 1, u: 5 }),
+      { ...creates(newId()), id: newId() },
+    ])
+      expect((await sync(ana, { ops: [no] })).results).toMatchObject([daily]);
+    expect(await dumpAll()).toEqual(after);
+  });
+
+  it('stay open to a guest too, who goes on with pages of 10', async () => {
+    const { g, guest } = await spammed();
+    await spend(guest);
+    const reply = await sync(guest, {
+      cursors: { [g]: 2_480 },
+      ops: [op('group.restore', { g, b: 2 })],
+    });
+    expect(reply.results).toMatchObject([{ status: 200, seq: 2_502 }]);
+    expect(rowIn(reply, g)).toMatchObject({ deleted_at: null, head_seq: 2_502 });
+    expect([reply.ops.map(({ seq }) => seq), reply.more]).toEqual([
+      Array.from({ length: 10 }, (_, i) => 2_481 + i),
+      true,
+    ]);
+  });
+
+  it('tell of a conflict, and read little for it however often the group changed', async () => {
+    const { g, ana } = await spammed();
+    // 300 changes of its settings, and 100 phones that hold a place.
+    await env.LEDGER.batch([
+      env.LEDGER.prepare(
+        `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
+        INSERT INTO ops (group_id, seq, op_id, kind, entity_kind, entity_id, rev, prev_seq, actor_kind, state, created_at)
+        SELECT ?1, 2501 + i, 'x' || i, 'group.delete', 'group', ?1, 2 + i, 2500 + i, 'guest', ?2, 1 FROM n`,
+      ).bind(g, JSON.stringify({ ...TRIP, del: 1 })),
+      env.LEDGER.prepare(
+        'UPDATE groups SET rev = 302, last_seq = 2801, head_seq = 2801 WHERE id = ?1',
+      ).bind(g),
+    ]);
+    for (let i = 0; i < 100; i += 1) await makeGrant((await visitor()).device, g, S1);
+    const before = await dumpAll();
+    const late: [PhoneOp, object][] = [
+      [
+        op('group.restore', { g, b: 1 }),
+        { head: { kind: 'group.delete', rev: 302 }, since: [], more: 1 },
+      ],
+      [links(g, 'link.reset', next, last), { head: null, link: { secret: SECRET, epoch: 1 } }],
+      [links(g, 'link.set', next, null), { head: null, link: { secret: SECRET, epoch: 1 } }],
+    ];
+    for (const [way, tells] of late) {
+      const { results } = await sync(ana, { ops: [way] });
+      expect(results).toMatchObject([{ status: 409, code: 'conflict', ...tells }]);
+      expect(readLast()).toBeLessThan(40);
+    }
+    expect(await dumpAll()).toEqual(before);
+  });
+
+  it('end with the changes that the device may make in a day', async () => {
+    const { g, ana } = await spammed();
+    await env.LEDGER.prepare(
+      "UPDATE devices SET ops_day = '2026-10-15', ops_n = 1000 WHERE id = ?1",
+    )
+      .bind(ana.device)
+      .run();
+    const { results } = await sync(ana, { ops: [op('group.restore', { g, b: 2 })] });
+    expect(results).toMatchObject([daily]);
+  });
 });
 
 describe('the balances of a group', () => {

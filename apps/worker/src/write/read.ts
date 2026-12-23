@@ -10,7 +10,7 @@ import {
 } from '@pitchkin/engine';
 import { deviceAlias } from '../auth/alias';
 import type { Session } from '../auth/session';
-import { DAILY } from '../limits';
+import { DAILY, hasReadAll } from '../limits';
 import type { Membership } from '../mw/member';
 import type { Stmt } from '../ports/db';
 import type { Ctx } from '../route';
@@ -151,7 +151,8 @@ function firstReads(ops: readonly PhoneOp[], members: ReadonlyMap<string, Member
       if (typeof on === 'string' && UUID.test(on)) wanted.add(H.writeEntities, { g: op.g, e: on });
     }
     if ('u' in op) wanted.add(H.opsAt, { g: op.g, s: op.u });
-    if (op.k === 'link.reset') wanted.add(H.grantCounts, op.g);
+    // One that names another link than there is changes nothing, so nobody has to be counted for it.
+    if (op.k === 'link.reset' && op.link.from === row.link_secret) wanted.add(H.grantCounts, op.g);
   }
   return wanted;
 }
@@ -159,12 +160,17 @@ function firstReads(ops: readonly PhoneOp[], members: ReadonlyMap<string, Member
 /** Where a thing is now: its revision, the seq of its last op, and that op's id when it is known. */
 type Place = { rev: number; seq: number; opId?: string; parentId?: string | null };
 
-/** The second read: what happened since the revisions that are behind, and the ops of names. */
+/**
+ * The second read: what happened since the revisions that are behind, and the ops of names.
+ *
+ * @param isBrief - Leaves out what happened, for a device that may read no more today.
+ */
 function laterReads(
   ops: readonly PhoneOp[],
   members: ReadonlyMap<string, Membership>,
   placeOf: (op: PhoneOp, reads: string) => Place | undefined,
   targets: ReadonlyMap<string, OpRecord>,
+  isBrief: boolean,
 ): Wanted {
   const wanted = new Wanted();
   for (const op of ops) {
@@ -176,7 +182,9 @@ function laterReads(
     const { g } = op;
     if (!('b' in op) || place.opId === op.id || (op.k === 'expense.put' && op.b === 0)) continue;
     const current = op.ep === row.epoch;
-    if (current && op.b < place.rev) wanted.add(H.sinceBase, { g, s: place.seq, b: op.b });
+    if (current && op.b < place.rev) {
+      if (!isBrief) wanted.add(H.sinceBase, { g, s: place.seq, b: op.b });
+    }
     // A name's row does not hold its op, whose state the new one is made from.
     else if (reads === 'seat') wanted.add(H.opsAt, { g, s: place.seq });
     if (!('u' in op)) continue;
@@ -265,7 +273,10 @@ export async function readInput(
       }
     );
   };
-  const { chains, at, bills } = await readChains(ctx, laterReads(ops, members, placeOf, targets));
+  const { chains, at, bills } = await readChains(
+    ctx,
+    laterReads(ops, members, placeOf, targets, hasReadAll(ctx)),
+  );
   putHeads(bills);
   putTargets(at);
 

@@ -133,8 +133,11 @@ function limitOf(op: GroupOp): GroupLimit {
   return op.k === 'group.restore' ? null : 'changes';
 }
 
-/** Says whether an op may land on a deleted group: it brings it back, or takes the link before that. */
-const reachesDeleted = (op: GroupOp): boolean =>
+/**
+ * Says whether an op is a way out of what somebody else did: it brings a group back, or takes its link
+ * away. Those land on a deleted group, and from a device that has read all it may read in a day.
+ */
+export const isWayOut = (op: PhoneOp): boolean =>
   op.k === 'group.restore' || op.k === 'link.reset' || (op.k === 'link.set' && op.link.to === null);
 
 /** Decides one op. The first check that fails gives the answer. */
@@ -152,7 +155,7 @@ function decide(work: Working, op: PhoneOp): Answer {
   const before = donePreviously(work, group, subject, op);
   if (before !== null) return before;
   if (base !== null && !isThere(work, group, subject)) return rejected('target_missing');
-  if (group.row.deleted_at !== null && !reachesDeleted(op)) return rejected('group_deleted');
+  if (group.row.deleted_at !== null && !isWayOut(op)) return rejected('group_deleted');
   const full = capAnswer(work, group, limitOf(op));
   if (full !== null) return full;
   // Whatever revision it is made on: nobody renames somebody who has an account.
