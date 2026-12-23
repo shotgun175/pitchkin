@@ -1,4 +1,4 @@
-import { foldOps, type OpRecord } from '@pitchkin/engine';
+import { balancesOf, foldOps, type OpRecord } from '@pitchkin/engine';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { GroupScript, scriptArb } from '../src/script';
@@ -69,7 +69,7 @@ describe('GroupScript (spec 12.11)', () => {
   it('makes scripts whose folds stay zero-sum', () => {
     for (const script of fc.sample(scriptArb, { numRuns: 100, seed: 1 })) {
       const fold = foldOps(script.groupId, script.ops);
-      for (const seats of Object.values(fold.balances))
+      for (const seats of Object.values(balancesOf(fold)))
         expect(Object.values(seats).reduce((a, b) => a + b, 0)).toBe(0);
     }
   });

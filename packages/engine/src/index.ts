@@ -86,6 +86,7 @@ export {
 export { applyRedaction, isTombstone, isUndoable, TOMBSTONE, undoState } from './fold/history';
 export {
   applyOp,
+  balancesOf,
   effectOf,
   emptyFold,
   foldOps,

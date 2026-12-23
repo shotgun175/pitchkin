@@ -3,7 +3,7 @@ import type { ExpenseState } from '../schemas/expense';
 import type { EntityKind, OpRecord } from '../schemas/op';
 import type { FilePurgeState, PaymentState, RedactState } from '../schemas/states';
 import { upcast } from '../upcast';
-import { addEffect, deltaOf, expenseEffect, paymentEffect, type Effect } from './effects';
+import { addUnits, deltaOf, expenseEffect, paymentEffect, type Effect } from './effects';
 import { applyRedaction, isTombstone } from './history';
 
 /** One entity's head as the fold sees it: its latest applied op. */
@@ -17,14 +17,19 @@ export type Head = {
   readonly effect: Effect | null;
 };
 
-/** A group folded from its ops (spec 7.11): heads, balances, purged files and the redactions seen. */
+/** A group folded from its ops (spec 7.11): heads, exact sums, purged files and the redactions seen. */
 export type GroupFold = {
   readonly groupId: string;
   headSeq: number;
   group: Head | null;
   readonly seats: Map<string, Head>;
   readonly entities: Map<string, Head>;
-  readonly balances: Effect;
+  /**
+   * The exact sum of every live effect, by currency and then seat, zeros included. BigInt, because
+   * heads arrive in an order phones can choose, and a sum part way may pass the safe integers
+   * although no real balance does. Read them with balancesOf.
+   */
+  readonly sums: Map<string, Map<string, bigint>>;
   readonly purgedFiles: Set<string>;
   /**
    * Every redact event applied so far, by its seq. A copy of a listed op that arrives after the
@@ -42,7 +47,7 @@ export function emptyFold(groupId: string): GroupFold {
     group: null,
     seats: new Map(),
     entities: new Map(),
-    balances: {},
+    sums: new Map(),
     purgedFiles: new Set(),
     redactions: new Map(),
   };
@@ -110,13 +115,30 @@ function applyEvent(fold: GroupFold, op: OpRecord): void {
   );
 }
 
-/** Says whether every balance stays a safe integer after a delta is added. */
-function fits(balances: Effect, delta: Effect): boolean {
-  return Object.entries(delta).every(([cur, seats]) =>
-    Object.entries(seats).every(([seat, n]) =>
-      Number.isSafeInteger((balances[cur]?.[seat] ?? 0) + n),
-    ),
-  );
+/** Adds a balance change to the exact sums, which hold any size. */
+function addToSums(sums: GroupFold['sums'], delta: Effect): void {
+  for (const [cur, seats] of Object.entries(delta)) {
+    const row = sums.get(cur) ?? new Map<string, bigint>();
+    for (const [seat, n] of Object.entries(seats)) row.set(seat, (row.get(seat) ?? 0n) + BigInt(n));
+    sums.set(cur, row);
+  }
+}
+
+/**
+ * The balances of a fold, {currency: {seat: minor}} with zeros dropped (spec 7.9). The same ops
+ * give the same balances in whatever order they were applied. Throws overflow when a balance is
+ * not a safe integer; the ops stay folded, so a later op can bring it back.
+ */
+export function balancesOf(fold: GroupFold): Effect {
+  const balances: Effect = {};
+  for (const [cur, seats] of fold.sums) {
+    for (const [seat, sum] of seats) {
+      const units = Number(sum);
+      if (!Number.isSafeInteger(units)) throw new EngineError('overflow');
+      addUnits(balances, cur, seat, units);
+    }
+  }
+  return balances;
 }
 
 /**
@@ -125,8 +147,8 @@ function fits(balances: Effect, delta: Effect): boolean {
  * overlapping bootstrap and pull pages are harmless; redact and file.purge events apply by the
  * seqs and ids they list, whatever the head, and a redaction also reaches listed ops that arrive
  * after it. The op is upcast first, so an op newer than this engine is refused (schema_too_new).
- * A refused op (another group, a newer schema, a balance past the safe integers) leaves the fold
- * exactly as it was.
+ * A refused op (another group, a newer schema) leaves the fold exactly as it was. No op is refused
+ * for the sum it leads to, because that would depend on the order the ops arrive in.
  */
 export function applyOp(fold: GroupFold, record: OpRecord): Effect {
   if (record.group_id !== fold.groupId) throw new EngineError('wrong_group');
@@ -147,8 +169,7 @@ export function applyOp(fold: GroupFold, record: OpRecord): Effect {
         before === null || before.deleted ? null : before.effect,
         deleted ? null : effect,
       );
-      if (!fits(fold.balances, delta)) throw new EngineError('overflow');
-      addEffect(fold.balances, delta, 1);
+      addToSums(fold.sums, delta);
       map.set(op.entity_id, headOf(fold, op, deleted, effect));
     }
   }

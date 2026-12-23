@@ -1,7 +1,7 @@
 import { GroupScript, parity } from '@pitchkin/testkit';
 import { describe, expect } from 'vitest';
 import { expenseEffect } from '../../src/fold/effects';
-import { foldOps } from '../../src/fold/fold';
+import { balancesOf, foldOps } from '../../src/fold/fold';
 import type { ExpenseState, Split } from '../../src/schemas/expense';
 import { GOLDEN_CASES, type GoldenCase } from './cases/index';
 
@@ -33,7 +33,7 @@ function play(golden: GoldenCase): { owed: unknown; effects: unknown; balances: 
     effects: Object.fromEntries(
       live.map(([id, head]) => [id, expenseEffect(head.state as ExpenseState)]),
     ),
-    balances: fold.balances,
+    balances: balancesOf(fold),
   };
 }
 

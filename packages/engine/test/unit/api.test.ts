@@ -47,6 +47,7 @@ describe('the public API (spec 7.11)', () => {
       'allocate',
       'applyOp',
       'applyRedaction',
+      'balancesOf',
       'bySeatId',
       'checkExpense',
       'compareRational',

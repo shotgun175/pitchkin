@@ -11,7 +11,14 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { addEffect, expenseEffect, type Effect } from '../../src/fold/effects';
-import { applyOp, effectOf, foldOps, type GroupFold, type Head } from '../../src/fold/fold';
+import {
+  applyOp,
+  balancesOf,
+  effectOf,
+  foldOps,
+  type GroupFold,
+  type Head,
+} from '../../src/fold/fold';
 import { isUndoable } from '../../src/fold/history';
 import type { OpRecord } from '../../src/schemas/op';
 
@@ -33,7 +40,7 @@ function viewOf(fold: GroupFold): unknown {
     group,
     seats: heads(fold.seats),
     entities: heads(fold.entities),
-    balances: fold.balances,
+    balances: balancesOf(fold),
     purged: [...fold.purgedFiles].sort(),
   };
 }
@@ -114,9 +121,9 @@ describe('the fold (spec 7.10, 7.11, M10, T3)', () => {
         const live = [...fold.entities.values()]
           .filter((head) => !head.deleted)
           .map((head) => effectOf(head.kind, head.state));
-        expect(fold.balances).toEqual(total(live));
-        expect(fold.balances).toEqual(total(script.ops.map((op) => op.delta)));
-        for (const seats of Object.values(fold.balances))
+        expect(balancesOf(fold)).toEqual(total(live));
+        expect(balancesOf(fold)).toEqual(total(script.ops.map((op) => op.delta)));
+        for (const seats of Object.values(balancesOf(fold)))
           expect(Object.values(seats).reduce((a, b) => a + b, 0)).toBe(0);
       }),
     );
@@ -135,15 +142,15 @@ describe('the fold (spec 7.10, 7.11, M10, T3)', () => {
           target.prev_seq === null ? null : (script.ops[target.prev_seq - 1] as OpRecord);
         script.undoHead(id);
         const undone = foldOps(script.groupId, script.ops);
-        const expected = total([before.balances]);
+        const expected = total([balancesOf(before)]);
         addEffect(expected, target.delta ?? {}, -1);
-        expect(undone.balances).toEqual(expected);
+        expect(balancesOf(undone)).toEqual(expected);
         const now = undone.entities.get(id) ?? undone.seats.get(id);
         if (prior === null) expect(now?.deleted).toBe(true);
         else expect(now?.state).toEqual(prior.state);
         script.undoHead(id);
         const redone = foldOps(script.groupId, script.ops);
-        expect(redone.balances).toEqual(before.balances);
+        expect(balancesOf(redone)).toEqual(balancesOf(before));
         expect((redone.entities.get(id) ?? redone.seats.get(id))?.state).toEqual(was?.state);
       }),
     );
@@ -162,7 +169,7 @@ describe('the fold (spec 7.10, 7.11, M10, T3)', () => {
         script.deleteBill(id);
         script.undoHead(id);
         const after = foldOps(script.groupId, script.ops);
-        expect(after.balances).toEqual(before.balances);
+        expect(balancesOf(after)).toEqual(balancesOf(before));
         expect(after.entities.get(id)?.state).toEqual(before.entities.get(id)?.state);
         expect(after.entities.get(id)?.deleted).toBe(false);
       }),
@@ -183,6 +190,51 @@ describe('the fold (spec 7.10, 7.11, M10, T3)', () => {
             for (const op of script.ops.slice(from, from + 1 + (length % 8))) applyOp(paged, op);
           }
           expect(viewOf(paged)).toEqual(viewOf(clean));
+        },
+      ),
+    );
+  });
+
+  it('T3: heads in any order give the balances of seq order, or the same overflow', () => {
+    /** The balances, or the code of the error that stands in for them. */
+    const outcome = (groupId: string, ops: readonly OpRecord[]): unknown => {
+      try {
+        return balancesOf(foldOps(groupId, ops));
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    const huge = fc.oneof(
+      fc.constantFrom(Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER),
+      fc.integer({ min: -Number.MAX_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER }),
+    );
+    checkProperty(
+      fc.property(
+        commandsArb,
+        fc.array(huge, { maxLength: 6 }),
+        fc.array(fc.nat(), { maxLength: 60 }),
+        (commands, amounts, order) => {
+          const script = runScript(SCRIPT_GROUP, commands);
+          const [payer, other] = SCRIPT_SEATS;
+          // Net rows far past a real bill, so that a few of them pass the safe integers part way.
+          const rows = [...amounts, ...amounts.map((n) => -n)].map((n, index): OpRecord => {
+            const seq = script.ops.length + 1 + index;
+            const state = { cur: 'USD', split: { m: 'net', in: { [payer]: n, [other]: -n } } };
+            const base = script.ops[0] as OpRecord;
+            return { ...base, seq, entity_kind: 'expense', entity_id: `net ${index}`, state };
+          });
+          const heads = new Map([...script.ops, ...rows].map((op) => [op.entity_id, op]));
+          const inOrder = [...heads.values()].sort((a, b) => a.seq - b.seq);
+          const shuffled = inOrder
+            .map((op, index) => [order[index] ?? index, op] as const)
+            .sort(([a], [b]) => a - b)
+            .map(([, op]) => op);
+          const expected = outcome(script.groupId, inOrder);
+          expect(outcome(script.groupId, shuffled)).toEqual(expected);
+          expect(expected).toEqual(outcome(script.groupId, script.ops));
+          expect(outcome(script.groupId, inOrder.slice(0, -1))).toEqual(
+            outcome(script.groupId, inOrder.slice(0, -1).reverse()),
+          );
         },
       ),
     );

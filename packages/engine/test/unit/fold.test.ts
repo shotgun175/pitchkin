@@ -10,7 +10,14 @@ import {
   paymentEffect,
   type Effect,
 } from '../../src/fold/effects';
-import { applyOp, effectOf, emptyFold, foldOps, redactionsOf } from '../../src/fold/fold';
+import {
+  applyOp,
+  balancesOf,
+  effectOf,
+  emptyFold,
+  foldOps,
+  redactionsOf,
+} from '../../src/fold/fold';
 import {
   applyRedaction,
   isTombstone,
@@ -200,7 +207,7 @@ describe('the fold (spec 7.11, T3)', () => {
     expect(fold.seats.size).toBe(3);
     expect(fold.entities.get(E1)?.deleted).toBe(false);
     // 10.00 over three, paid by Ana: E1's rotation gives Bo the extra cent.
-    expect(fold.balances).toEqual({ USD: { [S1]: 667, [S2]: -334, [S3]: -333 } });
+    expect(balancesOf(fold)).toEqual({ USD: { [S1]: 667, [S2]: -334, [S3]: -333 } });
   });
 
   it('changes nothing for an entity op whose seq is not above the last one applied', () => {
@@ -209,7 +216,7 @@ describe('the fold (spec 7.11, T3)', () => {
     const bill = script.head(E1) as OpRecord;
     expect(applyOp(fold, bill)).toEqual({});
     expect(applyOp(fold, script.ops[1] as OpRecord)).toEqual({});
-    expect(fold.balances).toEqual({ USD: { [S1]: 667, [S2]: -334, [S3]: -333 } });
+    expect(balancesOf(fold)).toEqual({ USD: { [S1]: 667, [S2]: -334, [S3]: -333 } });
   });
 
   it('keeps the highest seq it has seen when an older page arrives late', () => {
@@ -224,7 +231,7 @@ describe('the fold (spec 7.11, T3)', () => {
     const script = threeSeats();
     script.deleteBill(E1);
     const deleted = foldOps(GROUP, script.ops);
-    expect(deleted.balances).toEqual({});
+    expect(balancesOf(deleted)).toEqual({});
     expect(deleted.entities.get(E1)).toMatchObject({
       deleted: true,
       effect: { USD: { [S1]: 667, [S2]: -334, [S3]: -333 } },
@@ -232,7 +239,7 @@ describe('the fold (spec 7.11, T3)', () => {
     script.undoHead(E1);
     const restored = foldOps(GROUP, script.ops);
     expect(restored.entities.get(E1)?.deleted).toBe(false);
-    expect(restored.balances).toEqual({ USD: { [S1]: 667, [S2]: -334, [S3]: -333 } });
+    expect(balancesOf(restored)).toEqual({ USD: { [S1]: 667, [S2]: -334, [S3]: -333 } });
   });
 
   it('moves the group head forward only, and marks a soft-deleted group', () => {
@@ -339,10 +346,10 @@ describe('the fold (spec 7.11, T3)', () => {
     const fold = foldOps(GROUP, script.ops.slice(0, 4));
     const newer = { ...(script.ops[4] as OpRecord), schema_v: 2 };
     expect(() => applyOp(fold, newer)).toThrow('schema_too_new');
-    expect([fold.headSeq, fold.entities.size, fold.balances]).toEqual([4, 0, {}]);
+    expect([fold.headSeq, fold.entities.size, balancesOf(fold)]).toEqual([4, 0, {}]);
   });
 
-  it('refuses a balance past the safe integers and leaves the fold as it was (F4)', () => {
+  it('folds a balance past the safe integers and refuses only to read it (F4)', () => {
     const script = new GroupScript(GROUP);
     script.createGroup();
     const big = (n: number): string =>
@@ -355,7 +362,7 @@ describe('the fold (spec 7.11, T3)', () => {
       });
     }
     const fold = foldOps(GROUP, script.ops.slice(0, 901));
-    const balances = JSON.parse(JSON.stringify(fold.balances)) as unknown;
+    const balances = balancesOf(fold);
     expect(balances).toEqual({
       USD: {
         [S1]: 9_000_000_000_000_000,
@@ -363,8 +370,39 @@ describe('the fold (spec 7.11, T3)', () => {
         [S3]: -4_500_000_000_000_000,
       },
     });
-    expect(() => applyOp(fold, script.ops[901] as OpRecord)).toThrow('overflow');
-    expect([fold.headSeq, fold.entities.size, fold.balances]).toEqual([901, 900, balances]);
+    expect(applyOp(fold, script.ops[901] as OpRecord)).toEqual(script.ops[901]?.delta);
+    expect([fold.headSeq, fold.entities.size]).toEqual([902, 901]);
+    expect(() => balancesOf(fold)).toThrow('overflow');
+    applyOp(fold, script.deleteBill(big(901)));
+    expect(balancesOf(fold)).toEqual(balances);
+  });
+
+  it('folds bills at the cap in seq order and in entity id order to the same balances', () => {
+    const script = new GroupScript(GROUP);
+    script.createGroup();
+    const cap = 10_000_000_000_000;
+    // Two seats pay for each other in turn, so the real balances never pass one bill. By entity id
+    // every bill the first seat paid comes first, and 901 of them pass the safe integers.
+    for (let n = 0; n < 1802; n += 1) {
+      const [payer, other] = n % 2 === 0 ? [S1, S2] : [S2, S1];
+      const id = `0199f2a0-0000-7000-8${n % 2}00-${n.toString(16).padStart(12, '0')}`;
+      script.putBill(id, {
+        tot: cap,
+        split: { m: 'equal', in: { seats: [other] } },
+        pay: [{ s: payer, a: cap }],
+      });
+    }
+    script.putBill(E1, {
+      tot: 700,
+      split: { m: 'equal', in: { seats: [S2] } },
+      pay: [{ s: S1, a: 700 }],
+    });
+    const byId = [...script.ops].sort((a, b) => (a.entity_id < b.entity_id ? -1 : 1));
+    expect(byId).not.toEqual(script.ops);
+    expect(901 * cap).toBeGreaterThan(Number.MAX_SAFE_INTEGER);
+    const balances = { USD: { [S1]: 700, [S2]: -700 } };
+    expect(balancesOf(foldOps(GROUP, script.ops))).toEqual(balances);
+    expect(balancesOf(foldOps(GROUP, byId))).toEqual(balances);
   });
 
   it('records purged files and ignores the other events', () => {
