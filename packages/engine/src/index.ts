@@ -100,3 +100,6 @@ export {
   validateOpState,
   type OpStateInput,
 } from './schemas/validate';
+export { deriveId, newEntityId, newShortId } from './ids';
+export { syncWeight } from './weight';
+export { upcast } from './upcast';

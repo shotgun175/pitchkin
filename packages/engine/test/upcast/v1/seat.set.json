@@ -1,0 +1,7 @@
+{
+  "kind": "seat.set",
+  "entity_kind": "seat",
+  "entity_id": "s000000001",
+  "schema_v": 1,
+  "state": { "name": "Ana", "hh": "Lakeside house", "st": "active" }
+}

@@ -1,0 +1,21 @@
+{
+  "why": "1001 cents over shares 2, 1 and 1 is exactly 500.5, 250.25 and 250.25; the floors leave 1 cent and the 0.5 remainder is largest, so the first seat gets it. Bruno paid all 1001.",
+  "entity_id": "0199f2a0-0000-7000-8000-000000000002",
+  "state": {
+    "d": "Groceries for the weekend",
+    "date": "2026-10-15",
+    "cat": "food.groceries",
+    "cur": "USD",
+    "exp": 2,
+    "tot": 1001,
+    "ref": 0,
+    "pay": [{ "s": "s000000002", "a": 1001 }],
+    "split": {
+      "m": "shares",
+      "in": { "s000000001": 2000, "s000000002": 1000, "s000000003": 1000 }
+    },
+    "owed": { "s000000001": 501, "s000000002": 250, "s000000003": 250 },
+    "eng": 1
+  },
+  "effect": { "USD": { "s000000001": -501, "s000000002": 751, "s000000003": -250 } }
+}

@@ -1,0 +1,7 @@
+{
+  "kind": "seat.forget",
+  "entity_kind": "seat",
+  "entity_id": "s000000002",
+  "schema_v": 1,
+  "state": { "name": "Former member", "st": "active" }
+}
