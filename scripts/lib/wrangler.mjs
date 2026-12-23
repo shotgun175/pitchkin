@@ -1,11 +1,14 @@
-// Runs SQL on a D1 database through the wrangler of this repository.
+// Runs SQL and migrations on a D1 database through the wrangler of this repository.
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { repoRoot } from './git.mjs';
 
 /** @typedef {'local' | 'e2e' | 'staging' | 'production'} D1Target */
+/** @typedef {{ persistTo?: string, entry?: string }} D1Options */
+/** @typedef {(target: D1Target, database: string, sqlFile: string, options?: D1Options) => Promise<unknown>} Execute */
 
 /**
  * Where each target is. Production is the top level of wrangler.jsonc, which an empty name says.
@@ -26,7 +29,7 @@ const MAX_COMMAND = 20_000;
  *
  * @returns {string} Its path.
  */
-function wranglerEntry() {
+export function wranglerEntry() {
   const manifest = createRequire(import.meta.url).resolve('wrangler/package.json');
   return join(dirname(manifest), 'bin', 'wrangler.js');
 }
@@ -63,7 +66,7 @@ function runNode(args) {
  * @param {D1Target} target Which copy of the database.
  * @param {string} database Its name in wrangler.jsonc.
  * @param {string} sqlFile The file.
- * @param {{ persistTo?: string, entry?: string }} [options] The folder of a local database, and another
+ * @param {D1Options} [options] The folder of a local database, and another
  *   wrangler for a test.
  * @returns {Promise<unknown>} What wrangler printed as JSON.
  * @throws {Error} When it fails; the message says nothing of what wrangler said.
@@ -101,4 +104,50 @@ export async function d1Execute(target, database, sqlFile, options = {}) {
     // The error would quote the text.
   }
   throw new Error(`wrangler d1 execute gave no JSON ${what}`);
+}
+
+/**
+ * Runs SQL from a file that is gone afterwards.
+ *
+ * @param {string} sql The statements.
+ * @param {(sqlFile: string) => Promise<unknown>} execute Runs the file, as d1Execute does.
+ * @returns {Promise<Record<string, unknown>[]>} The rows of the last statement; none when the answer is
+ *   something else.
+ */
+export async function runSql(sql, execute) {
+  const folder = mkdtempSync(join(tmpdir(), 'pitchkin-sql-'));
+  try {
+    const file = join(folder, 'statements.sql');
+    writeFileSync(file, sql);
+    const answer = await execute(file);
+    const last = Array.isArray(answer) ? answer.at(-1) : undefined;
+    return Array.isArray(last?.results) ? last.results : [];
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Applies the migrations of a database on this computer that it does not have yet.
+ *
+ * @param {'local' | 'e2e'} target Which copy of the database.
+ * @param {string} database Its name in wrangler.jsonc.
+ * @param {D1Options} [options] The folder of the database, and another wrangler for a test.
+ * @returns {Promise<void>}
+ * @throws {Error} When one fails, with what wrangler said: a migration holds nothing private.
+ */
+export async function d1Migrate(target, database, { persistTo, entry = wranglerEntry() } = {}) {
+  const { env, remote } = TARGETS[target];
+  if (remote) throw new Error('this applies migrations on this computer only');
+  const { code, out } = await runNode([
+    entry,
+    'd1',
+    'migrations',
+    'apply',
+    database,
+    `--env=${env}`,
+    '--local',
+    ...(persistTo === undefined ? [] : [`--persist-to=${persistTo}`]),
+  ]);
+  if (code !== 0) throw new Error(`The migrations of ${database} failed.\n${out.trim()}`);
 }

@@ -1,6 +1,6 @@
-# Testing the engine and the database
+# Testing
 
-The engine (`packages/engine`) turns bills into what each person owes. The phone and the Worker run the same engine, so it is tested in three runtimes, and its rounding is checked against a second implementation and against cases worked out by hand. The database package (`packages/db`) holds the ledger's schema and is tested on a local copy of Cloudflare D1. This page says what runs where and the rules for changing either.
+The engine (`packages/engine`) turns bills into what each person owes. The phone and the Worker run the same engine, so it is tested in three runtimes, and its rounding is checked against a second implementation and against cases worked out by hand. The database package (`packages/db`) holds the ledger's schema and is tested on a local copy of Cloudflare D1. The Worker (`apps/worker`) is tested in Cloudflare's own runtime with such a database, and the app's sync against a small server in memory. This page says what runs where and the rules for changing either.
 
 ## What runs where
 
@@ -48,6 +48,28 @@ PITCHKIN_FC_SEED=20261016 PITCHKIN_FC_RUNS=10000 npx --no-install vitest run --p
 ```
 
 When a property finds a real bug, add its smallest failing input as a permanent test in `packages/engine/test/regressions/` (the first one creates the folder). All three engine projects run that folder.
+
+## Replaying a seed
+
+Every random test takes its randomness from one number, the seed, so a failure can be had again exactly. When a property fails, fast-check prints the seed, the path to the smallest failing case and the case itself:
+
+```text
+Property failed after 12 tests
+{ seed: 20261016, path: "11:3:0", endOnFailure: true }
+Counterexample: [...]
+```
+
+1. Run only that file with the seed it printed: `PITCHKIN_FC_SEED=<seed> npx --no-install vitest run --project <project> <file>`. The seed reaches every project with random tests: the three engine projects, `app-node` and `worker`.
+2. To look for more, use other seeds and more runs: `PITCHKIN_FC_SEED=1 PITCHKIN_FC_RUNS=10000`. Only `engine-node` and `app-node` take a number of runs; the others always make 100.
+3. Once you found the reason, keep the counterexample as a plain test, so that it is tried on every run.
+
+## The Worker's tests
+
+`npm run test:worker` starts the Worker in workerd with a fresh local database for each test file. Most tests send a request through the whole pipeline with `call()` from `apps/worker/test/helpers/request.ts`; the plan of a write is tested on plain objects, without a database.
+
+- **Other services** are fakes, put in with `overrideDeps`. `test/helpers/fakes.ts` has them.
+- **Cost.** `apps/worker/src/budgets.ts` says how many queries, rows read and rows written each scenario of each route may cost, and tests measure them. When you raise a number, say why in your pull request: the free plan of D1 has 5 million rows read and 100,000 written a day for everybody together.
+- **Routes.** `test/routes/table.test.ts` fails when a route lacks an auth level, a cap for its body or a budget.
 
 ## Golden cases and frozen fixtures
 

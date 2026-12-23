@@ -13,6 +13,9 @@
     "node": ">=22.17"
   },
   "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:account": "node scripts/dev-account.mjs",
+    "dev:keys": "node scripts/gen-dev-vars.mjs",
     "typecheck": "npm run types:worker && tsc -b && tsc -p tsconfig.tools.json",
     "types:worker": "wrangler types apps/worker/worker-configuration.d.ts --include-runtime=false",
     "test": "vitest run",
@@ -35,6 +38,7 @@
     "check:workflows": "node scripts/workflow-lint.mjs",
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
     "test:db": "vitest run --project db",
+    "db:local": "node scripts/db-local.mjs",
     "db:snapshot": "node scripts/db-snapshot.mjs",
     "check:migrations": "node scripts/migration-lint.mjs && node scripts/db-snapshot.mjs --check && node scripts/migration-check.mjs",
     "check:append-only": "node scripts/append-only.mjs"
