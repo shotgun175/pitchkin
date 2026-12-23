@@ -1,0 +1,7 @@
+/** The milliseconds of a day. */
+const DAY_MS = 86_400_000;
+
+/** The time the next day starts in UTC, when the daily limits start again. */
+export function nextUtcDay(ms: number): number {
+  return (Math.floor(ms / DAY_MS) + 1) * DAY_MS;
+}

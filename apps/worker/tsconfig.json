@@ -3,10 +3,10 @@
   "compilerOptions": {
     "composite": true,
     "emitDeclarationOnly": true,
-    "rootDir": ".",
+    "rootDir": "../..",
     "outDir": "dist",
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["src/**/*.ts", "worker-configuration.d.ts"],
+  "include": ["src/**/*.ts", "worker-configuration.d.ts", "../../package.json"],
   "references": [{ "path": "../../packages/engine" }, { "path": "../../packages/db" }]
 }
