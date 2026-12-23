@@ -30,7 +30,8 @@
     "check:audit": "node scripts/audit-check.mjs",
     "check:fixtures": "node scripts/fixture-check.mjs",
     "check:security-txt": "node scripts/security-txt-check.mjs",
-    "setup": "node scripts/setup.mjs"
+    "setup": "node scripts/setup.mjs",
+    "check:workflows": "node scripts/workflow-lint.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
