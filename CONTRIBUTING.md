@@ -66,7 +66,7 @@ Signed-off-by: Your Name <your email>
 
 ## How CI works
 
-Every pull request runs one workflow, `.github/workflows/ci.yml`. Its jobs run in parallel and the `ci-ok` job sums them up; `ci-ok` must be green before a merge. CodeQL will also scan every pull request once it is turned on. Pull request CI holds no secrets. A flaky test gets one retry on a pull request. Run the same checks locally:
+Every pull request runs one workflow, `.github/workflows/ci.yml`. Its jobs run in parallel and the `ci-ok` job sums them up; `ci-ok` and CodeQL must be green before a merge. Pull request CI holds no secrets. A flaky test gets one retry on a pull request. Run the same checks locally:
 
 | Job                                                      | Locally                                                                                                                                  |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
