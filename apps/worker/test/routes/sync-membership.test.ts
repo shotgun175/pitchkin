@@ -118,6 +118,16 @@ describe('a group that is still to be made', () => {
 });
 
 describe('a group the phone holds and is no longer in', () => {
+  it('is gone also when the op that made it is sent once more', async () => {
+    const [ana, g] = [await person(), newId()];
+    const make = { ...creates(g), id: newId() };
+    await sync(ana, { ops: [make] });
+    await change("UPDATE seats SET status = 'removed' WHERE group_id = ?1", g);
+    const { results, gone } = await sync(ana, { ops: [make], cursors: { [g]: 3 } });
+    expect(results).toMatchObject([{ status: 200, replay: 1 }]);
+    expect(gone).toEqual([{ g, why: 'removed' }]);
+  });
+
   it.each(REASONS)('%s: %s', async (_name, why, make) => {
     const { who, g } = await make();
     const reply = await sync(who, { cursors: { [g]: 0 } });
@@ -214,14 +224,16 @@ describe('what a guest sees', () => {
     expect(JSON.stringify(reply)).not.toContain('SENTINEL');
   });
 
-  it('comes in the order of the ids, whatever order the places have', async () => {
-    const who = await visitor();
+  it('comes in the order of the ids, whatever the place in each is', async () => {
+    const who = await person();
     const groups = [await makeGroup(), await makeGroup(), await makeGroup()].sort();
-    for (const i of [2, 0, 1]) {
-      const g = groups[i] as string;
-      await makeGrant(who.device, g, await makeSeat(g));
-    }
-    expect((await sync(who)).groups.map(({ g }) => g)).toEqual(groups);
+    const [first = '', second = '', third = ''] = groups;
+    for (const g of [first, third]) await makeGrant(who.device, g, await makeSeat(g));
+    await makeSeat(second, { account: who.account as string });
+    const made = newId();
+    // The one that is made with the request has no place in what was read before.
+    const reply = await sync(who, { ops: [{ ...creates(made), id: newId() }] });
+    expect(reply.groups.map(({ g }) => g)).toEqual([...groups, made].sort());
   });
 
   it('is the name of the account where they have both', async () => {

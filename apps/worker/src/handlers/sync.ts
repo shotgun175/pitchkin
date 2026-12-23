@@ -115,9 +115,12 @@ export async function sync(ctx: Ctx, body: unknown): Promise<Response> {
   const rows = hasReadAll(ctx) ? SLOW_PAGE_ROWS : pageRows;
   const page = await pullPage(ctx, wants, { rows, bytes: pageBytes });
 
-  // A group that an op of this request is to make is not gone, whatever became of the op.
-  const making = req.ops.filter((op) => (op.k === 'malformed' ? op.of : op.k) === 'group.create');
-  const known = new Set([...members, ...making].map(({ g }) => g));
+  // A group that an op of this request could not make is not gone: its phone will send the op again.
+  const unmade = req.ops.filter(
+    (op, i) =>
+      (op.k === 'malformed' ? op.of : op.k) === 'group.create' && results[i]?.status !== 200,
+  );
+  const known = new Set([...members, ...unmade].map(({ g }) => g));
   const rest: Omit<SyncReply, 'ops' | 'groups'> = {
     now: ctx.now,
     me: { account: accountId, tag },

@@ -3,6 +3,7 @@ import { HOT_STATEMENTS } from '@pitchkin/db';
 import { newEntityId, type OpResult, type PhoneOp } from '@pitchkin/engine';
 import { NAMES, seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
+import { deviceAlias } from '../../src/auth/alias';
 import { DbError } from '../../src/db/errors';
 import type { Db, Stmt } from '../../src/ports/db';
 import { apply, interrupted, person, stored, visitor, type Who } from '../helpers/apply';
@@ -91,6 +92,51 @@ describe('applying ops', () => {
     // Its pull starts from the first op again, like the first time.
     expect(again.created).toEqual([g]);
     expect((await stored(g)).ops).toHaveLength(4);
+  });
+
+  it('writes its phone under another alias in each group', async () => {
+    const [ana, g, h] = [await person(), newId(), newId()];
+    const ops = [g, h].flatMap((id) => [
+      { ...creates(id), id: newId() },
+      adds(S1, 'Bo', { g: id }),
+    ]);
+    expect(statuses((await apply(ana, ops)).results)).toEqual([200, 200, 200, 200]);
+    const more = [g, h].map((id) => adds(seatNo(2), 'Cy', { g: id }));
+    expect(statuses((await apply(ana, more)).results)).toEqual([200, 200]);
+    for (const id of [g, h]) {
+      const alias = await deviceAlias(id, ana.device);
+      const written = (await stored(id)).ops.map(({ device_id }) => device_id);
+      expect(written).toEqual(Array.from({ length: 5 }, () => alias));
+    }
+  });
+
+  it('counts the names of a group before a delete that gives one of them a balance', async () => {
+    const [ana, g, e, f] = [await person(), newId(), newId(), newId()];
+    // Two bills that cancel each other for S1, who is removed then.
+    await apply(ana, [
+      { ...creates(g), id: newId() },
+      adds(S1, 'Bo', { g }),
+      adds(seatNo(2), 'Cy', { g }),
+      puts(e, 0, bill(e, [S1, seatNo(2)]), { g }),
+      puts(f, 0, bill(f, [S1, seatNo(2)], { pay: [{ s: seatNo(2), a: 1_000 }] }), { g }),
+    ]);
+    const fill = (n: number, from: number): Promise<unknown> =>
+      env.LEDGER.prepare(
+        `INSERT INTO seats (group_id, id, name, status, last_seq, created_seq, created_op_id, created_at)
+        SELECT ?1, 't' || printf('%09d', value), 'Di', 'active', 1, 1, 'op-1', 1 FROM json_each(?2)`,
+      )
+        .bind(g, JSON.stringify(Array.from({ length: n }, (_, i) => from + i)))
+        .run();
+    await env.LEDGER.prepare("UPDATE seats SET status = 'removed' WHERE group_id = ?1 AND id = ?2")
+      .bind(g, S1)
+      .run();
+    await fill(198, 0);
+    const away = op('expense.delete', { g, e: f, b: 1 });
+    expect((await apply(ana, [away])).results).toMatchObject([{ reason: 'seat_cap' }]);
+    await env.LEDGER.prepare("DELETE FROM seats WHERE group_id = ?1 AND id = 't000000000'")
+      .bind(g)
+      .run();
+    expect(statuses((await apply(ana, [away])).results)).toEqual([200]);
   });
 
   it('takes at most 16 statements for 50 ops', async () => {
@@ -419,6 +465,33 @@ describe('a name that was changed very often', () => {
 });
 
 describe('what an edit reads', () => {
+  it('is no chain when it was made before the group was restored, but the op of a name', async () => {
+    const { g, e, ana } = await started();
+    await apply(ana, [puts(e, 1, bill(e, [S0]), { g }), renames(S1, 1, { name: 'Zoe' }, { g })]);
+    const read = async (edits: PhoneOp[]) => {
+      const db = recordingDb(ledger());
+      const { results } = await apply(ana, edits, { db });
+      return { results, names: namesOf(db.calls).flat() };
+    };
+    const behind = (ep: number): PhoneOp[] => [
+      puts(e, 1, bill(e, [S1]), { g, ep }),
+      renames(S1, 1, { name: 'Eve' }, { g, ep }),
+    ];
+    const now = await read(behind(1));
+    expect(now.names).toContain('sinceBase');
+    const old = await read(behind(9));
+    expect(old.names).not.toContain('sinceBase');
+    for (const { results } of [now, old])
+      expect(results).toMatchObject([
+        { status: 409, head: { entity_id: e, rev: 2 } },
+        { status: 409, head: { entity_id: S1, rev: 2, state: { name: 'Zoe' } } },
+      ]);
+    // Ahead of the name there is no chain either.
+    expect((await read([renames(S1, 5, { name: 'Eve' }, { g })])).results).toMatchObject([
+      { status: 409, head: { entity_id: S1, rev: 2 } },
+    ]);
+  });
+
   it('is the same with an old epoch, plus one row for a name', async () => {
     const { g, e, ana } = await started();
     const c = newId();

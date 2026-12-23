@@ -10,6 +10,7 @@ import {
   op,
   opId,
   puts,
+  renames,
   refused,
   seatNo,
   startedGroup,
@@ -266,6 +267,16 @@ describe('an edit made before the group was restored', () => {
       seq: 8,
       rev: 2,
       replay: 1,
+    });
+  });
+
+  it('waits for the next day like any other when the day is over', () => {
+    const tables = startedGroup();
+    const late = renames(seatNo(1), 1, { name: 'Zoe' }, { ep: 9 });
+    expect(refused(tables, late)).toMatchObject({ status: 409, code: 'conflict' });
+    expect(refused(tables, late, ana, { opsToday: 1_000 })).toMatchObject({
+      status: 429,
+      code: 'daily_cap',
     });
   });
 

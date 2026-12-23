@@ -152,6 +152,15 @@ describe('the most names of a group', () => {
     expect(tables.one(ana, adds(seatNo(5))).status).toBe(200);
   });
 
+  it('counts the names that the request added before', () => {
+    const tables = crowded(198);
+    const { results } = tables.send(
+      ana,
+      [3, 4, 5].map((i) => adds(seatNo(i))),
+    );
+    expect(results.map(reasonOf)).toEqual([200, 200, 'seat_cap']);
+  });
+
   it('does not count names that were added and removed again', () => {
     const tables = crowded(3);
     const gone = Array.from({ length: 300 }, (_, i) => seatRow(seatNo(1_000 + i), 'removed'));
