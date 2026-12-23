@@ -22,7 +22,8 @@
     "test:windows": "vitest run --project scripts --project engine-node --project app-node",
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "check:dashes": "node scripts/dash-check.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
