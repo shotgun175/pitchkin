@@ -215,39 +215,24 @@ function readNewColumn(tokens, at) {
   return column;
 }
 
-/** Words that can fill a WHERE clause without looking at the row. */
-const CONSTANT_WORDS = ['TRUE', 'FALSE', 'NULL', 'NOT', 'AND', 'OR', 'IS'];
-
 /**
- * Says whether an UPDATE or DELETE can touch every row: it has no WHERE of its own (one inside
- * parentheses belongs to a subquery), or its WHERE names no column, as WHERE 1 = 1 does.
+ * Says whether an UPDATE names the one row it changes by the row's key: its whole WHERE clause is
+ * key = 'a string', and no FROM clause joins another table.
  *
  * @param {Token[]} tokens The statement's tokens.
  * @param {number} from The place after the table's name.
- * @returns {boolean} True when nothing narrows it.
+ * @returns {boolean} True for one row of a table whose key column is called key, such as meta.
  */
-function touchesEveryRow(tokens, from) {
+function namesOneKey(tokens, from) {
   const where = find(tokens, from, 'WHERE');
-  return !tokens
-    .slice(where + 1, find(tokens, where, 'RETURNING', 'ORDER', 'LIMIT'))
-    .some(
-      (token) =>
-        token.kind === 'quoted' || (token.kind === 'word' && !CONSTANT_WORDS.includes(token.word)),
-    );
-}
-
-/**
- * Says whether an UPDATE has a FROM clause. Its WHERE may then narrow only the other table, as in
- * UPDATE ops SET ... FROM meta m WHERE m.key = 'x', which changes every op.
- *
- * @param {Token[]} tokens The statement's tokens.
- * @param {number} from The place after the table's name.
- * @returns {boolean} True for a FROM outside parentheses that is not part of IS DISTINCT FROM.
- */
-function hasFromClause(tokens, from) {
-  return tokens.some(
-    (token, i) =>
-      i >= from && token.depth === 0 && token.word === 'FROM' && !has(tokens, i - 1, 'DISTINCT'),
+  const [column, equals, value, ...rest] = tokens.slice(where + 1);
+  return (
+    find(tokens, from, 'FROM') === tokens.length &&
+    column?.kind !== 'string' &&
+    column?.name === 'key' &&
+    equals?.text === '=' &&
+    value?.kind === 'string' &&
+    rest.length === 0
   );
 }
 
@@ -305,11 +290,38 @@ function insertsOnce(tokens, from, ignores) {
  * @property {string | null} table The table it creates, changes or indexes, in lower case.
  * @property {string | null} name The index or column it drops, in lower case.
  * @property {boolean} guarded True when running it twice leaves the same result (IF [NOT] EXISTS, or an insert that insertsOnce passes).
- * @property {boolean} everyRow True for an UPDATE or DELETE that nothing narrows, for an UPDATE with a FROM clause, and for an INSERT fed by a query.
+ * @property {boolean} unique True for a UNIQUE index.
+ * @property {boolean} oneKey True for an UPDATE of the one row that key = 'a string' names (namesOneKey).
+ * @property {boolean} copies True for an INSERT fed by a query.
  * @property {boolean} replaces True for REPLACE, INSERT OR REPLACE and UPDATE OR REPLACE, which delete the rows they conflict with.
  * @property {string[]} reads For an INSERT with a query, every name outside its target, tables and columns alike.
  * @property {NewColumn | null} column The column that ALTER TABLE adds.
  */
+
+/**
+ * Reads a CREATE TABLE statement as its parts, so that spacing and the order of columns and
+ * constraints do not count when two are compared.
+ *
+ * @param {string} statement A CREATE TABLE statement.
+ * @returns {{ entries: { name: string | null, text: string }[], options: string }} Each column and constraint with its first name, and what follows the closing parenthesis.
+ */
+export function tableParts(statement) {
+  const tokens = tokensOf(statement);
+  const open = tokens.findIndex((token) => token.text === '(');
+  const close = tokens.findIndex((token) => token.text === ')' && token.depth === 0);
+  /** @param {Token[]} list @returns {string} */
+  const textOf = (list) => list.map((token) => token.text).join(' ');
+  /** @type {Token[][]} */
+  const entries = [[]];
+  for (const token of tokens.slice(open + 1, close)) {
+    if (token.text === ',' && token.depth === 1) entries.push([]);
+    else entries.at(-1)?.push(token);
+  }
+  return {
+    entries: entries.map((entry) => ({ name: entry[0]?.name ?? null, text: textOf(entry) })),
+    options: textOf(tokens.slice(close + 1)),
+  };
+}
 
 /**
  * Classifies one statement. Whatever it does not fully recognize is of kind other, which the lint
@@ -328,7 +340,9 @@ export function classify(text) {
     table: null,
     name: null,
     guarded: false,
-    everyRow: false,
+    unique: false,
+    oneKey: false,
+    copies: false,
     replaces: false,
     reads: [],
     column: null,
@@ -344,7 +358,8 @@ export function classify(text) {
   if (verb === 'CREATE') {
     const temporary = has(tokens, 1, 'TEMP') || has(tokens, 1, 'TEMPORARY');
     if (has(tokens, temporary ? 2 : 1, 'TRIGGER')) return { ...other, kind: 'trigger' };
-    const what = has(tokens, 1, 'UNIQUE', 'INDEX') ? 2 : 1;
+    const unique = has(tokens, 1, 'UNIQUE', 'INDEX');
+    const what = unique ? 2 : 1;
     const guarded = has(tokens, what + 1, 'IF', 'NOT', 'EXISTS');
     const made = readName(tokens, what + (guarded ? 4 : 1));
     if (made === null) return other;
@@ -352,7 +367,7 @@ export function classify(text) {
       return { ...other, kind: 'create_table', table: made.name, guarded };
     if (!has(tokens, what, 'INDEX') || !has(tokens, made.next, 'ON')) return other;
     const table = tokens[made.next + 1]?.name ?? null;
-    return table === null ? other : { ...other, kind: 'create_index', table, guarded };
+    return table === null ? other : { ...other, kind: 'create_index', table, guarded, unique };
   }
 
   if (verb === 'DROP') {
@@ -386,15 +401,13 @@ export function classify(text) {
   if (verb === 'UPDATE') {
     const target = readName(tokens, after);
     if (target === null) return other;
-    const everyRow = hasFromClause(tokens, target.next) || touchesEveryRow(tokens, target.next);
-    return { ...other, kind: 'update', table: target.name, everyRow, replaces };
+    const oneKey = namesOneKey(tokens, target.next);
+    return { ...other, kind: 'update', table: target.name, oneKey, replaces };
   }
 
   if (verb === 'DELETE' && has(tokens, after, 'FROM')) {
     const target = readName(tokens, after + 1);
-    if (target === null) return other;
-    const everyRow = touchesEveryRow(tokens, target.next);
-    return { ...other, kind: 'delete', table: target.name, everyRow };
+    return target === null ? other : { ...other, kind: 'delete', table: target.name };
   }
 
   if ((verb === 'INSERT' || verb === 'REPLACE') && has(tokens, after, 'INTO')) {
@@ -408,7 +421,7 @@ export function classify(text) {
       kind: 'insert',
       table: target.name,
       guarded: insertsOnce(tokens, target.next, action === 'IGNORE'),
-      everyRow: find(tokens, target.next, 'SELECT') < tokens.length,
+      copies: find(tokens, target.next, 'SELECT') < tokens.length,
       replaces,
       reads: queries ? outside.flatMap((token) => token.name ?? []) : [],
     };
@@ -425,7 +438,7 @@ export function classify(text) {
 
 /**
  * Lists one migration set's .sql files in name order; a missing folder means no migrations yet
- * (the receipts set arrives with plan 1d).
+ * (the receipts set has no folder until receipt storage is built).
  *
  * @param {string} root The repository root.
  * @param {string} set The set's folder under packages/db/migrations, such as ledger.

@@ -57,7 +57,7 @@ describe('db-snapshot (spec 12.4)', () => {
     ]);
   });
 
-  it('leaves out a migration set with no files, as receipts has none until plan 1d', () => {
+  it('leaves out a migration set with no files, as receipts has none yet', () => {
     const snapshot = buildSnapshot(project());
     expect(snapshot).toContain('-- set: ledger\n');
     expect(snapshot).not.toContain('-- set: receipts');

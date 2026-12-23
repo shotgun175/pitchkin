@@ -23,7 +23,7 @@ function committed(files: Record<string, string>): TempRepo {
   return made;
 }
 
-describe('releaseTag (spec 12.11; plan 1b settles 18.6)', () => {
+describe('releaseTag (spec 12.11)', () => {
   it('answers null before the first release', () => {
     expect(releaseTag(committed({ 'README.md': 'x\n' }).root)).toBeNull();
   });
@@ -43,6 +43,33 @@ describe('releaseTag (spec 12.11; plan 1b settles 18.6)', () => {
     made.write(FIRST_RELEASE_PATH, '{ "version": "0.0.7" }\n');
     expect(() => releaseTag(made.root)).toThrow(/no v\* tag.*0\.0\.7.*git fetch --tags/);
     made.run(['tag', 'v0.0.7']);
+    expect(releaseTag(made.root)).toBe('v0.0.7');
+  });
+
+  it('refuses an unset record once a commit after the first release is checked out', () => {
+    const made = committed({ [FIRST_RELEASE_PATH]: '{ "version": null }\n' });
+    made.run(['tag', 'v0.0.7']);
+    // The tagged commit's own run, which deploys it, still passes.
+    expect(releaseTag(made.root)).toBe('v0.0.7');
+    made.run(['commit', '-q', '--allow-empty', '-m', 'second']);
+    expect(() => releaseTag(made.root)).toThrow(
+      /scripts\/first-release\.json still says null, but v0\.0\.7 .* set "version" to "0\.0\.7"/,
+    );
+    made.run(['tag', 'v0.0.8']);
+    expect(() => releaseTag(made.root)).toThrow(/set "version" to "0\.0\.7"/);
+    made.write(FIRST_RELEASE_PATH, '{ "version": "0.0.7" }\n');
+    expect(releaseTag(made.root)).toBe('v0.0.8');
+  });
+
+  it('leaves the record alone when no release tag is behind the commit', () => {
+    const made = committed({ [FIRST_RELEASE_PATH]: '{ "version": null }\n' });
+    made.run(['switch', '-q', '-c', 'release']);
+    made.run(['commit', '-q', '--allow-empty', '-m', 'released']);
+    made.run(['tag', 'v0.0.7']);
+    made.run(['switch', '-q', 'main']);
+    expect(releaseTag(made.root)).toBe('v0.0.7');
+    made.run(['tag', 'v0.1.0-rc.1']);
+    made.run(['commit', '-q', '--allow-empty', '-m', 'second']);
     expect(releaseTag(made.root)).toBe('v0.0.7');
   });
 

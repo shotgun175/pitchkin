@@ -9,7 +9,7 @@ import { migrationFiles } from './lib/sql.mjs';
 import { MIGRATION_SETS } from './migration-lint.mjs';
 
 /**
- * Builds the snapshot of every migration set that has files (receipts has none until plan 1d).
+ * Builds the snapshot of every migration set that has files (receipts has none until receipt storage is built).
  *
  * @param {string} root The repository root.
  * @returns {string} The snapshot text.

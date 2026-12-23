@@ -21,6 +21,9 @@ const LEDGER = readFileSync(
 const bump = (n: number): string =>
   `INSERT INTO meta (key, value) VALUES ('schema_version', '${n}') ON CONFLICT (key) DO UPDATE SET value = excluded.value;`;
 
+/** A write plan, as a file that changes data carries it. */
+const PLAN = '-- write-plan: 2026-11-02 changes 40 rows, 80,000 to spare\n';
+
 /** Lints one ledger file. */
 const lint = (
   name: string,
@@ -36,12 +39,11 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
   });
 
   it('refuses drops and renames outside a contract file', () => {
-    expect(lint('0002_drop.sql', `DROP TABLE IF EXISTS x;\n${bump(2)}`, 'atomic')).toEqual([
+    const dropped = `${PLAN}DROP TABLE IF EXISTS x;\n${bump(2)}`;
+    expect(lint('0002_drop.sql', dropped, 'atomic')).toEqual([
       'ledger/0002_drop.sql: "DROP TABLE IF EXISTS" drops something; only a *_contract.sql file of a later release may (spec 10.10)',
     ]);
-    expect(lint('0002_drop_contract.sql', `DROP TABLE IF EXISTS x;\n${bump(2)}`, 'atomic')).toEqual(
-      [],
-    );
+    expect(lint('0002_drop_contract.sql', dropped, 'atomic')).toEqual([]);
     expect(
       lint(
         '0002_rename.sql',
@@ -79,7 +81,7 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
     expect(
       lint(
         '0002_upd.sql',
-        `UPDATE devices SET ops_n = 0 WHERE ops_day < '2026-01-01';\n${bump(2)}`,
+        `${PLAN}UPDATE devices SET ops_n = 0 WHERE ops_day < '2026-01-01';\n${bump(2)}`,
         'atomic',
       ),
     ).toEqual([]);
@@ -112,6 +114,12 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
     ).toContain(
       'ledger/0002_trg.sql: triggers are not used; the Worker enforces the rules (spec 7.1)',
     );
+  });
+
+  it('says why a statement must be safe to run twice in words that need no private plan', () => {
+    const problem = lint('0002_x.sql', `CREATE TABLE notes (id TEXT);\n${bump(2)}`)[0];
+    expect(problem).toContain('until packages/db/d1-facts.json says that D1 applies a file all or');
+    expect(problem).not.toMatch(/smoke|plan 1/i);
   });
 
   it('refuses a statement that is not safe to run twice until D1 is known to apply a file whole (Review Focus 3)', () => {
@@ -176,17 +184,22 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
     },
   );
 
-  it('passes writes to a hot table that name the rows they touch', () => {
+  it('asks for a write plan for a write that names the rows it touches too', () => {
     for (const sql of [
       "UPDATE ops SET state = 'void' WHERE group_id = 'g' AND seq = 4",
       'WITH a AS (SELECT 1 AS y) UPDATE main.seats SET rev = 2 WHERE rev = (SELECT y FROM a)',
       'DELETE FROM devices WHERE (expires_at < 5)',
       "INSERT INTO files (owner_id, id, status) VALUES ('o', 'f', 'gone')",
-    ])
-      expect(lint('0002_x.sql', `${sql};\n${bump(2)}`, 'atomic'), sql).toEqual([]);
+    ]) {
+      const text = `${sql};\n${bump(2)}`;
+      expect(lint('0002_x.sql', text, 'atomic'), sql).toEqual([
+        expect.stringMatching(/changes data in \w+; add "-- write-plan/),
+      ]);
+      expect(lint('0002_x.sql', `${PLAN}${text}`, 'atomic'), sql).toEqual([]);
+    }
   });
 
-  it('asks for a write plan for every UPDATE with a FROM clause on a hot table (S5)', () => {
+  it('asks for a write plan for every UPDATE with a FROM clause (S5)', () => {
     for (const sql of [
       "UPDATE ops SET state = 'void' FROM meta m WHERE m.key = 'x'",
       'UPDATE main.ops AS o SET state = n.state FROM notes n WHERE n.id = o.id',
@@ -194,17 +207,10 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
     ]) {
       const text = `${sql};\n${bump(2)}`;
       expect(lint('0002_x.sql', text, 'atomic'), sql).toEqual([
-        expect.stringMatching(/can write a row per ops row; add "-- write-plan/),
+        expect.stringMatching(/changes data in ops; add "-- write-plan/),
       ]);
-      const planned = `-- write-plan: 2026-11-02 changes 40 rows\n${text}`;
-      expect(lint('0002_x.sql', planned, 'atomic'), sql).toEqual([]);
+      expect(lint('0002_x.sql', `${PLAN}${text}`, 'atomic'), sql).toEqual([]);
     }
-    for (const sql of [
-      "UPDATE notes SET body = m.value FROM meta m WHERE m.key = 'x'",
-      'UPDATE ops SET state = (SELECT value FROM meta) WHERE seq = 4',
-      'UPDATE ops SET state = 1 WHERE seq IS NOT DISTINCT FROM 4',
-    ])
-      expect(lint('0002_x.sql', `${sql};\n${bump(2)}`, 'atomic'), sql).toEqual([]);
   });
 
   it('asks for a write plan before replacing every account, which deletes their devices too', () => {
@@ -217,19 +223,102 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
     ]) {
       const text = `${sql};\n${bump(2)}`;
       expect(lint('0002_x.sql', text, 'atomic'), sql).toEqual([
-        expect.stringMatching(/can write a row per accounts row; add "-- write-plan/),
+        expect.stringMatching(/changes data in accounts; add "-- write-plan/),
       ]);
       const planned = `-- write-plan: 2026-11-02 nobody has signed up yet\n${text}`;
       expect(lint('0002_x.sql', planned, 'atomic'), sql).toEqual([]);
     }
+  });
+
+  it('asks for a write plan for every change to rows that exist, in any table and any file', () => {
+    for (const [sql, table] of [
+      ["UPDATE groups SET balances = '{}'", 'groups'],
+      ["UPDATE accounts SET status = 'deleted'", 'accounts'],
+      ["UPDATE accounts SET role = 'owner' WHERE id = id", 'accounts'],
+      ["UPDATE accounts SET locale = 'en' WHERE id = 'a'", 'accounts'],
+      ['DELETE FROM guest_grants', 'guest_grants'],
+      ['DELETE FROM groups', 'groups'],
+      ["DELETE FROM accounts WHERE id = 'a'", 'accounts'],
+      ['REPLACE INTO groups SELECT * FROM groups', 'groups'],
+      ["REPLACE INTO notes (id) VALUES ('a')", 'notes'],
+      ["INSERT OR REPLACE INTO accounts (id) VALUES ('a')", 'accounts'],
+      ["INSERT OR REPLACE INTO devices (id) VALUES ('a')", 'devices'],
+      ["UPDATE OR REPLACE notes SET id = 'b' WHERE id = 'a'", 'notes'],
+      ["INSERT INTO groups (id) VALUES ('g') ON CONFLICT DO NOTHING", 'groups'],
+      ['INSERT OR IGNORE INTO accounts SELECT * FROM notes', 'accounts'],
+      ['DROP TABLE IF EXISTS groups', 'groups'],
+      ['DROP TABLE batch_guard', 'batch_guard'],
+    ] as const) {
+      const text = `${sql};\n${bump(2)}`;
+      const asked = expect.stringContaining(`changes data in ${table}; add "-- write-plan`);
+      for (const name of ['0002_x.sql', '0002_x_contract.sql'])
+        for (const apply of ['unverified', 'partial', 'atomic'] as const) {
+          expect(lint(name, text, apply), `${name} ${apply} ${sql}`).toContainEqual(asked);
+          expect(lint(name, `${PLAN}${text}`, apply), sql).not.toContainEqual(asked);
+        }
+      expect(lint('0002_x_contract.sql', `${PLAN}${text}`, 'atomic'), sql).toEqual([]);
+    }
+  });
+
+  it('lets a file fill the tables it creates, but not one an earlier file created', () => {
+    const fill = (n: number): string =>
+      `CREATE TABLE IF NOT EXISTS colors (id TEXT NOT NULL, PRIMARY KEY (id));\nINSERT INTO colors (id) VALUES ('red') ON CONFLICT DO NOTHING;\n${bump(n)}`;
+    const first = { name: '0001_colors.sql', text: fill(1) };
+    expect(lintSet('ledger', [first], 'unverified')).toEqual([]);
+    expect(
+      lintSet('ledger', [first, { name: '0002_colors.sql', text: fill(2) }], 'unverified'),
+    ).toEqual([expect.stringMatching(/^ledger\/0002_colors\.sql: .*changes data in colors/)]);
+    const copied = `CREATE TABLE IF NOT EXISTS colors (id TEXT);\nINSERT INTO colors SELECT id FROM ops;\n${bump(2)}`;
+    expect(lint('0002_x.sql', copied, 'atomic')).toEqual([
+      expect.stringMatching(/changes data in colors.*write-plan/),
+    ]);
+    const emptied = `CREATE TABLE IF NOT EXISTS colors (id TEXT);\nDELETE FROM colors;\n${bump(2)}`;
+    expect(lint('0002_x.sql', emptied, 'atomic')).toHaveLength(1);
+  });
+
+  it('lets a file write meta by a guarded insert or an update of one key, and nothing else', () => {
     for (const sql of [
-      "INSERT OR REPLACE INTO accounts (id) VALUES ('a')",
-      'INSERT OR IGNORE INTO accounts SELECT * FROM notes',
-      'INSERT INTO accounts (id) SELECT id FROM notes WHERE true ON CONFLICT DO NOTHING',
-      'INSERT OR REPLACE INTO notes SELECT * FROM notes',
-      "UPDATE accounts SET locale = 'en'",
+      "INSERT INTO meta (key, value) VALUES ('a', 'b') ON CONFLICT (key) DO NOTHING",
+      "INSERT OR IGNORE INTO meta (key, value) VALUES ('a', 'b')",
+      "UPDATE meta SET value = 'b' WHERE key = 'a'",
+      "UPDATE main.meta SET value = 'b' WHERE \"key\" = 'a'",
     ])
       expect(lint('0002_x.sql', `${sql};\n${bump(2)}`, 'atomic'), sql).toEqual([]);
+    for (const sql of [
+      "INSERT INTO meta (key, value) VALUES ('a', 'b')",
+      "INSERT OR REPLACE INTO meta (key, value) VALUES ('a', 'b')",
+      "REPLACE INTO meta (key, value) VALUES ('a', 'b')",
+      "UPDATE meta SET value = 'b'",
+      "UPDATE meta SET value = 'b' WHERE key = key",
+      "UPDATE meta SET value = 'b' WHERE key <> 'a'",
+      "UPDATE meta SET value = 'b' WHERE 'key' = 'key'",
+      "UPDATE meta SET value = 'b' WHERE key = 'a' OR 1",
+      "UPDATE meta SET value = 'b' WHERE value = 'a'",
+      "UPDATE OR REPLACE meta SET key = 'b' WHERE key = 'a'",
+      "UPDATE meta SET value = n.body FROM notes n WHERE key = 'a'",
+      "DELETE FROM meta WHERE key = 'a'",
+      'DROP TABLE meta',
+    ])
+      expect(lint('0002_x_contract.sql', `${sql};\n${bump(2)}`, 'atomic'), sql).toEqual([
+        expect.stringMatching(/changes data in meta; add "-- write-plan/),
+      ]);
+  });
+
+  it('adds a UNIQUE index to a table that exists only in a contract file', () => {
+    const unique = 'CREATE UNIQUE INDEX IF NOT EXISTS groups_name ON groups (name);';
+    expect(lint('0002_x.sql', `${unique}\n${bump(2)}`)).toEqual([
+      expect.stringMatching(/fails on rows that repeat a value.*_contract\.sql/),
+    ]);
+    expect(lint('0002_x_contract.sql', `${unique}\n${bump(2)}`)).toEqual([]);
+    const own = `CREATE TABLE IF NOT EXISTS groups (name TEXT);\n${unique}\n`;
+    expect(lint('0002_x.sql', `${own}${bump(2)}`)).toEqual([]);
+    const files = [
+      { name: '0001_a.sql', text: `${own}${bump(1)}` },
+      { name: '0002_b.sql', text: `${own}${bump(2)}` },
+    ];
+    expect(lintSet('ledger', files, 'unverified')).toEqual([
+      expect.stringMatching(/^ledger\/0002_b\.sql: .*repeat a value/),
+    ]);
   });
 
   it('asks for a write plan before deleting every account, which deletes their devices too', () => {
@@ -240,13 +329,11 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
     ]) {
       const text = `${sql};\n${bump(2)}`;
       expect(lint('0002_x.sql', text, 'atomic'), sql).toEqual([
-        expect.stringMatching(/can write a row per accounts row; add "-- write-plan/),
+        expect.stringMatching(/changes data in accounts; add "-- write-plan/),
       ]);
       const planned = `-- write-plan: 2026-11-02 nobody has signed up yet\n${text}`;
       expect(lint('0002_x.sql', planned, 'atomic'), sql).toEqual([]);
     }
-    const one = `DELETE FROM accounts WHERE id = 'a';\n${bump(2)}`;
-    expect(lint('0002_x.sql', one, 'atomic')).toEqual([]);
   });
 
   it.each([...HOT_TABLES, 'accounts'])(
@@ -254,7 +341,7 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
     (table) => {
       const text = `DROP TABLE IF EXISTS ${table};\n${bump(2)}`;
       expect(lint('0002_x_contract.sql', text, 'atomic')).toEqual([
-        expect.stringContaining(`can write a row per ${table} row; add "-- write-plan`),
+        expect.stringContaining(`changes data in ${table}; add "-- write-plan`),
       ]);
       const planned = `-- write-plan: 2026-11-02 the table is empty\n${text}`;
       expect(lint('0002_x_contract.sql', planned, 'atomic')).toEqual([]);
@@ -295,7 +382,7 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
       'ALTER TABLE notes DROP COLUMN body',
       'ALTER TABLE [notes] DROP body',
     ]) {
-      const text = `${sql};\n${bump(2)}`;
+      const text = `${PLAN}${sql};\n${bump(2)}`;
       const problems = lint('0002_x.sql', text, 'atomic');
       expect(problems, sql).toHaveLength(1);
       expect(problems[0], sql).toMatch(/drops something/);
@@ -362,13 +449,13 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
       'INSERT INTO notes (id) VALUES (random()) ON CONFLICT DO NOTHING',
       "INSERT INTO notes (id, at) VALUES ('a', CURRENT_TIMESTAMP) ON CONFLICT (id) DO UPDATE SET at = excluded.at",
     ])
-      expect(lint('0002_x.sql', `${sql};\n${bump(2)}`), sql).toEqual([
+      expect(lint('0002_x.sql', `${PLAN}${sql};\n${bump(2)}`), sql).toEqual([
         expect.stringMatching(/not safe to run twice/),
       ]);
   });
 
   it('refuses two inserts that feed each other, which grow on every run', () => {
-    const text = `INSERT INTO a (k) SELECT k + 1 FROM b WHERE true ON CONFLICT DO NOTHING;\nINSERT INTO b (k) SELECT k FROM a WHERE true ON CONFLICT DO NOTHING;\n${bump(2)}`;
+    const text = `${PLAN}INSERT INTO a (k) SELECT k + 1 FROM b WHERE true ON CONFLICT DO NOTHING;\nINSERT INTO b (k) SELECT k FROM a WHERE true ON CONFLICT DO NOTHING;\n${bump(2)}`;
     expect(lint('0002_x.sql', text)).toHaveLength(2);
     expect(lint('0002_x.sql', text, 'atomic')).toEqual([]);
   });

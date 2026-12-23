@@ -1,7 +1,7 @@
 // The schema snapshot and schema shapes (spec 10.10, 12.4), built with Node's own SQLite. Only the
 // repository scripts use this file: it imports node:sqlite, which the Worker and the phone lack.
 import { DatabaseSync } from 'node:sqlite';
-import { classify, splitStatements } from './sql.mjs';
+import { classify, splitStatements, tableParts } from './sql.mjs';
 
 /** Where the tracked snapshot lives, relative to the repository root. */
 export const SNAPSHOT_PATH = 'packages/db/schema.snapshot.sql';
@@ -37,7 +37,7 @@ const SECTION = /^-- set: ([a-z]+)$/;
 
 /**
  * @typedef {object} SchemaShape
- * @property {Record<string, { columns: ColumnShape[], foreignKeys: string[] }>} tables Each table's columns and foreign keys.
+ * @property {Record<string, { columns: ColumnShape[], foreignKeys: string[], sql: string }>} tables Each table's columns, foreign keys and CREATE statement.
  * @property {Record<string, string>} indexes Each index's CREATE statement, whitespace collapsed.
  */
 
@@ -162,7 +162,7 @@ export function describeSchema(statements) {
             `${String(key['from'])} > ${String(key['table'])}.${String(key['to'])} ON DELETE ${String(key['on_delete'])}`,
         )
         .sort();
-      shape.tables[name] = { columns, foreignKeys };
+      shape.tables[name] = { columns, foreignKeys, sql: String(object['sql']) };
     }
     return shape;
   } finally {
@@ -201,11 +201,34 @@ export function droppedBy(texts) {
 }
 
 /**
+ * Says whether a table kept its constraints and options: apart from columns that only one of the
+ * two has, both CREATE TABLE statements hold the same parts, word for word.
+ *
+ * @param {SchemaShape['tables'][string]} old The released table.
+ * @param {SchemaShape['tables'][string]} now The current table.
+ * @returns {boolean} True when nothing but whole columns differs.
+ */
+function sameConstraints(old, now) {
+  const [before, after] = [old, now].map(({ sql, columns }) => ({
+    ...tableParts(sql),
+    names: columns.map((column) => column.name.toLowerCase()),
+  }));
+  /** @param {typeof before} one @param {typeof before} other */
+  const covers = (one, other) =>
+    one.entries.every(
+      ({ name, text }) =>
+        other.entries.some((entry) => entry.text === text) ||
+        (name !== null && one.names.includes(name) && !other.names.includes(name)),
+    );
+  return before.options === after.options && covers(before, after) && covers(after, before);
+}
+
+/**
  * The expand-only rule of spec 10.10 between two shapes of one set: every table, column, foreign
  * key and index the released shape had is still there unchanged, and a new column of an old table
- * is nullable or has a default and stays out of the key. New tables and new indexes pass, and so
- * does the absence of what a contract file dropped by name, with the indexes of a dropped table and
- * the foreign key of a dropped column.
+ * is nullable or has a default and stays out of the key; a table built again keeps its constraints
+ * and options. New tables and new indexes pass, and so does the absence of what a contract file
+ * dropped by name, with the indexes of a dropped table and the foreign key of a dropped column.
  *
  * @param {SchemaShape} before The released shape.
  * @param {SchemaShape} after The current shape.
@@ -225,6 +248,7 @@ export function expandOnlyProblems(before, after, set, dropped = new Set()) {
         problems.push(`${set}: table ${table} is gone; a release only adds (spec 10.10)`);
       continue;
     }
+    const earlier = problems.length;
     for (const column of old.columns) {
       const match = now.columns.find((candidate) => candidate.name === column.name);
       if (match === undefined) {
@@ -258,6 +282,11 @@ export function expandOnlyProblems(before, after, set, dropped = new Set()) {
       if (!now.foreignKeys.includes(key) && !wentWithColumn)
         problems.push(`${set}: foreign key ${table}.${key} changed or is gone (spec 10.10)`);
     }
+    // A changed column or key is named above; this finds what the shapes do not show.
+    if (problems.length === earlier && !sameConstraints(old, now))
+      problems.push(
+        `${set}: table ${table} was built again with other constraints or options; a release only adds (spec 10.10)`,
+      );
   }
   for (const [index, sql] of Object.entries(before.indexes)) {
     const now = after.indexes[index];
@@ -273,7 +302,7 @@ export function expandOnlyProblems(before, after, set, dropped = new Set()) {
 
 /**
  * The expand-only rule between two snapshots, set by set. ALTER TABLE ADD COLUMN rewrites the
- * stored CREATE TABLE text, so the comparison reads shapes, never the text.
+ * stored CREATE TABLE text, so the comparison reads shapes and parts, never the text as a whole.
  *
  * @param {string} before The released snapshot.
  * @param {string} after The current snapshot.

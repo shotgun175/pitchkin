@@ -2,9 +2,10 @@
 // A released upcaster fixture never changes; a released golden case changes only with a dated entry
 // in packages/engine/test/golden/amendments.json that names the file, the tag and the corrected hand
 // arithmetic (spec 12.3); nothing released is removed. Before the first tag nothing is released, so
-// the check passes and says so (plan 1b settles 18.6 this way); in a shallow clone it refuses.
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+// that comparison passes and says so; in a shallow clone it refuses. With or without a tag, the index
+// file the tests read must import and list every fixture, or one could be switched off unseen.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, posix, relative, sep } from 'node:path';
 import { isMain, report } from './lib/cli.mjs';
 import { readAtRef, repoRoot } from './lib/git.mjs';
 import { filesAtRef, releaseTag, summary } from './lib/release.mjs';
@@ -12,15 +13,27 @@ import { filesAtRef, releaseTag, summary } from './lib/release.mjs';
 /** The golden cases: a released one changes only with an amendment. */
 const GOLDEN = 'packages/engine/test/golden/cases';
 
+/** The upcaster fixtures, frozen for good. */
+const UPCAST = 'packages/engine/test/upcast';
+
 /**
- * The folders whose released .json files are compared with the last release. Plan 1d adds its
- * authorization fixture folder here.
+ * The folders whose released .json files are compared with the last release, each with the index file
+ * that imports its fixtures and the lists there that the tests read. A folder whose tests read it
+ * themselves needs no index.
  *
- * @type {{ folder: string, amendable: boolean }[]}
+ * @type {{ folder: string, amendable: boolean, index?: { path: string, lists: string[] } }[]}
  */
 export const APPEND_ONLY = [
-  { folder: GOLDEN, amendable: true },
-  { folder: 'packages/engine/test/upcast', amendable: false },
+  {
+    folder: GOLDEN,
+    amendable: true,
+    index: { path: `${GOLDEN}/index.ts`, lists: ['GOLDEN_CASES'] },
+  },
+  {
+    folder: UPCAST,
+    amendable: false,
+    index: { path: `${UPCAST}/fixtures.ts`, lists: ['OP_FIXTURES', 'ENGINE_STATES'] },
+  },
 ];
 
 /** Where an explained change to a released golden case is recorded. */
@@ -170,6 +183,62 @@ export function lostAmendments(tag, before, after) {
 }
 
 /**
+ * Reads which fixtures an index file imports, and which of those its lists hold.
+ *
+ * @param {string} text The index file's text.
+ * @param {string[]} lists The names of its lists.
+ * @returns {{ path: string, listed: boolean }[]} Each imported .json path as written, such as ./a.json.
+ */
+function importsOf(text, lists) {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const listed = lists
+    .map((name) => new RegExp(`^export const ${name}\\b[\\s\\S]*?^};`, 'm').exec(code)?.[0] ?? '')
+    .join('\n');
+  return [...code.matchAll(/^import (\w+) from '(\.\/[^']+\.json)'/gm)].map(
+    ([, name = '', path = '']) => ({
+      path,
+      listed: new RegExp(`:\\s*${name}\\s*[,}]`).test(listed),
+    }),
+  );
+}
+
+/**
+ * The index rule: each fixture on disk is imported and listed by its folder's index file, and each
+ * import names a file that is there. The tests read the lists, so a fixture that is missing from
+ * one is a test switched off.
+ *
+ * @param {string} root The repository root.
+ * @returns {string[]} Problems.
+ */
+export function unlistedFixtures(root) {
+  return APPEND_ONLY.flatMap(({ folder, index }) => {
+    if (index === undefined) return [];
+    const at = join(root, folder);
+    const files = existsSync(at)
+      ? readdirSync(at, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+          .map((entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'))
+          .sort()
+      : [];
+    const file = join(root, index.path);
+    const imports = importsOf(existsSync(file) ? readFileSync(file, 'utf8') : '', index.lists).map(
+      (entry) => ({ ...entry, path: posix.join(folder, entry.path) }),
+    );
+    return [
+      ...files
+        .filter((path) => !imports.some((entry) => entry.path === path && entry.listed))
+        .map(
+          (path) =>
+            `${path} is not imported and listed in ${index.path}, so no test reads it; import it there and add it to its list (spec 12.3)`,
+        ),
+      ...imports
+        .filter((entry) => !files.includes(entry.path))
+        .map((entry) => `${index.path} imports ${entry.path}, which is not there (spec 12.3)`),
+    ];
+  });
+}
+
+/**
  * Reads the amendments file of the working tree.
  *
  * @param {string} root The repository root.
@@ -189,13 +258,15 @@ function readAmendments(root) {
 }
 
 /**
- * Compares the fixtures with the last release. Throws in a shallow clone (scripts/lib/release.mjs).
+ * Checks the index files, then compares the fixtures with the last release. Throws in a shallow
+ * clone (scripts/lib/release.mjs).
  *
  * @param {string} root The repository root.
  * @returns {string[]} Problems.
  */
 export function releasedFixtureProblems(root) {
   const { amendments, problems } = readAmendments(root);
+  problems.push(...unlistedFixtures(root));
   const tag = releaseTag(root);
   if (tag === null) {
     summary('append-only: no v* tag yet, so there are no released fixtures to compare with');

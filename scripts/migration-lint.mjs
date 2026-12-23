@@ -5,13 +5,10 @@ import { isMain, report } from './lib/cli.mjs';
 import { repoRoot } from './lib/git.mjs';
 import { classify, MIGRATION_NAME, migrationFiles, splitStatements } from './lib/sql.mjs';
 
-/** Tables whose rows are many: indexing them, or updating or deleting without WHERE, costs a day's writes (S5). */
+/** Tables whose rows are many: indexing or copying them costs a day's writes (S5). */
 export const HOT_TABLES = ['ops', 'entities', 'files', 'blobs', 'seats', 'devices'];
 
-/** Deleting an account, or replacing it, deletes its devices too, which signs people out. */
-const CASCADING_TABLE = 'accounts';
-
-/** The migration sets; receipts has no folder until plan 1d writes its migration. */
+/** The migration sets; receipts has no folder until receipt storage is built. */
 export const MIGRATION_SETS = ['ledger', 'receipts'];
 
 /** A dated plan that checks the day's write headroom (S5), written as a comment in the migration. */
@@ -41,28 +38,29 @@ function newColumnProblem(column) {
 }
 
 /**
- * Says whether a statement can write a row, or an index entry, per row of a table with many rows
- * (S5), or delete every account. SQLite deletes a table's rows before it drops the table, and
- * REPLACE deletes each row it conflicts with.
+ * Says why a statement needs a dated write plan: it can write an index entry or a row per row of a
+ * table with many rows (S5), or it changes or deletes data that is there, which nothing brings
+ * back. A migration otherwise only adds tables, columns, indexes and meta rows (spec 10.10), so
+ * every UPDATE, DELETE, REPLACE and DROP TABLE counts, and every INSERT into a table that earlier
+ * files created. SQLite deletes a table's rows before it drops the table, and REPLACE deletes each
+ * row it conflicts with; with either, foreign keys can delete the rows of other tables too.
  *
  * @param {import('./lib/sql.mjs').StatementInfo} statement The statement.
- * @param {(table: string | null) => boolean} isNew Says whether this file is the first to create a table.
- * @returns {string | null} The table that needs a write plan, or null.
+ * @param {boolean} isNew True when this file is the first to create the statement's table.
+ * @returns {string | null} What it does, for the message, or null when it needs no plan.
  */
-function wholeTableWrite(statement, isNew) {
-  const { kind, table, everyRow, replaces, reads } = statement;
-  const hot = table !== null && HOT_TABLES.includes(table) ? table : null;
-  if (kind === 'create_index') return isNew(table) ? null : hot;
-  if (kind === 'drop_column') return hot;
-  if (
-    table === CASCADING_TABLE &&
-    (kind === 'drop_table' || ((kind === 'delete' || replaces) && everyRow))
-  )
-    return table;
-  if (kind === 'drop_table') return hot;
-  if (kind === 'insert' && everyRow)
-    return hot ?? HOT_TABLES.find((name) => reads.includes(name)) ?? null;
-  return everyRow ? hot : null;
+function plannedWrite(statement, isNew) {
+  const { kind, table, copies, reads } = statement;
+  const hot = table !== null && HOT_TABLES.includes(table);
+  if ((kind === 'create_index' && !isNew) || kind === 'drop_column')
+    return hot ? `can write a row per ${table} row` : null;
+  if (!['insert', 'update', 'delete', 'drop_table'].includes(kind)) return null;
+  const allowed =
+    table === 'meta'
+      ? statement.oneKey || (kind === 'insert' && statement.guarded)
+      : kind === 'insert' && isNew;
+  const fromMany = copies && (hot || HOT_TABLES.some((name) => reads.includes(name)));
+  return allowed && !statement.replaces && !fromMany ? null : `changes data in ${table}`;
 }
 
 /**
@@ -71,8 +69,8 @@ function wholeTableWrite(statement, isNew) {
  * @param {string} set The migration set, such as ledger.
  * @param {string} name The file name.
  * @param {string} text The file's text.
- * @param {'unverified' | 'atomic' | 'partial'} apply What smoke item 14 found about D1 applying a file.
- * @param {Set<string>} [earlier] The tables that earlier files of the set create.
+ * @param {'unverified' | 'atomic' | 'partial'} apply How D1 applies a file (migrationApply).
+ * @param {Set<string>} [earlier] The tables that earlier files of the set create; without it, none do.
  * @returns {string[]} Problems, each starting with set/name.
  */
 export function lintFile(set, name, text, apply, earlier = new Set()) {
@@ -109,13 +107,17 @@ export function lintFile(set, name, text, apply, earlier = new Set()) {
     }
     const columnProblem = statement.column === null ? null : newColumnProblem(statement.column);
     if (columnProblem !== null) problems.push(`${where}: ${columnProblem}`);
-    const manyRows = wholeTableWrite(
-      statement,
-      (table) => table !== null && created.has(table) && !earlier.has(table),
-    );
-    if (manyRows !== null && !planned) {
+    const { table } = statement;
+    const isNew = table !== null && created.has(table) && !earlier.has(table);
+    const write = plannedWrite(statement, isNew);
+    if (write !== null && !planned) {
       problems.push(
-        `${where}: "${first}" can write a row per ${manyRows} row; add "-- write-plan: YYYY-MM-DD <how the day's write headroom was checked>" or run it as a bulk job (S5)`,
+        `${where}: "${first}" ${write}; add "-- write-plan: YYYY-MM-DD <the rows it touches, and how the day's write headroom was checked>" or run it as a bulk job (spec 10.10, S5)`,
+      );
+    }
+    if (statement.unique && !isNew && !contract) {
+      problems.push(
+        `${where}: "${first}" fails on rows that repeat a value, and the last release's code may still write such rows; only a *_contract.sql file may add a UNIQUE index to a table that exists (spec 10.10)`,
       );
     }
     if (statement.kind === 'transaction') {
@@ -129,7 +131,7 @@ export function lintFile(set, name, text, apply, earlier = new Set()) {
     const repeatable = statement.guarded && !statement.reads.some((read) => written.has(read));
     if (apply !== 'atomic' && !repeatable) {
       problems.push(
-        `${where}: "${first}" is not safe to run twice; until smoke item 14 shows D1 applies a file all or nothing, use IF NOT EXISTS, or an insert with ON CONFLICT that does nothing or only sets x = excluded.x (spec 10.10)`,
+        `${where}: "${first}" is not safe to run twice; until ${D1_FACTS_PATH} says that D1 applies a file all or nothing, use IF NOT EXISTS, or an insert with ON CONFLICT that does nothing or only sets x = excluded.x (spec 10.10)`,
       );
     }
   }
@@ -182,7 +184,7 @@ function createdTables(text) {
  *
  * @param {string} set The set's name.
  * @param {{ name: string, text: string }[]} files Its files in name order.
- * @param {'unverified' | 'atomic' | 'partial'} apply What smoke item 14 found.
+ * @param {'unverified' | 'atomic' | 'partial'} apply How D1 applies a file (migrationApply).
  * @returns {string[]} Problems.
  */
 export function lintSet(set, files, apply) {
@@ -203,19 +205,20 @@ export function lintSet(set, files, apply) {
   return problems;
 }
 
+/** Where the facts about D1 are recorded that the migration checks read. */
+export const D1_FACTS_PATH = 'packages/db/d1-facts.json';
+
 /**
- * Reads smoke item 14's answer from packages/db/d1-facts.json.
+ * Reads from packages/db/d1-facts.json what is known about how D1 applies a migration file.
  *
  * @param {string} root The repository root.
  * @returns {'unverified' | 'atomic' | 'partial'} How D1 applies a migration file.
  */
 export function migrationApply(root) {
-  const facts = JSON.parse(readFileSync(join(root, 'packages', 'db', 'd1-facts.json'), 'utf8'));
+  const facts = JSON.parse(readFileSync(join(root, D1_FACTS_PATH), 'utf8'));
   const value = facts.migrationApply;
   if (value === 'unverified' || value === 'atomic' || value === 'partial') return value;
-  throw new Error(
-    'packages/db/d1-facts.json: migrationApply must be "unverified", "atomic" or "partial"',
-  );
+  throw new Error(`${D1_FACTS_PATH}: migrationApply must be "unverified", "atomic" or "partial"`);
 }
 
 /**

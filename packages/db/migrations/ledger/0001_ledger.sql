@@ -1,6 +1,6 @@
 -- Migration 0001: the whole ledger schema of spec 7.3, one logical change (create the ledger).
 -- Every statement is guarded (IF NOT EXISTS, or an upsert), so a run that stopped part way can be
--- applied again until smoke item 14 shows whether D1 applies a file all or nothing.
+-- applied again, whether or not D1 applies a file all or nothing.
 
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT NOT NULL,

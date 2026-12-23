@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -8,6 +8,7 @@ import {
   lostAmendments,
   parseAmendments,
   releasedFixtureProblems,
+  unlistedFixtures,
 } from '../append-only.mjs';
 import { repoRoot } from '../lib/git.mjs';
 import { isShallow } from '../lib/release.mjs';
@@ -18,7 +19,32 @@ const NEW_CASE = 'packages/engine/test/golden/cases/shares-two-one.json';
 const INDEX = 'packages/engine/test/golden/cases/index.ts';
 const OP = 'packages/engine/test/upcast/v1/group.create.json';
 const STATE = 'packages/engine/test/upcast/eng/1/expense.equal.json';
-const INDEX_TEXT = "import equalThreeWays from './equal-three-ways.json';\n";
+const FIXTURES = 'packages/engine/test/upcast/fixtures.ts';
+/** The index of the golden cases: each case imported and listed. */
+const INDEX_TEXT = [
+  "import equalThreeWays from './equal-three-ways.json';",
+  '',
+  'export const GOLDEN_CASES: Readonly<Record<string, unknown>> = {',
+  "  'equal-three-ways': equalThreeWays,",
+  '};',
+  '',
+].join('\n');
+/** The index of the frozen fixtures, in the same form. */
+const FIXTURES_TEXT = [
+  "import eng1Equal from './eng/1/expense.equal.json';",
+  "import v1GroupCreate from './v1/group.create.json';",
+  '',
+  'export const OP_FIXTURES = {',
+  "  1: { 'group.create': v1GroupCreate },",
+  '};',
+  '',
+  'export const ENGINE_STATES = {',
+  '  1: {',
+  '    equal: eng1Equal,',
+  '  },',
+  '};',
+  '',
+].join('\n');
 const WHY =
   'The hand arithmetic gave the leftover cent to seat 1, but the rotation starts at seat 2.';
 
@@ -32,10 +58,11 @@ function changedCase(tag: string): string {
   return `${CASE} changed since ${tag} and ${AMENDMENTS_PATH} has no entry for it with tag ${tag}; a released golden value changes only with a dated, explained amendment (spec 12.3)`;
 }
 
-/** The files of a release: one golden case and its index, one frozen op, one frozen state, no amendments. */
+/** The files of a release: one golden case, one frozen op, one frozen state, their indexes, no amendments. */
 const RELEASED: Record<string, string> = {
   [CASE]: '{ "owed": { "a": 334, "b": 333, "c": 333 } }\n',
   [INDEX]: INDEX_TEXT,
+  [FIXTURES]: FIXTURES_TEXT,
   [OP]: '{ "kind": "group.create", "schema_v": 1 }\n',
   [STATE]: '{ "owed": { "a": 500, "b": 500 } }\n',
   [AMENDMENTS_PATH]: amendmentsText([]),
@@ -162,7 +189,74 @@ describe('lostAmendments', () => {
   });
 });
 
-describe('releasedFixtureProblems (spec 12.11; plan 1b settles 18.6)', () => {
+describe('unlistedFixtures (spec 12.3, 12.11)', () => {
+  const unlisted = (path: string, index: string): string =>
+    `${path} is not imported and listed in ${index}, so no test reads it; import it there and add it to its list (spec 12.3)`;
+
+  /** What the check says once the given files replace those of the release; it needs no git. */
+  function after(files: Record<string, string>): string[] {
+    const made = repo ?? makeTempRepo();
+    repo = made;
+    for (const [path, text] of Object.entries({ ...RELEASED, ...files })) made.write(path, text);
+    return unlistedFixtures(made.root);
+  }
+
+  it('passes when every fixture is imported and listed', () => {
+    expect(after({})).toEqual([]);
+  });
+
+  it('is part of the check, with and without a release tag', () => {
+    const made = history(RELEASED, null);
+    made.write(INDEX, '');
+    expect(releasedFixtureProblems(made.root)).toEqual([unlisted(CASE, INDEX)]);
+    made.run(['tag', 'v0.0.1']);
+    expect(releasedFixtureProblems(made.root)).toEqual([unlisted(CASE, INDEX)]);
+  });
+
+  it('fails a fixture whose import line is gone, or whose list entry is gone with the import kept', () => {
+    expect(after({ [INDEX]: INDEX_TEXT.replace(/import.*\n/, '') })).toEqual([
+      unlisted(CASE, INDEX),
+    ]);
+    for (const entry of [
+      '',
+      "  // 'equal-three-ways': equalThreeWays,\n",
+      "  /* 'equal-three-ways': equalThreeWays, */\n",
+    ])
+      expect(after({ [INDEX]: INDEX_TEXT.replace(/ {2}'equal.*\n/, entry) }), entry).toEqual([
+        unlisted(CASE, INDEX),
+      ]);
+    expect(
+      after({
+        [INDEX]: `${INDEX_TEXT.replace(/ {2}'equal.*\n/, '')}export const RETIRED = {\n  x: equalThreeWays,\n};\n`,
+      }),
+    ).toEqual([unlisted(CASE, INDEX)]);
+    expect(after({ [FIXTURES]: FIXTURES_TEXT.replace(/ +equal: .*\n/, '') })).toEqual([
+      unlisted(STATE, FIXTURES),
+    ]);
+    expect(after({ [FIXTURES]: FIXTURES_TEXT.replace(/import v1.*\n/, '') })).toEqual([
+      unlisted(OP, FIXTURES),
+    ]);
+  });
+
+  it('fails a new file that no index names, and an import of a file that is not there', () => {
+    expect(
+      after({ [INDEX]: `import sharesTwoOne from './shares-two-one.json';\n${INDEX_TEXT}` }),
+    ).toEqual([`${INDEX} imports ${NEW_CASE}, which is not there (spec 12.3)`]);
+    expect(after({ [NEW_CASE]: '{}\n' })).toEqual([unlisted(NEW_CASE, INDEX)]);
+  });
+
+  it('fails every fixture of a folder whose index is gone', () => {
+    after({});
+    const made = repo as TempRepo;
+    rmSync(join(made.root, FIXTURES));
+    expect(unlistedFixtures(made.root)).toEqual([
+      unlisted(STATE, FIXTURES),
+      unlisted(OP, FIXTURES),
+    ]);
+  });
+});
+
+describe('releasedFixtureProblems (spec 12.11)', () => {
   it('passes before the first release and says so in the summary', () => {
     const made = history(RELEASED, null);
     expect(releasedFixtureProblems(made.root)).toEqual([]);
@@ -196,7 +290,10 @@ describe('releasedFixtureProblems (spec 12.11; plan 1b settles 18.6)', () => {
   it('passes new fixtures and a grown index, and says what it compared', () => {
     const made = history(RELEASED, 'v0.0.1');
     made.write(NEW_CASE, '{ "owed": { "a": 667, "b": 333 } }\n');
-    made.write(INDEX, `${INDEX_TEXT}import sharesTwoOne from './shares-two-one.json';\n`);
+    made.write(
+      INDEX,
+      `import sharesTwoOne from './shares-two-one.json';\n${INDEX_TEXT.replace('};', "  'shares-two-one': sharesTwoOne,\n};")}`,
+    );
     expect(releasedFixtureProblems(made.root)).toEqual([]);
     expect(logged).toContain(
       'append-only: against v0.0.1 the 3 released fixture(s) are unchanged or amended',
@@ -218,6 +315,11 @@ describe('releasedFixtureProblems (spec 12.11; plan 1b settles 18.6)', () => {
     const made = history(RELEASED, 'v0.0.1');
     made.write(OP, '{ "kind": "group.create", "schema_v": 2 }\n');
     made.run(['rm', '-q', CASE, STATE]);
+    made.write(INDEX, 'export const GOLDEN_CASES = {\n};\n');
+    made.write(
+      FIXTURES,
+      FIXTURES_TEXT.replace(/import eng1Equal.*\n/, '').replace(/ +equal: .*\n/, ''),
+    );
     expect(releasedFixtureProblems(made.root)).toEqual([
       `${CASE} was released in v0.0.1 and is gone; released fixtures are append-only (spec 12.11)`,
       `${STATE} was released in v0.0.1 and is gone; released fixtures are append-only (spec 12.11)`,
@@ -247,5 +349,6 @@ describe('the repository', () => {
     const root = repoRoot();
     for (const { folder } of APPEND_ONLY) expect(existsSync(join(root, folder)), folder).toBe(true);
     expect(parseAmendments(readFileSync(join(root, AMENDMENTS_PATH), 'utf8')).problems).toEqual([]);
+    expect(unlistedFixtures(root)).toEqual([]);
   });
 });

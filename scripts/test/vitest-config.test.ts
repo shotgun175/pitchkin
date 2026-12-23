@@ -38,7 +38,7 @@ describe('vitest.config.ts', () => {
     expect(await providedWith('PITCHKIN_FC_RUNS', '')).toMatchObject({ fcRuns: 1_000 });
   });
 
-  it('keeps the projects later sub-plans build on, in order, then the three of plan 1c', () => {
+  it('keeps every project, in order, because CI and later work name them', () => {
     expect(projectNames(config.test?.projects ?? [])).toEqual([
       'scripts',
       'engine-node',

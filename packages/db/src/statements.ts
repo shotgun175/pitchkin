@@ -2,7 +2,7 @@
  * The ledger's hot statements (spec 7.1, 10, 12.4): the reads and counter writes every sync,
  * bootstrap, sign-in and dispatcher run makes. Each binds numbered parameters, a set of ids as one
  * JSON array read through json_each, so neither the statement count nor the parameter count grows
- * with groups, people or items (T4). Plan 1d's Worker runs them; the EXPLAIN QUERY PLAN test proves
+ * with groups, people or items (T4). The Worker runs them; the EXPLAIN QUERY PLAN test proves
  * each reaches its rows through a key or one of the six indexes, never a scan of a table.
  */
 export const HOT_STATEMENTS = {

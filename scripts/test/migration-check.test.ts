@@ -2,7 +2,8 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { snapshotOf } from '../lib/schema.mjs';
-import { frozenProblems, releaseProblems } from '../migration-check.mjs';
+import { D1_FACTS_PATH } from '../migration-lint.mjs';
+import { frozenProblems, releaseProblems, stagingProblems } from '../migration-check.mjs';
 import { makeTempRepo, type TempRepo } from './helpers/temp-repo';
 
 const SNAPSHOT = 'packages/db/schema.snapshot.sql';
@@ -243,5 +244,155 @@ describe('contract files (spec 10.10)', () => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     made.write(SNAPSHOT, snapshotOf([{ set: 'ledger', texts: [OLD, drop] }]));
     expect(releaseProblems(made.root)).toHaveLength(2);
+  });
+});
+
+describe('stagingProblems (spec 10.10)', () => {
+  /** d1-facts.json with stagingApplied as given. */
+  const facts = (applied: unknown): string =>
+    `${JSON.stringify({ migrationApply: 'unverified', stagingApplied: applied }, null, 2)}\n`;
+  const EDITED = M1.replace('  body TEXT NULL,', '  body TEXT NULL,\n  extra TEXT NULL,');
+  const changed = (path: string, commit: string): string =>
+    `${path} changed since ${commit} on main; the staging database has applied it and never runs a file twice, so put it back and add a new migration instead (spec 10.10)`;
+
+  let logged: string[] = [];
+
+  /**
+   * A clone whose origin/main holds migration 0001 and the given facts, in its second commit, with a
+   * branch of one empty commit checked out on top.
+   */
+  function clone(applied: unknown): TempRepo {
+    const made = makeTempRepo();
+    repo = made;
+    logged = [];
+    vi.stubEnv('GITHUB_STEP_SUMMARY', '');
+    vi.spyOn(console, 'log').mockImplementation((line: string) => {
+      logged.push(line);
+    });
+    made.write(FIRST, M1);
+    made.write(D1_FACTS_PATH, facts(applied));
+    commit(made);
+    made.run(['commit', '-q', '--allow-empty', '-m', 'second']);
+    made.run(['update-ref', 'refs/remotes/origin/main', 'main']);
+    made.run(['switch', '-q', '-c', 'feature']);
+    made.run(['commit', '-q', '--allow-empty', '-m', 'started']);
+    return made;
+  }
+
+  /** Commits everything. */
+  function commit(made: TempRepo): void {
+    made.run(['add', '-A']);
+    made.run(['commit', '-q', '-m', 'change']);
+  }
+
+  /** The short id of a commit. */
+  const short = (made: TempRepo, ref: string): string =>
+    made.run(['rev-parse', '--short=12', ref]).trim();
+
+  it('compares nothing while staging has applied nothing, and says so in one line', () => {
+    const made = clone(false);
+    made.write(FIRST, EDITED);
+    commit(made);
+    expect(stagingProblems(made.root)).toEqual([]);
+    expect(logged).toEqual([
+      'migration-check: staging has applied no migration yet (stagingApplied in packages/db/d1-facts.json), so migrations that are not released may still change',
+    ]);
+  });
+
+  it('refuses a changed or a missing migration on a branch, committed or not', () => {
+    const made = clone(true);
+    const base = short(made, 'origin/main');
+    expect(stagingProblems(made.root)).toEqual([]);
+    made.write(FIRST, EDITED);
+    expect(stagingProblems(made.root)).toEqual([changed(FIRST, base)]);
+    commit(made);
+    expect(stagingProblems(made.root)).toEqual([changed(FIRST, base)]);
+    made.run(['mv', FIRST, SECOND]);
+    expect(stagingProblems(made.root)).toEqual([
+      `${FIRST} is at ${base} on main and gone here; the staging database has applied it, so put it back and add a new migration instead (spec 10.10)`,
+    ]);
+  });
+
+  it('passes a new migration, and one the branch itself added and then changed', () => {
+    const made = clone(true);
+    made.write(SECOND, M2);
+    commit(made);
+    made.write(SECOND, `-- reworded\n${M2}`);
+    commit(made);
+    expect(stagingProblems(made.root)).toEqual([]);
+  });
+
+  it('compares the merge commit of a pull request with main, also after main moved on', () => {
+    const made = clone(true);
+    made.write(FIRST, EDITED);
+    commit(made);
+    const base = short(made, 'main');
+    made.run(['switch', '-q', '--detach', 'main']);
+    made.run(['merge', '-q', '--no-ff', '-m', 'merge', 'feature']);
+    expect(stagingProblems(made.root)).toEqual([changed(FIRST, base)]);
+    const merge = made.run(['rev-parse', 'HEAD']).trim();
+    made.run(['switch', '-q', 'main']);
+    made.write(SECOND, M2);
+    commit(made);
+    made.run(['update-ref', 'refs/remotes/origin/main', 'main']);
+    made.run(['switch', '-q', '--detach', merge]);
+    expect(stagingProblems(made.root)).toEqual([changed(FIRST, base)]);
+  });
+
+  it('compares a push to main with the commit before it, by its first parent', () => {
+    const made = clone(true);
+    made.write(FIRST, EDITED);
+    commit(made);
+    made.run(['switch', '-q', 'main']);
+    const before = short(made, 'main');
+    made.run(['merge', '-q', '--no-ff', '-m', 'merge', 'feature']);
+    made.run(['update-ref', 'refs/remotes/origin/main', 'main']);
+    expect(stagingProblems(made.root)).toEqual([changed(FIRST, before)]);
+    made.run(['commit', '-q', '--allow-empty', '-m', 'later']);
+    made.run(['update-ref', 'refs/remotes/origin/main', 'main']);
+    expect(stagingProblems(made.root)).toEqual([]);
+  });
+
+  it('refuses the switch back from true to false, and still compares the files', () => {
+    const made = clone(true);
+    const base = short(made, 'origin/main');
+    made.write(D1_FACTS_PATH, facts(false));
+    made.write(FIRST, EDITED);
+    expect(stagingProblems(made.root)).toEqual([
+      `${D1_FACTS_PATH}: stagingApplied is true at ${base} on main and stays true, because staging cannot take a migration back`,
+      changed(FIRST, base),
+    ]);
+  });
+
+  it('holds the pull request that sets it to true to the files of main', () => {
+    const made = clone(false);
+    made.write(D1_FACTS_PATH, facts(true));
+    expect(stagingProblems(made.root)).toEqual([]);
+    made.write(FIRST, EDITED);
+    expect(stagingProblems(made.root)).toEqual([changed(FIRST, short(made, 'origin/main'))]);
+  });
+
+  it('reads facts on main from before the entry existed, and a root commit, as nothing applied', () => {
+    const made = clone(undefined);
+    made.write(D1_FACTS_PATH, facts(false));
+    expect(stagingProblems(made.root)).toEqual([]);
+    made.run(['switch', '-q', '--force', '--detach', 'main~1']);
+    made.run(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    made.write(D1_FACTS_PATH, facts(true));
+    made.write(FIRST, EDITED);
+    expect(stagingProblems(made.root)).toEqual([]);
+  });
+
+  it('refuses facts without a true or false, a clone without origin/main and a shallow clone', () => {
+    const made = clone(true);
+    made.write(D1_FACTS_PATH, facts('yes'));
+    expect(() => stagingProblems(made.root)).toThrow(/stagingApplied must be true or false/);
+    made.write(D1_FACTS_PATH, facts(false));
+    made.run(['update-ref', '-d', 'refs/remotes/origin/main']);
+    expect(() => stagingProblems(made.root)).toThrow(
+      /no origin\/main.*git fetch origin main:refs\/remotes\/origin\/main/,
+    );
+    made.write('.git/shallow', `${made.run(['rev-parse', 'HEAD']).trim()}\n`);
+    expect(() => stagingProblems(made.root)).toThrow(/shallow/);
   });
 });

@@ -192,6 +192,36 @@ describe('eslint.config.js (spec 12.2)', () => {
     }
   });
 
+  it('keeps every statement one whole literal, with nothing added or put in (T4)', async () => {
+    for (const code of [
+      "export const f = (n: string) => 'SELECT * FROM t WHERE a=' + n;",
+      'export const f = (n: string) => `SELECT * FROM t WHERE a=${n}`;',
+      "export const sql = 'SELECT id ' + 'FROM t';",
+      "export const f = (n: string) => 'UPDATE t SET a = 1' + (' WHERE b = ' + n);",
+      "export const f = (cte: string) => cte + 'SELECT id FROM t';",
+      'export const f = (t: string) => `REPLACE INTO ${t} VALUES (1)`;',
+      'export const f = (t: string) => `\\n  WITH a AS (SELECT 1) SELECT * FROM ${t}`;',
+      'export const f = (t: string) => `select id from ${t}`;',
+      'export const f = (cols: string) => `select ${cols} from t`;',
+      "export const f = (cols: string) => 'select ' + cols + ' from t';",
+      'export const f = (t: string) => `insert into ${t} values (1)`;',
+      'export const f = (t: string) => `insert or ignore into ${t} values (1)`;',
+      'export const f = (t: string) => `update ${t} set a = 1`;',
+      'export const f = (t: string) => `delete from ${t}`;',
+      "export const f = (n: string) => 'delete from t where a = ' + n;",
+      "export const sql = 'select id ' + 'from t';",
+      "export const f = (ids: string[]) => `select id from t where id in (${ids.join(',')})`;",
+    ])
+      for (const path of ['apps/worker/src/handlers/seats.ts', 'packages/db/src/rows.ts'])
+        expect(await ruleIds(path, code), code).toEqual(['pitchkin/no-joined-sql']);
+    for (const code of [
+      "export const sql = 'SELECT id FROM t WHERE a = ?1';",
+      'export const sql = `SELECT id\n  FROM t`;',
+      "export const sql = 'select id from t';",
+    ])
+      expect(await ruleIds('apps/worker/src/handlers/seats.ts', code), code).toEqual([]);
+  });
+
   it('flags SQL built by joining arrays (T4)', async () => {
     const joined =
       "export const sql = (ids: string[]) => `SELECT id FROM seats WHERE id IN (${ids.map(() => '?').join(',')})`;";
@@ -232,19 +262,23 @@ describe('eslint.config.js (spec 12.2)', () => {
   it('leaves other joins and other text in SQL alone', async () => {
     for (const code of [
       "export const path = (parts: string[]) => 'a/' + parts.join('/');",
-      "export const f = (ids: string[], table: string) => { const names = ids.join(','); return [`SELECT id FROM ${table}`, names]; };",
-      'export const f = ([, second]: string[]) => `SELECT ${[, second].length}`;',
       'export const f = (ids: string[]) => { const list = JSON.stringify(ids); return [`SELECT value FROM json_each(?1)`, list]; };',
     ])
       expect(await ruleIds('apps/worker/src/handlers/seats.ts', code), code).toEqual([]);
   });
 
-  it('leaves sentences alone, because SQL here is written in upper case', async () => {
+  it('leaves sentences alone, in either case', async () => {
     for (const code of [
       "export const f = (names: string[]) => 'Select one of ' + names.join(', ');",
       "export const f = (payer: string, names: string[]) => `${payer} with ${names.join(', ')}`;",
       "export const f = (names: string[]) => 'Update for ' + names.join(', ');",
       "export const f = (codes: string[]) => 'Paid in (' + codes.join(', ') + ')';",
+      'export const f = (group: string) => `Select a person from ${group}`;',
+      'export const f = (name: string) => `update ${name} later`;',
+      "export const f = (name: string) => 'with ' + name + ' from the lake';",
+      'export const f = (name: string) => `Delete ${name} from this group?`;',
+      'export const f = (n: string) => `selected ${n} from the list`;',
+      "export const f = (name: string) => 'Insert a photo of ' + name + ' into the note';",
     ])
       expect(await ruleIds('packages/engine/src/text/x.ts', code), code).toEqual([]);
   });
@@ -323,5 +357,57 @@ describe('eslint.config.js (spec 12.2)', () => {
     expect(await ruleIds('packages/engine/src/index.ts', code)).toEqual(['no-restricted-imports']);
     expect(await ruleIds('packages/engine/test/unit/round.test.ts', code)).toEqual([]);
     expect(await ruleIds('apps/worker/test/routes.test.ts', code)).toEqual([]);
+  });
+
+  it('finds the test kit behind a relative path and import() too', async () => {
+    for (const [path, up] of [
+      ['packages/engine/src/index.ts', '../..'],
+      ['packages/engine/src/money/round.ts', '../../..'],
+      ['packages/db/src/rows.ts', '../..'],
+      ['apps/web/src/lib/x.ts', '../../../../packages'],
+      ['apps/web/src/lib/ports/clock.ts', '../../../../../packages'],
+      ['apps/web/src/lib/ports/rng.ts', '../../../../../packages'],
+      ['apps/worker/src/app.ts', '../../../packages'],
+      ['apps/worker/src/handlers/sync.ts', '../../../../packages'],
+    ] as const) {
+      for (const from of [`${up}/testkit/src/index`, `${up}/testkit`, '@pitchkin/testkit/arb'])
+        expect(await ruleIds(path, `export { a } from '${from}';`), `${path}: ${from}`).toEqual([
+          'no-restricted-imports',
+        ]);
+      for (const call of [
+        "import('@pitchkin/testkit')",
+        `import('${up}/testkit/src/index')`,
+        'import(`@pitchkin/testkit`)',
+      ])
+        expect(
+          await ruleIds(path, `export const load = () => ${call};`),
+          `${path}: ${call}`,
+        ).toEqual(['no-restricted-syntax']);
+    }
+    expect(
+      await ruleIds(
+        'packages/engine/test/x.test.ts',
+        "export const x = import('@pitchkin/testkit');",
+      ),
+    ).toEqual([]);
+    for (const path of ['apps/web/src/lib/x.ts', 'packages/engine/src/index.ts'])
+      expect(await ruleIds(path, "export const load = () => import('./page');"), path).toEqual([]);
+  });
+
+  it('keeps Node modules behind import() out of the engine and db sources (spec 7.11)', async () => {
+    for (const path of [
+      'packages/engine/src/fold/fold.ts',
+      'packages/engine/src/money/round.ts',
+      'packages/db/src/rows.ts',
+    ]) {
+      for (const name of ['node:fs', 'node:fs/promises', 'fs', 'fs/promises'])
+        expect(await ruleIds(path, `export const x = import('${name}');`), name).toEqual([
+          'no-restricted-syntax',
+        ]);
+      expect(await ruleIds(path, 'export const x = import(`node:fs`);'), path).toEqual([
+        'no-restricted-syntax',
+      ]);
+      expect(await ruleIds(path, "export const x = import('./process');"), path).toEqual([]);
+    }
   });
 });

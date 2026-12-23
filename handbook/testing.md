@@ -21,7 +21,8 @@ The engine (`packages/engine`) turns bills into what each person owes. The phone
 - CI runs with `TZ=UTC`, and a `.only` left in a test fails the run.
 - Money is compared with the oracle, an invariant or a value worked out by hand, never with a value the test saved from an earlier run.
 - People in tests have invented names, such as those in `@pitchkin/testkit`. Emails use only example.com, example.org or example.net, and there are no phone numbers.
-- Shipped code never imports `@pitchkin/testkit`; a lint enforces it.
+- Shipped code never imports `@pitchkin/testkit`, by its name, by a path or with `import()`; a lint enforces it.
+- Every SQL statement in `packages` and `apps/worker` is one whole literal: nothing is added to it or put into it, not even a second literal. Bind values, and bind a list as one JSON array read with `json_each`. A lint enforces it.
 
 ## The rounding rule
 
@@ -50,7 +51,9 @@ When a property finds a real bug, add its smallest failing input as a permanent 
 
 Golden cases under `packages/engine/test/golden/cases/` are worked out by hand, with the arithmetic in each case's `why`; CONTRIBUTING.md says how to add one. If the engine and a golden case disagree, find which one breaks the rule before changing either, and never paste the engine's answer into a case.
 
-`packages/engine/test/upcast/v1/` holds version 1 ops (the saved changes a group is built from) and `packages/engine/test/upcast/eng/1/` engine version 1 states. They are frozen when first committed, because data an old version wrote must stay readable forever: a new version gets new files beside them, each listed in `packages/engine/test/upcast/fixtures.ts`.
+`packages/engine/test/upcast/v1/` holds version 1 ops (the saved changes a group is built from) and `packages/engine/test/upcast/eng/1/` engine version 1 states. They are frozen when first committed, because data an old version wrote must stay readable forever: a new version gets new files beside them, each imported and listed in `packages/engine/test/upcast/fixtures.ts`.
+
+The tests read the lists in that file and in `packages/engine/test/golden/cases/index.ts`, not the folders. So `npm run check:append-only` always fails when a `.json` file is not both imported and listed there, and when an import names a file that is gone.
 
 Once a release contains them, both are append-only. `npm run check:append-only` compares them with the last `v*` tag: a released fixture may never disappear, a released upcaster fixture may never change, and a released golden case changes only with an entry in `packages/engine/test/golden/amendments.json` that names the file, the tag and the corrected arithmetic.
 
@@ -66,12 +69,16 @@ Once a release contains them, both are append-only. `npm run check:append-only` 
 
 Migrations live in `packages/db/migrations/ledger/`, numbered `0001`, `0002` and so on with no gap. The rules:
 
-- Expand only: add tables, columns and indexes, and never rename anything. A table, column or index is dropped only by name in a contract migration (`*_contract.sql`) of a later release, once no released code uses it. A released migration is frozen; change the schema with a new file.
-- Key columns are declared `NOT NULL`. A new column on an existing table is nullable or has a plain value as its `DEFAULT`, and it carries no `CHECK`, because anything else can fail once the table has rows.
+- Expand only: add tables, columns and indexes, and never rename anything. A table, column or index is dropped only by name in a contract migration (`*_contract.sql`) of a later release, once no released code uses it. A released migration is frozen; change the schema with a new file. So is every migration on `main` once `packages/db/d1-facts.json` says `"stagingApplied": true`, because the staging database never runs a file twice.
+- Key columns are declared `NOT NULL`. A new column on an existing table is nullable or has a plain value as its `DEFAULT`, and it carries no `CHECK`, because anything else can fail once the table has rows. A `UNIQUE` index on a table that an earlier file created needs a contract migration, because it fails on rows that repeat a value. A table built again in a contract migration keeps its constraints and options.
 - Every migration ends by writing its own number to `meta.schema_version`.
 - No transactions and no triggers, and nothing else the lint cannot read.
 - Until `packages/db/d1-facts.json` says `"migrationApply": "atomic"`, every statement must be safe to run twice (`IF NOT EXISTS`, or an insert whose `ON CONFLICT` does nothing or only sets `x = excluded.x`), so a file that stopped part way can simply run again. For now that also rules out `ALTER TABLE`, `UPDATE` and `DELETE`.
-- A statement that can write a row for every row of a busy table (`ops`, `entities`, `files`, `blobs`, `seats`, `devices`) needs a dated comment in the same file, `-- write-plan: YYYY-MM-DD <how the day's write headroom was checked>`. That covers a new index (unless the same file first creates the table), an `UPDATE` or `DELETE` without a `WHERE` that names a column, any `UPDATE` with a `FROM` clause, an `INSERT` that copies rows into or out of the table, and dropping the table or one of its columns. Deleting every account, replacing accounts from a query (`REPLACE`, `INSERT OR REPLACE`) or with an `UPDATE OR REPLACE` that names no column in its `WHERE`, or dropping `accounts`, needs one too, because it deletes people's devices and signs them out.
+- A migration does not change data without a plan. Every statement of these kinds needs a dated comment in the same file, `-- write-plan: YYYY-MM-DD <the rows it touches, and how the day's write headroom was checked>`, in contract migrations too:
+  - every `UPDATE`, `DELETE` and `DROP TABLE`, whatever its `WHERE` says, and every `REPLACE`, `INSERT OR REPLACE` and `UPDATE OR REPLACE`, because a replaced or deleted row can take rows of other tables with it (deleting an account deletes its devices and passkeys);
+  - every `INSERT` into a table that the same file does not create;
+  - on a busy table (`ops`, `entities`, `files`, `blobs`, `seats`, `devices`), a new index (unless the same file first creates the table), a dropped column, and an `INSERT` that copies rows into or out of the table.
+- The `meta` table is the exception: an insert that is safe to run twice and an `UPDATE` whose whole `WHERE` is `key = '<name>'` need no plan. A `DELETE` from it does.
 - The lint cannot tell how many rows a `WHERE` matches: whoever writes a backfill states the number in the write plan, and the reviewer checks it.
 - Allowed values and ranges are checked by the engine and the Worker, not by `CHECK` constraints, which could never be relaxed without rebuilding the table.
 
@@ -87,4 +94,6 @@ Commit `packages/db/schema.snapshot.sql` in the same commit as the migration; ne
 
 ## The release checks
 
-`npm run check:migrations` and `npm run check:append-only` compare the repository with the last `v*` tag: the schema only grows (apart from what a new contract migration drops), released migrations and fixtures stay as they were, and a released golden case changes only with an amendment. Before the first release they pass and say "no v* tag yet". In a shallow clone they refuse to run, because there a missing tag cannot be told from no release: run `git fetch --unshallow --tags` and try again. Once `scripts/first-release.json` records the first release, a clone without any `v*` tag is refused in the same way: run `git fetch --tags`. CI checks out the whole history for them.
+`npm run check:migrations` and `npm run check:append-only` compare the repository with the last `v*` tag: the schema only grows (apart from what a new contract migration drops), released migrations and fixtures stay as they were, and a released golden case changes only with an amendment. Before the first release they pass and say "no v* tag yet". In a shallow clone they refuse to run, because there a missing tag cannot be told from no release: run `git fetch --unshallow --tags` and try again. Once `scripts/first-release.json` records the first release, a clone without any `v*` tag is refused in the same way: run `git fetch --tags`. While that file still says null, every commit after the first release is refused too, and the message names the version to put in; the released commit itself passes. CI checks out the whole history for them.
+
+`npm run check:migrations` also compares the migrations with those of `main`, once `stagingApplied` in `packages/db/d1-facts.json` is true: it takes the commit where your branch left `origin/main` (on `main` itself, the commit before) and refuses a migration file that changed or is gone since, and a `stagingApplied` that went back to false. The maintainer sets it to true when the staging database first applies the migrations; until then the check prints one line saying so. It needs `origin/main`: if your clone has none, run `git fetch origin main:refs/remotes/origin/main`.

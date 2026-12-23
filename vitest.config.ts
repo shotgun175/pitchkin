@@ -53,9 +53,9 @@ function ledgerSnapshot(): string {
 }
 
 /**
- * The Vitest projects (spec 12.2). Later sub-plans add projects after these and never rename them:
- * 1d moves `worker` into workerd with cloudflareTest(), 1e adds app-browser. Coverage is a root
- * setting in Vitest 4, so npm run test:engine runs engine-node alone with --coverage.
+ * The Vitest projects (spec 12.2). New projects go after these, which are never renamed; `worker`
+ * moves into workerd with cloudflareTest() once the Worker has code. Coverage is a root setting in
+ * Vitest 4, so npm run test:engine runs engine-node alone with --coverage.
  */
 export default defineConfig({
   test: {

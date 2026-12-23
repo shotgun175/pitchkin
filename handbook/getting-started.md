@@ -31,26 +31,26 @@ GitHub shows your noreply address under Settings, Emails, when "Keep my email ad
 
 ## Run the checks
 
-| Command                      | What it runs                                                                                                       |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `npm test`                   | Every Vitest project: `scripts`, `engine-node`, `worker`, `app-node`, `engine-workerd`, `engine-webkit`, `db`      |
-| `npm run typecheck`          | TypeScript project references, then the scripts' JSDoc types                                                       |
-| `npm run lint`               | ESLint, with the rules of the project's testing design                                                             |
-| `npm run format:check`       | Prettier (`npm run format` fixes)                                                                                  |
-| `npm run check:dashes`       | No em or en dashes in any file                                                                                     |
-| `npm run check:repo`         | Line endings, encodings, paths, private folders, secret-shaped files, sizes, the hook's mode, the ignore rules     |
-| `npm run check:lockfile`     | Registry sources, integrity hashes, workspace links, the Svelte floor                                              |
-| `npm run check:licenses`     | The production and development license tiers                                                                       |
-| `npm run check:fixtures`     | Test data uses example.com emails and no phone numbers                                                             |
-| `npm run check:security-txt` | `security.txt` fields and its Expires date                                                                         |
-| `npm run check:workflows`    | Workflow pins, installs, step outputs and token rules                                                              |
-| `npm run check:audit`        | `npm audit` of shipped packages, with the dated allowlist                                                          |
-| `npm run check:migrations`   | The migration lint, the schema snapshot, and against the last `v*` tag the expand-only and frozen-migration checks |
-| `npm run check:append-only`  | Golden and upcaster fixtures against the last `v*` tag                                                             |
-| `npm run test:engine`        | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                    |
-| `npm run test:db`            | The ledger schema on local D1: columns, keys, indexes, query plans, running a migration twice, the snapshot        |
-| `npm run db:snapshot`        | Rewrites `packages/db/schema.snapshot.sql` from the migrations; commit it with every new migration                 |
-| `npm run test:windows`       | The Windows job's tests: `scripts`, `engine-node`, `app-node`                                                      |
+| Command                      | What it runs                                                                                                                  |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`                   | Every Vitest project: `scripts`, `engine-node`, `worker`, `app-node`, `engine-workerd`, `engine-webkit`, `db`                 |
+| `npm run typecheck`          | TypeScript project references, then the scripts' JSDoc types                                                                  |
+| `npm run lint`               | ESLint, with the rules of the project's testing design                                                                        |
+| `npm run format:check`       | Prettier (`npm run format` fixes)                                                                                             |
+| `npm run check:dashes`       | No em or en dashes in any file                                                                                                |
+| `npm run check:repo`         | Line endings, encodings, paths, private folders, secret-shaped files, sizes, the hook's mode, the ignore rules                |
+| `npm run check:lockfile`     | Registry sources, integrity hashes, workspace links, the Svelte floor                                                         |
+| `npm run check:licenses`     | The production and development license tiers                                                                                  |
+| `npm run check:fixtures`     | Test data uses example.com emails and no phone numbers                                                                        |
+| `npm run check:security-txt` | `security.txt` fields and its Expires date                                                                                    |
+| `npm run check:workflows`    | Workflow pins, installs, step outputs and token rules                                                                         |
+| `npm run check:audit`        | `npm audit` of shipped packages, with the dated allowlist                                                                     |
+| `npm run check:migrations`   | The migration lint, the schema snapshot, and against the last `v*` tag and `main` the expand-only and frozen-migration checks |
+| `npm run check:append-only`  | Golden and upcaster fixtures against their index files and the last `v*` tag                                                  |
+| `npm run test:engine`        | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                               |
+| `npm run test:db`            | The ledger schema on local D1: columns, keys, indexes, query plans, running a migration twice, the snapshot                   |
+| `npm run db:snapshot`        | Rewrites `packages/db/schema.snapshot.sql` from the migrations; commit it with every new migration                            |
+| `npm run test:windows`       | The Windows job's tests: `scripts`, `engine-node`, `app-node`                                                                 |
 
 `engine-webkit` runs in WebKit, so install it once with `npx --no-install playwright install webkit` (the end-to-end section below installs all three browsers). The two release checks need the whole history; in a shallow clone they stop and say so. [testing.md](testing.md) explains the engine and database tests.
 
@@ -89,6 +89,7 @@ End-to-end tests reach `localhost` only. A proxy setting that leads nowhere bloc
 - `check:migrations` says the snapshot differs: run `npm run db:snapshot` and commit `packages/db/schema.snapshot.sql` with your migration.
 - `check:migrations` or `check:append-only` says the clone is shallow: run `git fetch --unshallow --tags`, then run it again.
 - `check:migrations` or `check:append-only` says the clone has no `v*` tag: run `git fetch --tags`, then run it again. In a fork, fetch them from this repository: `git fetch https://github.com/shotgun175/pitchkin.git --tags`.
+- `check:migrations` says the clone has no `origin/main`: run `git fetch origin main:refs/remotes/origin/main`, then run it again.
 - `check:append-only` names a golden case: read "Adding a golden case" in CONTRIBUTING.md.
 - `engine-webkit` cannot start a browser: run `npx --no-install playwright install webkit`.
 

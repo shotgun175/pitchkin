@@ -11,10 +11,6 @@ type ColumnInfo = {
 };
 type ForeignKeyInfo = { table: string; from: string; to: string; on_delete: string };
 
-/** The ledger's own objects: everything but SQLite's, D1's and the migration log. */
-const OWN =
-  "substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> 'd1_migrations'";
-
 /** Runs a read on the ledger and returns its rows. */
 async function rows<T>(sql: string): Promise<T[]> {
   return (await env.LEDGER.prepare(sql).all<T>()).results;
@@ -27,8 +23,9 @@ async function count(sql: string): Promise<unknown> {
 
 describe('the ledger schema (spec 7.1, 7.3, 12.4)', () => {
   it('creates exactly the tables of spec 7.3', async () => {
+    // The ledger's own tables: SQLite's, D1's and the migration log are left out.
     const tables = await rows<{ name: string }>(
-      `SELECT name FROM sqlite_master WHERE type = 'table' AND ${OWN} ORDER BY name`,
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(tables.map((row) => row.name)).toEqual(Object.keys(LEDGER_TABLES).sort());
   });
@@ -86,7 +83,7 @@ describe('the ledger schema (spec 7.1, 7.3, 12.4)', () => {
 
   it('has exactly the six secondary indexes of spec 7.1', async () => {
     const indexes = await rows<{ name: string }>(
-      `SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND ${OWN} ORDER BY name`,
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(indexes.map((row) => row.name)).toEqual(Object.keys(LEDGER_INDEXES).sort());
     for (const [name, spec] of Object.entries(LEDGER_INDEXES)) {

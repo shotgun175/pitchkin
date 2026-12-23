@@ -14,8 +14,10 @@ async function contents(): Promise<Record<string, unknown[]>> {
     "SELECT name FROM sqlite_master WHERE type = 'table' AND substr(name, 1, 4) <> '_cf_' AND substr(name, 1, 7) <> 'sqlite_' ORDER BY name",
   ).all<{ name: string }>();
   const rows: Record<string, unknown[]> = {};
-  for (const { name } of tables.results)
+  for (const { name } of tables.results) {
+    // eslint-disable-next-line pitchkin/no-joined-sql -- a table's name cannot be bound, and this one comes from the schema
     rows[name] = (await env.LEDGER.prepare(`SELECT * FROM "${name}"`).all()).results;
+  }
   return rows;
 }
 

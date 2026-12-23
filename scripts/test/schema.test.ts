@@ -129,6 +129,42 @@ describe('expandOnlyProblems (spec 10.10)', () => {
   });
 });
 
+describe('a table built again (spec 10.10)', () => {
+  const GUARD = 'CREATE TABLE batch_guard (ok INTEGER NOT NULL CHECK (ok = 1), n TEXT NULL)';
+  const again =
+    'ledger: table batch_guard was built again with other constraints or options; a release only adds (spec 10.10)';
+
+  it('fails when its constraints or options are not what they were', () => {
+    for (const sql of [
+      GUARD.replace('ok = 1', 'ok = 2'),
+      GUARD.replace('n TEXT NULL', 'n TEXT NULL, UNIQUE (n)'),
+      GUARD.replace('n TEXT NULL', 'n TEXT NULL UNIQUE'),
+      GUARD.replace(' CHECK (ok = 1)', ''),
+      `${GUARD} STRICT`,
+    ])
+      expect(expandOnlyProblems(shape(GUARD), shape(sql), 'ledger'), sql).toEqual([again]);
+    const keyed = 'CREATE TABLE batch_guard (id TEXT NOT NULL, PRIMARY KEY (id))';
+    expect(expandOnlyProblems(shape(keyed), shape(`${keyed} WITHOUT ROWID`), 'ledger')).toEqual([
+      again,
+    ]);
+  });
+
+  it('passes the same text laid out another way, added columns and a dropped column', () => {
+    const spaced =
+      'CREATE TABLE "batch_guard" (\n  ok INTEGER NOT NULL\n    CHECK (ok=1),\n  n TEXT NULL\n)';
+    expect(expandOnlyProblems(shape(GUARD), shape(spaced), 'ledger')).toEqual([]);
+    for (const sql of [
+      'ALTER TABLE batch_guard ADD COLUMN note TEXT NULL',
+      "ALTER TABLE batch_guard ADD COLUMN tag TEXT NOT NULL DEFAULT 'a, b)'",
+    ])
+      expect(expandOnlyProblems(shape(GUARD), shape(GUARD, sql), 'ledger'), sql).toEqual([]);
+    const drop = 'ALTER TABLE batch_guard DROP COLUMN n';
+    expect(
+      expandOnlyProblems(shape(GUARD), shape(GUARD, drop), 'ledger', droppedBy([drop])),
+    ).toEqual([]);
+  });
+});
+
 describe('expandOnlyBetween', () => {
   it('lets a foreign key go only with its column, when a contract file drops that column', () => {
     const tables =

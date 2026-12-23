@@ -18,7 +18,7 @@ const JOBS = [
   'windows',
   'ci-ok',
 ];
-/** Timeouts in minutes: the spec's, and 2, 2 and 5 where plan 1b settles 18.6. */
+/** Timeouts in minutes: the spec's, and 2, 2 and 5 where it gives none. */
 const TIMEOUTS: Record<string, number> = {
   changes: 1,
   static: 10,

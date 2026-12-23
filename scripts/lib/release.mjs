@@ -1,5 +1,5 @@
 // The last release the expand-only, frozen-migration and append-only checks compare with (spec
-// 10.10, 12.11; plan 1b settles 18.6): the highest v* tag, read only from a clone with the full
+// 10.10, 12.11): the highest v* tag, read only from a clone with the full
 // history, because a shallow clone cannot tell "no release yet" from "no tags fetched".
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,15 +10,26 @@ import { git } from './git.mjs';
 export const FIRST_RELEASE_PATH = 'scripts/first-release.json';
 
 /**
+ * Picks the release tags out of a list.
+ *
+ * @param {string[]} tags Tag names.
+ * @returns {string[]} Every vX.Y.Z, the highest first.
+ */
+function releaseTags(tags) {
+  return tags
+    .map((tag) => tag.trim())
+    .filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag))
+    .sort((a, b) => compareVersions(b.slice(1), a.slice(1)));
+}
+
+/**
  * Returns the highest release tag.
  *
  * @param {string[]} tags Tag names.
  * @returns {string | null} The highest vX.Y.Z, or null when there is none.
  */
 export function lastReleaseTag(tags) {
-  const releases = tags.map((tag) => tag.trim()).filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag));
-  releases.sort((a, b) => compareVersions(b.slice(1), a.slice(1)));
-  return releases[0] ?? null;
+  return releaseTags(tags)[0] ?? null;
 }
 
 /**
@@ -32,23 +43,41 @@ export function isShallow(root) {
 }
 
 /**
- * Returns the last release tag. Refuses a shallow clone, and a clone without tags once
- * package.json is past the recorded first release.
+ * Refuses a clone that holds only part of the history.
+ *
+ * @param {string} root The repository root.
+ * @returns {void}
+ */
+export function requireHistory(root) {
+  if (!isShallow(root)) return;
+  throw new Error(
+    'this clone is shallow, so a missing v* tag cannot be told from no release; fetch the whole history (actions/checkout with fetch-depth: 0, or git fetch --unshallow --tags) and run it again',
+  );
+}
+
+/**
+ * Returns the last release tag. Refuses a shallow clone, a clone without tags once package.json is
+ * past the recorded first release, and a record that still says null when a release tag stands on a
+ * commit before HEAD. A tag on HEAD itself passes, so that the first release's own run can deploy.
  *
  * @param {string} root The repository root.
  * @returns {string | null} The highest vX.Y.Z tag, or null before the first release.
  */
 export function releaseTag(root) {
-  if (isShallow(root)) {
-    throw new Error(
-      'this clone is shallow, so a missing v* tag cannot be told from no release; fetch the whole history (actions/checkout with fetch-depth: 0, or git fetch --unshallow --tags) and run it again',
-    );
-  }
+  requireHistory(root);
   const tag = lastReleaseTag(git(['tag', '--list', 'v*'], root).split('\n'));
   const record = join(root, FIRST_RELEASE_PATH);
-  if (tag !== null || !existsSync(record)) return tag;
+  if (!existsSync(record)) return tag;
   const first = JSON.parse(readFileSync(record, 'utf8')).version;
-  if (first === null) return null;
+  if (first === null) {
+    const before = git(['tag', '--list', 'v*', '--merged', 'HEAD', '--no-contains', 'HEAD'], root);
+    const released = releaseTags(before.split('\n')).at(-1);
+    if (released === undefined) return tag;
+    throw new Error(
+      `${FIRST_RELEASE_PATH} still says null, but ${released} is a release before this commit; set "version" to "${released.slice(1)}" in ${FIRST_RELEASE_PATH} and run it again`,
+    );
+  }
+  if (tag !== null) return tag;
   const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   if (compareVersions(version, first) <= 0) return null;
   throw new Error(
