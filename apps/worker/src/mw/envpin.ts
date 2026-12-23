@@ -1,7 +1,7 @@
 import { HOT_STATEMENTS } from '@pitchkin/db';
 import { serverSubkey } from '../auth/keys';
 import type { Deps } from '../deps';
-import type { Config } from '../env';
+import { hostOf, type Config } from '../env';
 
 /** The oldest schema of the ledger this code can run on. */
 const REQUIRED_SCHEMA = 1;
@@ -23,12 +23,12 @@ async function hasKey({ serverKey }: Config): Promise<boolean> {
 async function complete(config: Config): Promise<boolean> {
   const { environment, firebaseApiKey, vapidPublicKey } = config;
   if (environment !== 'dev' && (firebaseApiKey === '' || vapidPublicKey === '')) return false;
-  if (!(await hasKey(config))) return false;
+  if (hostOf(config) === null || !(await hasKey(config))) return false;
   return [config.pushPerRun, config.capResetDay, config.capScale].every(Number.isSafeInteger);
 }
 
 /** Says whether the ledger is the one of this environment, with a schema this code knows. */
-async function matches({ env, db }: Deps): Promise<boolean> {
+async function matches({ env, db }: Pick<Deps, 'env' | 'db'>): Promise<boolean> {
   const expected = {
     environment: env.environment,
     firebase_issuer: `https://securetoken.google.com/${env.firebaseProjectId}`,
@@ -54,7 +54,7 @@ export function isPinned(config: Config): boolean {
  * neither read nor write another environment's data. Only a success is remembered: a database that is
  * put right serves the next request.
  */
-export async function pinEnvironment(deps: Deps): Promise<boolean> {
+export async function pinEnvironment(deps: Pick<Deps, 'env' | 'db'>): Promise<boolean> {
   if (isPinned(deps.env)) return true;
   if (!(await complete(deps.env)) || !(await matches(deps))) return false;
   pinned.add(deps.env);

@@ -4,6 +4,7 @@ import { HOT_STATEMENTS } from '@pitchkin/db';
 import { CountingDb } from '../../src/db/counting';
 import { overrideDeps } from '../../src/deps';
 import { parseConfig, type Config } from '../../src/env';
+import { pinEnvironment } from '../../src/mw/envpin';
 import { Usage } from '../../src/mw/usage';
 import { ROUTES } from '../../src/routes';
 import { ledger } from '../helpers/db';
@@ -130,6 +131,33 @@ describe('the environment pin', () => {
       expect(await answers()).toEqual(REFUSED);
     },
   );
+
+  it.each([
+    '',
+    'localhost:5173',
+    'not an address',
+    'http://localhost:5173/',
+    'http://localhost:5173/app',
+    'ftp://localhost:5173',
+    'HTTP://LOCALHOST:5173',
+  ])('refuses the app origin %j, with every header', async (appOrigin) => {
+    const good = await callRoutes(ALL, '/api/nothing');
+    overrideDeps({ log: memoryLogger(), env: { ...parseConfig(env), appOrigin } });
+    expect(await answers()).toEqual(REFUSED);
+    const refused = await callRoutes(ALL, '/api/health');
+    // A 404 has the header set of every error.
+    expect([...refused.headers].filter(([name]) => name !== 'content-length')).toEqual(
+      [...good.headers].filter(([name]) => name !== 'content-length'),
+    );
+    // The cron run has no host to check, so the pin itself refuses too.
+    const deps = { env: { ...parseConfig(env), appOrigin }, db: new CountingDb(ledger()) };
+    await setMeta('app_origin', appOrigin);
+    try {
+      expect(await pinEnvironment(deps)).toBe(false);
+    } finally {
+      await setMeta('app_origin', 'http://localhost:5173');
+    }
+  });
 
   it('never writes to a database that is not the right one', async () => {
     const recorded = recordingDb(ledger());

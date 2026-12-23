@@ -1,6 +1,7 @@
 import { HOT_STATEMENTS } from '@pitchkin/db';
 import { parseWith, type Issue } from '@pitchkin/engine';
 import { DAY_MS } from '../day';
+import { hostOf } from '../env';
 import { makeDeps, rememberWork, type Deps } from '../deps';
 import { clearSessionCookie, SESSION_SECONDS, sessionCookie } from '../auth/cookies';
 import { sha256 } from '../auth/keys';
@@ -29,7 +30,8 @@ const reads = (method: string): boolean => method === 'GET' || method === 'HEAD'
 
 /** Refuses a request for another host, so no preview address reaches these databases. */
 function pinHost({ ctx: { req, deps } }: Run): void {
-  const expected = new URL(deps.env.appOrigin).host;
+  const expected = hostOf(deps.env);
+  if (expected === null) fail('misconfigured');
   const named = req.headers.get('host') ?? expected;
   if (new URL(req.url).host !== expected || named !== expected) fail('misdirected');
 }
