@@ -17,13 +17,20 @@ export type WorkerMessage = { t: 'pushed' } | { t: 'open'; path: string };
 
 /**
  * Static files that the app starts without: what only servers and stores read, what is big and rarely
- * wanted, and version.json, by which SvelteKit notices a new version, so that it has to come from the server.
+ * wanted, and version.json, which the worker answers by itself.
  */
 const LEFT_OUT = [
   /^\/(?:_headers|robots\.txt|licenses\.txt|service-worker\.js|_app\/version\.json)$/,
   /^\/(?:ocr|\.well-known)\//,
   /-512\.png$/,
 ];
+
+/**
+ * Where a build says its version. SvelteKit asks here whenever it cannot show an address, and loads that
+ * again when the answer is another version than the page's. The worker would give the same old page, and so
+ * on without an end; so it answers with what loading again brings. A query asks the server itself.
+ */
+const VERSION = '/_app/version.json';
 
 /** What answers for itself: the API, and the files that sites have by agreement. */
 const NOT_OURS = /^\/(?:api|\.well-known)\//;
@@ -79,7 +86,8 @@ export const isPageOf = (html: string, buildId: string): boolean =>
  * @param mode Its mode, which is `navigate` for the address of a page.
  * @param origin Where the app is.
  * @param precached The paths that the cache of this build has.
- * @returns `shell` for the kept page, `cached` for a kept file, `pass` when the browser does it alone.
+ * @returns `shell` for the kept page, `cached` for a kept file, `version` for the version that a page of
+ *   the app would have if it were loaded again, `pass` when the browser does it alone.
  */
 export function route(
   method: string,
@@ -87,10 +95,11 @@ export function route(
   mode: RequestMode,
   origin: string,
   precached: ReadonlySet<string>,
-): 'shell' | 'cached' | 'pass' {
-  const { pathname } = url;
+): 'shell' | 'cached' | 'version' | 'pass' {
+  const { pathname, search } = url;
   if (method !== 'GET' || url.origin !== origin || NOT_OURS.test(pathname)) return 'pass';
   const isPage = !pathname.slice(pathname.lastIndexOf('/')).includes('.');
   if (mode === 'navigate' && isPage) return 'shell';
+  if (mode !== 'navigate' && pathname === VERSION && search === '') return 'version';
   return precached.has(pathname) ? 'cached' : 'pass';
 }

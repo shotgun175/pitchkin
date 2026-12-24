@@ -128,11 +128,16 @@ describe('who answers a request', () => {
     expect(ask('/icons/favicon.svg', 'navigate')).toBe('cached');
   });
 
+  it('says itself which version loading again brings, unless the server is asked by name', () => {
+    expect(ask('/_app/version.json')).toBe('version');
+    expect(ask('/_app/version.json?server')).toBe('pass');
+    expect(ask('/_app/version.json', 'navigate')).toBe('pass');
+  });
+
   it('leaves everything else to the browser', () => {
     for (const path of [
       '/api/sync',
       '/api/me',
-      '/_app/version.json',
       '/service-worker.js',
       '/licenses.txt',
       '/.well-known/security.txt',

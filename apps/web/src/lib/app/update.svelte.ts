@@ -84,7 +84,8 @@ type Way = 'worker' | 'page' | 'gone';
 async function askNewest(): Promise<string | null> {
   try {
     const signal = AbortSignal.timeout(LOOK);
-    const answer = await fetch('/_app/version.json', { cache: 'no-store', signal });
+    // Without the query the worker would answer for the version that it has.
+    const answer = await fetch('/_app/version.json?server', { cache: 'no-store', signal });
     const { version } = (await answer.json()) as { version?: unknown };
     return typeof version === 'string' ? version : null;
   } catch {

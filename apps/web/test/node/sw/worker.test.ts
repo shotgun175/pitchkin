@@ -206,7 +206,7 @@ describe('the worker', () => {
     for (const path of ['/', '/g/x?a=1']) expect(await ask(path, 'navigate')).toMatch(/^page b/);
     expect(await ask(APP)).toBe('app b');
     expect(asked).not.toHaveBeenCalled();
-    for (const path of ['/api/sync', '/robots.txt', '/_app/version.json'])
+    for (const path of ['/api/sync', '/robots.txt', '/_app/version.json?server'])
       expect(await ask(path)).toBeUndefined();
     expect(await ask('/api/groups', 'navigate')).toBeUndefined();
     expect(await ask('/', 'navigate', 'POST')).toBeUndefined();
@@ -222,6 +222,16 @@ describe('the worker', () => {
     server.set('/g/x', OFFLINE);
     expect(await ask('/g/x', 'navigate')).toMatch(/^page b/);
     expect(caches.kept).toEqual({ 'shell-b': ['/', '/tt.js'] });
+  });
+
+  // SvelteKit loads an address again that it cannot show, whenever this file names another version.
+  it("names its own version as the one that loading again brings, and the server's when it is not whole", async () => {
+    const { send, ask } = await start('service-worker');
+    await send('install');
+    server.set('/_app/version.json', () => text('{"version":"c"}', 'application/json'));
+    expect(await ask('/_app/version.json')).toBe('{"version":"b"}');
+    caches.all.get('shell-b')?.files.delete(APP);
+    expect(await ask('/_app/version.json')).toBe('{"version":"c"}');
   });
 
   it('goes to the server when nothing is kept or the caches fail, and makes no cache', async () => {

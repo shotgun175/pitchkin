@@ -1,6 +1,7 @@
 // The service worker: it keeps the files of one build on the phone, so that the app opens without a
 // network, and every page gets its scripts from the build that it is from. It answers for those files and
-// for nothing else: no request to the API passes through it, and nothing is stored outside the install.
+// its version, and for nothing else: no request to the API passes through it, and nothing is stored
+// outside the install.
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self } from '$app/service-worker';
@@ -92,6 +93,12 @@ async function giveFile(request: Request): Promise<Response> {
   return kept ?? fetch(request);
 }
 
+/** Says which version a page would have if it were loaded again now. */
+async function giveVersion(request: Request): Promise<Response> {
+  const kept = await keptPage();
+  return kept?.isAll === true ? Response.json({ version }) : fetch(request);
+}
+
 self.addEventListener('install', (event) => event.waitUntil(install()));
 
 // It does not take over pages that are open: the first visit goes on as it began, the next one is the worker's.
@@ -103,6 +110,7 @@ self.addEventListener('fetch', (event) => {
   const who = route(request.method, new URL(request.url), request.mode, origin, PRECACHE);
   if (who === 'shell') event.respondWith(givePage(request));
   else if (who === 'cached') event.respondWith(giveFile(request));
+  else if (who === 'version') event.respondWith(giveVersion(request));
 });
 
 self.addEventListener('message', (event) => {
