@@ -204,7 +204,9 @@ function maker(): Pick<Ceremony<never>, 'prompt' | 'undo'> {
     prompt: async (options) => {
       const optionsJSON = options as PublicKeyCredentialCreationOptionsJSON;
       const response = await startRegistration({ optionsJSON });
-      made = { id: response.id, rp: optionsJSON.rp.id ?? location.hostname };
+      // The server always says whose passkey it is; without that nobody could say which one to forget.
+      const { id: rp } = optionsJSON.rp;
+      if (rp !== undefined) made = { id: response.id, rp };
       return response;
     },
     undo: async () => {

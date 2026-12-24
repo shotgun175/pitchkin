@@ -165,8 +165,32 @@ describe('a sign-in with a password', () => {
     const waiting = signin.signIn(EMAIL, PASSWORD);
     leave();
     expect(await waiting).toEqual({ ok: false, code: 'cancelled', problem: null, next: null });
+    expect(web.sent).toEqual([]);
+  });
+
+  it('sends nothing to our server when the page is left before the service has answered', async () => {
+    const { answer } = web;
+    web.answer = (r) => {
+      signin.forget();
+      return answer(r);
+    };
+    expect(await signin.signIn(EMAIL, PASSWORD)).toMatchObject({ code: 'cancelled' });
     expect(ours()).toEqual([]);
     expect(JSON.stringify(signin)).not.toContain('refresh:');
+  });
+
+  it('keeps the login of the next sign-in when the last one is refused late', async () => {
+    const { answer } = web;
+    const late = no('token_invalid');
+    says = [no('busy'), { json: HERE }];
+    web.answer = async (r) => {
+      if (!r.url.startsWith('/api/')) return answer(r);
+      web.answer = answer;
+      expect(await signin.signIn(EMAIL, PASSWORD)).toMatchObject(failed('busy', 'again'));
+      return late;
+    };
+    expect(await signin.signIn(EMAIL, PASSWORD)).toMatchObject({ code: 'token_invalid' });
+    expect(await signin.again()).toEqual(DONE);
   });
 
   it('sends nothing either when the page is left while the app is busy', async () => {

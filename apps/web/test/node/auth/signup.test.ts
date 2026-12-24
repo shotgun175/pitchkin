@@ -657,6 +657,15 @@ describe('while a sign-out waits', () => {
     expect(web.sent).toEqual([]);
   });
 
+  it('a new sign-up is not told with the email of the last one', async () => {
+    const signup = open();
+    await signup.start(INPUT);
+    isFree = false;
+    expect(await signup.start({ ...INPUT, email: 'mom@example.com' })).toMatchObject(
+      stopped('signing_out'),
+    );
+  });
+
   it('nothing is sent for the sign-up that waits, and it stays', async () => {
     const signup = await confirmed();
     const { length } = web.sent;
