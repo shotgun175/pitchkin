@@ -1,6 +1,6 @@
 import type { SessionReply } from '@pitchkin/engine';
 import { INVITE_LIFE, type SettingsStore, type UnseenCodes } from '../db/settings';
-import { isLost, type Api } from './api';
+import { isLost, type Api, type Trouble } from './api';
 import { problemOf, type Problem } from './errors';
 
 /** The settings of the app, as far as the recovery codes need them. */
@@ -18,11 +18,17 @@ const alive = (codesUnseen: UnseenCodes[], now: number): UnseenCodes[] =>
  * not seen yet, because an answer that is lost takes them with it. The note stays until the screen that
  * shows them is done, or until the server says that nothing was made. It throws when the phone cannot take
  * the note, and then nothing was sent.
+ *
+ * @param settings The settings of the app.
+ * @param signup The note.
+ * @param send Sends the sign-up.
+ * @param isNone Says whether a refusal proves that nothing was made.
  */
 export async function whileUnseen<T extends SessionReply>(
   settings: CodesSettings,
   signup: UnseenCodes,
   send: () => Promise<Api<T>>,
+  isNone = (code: Trouble): boolean => !isLost(code),
 ): Promise<Api<T>> {
   let wasThere = false;
   await settings.update(({ codesUnseen }) => {
@@ -48,7 +54,7 @@ export async function whileUnseen<T extends SessionReply>(
     throw error;
   }
   if (answer.ok) await foundOwner(() => settings, signup.key, answer.body);
-  else if (!isLost(answer.code)) await takeBack();
+  else if (isNone(answer.code)) await takeBack();
   return answer;
 }
 

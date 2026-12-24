@@ -1,4 +1,4 @@
-import type { ErrorCode } from '@pitchkin/engine';
+import { ERROR_STATUS, type ErrorCode } from '@pitchkin/engine';
 import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Enter } from '../../src/lib/auth/api';
@@ -259,8 +259,40 @@ describe('the answer of the server', () => {
     says = [no('invite_invalid')];
     expect(await signUp()).toMatchObject(failed('invite_invalid', 'signup_unsure', true));
     expect(settings.now.codesUnseen).toEqual(NOTED);
+  });
+
+  it('that the invite was used since the options leads to the new passkey', async () => {
+    // Most likely it was this very request, which a network brought twice.
+    says = [no('invite_invalid')];
+    expect(await signUp()).toMatchObject(failed('invite_invalid', 'signup_unsure', true));
+    expect(settings.now.codesUnseen).toEqual(NOTED);
+    // Before a passkey was made there is nothing that could open an account.
     settings.now.codesUnseen = [];
+    options = no('invite_invalid');
     expect(await signUp()).toMatchObject(failed('invite_invalid', 'invite_invalid'));
+  });
+
+  it('keeps the note of a sign-up as long as it keeps the passkey', async () => {
+    for (const code of Object.keys(ERROR_STATUS) as ErrorCode[]) {
+      settings.now.codesUnseen = [];
+      forgotten = [];
+      says = [no(code)];
+      await signUp();
+      expect(settings.now.codesUnseen, code).toEqual(forgotten.length === 0 ? NOTED : []);
+    }
+  });
+
+  it('is lost when the app fails while the request is on its way', async () => {
+    enter = async (ask) => {
+      void ask();
+      await until(() => verifies() === 1);
+      throw new Error('the lock is gone');
+    };
+    web.answer = ({ url }) =>
+      url.endsWith('/options') ? options : new Promise<Answer>(() => undefined);
+    expect(await signUp()).toMatchObject(failed('offline', 'signup_unsure', true));
+    expect(forgotten).toEqual([]);
+    expect(settings.now.codesUnseen).toEqual(NOTED);
   });
 
   it('is not asked for when the phone cannot note that codes are on their way', async () => {

@@ -48,6 +48,15 @@ describe('a sign-up that is on its way', () => {
     expect(settings.now.codesUnseen).toEqual(isLost(code) ? [MINE] : []);
   });
 
+  it('takes that back only after what proves for its kind that nothing was made', async () => {
+    const isNone = (code: string): boolean => code === 'busy';
+    for (const code of ALL) {
+      const settings = new FakeSettings();
+      await whileUnseen(settings, MINE, () => Promise.resolve(refusal(code)), isNone);
+      expect(settings.now.codesUnseen, code).toEqual(code === 'busy' ? [] : [MINE]);
+    }
+  });
+
   it('leaves the note of an earlier one, whose answer was lost', async () => {
     const settings = new FakeSettings({ codesUnseen: [MINE] });
     await whileUnseen(settings, MINE, () => Promise.resolve(refusal('invite_invalid')));

@@ -285,18 +285,21 @@ export async function passkeySignUp(
       lost: 'signup_unsure',
       around: (send, key) => {
         const note = { by: 'passkey', invite: invite.id, key, account: null } as const;
-        return whileUnseen(way.settings(), { ...note, at: way.clock.now() }, send);
+        // As long as the passkey may open an account, the person must hear of it.
+        const isNone = (code: Trouble): boolean => NEVER_SIGNED_UP.includes(code);
+        return whileUnseen(way.settings(), { ...note, at: way.clock.now() }, send, isNone);
       },
     },
     way,
     mine,
   );
   if (answer.ok || answer.code !== 'invite_invalid') return afterSignOut(answer, waited, mine);
-  // The note of this one is gone by now. It is asked for here and not before, because between the tap and
-  // the options nothing may wait: a browser may not count the tap any more then.
+  // It is asked for here and not before, because between the tap and the options nothing may wait: a
+  // browser may not count the tap any more then.
   const earlier = await earlierBy(way.settings, invite.id);
   if (earlier === null) return answer;
-  // The sign-up whose answer was lost may be the one that used the invite.
+  // The options had just taken the invite, unless they are what refused it. So this very request may have
+  // used it, when a network brought it twice, or else an earlier one whose answer was lost.
   const text = earlier === 'passkey' ? 'signup_unsure' : 'password_unsure';
   return { ...answer, unsure: earlier, problem: problemOf(text) };
 }

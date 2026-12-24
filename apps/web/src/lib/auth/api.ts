@@ -99,14 +99,18 @@ export async function askInside<T extends SessionReply>(
   ask: () => Promise<Api<T>>,
 ): Promise<Api<T>> {
   const heard: { answer?: Api<T> } = {};
+  let isAsked = false;
+  // `busy` says that nothing was sent, which nobody knows any more once the question was asked.
+  const unheard = (code: Trouble): Refusal => refusal(isAsked ? 'offline' : code);
   try {
     const answer = await enter(async () => {
+      isAsked = true;
       heard.answer = await ask().catch(() => refusal('busy'));
       return heard.answer;
     });
     // Without a question the app has refused by itself.
-    return heard.answer ?? refusal(answer.ok ? 'busy' : answer.code);
+    return heard.answer ?? unheard(answer.ok ? 'busy' : answer.code);
   } catch {
-    return heard.answer ?? refusal('busy');
+    return heard.answer ?? unheard('busy');
   }
 }
