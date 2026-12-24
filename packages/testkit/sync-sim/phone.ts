@@ -180,6 +180,8 @@ export class SimPhone {
     let reply: Reply = { kind: 'offline' };
     await this.client.changeWho(async () => {
       reply = await this.transport.send({ method: 'POST', path, body });
+      // An error of the server may have come after it did its part.
+      if (reply.kind === 'problem' && reply.status < 500) return 'refused';
       if (reply.kind !== 'ok') return undefined;
       this.signIns += 1;
       return body === undefined ? null : (reply.body as JoinReply | SessionReply);

@@ -48,6 +48,11 @@ export type OutboxItem = {
   tries: number;
   reason: OutboxReason;
   issues?: Issue[];
+  /**
+   * Typed while nobody could say who was here: `by` is only who the phone took it for. It waits for the
+   * next answer of the server, which makes it theirs, or nobody's.
+   */
+  doubt?: true;
 };
 
 /** One group as the phone keeps it. */
@@ -108,6 +113,11 @@ export type SyncMeta = {
   discarded: number;
   /** Says that the store was emptied before: whoever typed without a name on the phone may be gone. */
   wiped: boolean;
+  /**
+   * Says that the phone asked for something that can change who is here, and has not heard since how that
+   * ended. It is stored before the request goes, so it outlasts a lost answer and an app that is stopped.
+   */
+  asked: boolean;
 };
 
 /** The settings of a phone that has not synced yet, and of one that was wiped. */
@@ -122,6 +132,7 @@ export const EMPTY_META: Readonly<SyncMeta> = Object.freeze({
   refresh: null,
   discarded: 0,
   wiped: false,
+  asked: false,
 });
 
 /**

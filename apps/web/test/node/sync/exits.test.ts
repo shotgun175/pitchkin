@@ -208,7 +208,10 @@ describe('a guest whose phone somebody else signs in on', () => {
     server.addName(G, seat(4), 'Dad');
     await type(phone, addBill(1));
     server.enter(G, `d:${GUEST.tag}`, seat(4));
-    phone.signIns += 1;
+    await phone.client.changeWho(() => {
+      phone.signIns += 1;
+      return Promise.resolve({ group: G, seat: seat(4), me: GUEST });
+    });
     expect((await phone.client.sync()).discarded).toBe(1);
     expect(sentBy(phone)).toEqual([]);
     expect(server.landed.size).toBe(0);

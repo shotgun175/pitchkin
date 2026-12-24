@@ -147,34 +147,44 @@ export class SyncClient {
 
   /**
    * Sends one change that cannot wait in the queue, and pulls its group, so that the copy has what the
-   * answer speaks of. The change goes out only for the person who was here when it was made.
+   * answer speaks of. The change goes out only for the person who was here when it was made, and under the
+   * name they had. When nobody can say who is here, a request without the change asks first.
    */
   async sendNow(op: PhoneOp): Promise<SendAnswer> {
     // The count comes first: a sign-in while the store is read is then seen as one.
     const signIns = this.signIns();
     const before = (await this.p.store.meta()).identity;
-    const answer = await this.p.lock.run(SYNC_LOCK, () => this.sendAlone(op, before, signIns));
+    const seat = (await this.p.store.group(op.g))?.member.seat ?? null;
+    const send = (): Promise<SendAnswer> => this.sendAlone(op, before, seat, signIns);
+    const answer = await this.p.lock.run(SYNC_LOCK, send);
     return answer === 'taken' ? { problem: 'busy' } : answer;
   }
 
   /**
    * Does what can change who is on the phone: a join, a sign-in, a sign-up, a sign-out. `ask` sends the
    * request and, once the answer is in, raises the count of sign-ins. It gives the answer, null when the
-   * phone is signed out, or undefined when there is no answer or a refusal; then nothing changes here.
+   * phone is signed out, 'refused' when the server said that it changed nothing, or undefined when nobody
+   * can say, as after a lost answer or an error of the server.
    *
    * Before this resolves nobody may type. By then who is here is stored, so what is typed next is theirs,
    * and what was typed before stays with whoever made it. The lock of the sync is held from before the
    * request, because the server ends the old secret before its answer arrives; so the caller must not
-   * hold it. After an answer that was lost, nobody may type until the same is asked again or a round is
-   * done, for only the server knows who the phone is by then.
+   * hold it. After an answer that was lost only the server knows who the phone is. The store remembers
+   * from before the request that it was asked, and what is typed from then on is in doubt until the next
+   * good round: it is sent if the same person has the same name still, and else it is nobody's.
    */
-  async changeWho<T extends JoinReply | SessionReply | null | undefined>(
+  async changeWho<T extends JoinReply | SessionReply | 'refused' | null | undefined>(
     ask: () => Promise<T>,
   ): Promise<T> {
     const work = async (): Promise<T> => {
+      const { asked } = await this.p.store.meta();
+      if (!asked) await this.withQueue(() => ({ meta: { asked: true } }));
       const answer = await ask();
       if (answer === null) await this.wipe('all');
-      else if (answer !== undefined) await this.welcome(answer);
+      else if (answer === 'refused') {
+        // It says nothing of the question before this one.
+        if (!asked) await this.withQueue(() => ({ meta: { asked: false } }));
+      } else if (answer !== undefined) await this.welcome(answer, asked);
       return answer;
     };
     // Whoever waits for a lock gets it, so this is never 'taken'.
@@ -482,9 +492,10 @@ export class SyncClient {
 
   /**
    * Stores who is here, and after a join the group and the phone's name in it, in one commit. When it is
-   * somebody new, what the last one had goes with it, as when an answer to a sync says so.
+   * somebody new, what the last one had goes with it, as when an answer to a sync says so. A guest whose
+   * question before this one was not heard may have another name in any group: that stays in doubt.
    */
-  private async welcome(answer: JoinReply | SessionReply): Promise<void> {
+  private async welcome(answer: JoinReply | SessionReply, wasAsked: boolean): Promise<void> {
     const { tag, account } = answer.me;
     const me: Identity = { tag, account };
     const { identity, discarded } = await this.p.store.meta();
@@ -493,7 +504,11 @@ export class SyncClient {
     await this.withQueue((items) => ({
       ...place,
       ...(isOther ? { wipe: 'keepOutbox', outboxPut: unowned(items) } : {}),
-      meta: { identity: me, ...(isOther ? { discarded } : {}) },
+      meta: {
+        identity: me,
+        asked: wasAsked && account === null,
+        ...(isOther ? { discarded } : {}),
+      },
     }));
   }
 
@@ -563,6 +578,7 @@ export class SyncClient {
       identity: { tag: me.tag, account: me.account },
       config,
       refresh: null,
+      asked: false,
       ...(account === null ? {} : { accountSeq: account.seq }),
       ...(account === null || account.set === null
         ? {}
@@ -575,6 +591,7 @@ export class SyncClient {
       gone,
       back,
       seats: new Map(reply.groups.map(({ g, seat }) => [g, seat])),
+      shown: new Map([...sent.stored.values()].map(({ id, member }) => [id, member.seat])),
       me: { tag: me.tag, account: me.account },
     };
     const settled = await this.store(commit, answer, groups);
@@ -780,6 +797,7 @@ export class SyncClient {
     }
     const { identity } = await this.p.store.meta();
     const after = new Map((commit.groups ?? []).map((row) => [row.id, row]));
+    const seats = await this.ownSeats();
     await this.store(
       commit,
       {
@@ -788,7 +806,8 @@ export class SyncClient {
         rows: rowsOn(page.ok),
         gone: new Map(),
         back: new Set(),
-        seats: await this.ownSeats(),
+        seats,
+        shown: seats,
         me: identity ?? { tag: '', account: null },
       },
       after,
@@ -832,21 +851,24 @@ export class SyncClient {
   private async sendAlone(
     op: PhoneOp,
     before: Identity | null,
+    seat: string | null,
     signIns: number,
   ): Promise<SendAnswer> {
     const round = newRound(op.g, this.signIns());
     await this.recall();
     let by = before;
     while (round.requests < MOST_REQUESTS) {
-      const { identity } = await this.p.store.meta();
+      const { identity, asked } = await this.p.store.meta();
+      const name = (await this.p.store.group(op.g))?.member.seat ?? seat;
       by ??= identity;
       if (
         signIns !== this.signIns() ||
         by?.tag !== identity?.tag ||
-        by?.account !== identity?.account
+        by?.account !== identity?.account ||
+        (seat !== null && name !== seat)
       )
         return { problem: 'identity' };
-      const isKnown = identity !== null;
+      const isKnown = identity !== null && !asked;
       const askable = await this.askable(round);
       const ask = [op.g].filter((g) => askable.has(g) && !this.trouble.isLeftOut(g));
       const { end, result, reply } = await this.exchange(round, ask, [], isKnown ? op : null);
