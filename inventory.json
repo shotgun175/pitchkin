@@ -301,7 +301,7 @@
         "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
       },
       "challenge_hash": {
-        "purpose": "A hash of the last passkey challenge that was used, so that none works twice",
+        "purpose": "A place for a hash of the last passkey challenge. Nothing writes it: used challenges are among the counters, by their hash, for 5 minutes",
         "seen_by": "Nobody in the app",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
         "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
