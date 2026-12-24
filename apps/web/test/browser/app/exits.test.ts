@@ -231,6 +231,45 @@ describe('a sign-out', () => {
     expect(await leftovers(world.name)).toEqual([]);
   });
 
+  /** Lets localStorage take nothing, until the function that this gives is called. */
+  const full = (): (() => void) => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    return () => spy.mockRestore();
+  };
+
+  it('says that it is not finished when the phone cannot even remember that', async () => {
+    const app = await world.started();
+    await typed(app, 1);
+    full();
+    expect(await app.signOut(SURE)).toEqual({ ended: 'unfinished' });
+    expect(app).toMatchObject({ phase: 'ended', reason: 'unfinished' });
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
+  it('remembers it after the wipe, which makes room', async () => {
+    const app = await world.started();
+    let answer = (): void => undefined;
+    world.before = ({ path }) =>
+      path === SIGN_OUT ? new Promise((done) => (answer = () => done({ kind: 'offline' }))) : null;
+    const hasRoom = full();
+    const out = app.signOut(null);
+    await until(() => outs() === 1);
+    hasRoom();
+    answer();
+    expect(await out).toEqual({ ended: 'offline' });
+    expect(await leftovers(world.name)).toEqual([MARK]);
+  });
+
+  it('with the server needs nothing to be remembered', async () => {
+    world.before = signsOut;
+    const app = await world.started();
+    full();
+    expect(await app.signOut(null)).toEqual({ ended: 'online' });
+    expect(went).toBe(1);
+  });
+
   it('is seen in the other tab, which ends and sends nothing more', async () => {
     const [one, two] = [await world.started(), await world.started()];
     await typed(one, 1);

@@ -56,9 +56,10 @@ export type { ChangeAnswer };
 export type Phase = 'booting' | 'signed_out' | 'ready' | 'ending' | 'ended' | 'broken';
 /**
  * Why nobody is signed in, or why the page has ended: the phone was signed out from elsewhere or in another
- * tab, the browser emptied its storage, or a sign-out is made that the server does not know of yet.
+ * tab, the browser emptied its storage, or a sign-out is made that the server does not know of yet. After
+ * `unfinished` the phone does not remember that, so the person has to open the app with a network once more.
  */
-type Reason = 'expired' | WhyWiped | 'emptied' | 'offline' | null;
+type Reason = 'expired' | WhyWiped | 'emptied' | 'offline' | 'unfinished' | null;
 
 /** What a request that can change who is here came back with. */
 type Entry = { ok: true; body: JoinReply | SessionReply } | { ok: false; code: string };
@@ -429,7 +430,9 @@ export class App {
    * @param known What the person was told would be lost: the last `ask`, or null when nobody asked yet.
    * @returns What would be lost, when that is more than the person knows of. Nothing was done then.
    */
-  async signOut(known: Loss | null): Promise<{ ask: Loss } | { ended: 'online' | 'offline' }> {
+  async signOut(
+    known: Loss | null,
+  ): Promise<{ ask: Loss } | { ended: 'online' | 'offline' | 'unfinished' }> {
     if (this.isOver() || this.isPending || this.isEntering) throw new AppError('not_ready');
     const begun = await beginLeaving(
       known ?? { waiting: 0, blocked: 0 },
@@ -442,7 +445,7 @@ export class App {
       const ended = await leavePhone(this.exits());
       // Without a network there is nothing to load the start from.
       if (ended === 'online') this.p.home();
-      else this.show('ended', 'offline');
+      else this.show('ended', ended);
       return { ended };
     } finally {
       begun.letGo();

@@ -13,12 +13,17 @@ const PATIENCE = 3_000;
 
 /** Says that a sign-out was begun on this phone. */
 export const hasMarker = (): boolean => localStorage.getItem(PENDING) !== null;
-/** Takes note that a sign-out has begun. A phone that has no room for that is emptied all the same. */
-export function setMarker(): void {
+/**
+ * Takes note that a sign-out has begun.
+ *
+ * @returns Whether the phone took it; one that has no room is emptied all the same, and asked again then.
+ */
+export function setMarker(): boolean {
   try {
     localStorage.setItem(PENDING, '1');
+    return true;
   } catch {
-    // Only an app that is stopped in the middle would miss it.
+    return hasMarker();
   }
 }
 /** Takes note that the sign-out is finished. */

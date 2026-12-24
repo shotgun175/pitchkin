@@ -110,9 +110,10 @@ async function endSession({ transport, ended }: ExitPorts): Promise<boolean> {
  * Signs the phone out: it ends the session, then deletes everything. The marker is there already, so that
  * an app that is stopped in the middle finishes at its next start.
  *
- * @returns Whether the server knows. The marker stays until it does and the phone is clean.
+ * @returns Whether the server knows. The marker stays until it does and the phone is clean; `unfinished`
+ *   says that the phone cannot remember that something is left to do, so the person has to.
  */
-export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline'> {
+export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline' | 'unfinished'> {
   // A round that hangs is not waited for: nothing it brings can be stored once the database is closed.
   const letGo = await lockWithin(SYNC_LOCK, ROUND);
   try {
@@ -120,6 +121,8 @@ export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline'> {
     p.close();
     const failed = await wipePhone(p.name, p.channel);
     if (isOver && !failed.includes('database')) clearMarker();
+    // The wipe has made room for it on a phone that was full.
+    else if (!setMarker()) return 'unfinished';
     return isOver ? 'online' : 'offline';
   } finally {
     letGo?.();
