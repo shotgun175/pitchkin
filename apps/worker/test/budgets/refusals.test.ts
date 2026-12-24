@@ -282,7 +282,7 @@ const CASES: Case[] = [
     PUSH,
     'a guest without a place',
     (w) => put(w.nowhere.cookie, APPLE),
-    '401 signed_out',
+    '403 forbidden',
     [9, 1509],
     2,
   ],

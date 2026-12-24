@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -5,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readEnvironment } from '../db-seed-meta.mjs';
-import { endGroup, missing, parts, runParts, startAll } from '../dev.mjs';
+import { end, endGroup, missing, parts, runParts, startAll } from '../dev.mjs';
 
 /** A server that says which process it is, and starts one more, as wrangler does. */
 const SERVER = `
@@ -27,11 +28,13 @@ beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'pitchkin dev '));
   lines = [];
 });
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllEnvs();
-  // Whatever a test that failed did not end.
-  for (const pid of pids()) if (alive(pid)) process.kill(pid, 'SIGKILL');
+  const survivors = pids().filter(alive);
+  await kill(survivors);
   rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  // They are gone now, but the test that left them has failed.
+  expect(survivors).toEqual([]);
 });
 
 /** Writes a script and gives what starts it. */
@@ -55,6 +58,12 @@ const alive = (pid: number): boolean => {
     return false;
   }
 };
+
+/** Ends processes at once, and waits until they are gone. */
+async function kill(those: number[]): Promise<void> {
+  for (const pid of those) process.kill(pid, 'SIGKILL');
+  await until(() => !those.some(alive));
+}
 
 describe('running the servers side by side', () => {
   it('ends both, and what they started, when it is stopped', async () => {
@@ -89,6 +98,24 @@ describe('running the servers side by side', () => {
     const all = startAll([part('one', text, 'parent'), part('two', SERVER, 'child')], print);
     expect(await all.done).toBe(1);
     expect(lines).toContain('one stopped (exit code 5), so everything stops.');
+    // Windows cannot tell any more what a process that is gone had started. Elsewhere nobody is left.
+    if (process.platform === 'win32') await kill(pids().filter(alive));
+    expect(pids().filter(alive)).toEqual([]);
+  });
+
+  it('is done only when everything that the servers started has ended', async () => {
+    let ended = 0;
+    const slowly = async (child: ChildProcess): Promise<void> => {
+      await end(child);
+      await new Promise((done) => setTimeout(done, 300));
+      ended += 1;
+    };
+    const list = [part('one', SERVER, 'child'), part('two', SERVER, 'child')];
+    const all = startAll(list, print, slowly);
+    await until(() => pids().length === 2);
+    all.stop();
+    expect(await all.done).toBe(0);
+    expect(ended).toBe(2);
   });
 
   it('puts the name of the server before each line it writes', async () => {
@@ -99,6 +126,23 @@ describe('running the servers side by side', () => {
       '[one] b',
       '[one] c',
     ]);
+  });
+});
+
+describe('ending a server', () => {
+  /** A server that is gone, and the groups that were ended for it on a system. */
+  async function groupsOf(platform: NodeJS.Platform): Promise<number[]> {
+    const groups: number[] = [];
+    const group = (pid: number): Promise<void> => Promise.resolve(void groups.push(pid));
+    const gone = { pid: 7, exitCode: 5, signalCode: null } as unknown as ChildProcess;
+    await end(gone, { platform, group });
+    return groups;
+  }
+
+  it('ends its group also when the server itself is gone, but on Windows, which has none', async () => {
+    expect(await groupsOf('linux')).toEqual([7]);
+    expect(await groupsOf('darwin')).toEqual([7]);
+    expect(await groupsOf('win32')).toEqual([]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { d1Execute, d1Migrate, type D1Target } from '../lib/wrangler.mjs';
 
@@ -16,7 +16,7 @@ if (args.some((arg) => arg.includes('fail'))) {
   process.exit(3);
 }
 if (args.some((arg) => arg.includes('junk'))) console.log('no json SENTINEL');
-else console.log(JSON.stringify([{ results: args, env: [WRANGLER_HIDE_BANNER, WRANGLER_SEND_METRICS] }]));
+else console.log(JSON.stringify([{ results: args, env: [WRANGLER_HIDE_BANNER, WRANGLER_SEND_METRICS], cwd: process.cwd() }]));
 `;
 
 let folder = '';
@@ -79,7 +79,20 @@ describe('running SQL through wrangler', () => {
   });
 
   it('sends no usage data and shows no banner', async () => {
-    expect(await run('local')).toEqual([{ results: expect.anything(), env: ['true', 'false'] }]);
+    expect(await run('local')).toMatchObject([{ env: ['true', 'false'] }]);
+  });
+
+  it('uses the settings of this repository, whatever folder it is called from', () => {
+    const lib = new URL('../lib/wrangler.mjs', import.meta.url).href;
+    const [file, own] = [JSON.stringify(sqlFile), JSON.stringify(entry)];
+    const script = sql(
+      'elsewhere.mjs',
+      `import { d1Execute } from ${JSON.stringify(lib)};
+      const [answer] = await d1Execute('local', 'pitchkin-ledger', ${file}, { entry: ${own} });
+      console.log(answer.cwd);`,
+    );
+    const { stdout } = spawnSync(process.execPath, [script], { cwd: folder, encoding: 'utf8' });
+    expect(stdout.trim()).toBe(resolve('.'));
   });
 
   it('refuses a target, a database or a text it does not know', async () => {

@@ -310,9 +310,9 @@ describe('PUT /api/push/subscription', () => {
     const { id, cookie } = await makeBareDevice();
     await place(id);
     const response = await put(cookie, APPLE);
-    // The session stays: the phone may join again.
+    // The session stays: the phone may join again, and it deletes its copies when it hears a 401.
     expect(response.headers.get('set-cookie')).toBeNull();
-    expect(await problemOf(response)).toEqual([401, 'signed_out']);
+    expect(await problemOf(response)).toEqual([403, 'forbidden']);
     expect(await deviceRow(id)).toMatchObject({ push_endpoint: null });
     // One place that lives is enough.
     const g = await makeGroup();

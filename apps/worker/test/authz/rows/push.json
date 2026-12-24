@@ -4,11 +4,11 @@
     {
       "case": "base",
       "as": "device",
-      "why": "A guest whose place ended is nobody to push: nothing is stored for a phone that no group would write to. Its session stays, so that it may join again.",
+      "why": "A guest whose place ended is nobody to push: nothing is stored for a phone that no group would write to. Its session stays, so that it may join again, and so the answer is not the one on which a phone deletes its copies.",
       "own": {
-        "guestRevoked": "401 signed_out",
-        "guestOldLink": "401 signed_out",
-        "guestClaimed": "401 signed_out"
+        "guestRevoked": "403 forbidden",
+        "guestOldLink": "403 forbidden",
+        "guestClaimed": "403 forbidden"
       }
     },
     {
@@ -16,9 +16,9 @@
       "as": "device",
       "why": "Two people may use one browser. The other device keeps what it has: only devices of one account share an address by mistake.",
       "own": {
-        "guestRevoked": "401 signed_out",
-        "guestOldLink": "401 signed_out",
-        "guestClaimed": "401 signed_out"
+        "guestRevoked": "403 forbidden",
+        "guestOldLink": "403 forbidden",
+        "guestClaimed": "403 forbidden"
       }
     }
   ]

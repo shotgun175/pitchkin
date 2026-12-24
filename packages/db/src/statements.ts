@@ -669,22 +669,23 @@ ON CONFLICT (day, metric) DO UPDATE SET value = max(value, excluded.value)`,
    * Queues a security alert ?2 of account ?1 at ?5, unless no device but ?4 is signed in to it. It is due
    * a minute later for each alert of the account that waits already, 30 at most: the first one of anybody
    * goes before the many of somebody else. With ?6 above 0 the payload ?3 takes a copy of the push
-   * subscriptions of the 20 devices that came to the account first, for a write that then clears or
-   * changes them. With ?6 at 1 the same write ends the other sessions: the alert is due at once and goes
-   * before every other of the account. At 2 it only takes the copy and stands with the others, since
-   * whoever knows the password can make as many of those as they like.
+   * subscriptions of the 10 devices that came to the account first and the 10 that came last, for a
+   * write that then clears or changes them. With ?6 at 1 the same write ends the other sessions: the
+   * alert is due at once and goes before every other of the account. At 2 it only takes the copy and
+   * stands with the others, since whoever knows the password can make as many of those as they like.
    */
-  queueAlert: `WITH firsts AS MATERIALIZED (
-  SELECT s.push_endpoint, s.push_p256dh, s.push_auth FROM accounts o JOIN devices s ON s.account_id = o.id
+  queueAlert: `WITH live AS (
+  SELECT count(*) AS n, json_group_array(s.rowid ORDER BY s.created_at, s.id) AS list
+  FROM accounts o JOIN devices s ON s.account_id = o.id
   WHERE o.id = ?1 AND s.id <> ?4 AND s.kind = 'account' AND s.revoked_at IS NULL AND s.expires_at > ?5
-    AND s.session_epoch = o.session_epoch AND s.push_endpoint IS NOT NULL
-  ORDER BY s.created_at, s.id LIMIT 20)
+    AND s.session_epoch = o.session_epoch AND s.push_endpoint IS NOT NULL)
 INSERT INTO jobs (id, kind, due_at, ref_id, payload, rank, created_at)
 SELECT ?2, 'alert', CASE WHEN ?6 = 1 THEN ?5 ELSE ?5 + 60000 * (SELECT count(*) FROM (
     SELECT 1 FROM jobs w WHERE w.id >= 'alert:' || ?1 || ':' AND w.id < 'alert:' || ?1 || ';' LIMIT 30)) END,
   ?1, CASE WHEN ?6 > 0 THEN json_set(?3, '$.subs', json((SELECT json_group_array(json_object(
-      'endpoint', push_endpoint, 'keys', json_object('p256dh', push_p256dh, 'auth', push_auth)))
-    FROM firsts))) ELSE ?3 END, CASE WHEN ?6 = 1 THEN 0 ELSE 2 END, ?5
+      'endpoint', t.push_endpoint, 'keys', json_object('p256dh', t.push_p256dh, 'auth', t.push_auth)) ORDER BY c.key)
+    FROM live CROSS JOIN json_each(live.list) AS c CROSS JOIN devices t ON t.rowid = c.value
+    WHERE c.key < 10 OR c.key >= live.n - 10))) ELSE ?3 END, CASE WHEN ?6 = 1 THEN 0 ELSE 2 END, ?5
 FROM accounts a
 WHERE a.id = ?1 AND EXISTS (SELECT 1 FROM devices d
   WHERE d.account_id = ?1 AND d.id <> ?4 AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?5
@@ -707,7 +708,7 @@ VALUES (?1->>'id', ?2, 'account', ?1->>'account', ?1->>'epoch', ?1->>'auth', ?1-
    * Signs a device that is there in to an account, with a new secret; its grants and its counts stay. Its
    * push subscription stays only on a device of the same account: another may be of whoever used the
    * browser before. For the same reason a device that comes from elsewhere counts as made now: the alerts
-   * of an account go to the devices that it had first, and a guest of long ago is none of them. ?3 is the
+   * of an account go by when its devices came to it, and a guest of long ago is none of the first. ?3 is the
    * hash it was planned on, so a device signed out or signed in anew since keeps what it has. ?4 is the
    * hash of the secret that the phone came with, for when the answer gets lost.
    */
@@ -774,15 +775,30 @@ WHERE devices.id = x.d AND devices.push_endpoint = x.e AND CASE x.o WHEN 'done' 
   WHEN 'failed' THEN coalesce(devices.push_failed_at, 0) <= ?2 - 3600000 ELSE true END`,
   /**
    * The devices of account ?1 that take messages at ?3, but for the one that did the account's event ?2:
-   * the 20 that were made first, so that nobody who signs in again and again can push the others out. A
-   * device that was signed out in any way is none of them.
+   * the 10 that came first and the 10 that came last, or all when there are no more than 20. So nobody who
+   * signs in again and again can push out the phones that were there before, nor keep out one that comes
+   * after. A device that was signed out in any way is none of them. The list holds numbers of rows, since
+   * it has no limit and a text has one.
    */
-  pushTargets: `SELECT d.id, d.push_endpoint AS endpoint, d.push_p256dh AS p256dh, d.push_auth AS auth, d.last_seen_at
-FROM accounts a JOIN devices d ON d.account_id = a.id
-WHERE a.id = ?1 AND a.status = 'active' AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?3
-  AND d.session_epoch = a.session_epoch AND d.push_endpoint IS NOT NULL
-  AND d.id IS NOT (SELECT e.device_id FROM account_events e WHERE e.account_id = ?1 AND e.seq = ?2)
-ORDER BY d.created_at, d.id LIMIT 20`,
+  pushTargets: `WITH live AS (
+  SELECT count(*) AS n, json_group_array(d.rowid ORDER BY d.created_at, d.id) AS list
+  FROM accounts a JOIN devices d ON d.account_id = a.id
+  WHERE a.id = ?1 AND a.status = 'active' AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?3
+    AND d.session_epoch = a.session_epoch AND d.push_endpoint IS NOT NULL
+    AND d.id IS NOT (SELECT e.device_id FROM account_events e WHERE e.account_id = ?1 AND e.seq = ?2))
+SELECT t.id, t.push_endpoint AS endpoint, t.push_p256dh AS p256dh, t.push_auth AS auth, t.last_seen_at
+FROM live CROSS JOIN json_each(live.list) AS c CROSS JOIN devices t ON t.rowid = c.value
+WHERE c.key < 10 OR c.key >= live.n - 10
+ORDER BY c.key`,
+  /**
+   * Those of the devices ?2 of account ?1 that still take messages at ?3, in the order of the list: whom an
+   * alert that is under way has left, whoever signed in since.
+   */
+  pushTargetsLeft: `SELECT d.id, d.push_endpoint AS endpoint, d.push_p256dh AS p256dh, d.push_auth AS auth, d.last_seen_at
+FROM accounts a CROSS JOIN json_each(?2) AS c CROSS JOIN devices d ON d.id = c.value
+WHERE a.id = ?1 AND a.status = 'active' AND d.account_id = a.id AND d.kind = 'account' AND d.revoked_at IS NULL
+  AND d.expires_at > ?3 AND d.session_epoch = a.session_epoch AND d.push_endpoint IS NOT NULL
+ORDER BY c.key`,
   /** Signs a device out at ?2, while its secret is the one whose hash is ?3. */
   revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL,
   old_secret_hash = NULL

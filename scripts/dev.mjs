@@ -1,5 +1,6 @@
 // npm run dev: runs the sign-in emulator and the Worker on this computer, side by side, until Ctrl+C or
-// until one of them ends. Whatever one of them started ends with it.
+// until one of them ends. Whatever one of them started ends with it; only on Windows what a server that
+// ended by itself had started may stay.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { connect } from 'node:net';
@@ -144,12 +145,15 @@ export async function endGroup(pid, { kill = process.kill, graceMs = GRACE_MS } 
  * Ends a server and everything it started.
  *
  * @param {import('node:child_process').ChildProcess} child The server.
+ * @param {{ platform?: NodeJS.Platform, group?: (pid: number) => Promise<void> }} [parts] The system, and
+ *   what ends a group, for a test.
  * @returns {Promise<void>} When that is done.
  */
-async function end(child) {
+export async function end(child, { platform = process.platform, group = endGroup } = {}) {
   const { pid } = child;
   if (pid === undefined) return;
-  if (process.platform !== 'win32') return endGroup(pid);
+  // The server may be gone and what it started not, so this comes before any look at the server.
+  if (platform !== 'win32') return group(pid);
   // The number of a process that ended may be that of another one by now.
   if (child.exitCode !== null || child.signalCode !== null) return;
   // Windows has no signal that a program could answer, and no group of processes.
@@ -161,10 +165,12 @@ async function end(child) {
  *
  * @param {Part[]} list The servers.
  * @param {(line: string) => void} print Writes a line.
+ * @param {(child: import('node:child_process').ChildProcess) => Promise<void>} [endOne] What ends one of
+ *   them, for a test.
  * @returns {{ stop: () => void, done: Promise<number> }} What ends them all, and the exit code once none
  *   is left: 0 when they were stopped, 1 when one ended by itself.
  */
-export function startAll(list, print) {
+export function startAll(list, print, endOne = end) {
   let stopping = false;
   let code = 0;
   /** @type {Promise<void>[]} */
@@ -187,7 +193,7 @@ export function startAll(list, print) {
   const stop = () => {
     if (stopping) return;
     stopping = true;
-    endings = children.map(({ child }) => end(child));
+    endings = children.map(({ child }) => endOne(child));
   };
   const ends = children.map(
     ({ name, child }) =>

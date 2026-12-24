@@ -31,6 +31,14 @@ export const liveDevices = (
 ): Promise<LiveDevice[]> =>
   deps.db.all<LiveDevice>(HOT_STATEMENTS.pushTargets, accountId, event, now);
 
+/** Those of some devices of an account that still take messages, in the same order. */
+export const stillLive = (
+  { deps, now }: Run,
+  accountId: string,
+  devices: readonly string[],
+): Promise<LiveDevice[]> =>
+  deps.db.all<LiveDevice>(HOT_STATEMENTS.pushTargetsLeft, accountId, JSON.stringify(devices), now);
+
 /** A device as something to send to. */
 export const targetOf = ({ id, endpoint, p256dh, auth }: LiveDevice): Target => ({
   deviceId: id,

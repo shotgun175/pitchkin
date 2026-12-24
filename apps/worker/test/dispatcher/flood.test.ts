@@ -119,23 +119,35 @@ describe('the alerts of an account', () => {
     expect(await late(other)).toEqual([0]);
   });
 
-  it('go to the 20 devices that were made first, copied or not', async () => {
-    const account = await makeAccount();
-    for (let i = 24; i >= 0; i -= 1)
-      await makeDevice({ account, endpoint: `${APPLE}${i}`, lastSeenAt: TEST_EPOCH + i });
-    const { id } = await makeDevice({ account });
-    await alertOf(account, 10, id, NOON, 1);
-    const first = Array.from({ length: 20 }, (_, i) => `${APPLE}${i}`);
-    const { subs } = JSON.parse(String((await rowsOf('jobs'))[0]?.['payload'])) as {
-      subs: { endpoint: string }[];
-    };
-    expect(subs.map(({ endpoint }) => endpoint)).toEqual(first);
-    const targets = await ledger().all<{ endpoint: string }>(
-      HOT_STATEMENTS.pushTargets,
-      account,
-      null,
-      NOON,
-    );
-    expect(targets.map(({ endpoint }) => endpoint)).toEqual(first);
-  });
+  /** The numbers from one up to another, without it. */
+  const upTo = (from: number, to: number): number[] =>
+    Array.from({ length: to - from }, (_, i) => from + i);
+
+  it.each([
+    [3, upTo(0, 3)],
+    [20, upTo(0, 20)],
+    [21, [...upTo(0, 10), ...upTo(11, 21)]],
+    [35, [...upTo(0, 10), ...upTo(25, 35)]],
+  ])(
+    'go of %i devices to the 10 that came first and the 10 that came last, copied or not',
+    async (n, those) => {
+      const account = await makeAccount();
+      for (let i = n - 1; i >= 0; i -= 1)
+        await makeDevice({ account, endpoint: `${APPLE}${i}`, lastSeenAt: TEST_EPOCH + i });
+      const { id } = await makeDevice({ account });
+      await alertOf(account, 10, id, NOON, 1);
+      const expected = those.map((i) => `${APPLE}${i}`);
+      const { subs } = JSON.parse(String((await rowsOf('jobs'))[0]?.['payload'])) as {
+        subs: { endpoint: string }[];
+      };
+      expect(subs.map(({ endpoint }) => endpoint)).toEqual(expected);
+      const targets = await ledger().all<{ endpoint: string }>(
+        HOT_STATEMENTS.pushTargets,
+        account,
+        null,
+        NOON,
+      );
+      expect(targets.map(({ endpoint }) => endpoint)).toEqual(expected);
+    },
+  );
 });

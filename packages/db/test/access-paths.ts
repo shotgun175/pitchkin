@@ -227,6 +227,7 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH w USING INDEX sqlite_autoindex_jobs_1 (id>? AND id<?)',
     'SEARCH o USING INDEX sqlite_autoindex_accounts_1 (id=?)',
     'SEARCH s USING INDEX devices_account (account_id=?)',
+    'SEARCH t USING INTEGER PRIMARY KEY (rowid=?)',
   ],
   insertAccountDevice: [],
   deviceByOldSecret: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
@@ -252,6 +253,11 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
     'SEARCH d USING INDEX devices_account (account_id=?)',
     'SEARCH e USING INDEX sqlite_autoindex_account_events_1 (account_id=? AND seq=?)',
+    'SEARCH t USING INTEGER PRIMARY KEY (rowid=?)',
+  ],
+  pushTargetsLeft: [
+    'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
+    'SEARCH d USING INDEX sqlite_autoindex_devices_1 (id=?)',
   ],
   revokeDevice: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   touchAuthLink: [

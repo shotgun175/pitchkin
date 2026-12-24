@@ -348,6 +348,7 @@ describe('a group that a guest typed and the server refused', () => {
     expect(list).toEqual({
       mine: [],
       nobodys: { count: 2, oldest: first?.queuedAt, ids: both },
+      signedOut: { count: 0, oldest: null },
     });
     expect(await viewGroup(phone.memory, G2)).toBeNull();
     expect((await viewGroups(phone.memory)).map(({ id }) => id)).toEqual([G]);
@@ -368,6 +369,42 @@ describe('a group that a guest typed and the server refused', () => {
     await phone.client.sync();
     expect(server.landed.get(uuid('op', 3))).toMatchObject({ account, seat: seat(3) });
     expect((await reviewList(phone.memory)).nobodys.ids).toEqual(both);
+  });
+});
+
+describe('a bill that was typed before the phone knew who was here', () => {
+  it('and that may be of somebody else keeps the round waiting until it is taken out', async () => {
+    const { server, phone } = world();
+    const by = { tag: null, account: null, seat: null };
+    await phone.memory.commit({
+      outboxPut: [queued(addBill(1), 1, { by, reason: 'identity' })],
+    });
+    for (let n = 0; n < 2; n += 1)
+      expect(await phone.client.sync()).toMatchObject({ status: 'waiting', discarded: 0 });
+    expect(server.landed.has(uuid('op', 1))).toBe(false);
+    await dropQueued(phone.memory, uuid('op', 1));
+    expect((await phone.client.sync()).status).toBe('done');
+  });
+});
+
+describe('a session that ends while something waits', () => {
+  it('leaves it counted as waiting for a sign-in, and the sign-in sends it', async () => {
+    const { server, phone } = world();
+    await phone.client.sync();
+    await type(phone, addBill(1));
+    const [item] = await phone.memory.outbox();
+    phone.session = null;
+    expect((await phone.client.sync()).status).toBe('signed_out');
+    expect(await reviewList(phone.memory)).toEqual({
+      mine: [],
+      nobodys: { count: 0, oldest: null, ids: [] },
+      signedOut: { count: 1, oldest: item?.queuedAt },
+    });
+    phone.session = ANA;
+    phone.signIns += 1;
+    expect((await phone.client.sync()).status).toBe('done');
+    expect(server.landed.has(uuid('op', 1))).toBe(true);
+    expect((await reviewList(phone.memory)).signedOut.count).toBe(0);
   });
 });
 
