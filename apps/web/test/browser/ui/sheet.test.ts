@@ -1,24 +1,42 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import SheetHost from '../fixtures/SheetHost.svelte';
 import { expectNoAxe } from './axe.ts';
 import { expectNoOverflow, find, resetPage, smallTargets, THEMES, useTheme } from './look.ts';
 
-afterEach(resetPage);
+const root = document.documentElement;
+afterEach(async () => {
+  vi.useRealTimers();
+  resetPage();
+  scrollTo(0, 0);
+  await page.viewport(414, 896);
+});
 
-/** Opens the sheet of the fixture by a tap. */
-async function openSheet(props: { long?: boolean } = {}) {
+type Props = { long?: boolean; allow?: boolean; title?: string };
+/** For how long a sheet does not listen. */
+const DEAF = 400;
+const pause = (time: number): Promise<void> => new Promise((done) => setTimeout(done, time));
+
+/** Opens the sheet of the fixture by a tap and waits until it listens. */
+async function openSheet(props: Props = {}) {
   const onclose = vi.fn();
-  const { container } = await render(SheetHost, { onclose, ...props });
+  const { container, rerender } = await render(SheetHost, { onclose, ...props });
   const opener = find(container, 'button');
-  const dialog = find<HTMLDialogElement>(container, 'dialog');
-  expect(dialog.open).toBe(false);
+  const [outer, inner] = [...container.querySelectorAll('dialog')];
+  if (outer === undefined || inner === undefined) throw new Error('there are no sheets');
+  expect(outer.open).toBe(false);
   await userEvent.click(opener);
-  await expect.poll(() => dialog.open).toBe(true);
-  await Promise.all(dialog.getAnimations().map((one) => one.finished));
-  return { container, onclose, opener, dialog };
+  await expect.poll(() => outer.open).toBe(true);
+  await Promise.all(outer.getAnimations().map((one) => one.finished));
+  await pause(DEAF + 50);
+  return { container, rerender, onclose, opener, dialog: outer, inner };
 }
+const cross = (dialog: Element): HTMLElement =>
+  find(dialog, ':scope > .inside > button[aria-label="Close"]');
+/** Taps the page behind the sheet. */
+const tapBehind = (): Promise<void> =>
+  userEvent.click(root, { position: { x: 20, y: 20 }, force: true });
 
 describe('Sheet', () => {
   it.each(THEMES)('can be used by everybody in the %s theme', async (theme) => {
@@ -43,18 +61,19 @@ describe('Sheet', () => {
     }
     await userEvent.keyboard('{Escape}');
     await expect.poll(() => dialog.open).toBe(false);
-    expect(onclose).toHaveBeenCalledTimes(1);
+    expect(onclose.mock.calls).toEqual([['outer']]);
     expect(document.activeElement).toBe(opener);
   });
 
   it('closes by its cross, and by a tap on the page behind, once each', async () => {
     const { opener, dialog, onclose } = await openSheet();
-    await userEvent.click(find(dialog, 'button[aria-label="Close"]'));
+    await userEvent.click(cross(dialog));
     await expect.poll(() => dialog.open).toBe(false);
     expect(onclose).toHaveBeenCalledTimes(1);
     await userEvent.click(opener);
     await expect.poll(() => dialog.open).toBe(true);
-    await userEvent.click(document.documentElement, { position: { x: 20, y: 20 }, force: true });
+    await pause(DEAF + 50);
+    await tapBehind();
     await expect.poll(() => dialog.open).toBe(false);
     expect(onclose).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(opener);
@@ -65,31 +84,208 @@ describe('Sheet', () => {
     await userEvent.click(find(dialog, 'p'));
     find(dialog, 'p').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(dialog.open).toBe(true);
     expect(onclose).not.toHaveBeenCalled();
+    expect(dialog.open).toBe(true);
   });
 
   it('says nothing when the caller closes it', async () => {
     const { dialog, onclose, opener } = await openSheet();
-    await userEvent.click(find(dialog, '.actions button:last-child'));
+    await userEvent.click(find(dialog, ':scope > .inside > .actions button:last-child'));
     await expect.poll(() => dialog.open).toBe(false);
+    await pause(20);
     expect(onclose).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(opener);
   });
 
-  it('scrolls inside itself, below the status bar, and keeps its cross in view', async () => {
-    document.documentElement.style.setProperty('--sai-top', '59px');
-    document.documentElement.style.setProperty('--sai-bottom', '34px');
+  describe('right after it opened', () => {
+    /** Taps a point as a finger does, and says what it hit. */
+    const tap = (x: number, y: number): Element => {
+      const hit = document.elementFromPoint(x, y) ?? document.body;
+      const init = { bubbles: true, cancelable: true, clientX: x, clientY: y, detail: 1 };
+      hit.dispatchEvent(new PointerEvent('pointerdown', init));
+      hit.dispatchEvent(new MouseEvent('mousedown', init));
+      hit.dispatchEvent(new MouseEvent('click', init));
+      return hit;
+    };
+    /** Opens the sheet, waits and taps once more on the middle of what the selector names. */
+    const tapAgain = async (after: number, selector: string | null) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const onclose = vi.fn();
+      const { container } = await render(SheetHost, { onclose });
+      find(container, 'button').click();
+      const dialog = find<HTMLDialogElement>(container, 'dialog');
+      await vi.waitFor(() => {
+        expect(dialog.open).toBe(true);
+      });
+      for (const one of dialog.getAnimations()) one.finish();
+      await vi.advanceTimersByTimeAsync(after);
+      const box = selector === null ? null : find(dialog, selector).getBoundingClientRect();
+      const hit = box ? tap(box.x + box.width / 2, box.y + box.height / 2) : tap(20, 20);
+      expect(hit === dialog).toBe(selector === null);
+      await vi.advanceTimersByTimeAsync(0);
+      return { dialog, onclose };
+    };
+    const CANCEL = ':scope > .inside > .actions button:last-child';
+
+    it.each([80, 200, 300])('does not hear a second tap after %i ms', async (after) => {
+      const inside = await tapAgain(after, CANCEL);
+      expect(inside.dialog.open).toBe(true);
+      const behind = await tapAgain(after, null);
+      expect(behind.onclose).not.toHaveBeenCalled();
+      expect(behind.dialog.open).toBe(true);
+    });
+
+    it('hears one after 400 ms', async () => {
+      expect((await tapAgain(DEAF, CANCEL)).dialog.open).toBe(false);
+      expect((await tapAgain(DEAF, null)).onclose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('whose caller refuses to close', () => {
+    it('stays open for the cross, a tap behind and Escape, and tells each', async () => {
+      const { dialog, onclose, rerender, opener } = await openSheet({ allow: false });
+      await userEvent.click(cross(dialog));
+      await tapBehind();
+      expect(onclose).toHaveBeenCalledTimes(2);
+      expect(dialog.open).toBe(true);
+      // Chromium closes a dialog for the second Escape, whatever the page says.
+      for (const times of [3, 4, 5]) {
+        await userEvent.keyboard('{Escape}');
+        await expect.poll(() => onclose.mock.calls.length).toBe(times);
+        await expect.poll(() => dialog.open).toBe(true);
+        expect(dialog.matches(':modal')).toBe(true);
+      }
+      await rerender({ allow: true });
+      await userEvent.click(cross(dialog));
+      await expect.poll(() => dialog.open).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it('shows itself again when the browser closed it', async () => {
+      const { dialog, onclose } = await openSheet({ allow: false });
+      dialog.close();
+      await expect.poll(() => onclose.mock.calls.length).toBe(1);
+      await expect.poll(() => dialog.matches(':modal')).toBe(true);
+    });
+  });
+
+  it('that closes takes the sheet inside it along, and leaves the page free', async () => {
+    const { container, dialog, inner, onclose, opener } = await openSheet();
+    await userEvent.click(find(dialog, '[data-kind="danger"]'));
+    await expect.poll(() => inner.matches(':modal')).toBe(true);
+    await pause(DEAF + 50);
+    const order: string[] = [];
+    inner.addEventListener('close', () => order.push('inner'));
+    dialog.addEventListener('close', () => order.push('outer'));
+    await userEvent.click(find(inner, '.actions button'));
+    await expect.poll(() => order).toEqual(['inner', 'outer']);
+    expect([dialog.open, inner.open]).toEqual([false, false]);
+    expect(onclose.mock.calls).toEqual([['inner']]);
+    expect(find(container, 'output').textContent).toBe('false false');
+    expect(document.activeElement).toBe(opener);
+    await userEvent.click(opener);
+    await expect.poll(() => dialog.open).toBe(true);
+    expect(inner.open).toBe(false);
+  });
+
+  it('closes only the inner one of two for Escape', async () => {
+    const { dialog, inner, onclose } = await openSheet();
+    await userEvent.click(find(dialog, '[data-kind="danger"]'));
+    await expect.poll(() => inner.open).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => inner.open).toBe(false);
+    expect(dialog.open).toBe(true);
+    expect(onclose.mock.calls).toEqual([['inner']]);
+  });
+
+  it('dims the page behind, which does not scroll', async () => {
+    const { dialog } = await openSheet({ long: true });
+    expect(getComputedStyle(root).overflowY).toBe('hidden');
+    const [, spread = ''] = /0px 0px 0px (\d+)/.exec(getComputedStyle(dialog).boxShadow) ?? [];
+    expect(Number.parseInt(spread, 10)).toBeGreaterThan(innerHeight);
+    const color = /(?:rgba?|color)\([^)]+\)/.exec(getComputedStyle(dialog).boxShadow)?.[0] ?? '';
+    const paint = document.createElement('canvas').getContext('2d');
+    if (paint === null) throw new Error('there is no canvas');
+    paint.fillStyle = color;
+    paint.fillRect(0, 0, 1, 1);
+    const [red = 255, , , alpha = 0] = paint.getImageData(0, 0, 1, 1).data;
+    expect(red).toBeLessThan(60);
+    expect(alpha).toBeGreaterThan(100);
+    expect(alpha).toBeLessThan(200);
+  });
+
+  it('keeps clear of what the phone covers', async () => {
+    for (const [side, size] of [
+      ['top', 59],
+      ['right', 40],
+      ['bottom', 34],
+      ['left', 44],
+    ] as const)
+      root.style.setProperty(`--sai-${side}`, `${size}px`);
     const { dialog } = await openSheet({ long: true });
     const box = dialog.getBoundingClientRect();
     expect(box.top).toBeGreaterThanOrEqual(59);
     expect(box.bottom).toBe(innerHeight);
+    const inside = [...dialog.querySelectorAll('h2, p, input, button')]
+      .map((one) => one.getBoundingClientRect())
+      .filter(({ width }) => width > 0);
+    expect(inside.length).toBeGreaterThan(14);
+    expect(Math.min(...inside.map(({ left }) => left))).toBeGreaterThanOrEqual(44);
+    expect(Math.max(...inside.map(({ right }) => right))).toBeLessThanOrEqual(innerWidth - 40);
     expect(dialog.scrollHeight).toBeGreaterThan(dialog.clientHeight);
     dialog.scrollTop = dialog.scrollHeight;
-    const cross = find(dialog, 'button[aria-label="Close"]').getBoundingClientRect();
-    expect(cross.top).toBeGreaterThanOrEqual(box.top);
-    const last = find(dialog, '.actions button:last-child').getBoundingClientRect();
-    expect(last.bottom).toBeLessThanOrEqual(innerHeight - 34);
-    expect(document.scrollingElement?.scrollTop).toBe(0);
+    const last = find(dialog, ':scope > .inside > .actions button:last-child');
+    expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight - 34);
+  });
+
+  it.each([
+    [390, 664, '100%', 'Join as Ana?'],
+    [390, 664, '312%', 'Remove Maximiliana Rosalind from Lakeside cabin weekend?'],
+    [664, 340, '200%', 'Remove Maximiliana Rosalind from Lakeside cabin weekend?'],
+    [320, 568, '200%', 'Join as Maximiliana Rosalind Octavia Fairweather?'],
+  ])('at %i x %i with text at %s shows all it has', async (width, height, size, title) => {
+    await page.viewport(width, height);
+    root.style.fontSize = size;
+    const { dialog } = await openSheet({ long: true, title });
+    expectNoOverflow(dialog);
+    const close = cross(dialog);
+    /** Expects a thing to be seen below the cross. Safari does not scroll for a few px that are cut. */
+    const expectSeen = async (one: Element): Promise<void> => {
+      await expect
+        .poll(() => {
+          const { top, bottom } = one.getBoundingClientRect();
+          const free = close.getBoundingClientRect().bottom;
+          return Math.min(bottom, innerHeight) - Math.max(top, free);
+        })
+        .toBeGreaterThanOrEqual(30);
+    };
+    const stops = [...dialog.querySelectorAll<HTMLElement>('input, .actions button')].filter(
+      (one) => one.getBoundingClientRect().width > 0,
+    );
+    expect(stops).toHaveLength(14);
+    for (const stop of [...stops, ...stops.toReversed()]) {
+      stop.focus();
+      await expectSeen(stop);
+    }
+    // The title goes away, and the cross stays where it can be tapped.
+    dialog.scrollTop = dialog.scrollHeight;
+    await expect
+      .poll(() => find(dialog, 'h2').getBoundingClientRect().bottom)
+      .toBeLessThan(dialog.getBoundingClientRect().top);
+    const { x, y } = close.getBoundingClientRect();
+    expect(close.contains(document.elementFromPoint(x + 22, y + 22))).toBe(true);
+    // A usual long name stays in one piece.
+    const text = find(dialog, 'h2 bdi').firstChild;
+    const at = title.indexOf('Maximiliana');
+    if (text !== null && at >= 0) {
+      const word = document.createRange();
+      word.setStart(text, at);
+      word.setEnd(text, at + 'Maximiliana'.length);
+      expect(word.getClientRects()).toHaveLength(1);
+    }
+    // Neither the cross nor the edge cuts the title.
+    dialog.scrollTop = 0;
+    const words = find(dialog, 'h2 bdi').getBoundingClientRect();
+    await expect.poll(() => close.getBoundingClientRect().left).toBeGreaterThanOrEqual(words.right);
   });
 });

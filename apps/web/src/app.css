@@ -31,8 +31,8 @@
 
   --size-small: 0.875rem;
   --size-body: 1.0625rem;
-  --size-heading: 1.5rem;
-  /* At the largest text of an iPhone a title of one word still fits the page. */
+  /* At the largest text of an iPhone a title of one usual word still fits the page. */
+  --size-heading: min(1.5rem, 12.5vw);
   --size-title: min(2rem, 17vw);
   /* The words of the tabs: four side by side, also at twice the size. */
   --size-tab: min(0.75rem, 6.2vw);
@@ -70,7 +70,7 @@
 
     --size-small: 0.82353rem;
     --size-body: 1rem;
-    --size-heading: 1.41176rem;
+    --size-heading: min(1.41176rem, 12.5vw);
     --size-title: min(1.88235rem, 17vw);
     --size-tab: min(0.70588rem, 6.2vw);
   }
@@ -94,6 +94,12 @@ h2 {
   margin: 0;
   font-weight: 700;
   line-height: 1.2;
+}
+
+/* In a row of words a name gives way, never the amount. */
+.amount {
+  flex: none;
+  max-width: 100%;
 }
 
 h1 {

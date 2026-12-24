@@ -1,49 +1,97 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { getContext, setContext, tick, untrack, type Snippet } from 'svelte';
   import { t } from '../i18n/index.svelte.ts';
   import Icon from './Icon.svelte';
 
   type Props = {
+    /** The only thing that opens and closes the sheet. */
     open: boolean;
     title: string;
-    /** Called once when a person closes it; the caller then sets open to false. */
+    /** Called when a person wants it closed. The caller sets open to false, or keeps it open while it saves. */
     onclose: () => void;
+    /** May hold another Sheet, for a question about what this one does. */
     children: Snippet;
     actions?: Snippet;
   };
   const { open, title, onclose, children, actions }: Props = $props();
   const id = $props.id();
+
+  /** Two taps in a row are meant for what opened the sheet, not for what then lies under the finger. */
+  const DEAF = 400;
+  const SHEET = 'sheet';
+  const outer = getContext<{ readonly open: boolean } | undefined>(SHEET);
+  /** A sheet inside another one is never there alone: the page would be dead below what nobody sees. */
+  const visible = $derived(open && (outer?.open ?? true));
+  setContext(SHEET, {
+    get open() {
+      return visible;
+    },
+  });
+
   let dialog: HTMLDialogElement | undefined = $state();
+  let hears = false;
   /** Whether a tap began on the page behind, so that marking a text and letting go outside closes nothing. */
   let outside = false;
 
   $effect(() => {
-    if (open && dialog?.open === false) dialog.showModal();
-    else if (!open && dialog?.open) dialog.close();
+    if (!visible) {
+      if (!dialog?.open) return;
+      dialog.close();
+      // Here open is still true only if the sheet around this one went away.
+      untrack(() => {
+        if (open) onclose();
+      });
+      return;
+    }
+    dialog?.showModal();
+    hears = false;
+    const timer = setTimeout(() => (hears = true), DEAF);
+    return () => clearTimeout(timer);
   });
+
+  function cancel(event: Event): void {
+    // A file field inside sends one too. One that cannot be prevented ends in closed().
+    if (event.target !== dialog || !event.cancelable) return;
+    event.preventDefault();
+    onclose();
+  }
+
+  /** Follows a browser that closed the sheet by itself, as Chromium does for a second Escape. */
+  async function closed(): Promise<void> {
+    if (!visible || dialog?.open !== false) return;
+    onclose();
+    await tick();
+    if (visible && !dialog.open) dialog.showModal();
+  }
+
+  /** Stops a tap that comes too early; a press of the keyboard is always meant. */
+  function early(event: MouseEvent): void {
+    if (hears || event.detail === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
 </script>
 
-<!-- The browser closes it on Escape and gives the focus back; every way out ends in the close event. -->
+<!-- The browser keeps the focus inside and gives it back. -->
 <dialog
   bind:this={dialog}
   aria-labelledby={id}
-  onclose={() => {
-    if (open) onclose();
-  }}
+  oncancel={cancel}
+  onclose={closed}
+  onmousedowncapture={early}
+  onclickcapture={early}
   onpointerdown={(event) => (outside = event.target === dialog)}
   onclick={(event) => {
-    if (outside && event.target === dialog) dialog?.close();
+    if (outside && event.target === dialog) onclose();
   }}
 >
   <div class="inside">
-    <header>
-      <!-- The focus starts here, so that a screen reader reads what this is before what can be done. -->
-      <!-- svelte-ignore a11y_autofocus -->
-      <h2 {id} tabindex="-1" autofocus>{title}</h2>
-      <button type="button" aria-label={t('ui.close')} onclick={() => dialog?.close()}
-        ><Icon name="close" /></button
-      >
-    </header>
+    <!-- The focus starts here, so that a screen reader reads what this is before what can be done. -->
+    <!-- svelte-ignore a11y_autofocus -->
+    <h2 {id} tabindex="-1" autofocus><bdi>{title}</bdi></h2>
+    <button type="button" aria-label={t('ui.close')} onclick={() => onclose()}
+      ><Icon name="close" /></button
+    >
     <div class="content">{@render children()}</div>
     {#if actions}<div class="actions">{@render actions()}</div>{/if}
   </div>
@@ -67,6 +115,8 @@
     color: var(--text);
     overflow: hidden auto;
     overscroll-behavior: contain;
+    /* What gets the focus scrolls to a place below the cross. */
+    scroll-padding-block: calc(44px + var(--space-4)) calc(var(--space-2) + var(--sai-bottom));
   }
 
   dialog[open] {
@@ -91,50 +141,46 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    padding: 0 max(var(--space-4), var(--sai-right)) calc(var(--space-4) + var(--sai-bottom))
-      max(var(--space-4), var(--sai-left));
+    padding: var(--space-3) max(var(--space-4), var(--sai-right))
+      calc(var(--space-4) + var(--sai-bottom)) max(var(--space-4), var(--sai-left));
   }
 
-  header {
+  /* The cross stands before the title, which scrolls away: with large text it may fill the phone. */
+  button {
     position: sticky;
     z-index: 1;
-    inset-block-start: 0;
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-3);
-    /* The cross stands at the edge of the text, and its place never goes under the notch. */
+    inset-block-start: var(--space-2);
+    display: grid;
+    order: -1;
+    flex: none;
+    align-self: flex-end;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    /* It takes no room of its own. It stands at the edge of the text, and never goes under the notch. */
+    margin-block-end: calc(-44px - var(--space-3));
     margin-inline-end: calc(-1 * max(0px, 12px - var(--sai-right)));
-    padding-block: var(--space-3) 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
     background: var(--card);
+    color: var(--text2);
+    cursor: pointer;
+  }
+
+  button:active {
+    background: var(--tint);
   }
 
   h2 {
     min-width: 0;
     padding-block: 7px;
+    padding-inline-end: 44px;
     overflow-wrap: anywhere;
   }
 
   h2:focus-visible {
     outline: none;
-  }
-
-  header button {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--text2);
-    cursor: pointer;
-  }
-
-  header button:active {
-    background: var(--tint);
   }
 
   .content {
