@@ -160,6 +160,10 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
     3,
     steps(['unheard', 0, 9, 1], ['unheard', 0, 1, 1], ['sync']),
   ],
+  'an app that makes a bill anew which it still shows, but which an older ledger never had': [
+    10,
+    steps(['retry', 11, 7], ['travel', 2], ['faulty', 11, 0, 9]),
+  ],
   'a guest whom an older ledger gives an earlier name back': [
     6,
     steps(['join', 3], ['bill', 3], ['travel', 2], ['sync', 3]),

@@ -482,7 +482,9 @@ export class World {
   async send(phone: SimPhone, op: PhoneOp, seat: string | null): Promise<SendAnswer> {
     const login = await this.shownLogin(phone);
     const shown = 'e' in op ? await phone.memory.entity(op.g, op.e) : null;
-    const saw = shown === null || shown.deleted ? null : flat(shown.state);
+    // Whoever calls something new, as an app with a fault may, says nothing of what is on the screen.
+    const isNew = 'b' in op && op.b === 0;
+    const saw = shown === null || shown.deleted || isNew ? null : flat(shown.state);
     const typed: Typed = this.typed.get(op.id) ?? {
       ...{ op, login, seat, saw, how: 'now', isUnsure: phone.isUnsure },
       ...{ isNobodys: false, mayBeNobodys: false },
