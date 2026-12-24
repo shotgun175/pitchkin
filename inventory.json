@@ -174,22 +174,8 @@
         "deleted_by": "Account deletion, with piece 4; then backups",
         "statements": []
       },
-      "email": {
-        "purpose": "The address of the login when it was linked",
-        "seen_by": "Nobody in the app; Google",
-        "kept": "Until account deletion or removal of the email, with piece 4",
-        "deleted_by": "Account deletion or removal of the email, with piece 4; then backups",
-        "statements": []
-      },
       "created_at": {
         "purpose": "When the login was linked",
-        "seen_by": "Nobody in the app",
-        "kept": "Until account deletion, with piece 4",
-        "deleted_by": "Account deletion, with piece 4; then backups",
-        "statements": []
-      },
-      "last_used_at": {
-        "purpose": "When the login was last used",
         "seen_by": "Nobody in the app",
         "kept": "Until account deletion, with piece 4",
         "deleted_by": "Account deletion, with piece 4; then backups",
@@ -343,13 +329,6 @@
       },
       "auth_at": {
         "purpose": "When the person last proved who they are, which sensitive steps ask for; also since when the secret in old_secret_hash was replaced",
-        "seen_by": "Nobody in the app",
-        "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
-        "statements": ["dropDevices"]
-      },
-      "challenge_hash": {
-        "purpose": "A place for a hash of the last passkey challenge. Nothing writes it: used challenges are among the counters, by their hash, for 5 minutes",
         "seen_by": "Nobody in the app",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
         "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
@@ -1471,13 +1450,6 @@
       },
       "created_at": {
         "purpose": "When it was added",
-        "seen_by": "The owner with the owner's screens",
-        "kept": "The life of the database",
-        "deleted_by": "Nothing; it is about storage and names nobody",
-        "statements": []
-      },
-      "full_at": {
-        "purpose": "When it was full",
         "seen_by": "The owner with the owner's screens",
         "kept": "The life of the database",
         "deleted_by": "Nothing; it is about storage and names nobody",

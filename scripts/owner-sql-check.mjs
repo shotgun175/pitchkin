@@ -29,9 +29,7 @@ export const MAY_SHOW = {
   groups: ['id', 'kind', 'created_at', 'last_activity_at', 'deleted_at', 'purge_after'],
   invites: ['id', 'created_by', 'created_at', 'expires_at', 'used_at', 'used_by', 'revoked_at'],
   jobs: ['kind'],
-  receipt_slots: [
-    ...['slot', 'binding', 'status', 'bytes_used', 'file_count', 'created_at', 'full_at'],
-  ],
+  receipt_slots: [...['slot', 'binding', 'status', 'bytes_used', 'file_count', 'created_at']],
   usage_daily: ['day', 'metric', 'value'],
 };
 /** The tables whose rows may be counted: those above, and two of which only the count is shown. */
