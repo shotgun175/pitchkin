@@ -13,6 +13,7 @@ import { dumpAll } from '../helpers/db';
 import { memoryLogger, recordingDb } from '../helpers/fakes';
 import { fakeJob, jobsOf, leaseAt, MINUTE, queue, QUIET, runAt, waiting } from '../helpers/jobs';
 import { emptyLedger, rowsOf, withDb } from '../helpers/signin';
+import { makeAccount } from '../helpers/world';
 
 beforeEach(async () => {
   await emptyLedger();
@@ -58,6 +59,20 @@ describe('a run of the dispatcher', () => {
     expect(Object.keys(await waiting()).sort()).toEqual(['bulk:young', 'notify:5', 'notify:6']);
     await runAt(QUIET + MINUTE, defs);
     expect(await waiting()).toEqual({});
+  });
+
+  it('serves an account that had its turn after one that waits since, however old its alerts', async () => {
+    const { defs, ran } = noted('alert');
+    const [served, waits] = [await makeAccount(), await makeAccount()];
+    await env.LEDGER.prepare('UPDATE accounts SET alerted_at = ?2 WHERE id = ?1')
+      .bind(served, QUIET)
+      .run();
+    await queue(
+      { id: 'alert:old', kind: 'alert', ref_id: served, due_at: 1 },
+      { id: 'alert:new', kind: 'alert', ref_id: waits, due_at: QUIET - 5 },
+    );
+    await runAt(QUIET, defs);
+    expect(ran).toEqual(['alert:new', 'alert:old']);
   });
 
   it('shares no job with another run at the same time', async () => {

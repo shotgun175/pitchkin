@@ -38,7 +38,7 @@ export type Metric =
 const FLUSH_MS = 15 * 60_000;
 /**
  * What stands for somebody who tries to get in. An isolate can end before it writes, and nothing else
- * would tell of these, so they are written right away, but at most once a minute.
+ * would tell of these, so they are written right away, and then once a minute or when some of them wait.
  */
 const ATTACKS = [
   'signin_fail',
@@ -49,6 +49,8 @@ const ATTACKS = [
 ] as const satisfies readonly Metric[];
 /** How long an isolate waits between two writes of those, in milliseconds. */
 const ATTACKS_MS = 60_000;
+/** How many of those may wait for that. */
+const ATTACKS_WAITING = 10;
 /** Half of the rows that D1's Free plan reads in a day. */
 const HALF_OF_READS = 2_500_000;
 
@@ -76,8 +78,10 @@ export class Usage {
       this.#attacksAt = now;
       return 'all';
     }
-    if (!ATTACKS.some((metric) => metric in this.#counts)) return false;
-    if (this.#attacksAt !== null && now - this.#attacksAt <= ATTACKS_MS) return false;
+    const waiting = ATTACKS.reduce((sum, metric) => sum + (this.#counts[metric] ?? 0), 0);
+    if (waiting === 0) return false;
+    const lately = this.#attacksAt !== null && now - this.#attacksAt <= ATTACKS_MS;
+    if (lately && waiting < ATTACKS_WAITING) return false;
     this.#attacksAt = now;
     return 'attacks';
   }

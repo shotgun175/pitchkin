@@ -8,6 +8,7 @@ import { fail } from '../mw/problem';
 import type { Stmt } from '../ports/db';
 import type { Ctx } from '../route';
 import { opsText, opText } from '../sync/pull';
+import { InternalError } from '../write/internal';
 
 /** Where a page starts: after an id, or at the beginning. */
 export const BootstrapQuery = v.strictObject(
@@ -68,16 +69,23 @@ export async function bootstrap(
     { sql: HOT_STATEMENTS.seatsAndFiles, params: [g] },
   ];
   const results = await db.batch(after === undefined ? [page, ...rest] : [page]);
-  addRowsRead(ctx, db.usage.rowsRead);
   const [things = [], latest = [], parts = []] = results.map((result) => result.rows);
 
   const rows = things as OpRow[];
   const { text, count } = opsText(rows.slice(0, limits.bootstrapRows), limits.pageBytes);
+  // The page goes from one thing to the next by their ops, so it ends early where an op is missing.
+  // Whatever comes after the last thing of the last page was left out, and the phone must not be told
+  // that it has the whole group.
+  const isLast = count === rows.length;
+  const end = rows.at(-1)?.entity_id ?? after ?? '';
+  const left = isLast ? await db.first(HOT_STATEMENTS.entityAfter, g, end) : null;
+  addRowsRead(ctx, db.usage.rowsRead);
+  if (left !== null) throw new InternalError('pull_order');
   const head = {
     g,
     head_seq: row.head_seq,
     epoch: row.epoch,
-    after: count < rows.length ? (rows[count - 1]?.entity_id ?? null) : null,
+    after: isLast ? null : (rows[count - 1]?.entity_id ?? null),
   };
   const first =
     after === undefined

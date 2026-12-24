@@ -179,10 +179,24 @@ describe('the counts of an attack', () => {
     // The next request takes along what waited, whatever it is about.
     await send(1);
     expect(await totals()).toEqual({ recovery_fail: 6 });
-    await send(10 * MINUTE);
+    // The minute starts again with each time.
+    await send(10_000, wrong);
     expect(await totals()).toEqual({ recovery_fail: 6 });
+    await send(10 * MINUTE);
+    expect(await totals()).toEqual({ recovery_fail: 7 });
     await send(5 * MINUTE);
-    expect(await totals()).toMatchObject({ recovery_fail: 6, ops: 42, requests: 9 });
+    expect(await totals()).toMatchObject({ recovery_fail: 7, ops: 49, requests: 10 });
+  });
+
+  it('are stored sooner when 10 of them wait, of whatever kind', async () => {
+    for (let i = 0; i < 10; i += 1) await send(100, wrong);
+    expect(await totals()).toEqual({ recovery_fail: 1 });
+    await send(100, (ctx) => ctx.count('signin_fail'));
+    expect(await totals()).toEqual({ recovery_fail: 10, signin_fail: 1 });
+    for (let i = 0; i < 29; i += 1) await send(100, wrong);
+    expect(await totals()).toEqual({ recovery_fail: 30, signin_fail: 1 });
+    await send(100, wrong);
+    expect(await totals()).toEqual({ recovery_fail: 40, signin_fail: 1 });
   });
 
   it.each([

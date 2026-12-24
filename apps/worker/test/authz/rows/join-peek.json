@@ -1,0 +1,80 @@
+{
+  "route": "POST /api/join/peek",
+  "rows": [
+    {
+      "case": "base",
+      "as": "none",
+      "why": "Whoever holds the link sees the name of the group and the names that are free, and nothing else.",
+      "other": {}
+    },
+    {
+      "case": "a wrong secret",
+      "as": "none",
+      "own": {
+        "ok": "404 not_found"
+      },
+      "other": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "the link before the reset",
+      "as": "none",
+      "own": {
+        "ok": "404 not_found"
+      },
+      "other": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "a deleted group",
+      "as": "none",
+      "why": "A group that its people deleted never opens by its link.",
+      "on": {
+        "own": "deleted",
+        "other": "otherDeleted"
+      },
+      "own": {
+        "ok": "404 not_found"
+      },
+      "other": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "a group that is being erased",
+      "as": "none",
+      "on": {
+        "own": "purging"
+      },
+      "own": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "a group that was put away",
+      "as": "none",
+      "on": {
+        "own": "away"
+      }
+    },
+    {
+      "case": "a friend link",
+      "as": "none",
+      "on": {
+        "own": "friend"
+      }
+    },
+    {
+      "case": "a group that never was",
+      "as": "none",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "404 not_found"
+      }
+    }
+  ]
+}

@@ -171,6 +171,20 @@ describe('what a push service answers', () => {
         { target: { tries: 1 }, at: TEST_EPOCH + seconds * 1_000 },
       ]);
     }
+    // It waits no shorter than after a fault, so that it lives as long; only what a service asks is cut.
+    for (const [runs, retryAfter, seconds] of [
+      [1, null, 300],
+      [1, 600, 600],
+      [2, 60, 1_800],
+      [3, 86_400, 7_200],
+    ] as const) {
+      const result = await waves(
+        fakeSender(() => ({ status: 429, retryAfter })),
+        [{ ...copied(KEPT), runs }],
+        { maxWait: 900 },
+      );
+      expect(result.left).toMatchObject([{ at: TEST_EPOCH + seconds * 1_000 }]);
+    }
     const capped = await outcome({ status: 429, retryAfter: 86_400 }, { maxWait: 900 });
     expect(capped.result.left).toMatchObject([{ at: TEST_EPOCH + 900_000 }]);
   });

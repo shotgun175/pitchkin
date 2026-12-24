@@ -1,0 +1,13 @@
+{
+  "name": "pitchkin-firebase-emulator",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Firebase Auth emulator that signs people in on a developer's computer.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.17"
+  },
+  "devDependencies": {
+    "firebase-tools": "15.34.0"
+  }
+}

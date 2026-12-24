@@ -81,6 +81,38 @@ describe('a group loaded from the start', () => {
     expect([ops.length, after]).toEqual([300, null]);
   });
 
+  it.each([
+    ['in the middle', 17],
+    ['at its first thing', 0],
+    ['at its last thing', 39],
+  ])('fails rather than call a group whole that has lost an op %s', async (_where, at) => {
+    const { g, ana } = await started();
+    await fillThings(g, 44);
+    const lost = (await stored(g)).entities[at];
+    await run('DELETE FROM ops WHERE group_id = ?1 AND seq = ?2', g, lost?.last_seq ?? 0);
+    const response = await askBoot(ana, g);
+    expect((await problemOf(response)).slice(0, 2)).toEqual([500, 'internal']);
+    expect(log.errors).toEqual([{ rid: '', name: 'InternalError', code: 'pull_order' }]);
+    // What it read is counted all the same.
+    expect((await counted(ana))[1]).toBeGreaterThan(0);
+  });
+
+  it('asks once more, for a row, only on its last page', async () => {
+    const { g, ana } = await started();
+    await fillThings(g, 354);
+    const queries = async (after?: string): Promise<[string | null, number]> => {
+      const page = await boot(ana, g, after);
+      return [page.after, log.requests.at(-1)?.q ?? 0];
+    };
+    const [after, first] = await queries();
+    const [end, last] = await queries(after ?? '');
+    expect([end, last - 1]).toEqual([
+      null,
+      BUDGETS['GET /api/groups/:group/bootstrap#later']?.queries,
+    ]);
+    expect(first).toBe(BUDGETS['GET /api/groups/:group/bootstrap#first']?.queries);
+  });
+
   it('brings on its first page what the others lack', async () => {
     const { g, ana } = await started();
     const e = newId();

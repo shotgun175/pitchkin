@@ -20,16 +20,24 @@ function rank({ kind }: LeasedJob): number {
   return at === -1 ? PRIORITY.length : at;
 }
 
+/** Since when a job waits for its turn, which for an alert is not before its account's last turn ended. */
+const since = ({ due_at, turn_at }: LeasedJob): number => Math.max(due_at, turn_at ?? 0);
+
+/** In one of so many minutes the jobs that are no alerts go before all alerts but the first. */
+const OTHERS_EVERY = 5;
+
 /**
- * Takes the jobs of this run, the first to do first: by kind, then the alerts of the accounts that have
- * the fewest, then the one that waits longest.
+ * Takes the jobs of this run, the first to do first: by kind, then the one that waits longest. Some
+ * accounts can have an alert due in each minute for days, and what is left then is too little for a purge.
+ * So in every fifth minute the other jobs come right after the first alert.
  */
 export async function leaseJobs(db: Db, now: number): Promise<LeasedJob[]> {
   const jobs = await db.all<LeasedJob>(HOT_STATEMENTS.leaseJobs, now);
-  return jobs.sort(
-    (a, b) =>
-      rank(a) - rank(b) || (a.n ?? 0) - (b.n ?? 0) || a.due_at - b.due_at || (a.id < b.id ? -1 : 1),
-  );
+  jobs.sort((a, b) => rank(a) - rank(b) || since(a) - since(b) || (a.id < b.id ? -1 : 1));
+  if (Math.floor(now / 60_000) % OTHERS_EVERY !== 0) return jobs;
+  const alerts = jobs.filter(({ kind }) => kind === 'alert');
+  const others = jobs.filter(({ kind }) => kind !== 'alert');
+  return [...alerts.slice(0, 1), ...others, ...alerts.slice(1)];
 }
 
 /** A list of leases, as the statements over them take it. */
@@ -40,6 +48,15 @@ const leases = (jobs: readonly LeasedJob[]): string =>
 export const release = (jobs: readonly LeasedJob[]): Stmt => ({
   sql: HOT_STATEMENTS.releaseJobs,
   params: [leases(jobs)],
+});
+
+/** How long the accounts that had their turn come after those that wait since, in milliseconds. */
+const TURN_MS = 60_000;
+
+/** Notes the accounts whose alerts had their turn in a run. */
+export const turnsOver = (accounts: readonly string[], now: number): Stmt => ({
+  sql: HOT_STATEMENTS.alertTurns,
+  params: [JSON.stringify(accounts), now + TURN_MS],
 });
 
 /** Refuses a batch when the job is no longer this run's. */

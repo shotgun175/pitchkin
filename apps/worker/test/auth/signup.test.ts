@@ -112,6 +112,7 @@ describe('signing up with a password', () => {
         event_seq: 1,
         rev: 1,
         pw_updated_at: (NOW_S - 1) * 1_000,
+        alerted_at: null,
         created_at: TEST_EPOCH,
         updated_at: TEST_EPOCH,
       },
@@ -394,6 +395,20 @@ describe('signing up with a passkey', () => {
     expect(await problemOf(await finish(second, late, invite))).toEqual([404, 'invite_invalid']);
     expect(await others()).toHaveLength(1);
     expect(await rowsOf('passkeys')).toHaveLength(1);
+  });
+
+  it('makes nothing when a group has the id that the options told', async () => {
+    const [phone, at] = [await Authenticator.create(), await begin(invite)];
+    const text = atob(at.user.replaceAll('-', '+').replaceAll('_', '/'));
+    const hex = Array.from(text, (each) => each.charCodeAt(0).toString(16).padStart(2, '0'));
+    const id = hex.join('').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+    await makeGroup({ id });
+    const before = await withoutCounters();
+    const refused = [401, 'challenge_invalid'];
+    expect(await problemOf(await finish(phone, at, invite))).toEqual(refused);
+    expect(await withoutCounters()).toEqual(before);
+    // A new beginning has a new id.
+    expect((await finish(phone, await begin(invite), invite)).status).toBe(200);
   });
 
   it('takes no passkey that another account has', async () => {

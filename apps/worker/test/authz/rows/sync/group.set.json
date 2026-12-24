@@ -1,0 +1,9 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "group.set",
+      "as": "op"
+    }
+  ]
+}

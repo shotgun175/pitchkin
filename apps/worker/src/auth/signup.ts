@@ -49,7 +49,7 @@ export function insertPasskey(
 /**
  * Makes an account with its ten recovery codes, uses its invite up and signs this device in, in one
  * batch. The codes are in the answer and nowhere else. 'stale' when the invite, the login, the passkey or
- * the device is no longer what the caller found; then nothing was written.
+ * the device is no longer what the caller found, or a group has the id; then nothing was written.
  */
 export async function createAccount(ctx: Ctx, a: NewAccount): Promise<SignupReply | 'stale'> {
   const { deps, now } = ctx;
@@ -83,6 +83,7 @@ export async function createAccount(ctx: Ctx, a: NewAccount): Promise<SignupRepl
       ...(invite.owner
         ? [stmt(H.metaPut, OWNER_DONE, id)]
         : [stmt(H.guardInvite, invite.id, now), stmt(H.useInvite, invite.id, id, now)]),
+      stmt(H.guardNewAccount, id),
       stmt(H.insertAccount, JSON.stringify(account)),
       ...(link ? [stmt(H.insertAuthLink, link.iss, link.sub, id, link.email, now)] : []),
       ...(passkey ? [insertPasskey(passkey, id, a.passkeyLabel ?? null, now)] : []),

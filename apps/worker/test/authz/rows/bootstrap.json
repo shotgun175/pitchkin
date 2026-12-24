@@ -1,0 +1,52 @@
+{
+  "route": "GET /api/groups/:group/bootstrap",
+  "rows": [
+    {
+      "case": "a deleted group",
+      "as": "member",
+      "on": {
+        "own": "deleted",
+        "other": "otherDeleted"
+      }
+    },
+    {
+      "case": "a group that was put away",
+      "as": "member",
+      "on": {
+        "own": "away"
+      }
+    },
+    {
+      "case": "a group that is being erased",
+      "as": "device",
+      "on": {
+        "own": "purging"
+      },
+      "own": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "own": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "a friend link",
+      "as": "device",
+      "on": {
+        "own": "friend"
+      },
+      "own": {
+        "ok": "404 not_found",
+        "account": "ok",
+        "accountOther": "ok"
+      }
+    }
+  ]
+}

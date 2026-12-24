@@ -5,6 +5,7 @@
     "emitDeclarationOnly": true,
     "rootDir": "../..",
     "outDir": "dist",
+    "lib": ["es2023", "esnext.typedarrays"],
     "types": ["@cloudflare/workers-types"]
   },
   "files": ["../../package.json"],

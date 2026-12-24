@@ -39,7 +39,7 @@ describe('the schema snapshot (spec 12.4)', () => {
     const snapshot = snapshotOf([{ set: 'ledger', texts: [LEDGER] }]);
     const statements = sectionsOf(snapshot).get('ledger') ?? [];
     expect(statements.filter((sql) => sql.startsWith('CREATE TABLE '))).toHaveLength(23);
-    expect(statements.filter((sql) => sql.startsWith('CREATE INDEX '))).toHaveLength(8);
+    expect(statements.filter((sql) => sql.startsWith('CREATE INDEX '))).toHaveLength(9);
     expect(statements[0]).toMatch(/^CREATE TABLE account_events \(/);
     expect(statements.at(-1)).toBe(
       'CREATE INDEX seats_account ON seats (account_id) WHERE account_id IS NOT NULL',
@@ -199,6 +199,6 @@ describe('expandOnlyBetween', () => {
   it('fails every table and index of a set that disappears', () => {
     expect(
       expandOnlyBetween(snapshotOf([{ set: 'ledger', texts: [LEDGER] }]), snapshotOf([])),
-    ).toHaveLength(31);
+    ).toHaveLength(32);
   });
 });

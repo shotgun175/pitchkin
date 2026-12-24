@@ -17,6 +17,7 @@ import { balancesWith, capReason, countsAfter, countsOf, type GroupCounts } from
 import type { EntityHead, PlanInput } from './input';
 import { InternalError } from './internal';
 import { omit } from './omit';
+import { isDeviceSpent } from './quota';
 import { stateFit } from './state-fit';
 import { emptyWriteSet, type EntityRowIn, type WriteSet } from './types';
 
@@ -235,10 +236,7 @@ export class Working {
   /** Says whether the device has made all the changes, or stored all the bytes, that it may today. */
   get isSpent(): boolean {
     const { caps, actor } = this.input;
-    return (
-      actor.opsToday + this.#accepted >= caps.deviceOps ||
-      actor.bytesToday + this.#bytes >= caps.deviceBytes
-    );
+    return isDeviceSpent(caps, actor.opsToday + this.#accepted, actor.bytesToday + this.#bytes);
   }
 
   /** Queues a job, or takes one back. */

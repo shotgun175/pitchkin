@@ -85,7 +85,7 @@ function statementsOf(now: number, w: WriteSet): Stmt[] {
     ),
     ...over(H.updateGroups, w.groupsAfter),
     ...over(H.endGrants, w.endGrants),
-    ...over(H.clearOrphanPush, w.endGrants),
+    ...over(H.clearEndedPush, w.endGrants),
     ...w.last,
   ];
 }

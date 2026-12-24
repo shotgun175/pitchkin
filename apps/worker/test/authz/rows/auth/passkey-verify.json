@@ -1,0 +1,94 @@
+{
+  "route": "POST /api/auth/passkey/verify",
+  "rows": [
+    {
+      "case": "base",
+      "as": "none",
+      "why": "Everybody signs in with the passkey of one account.",
+      "own": {
+        "accounts": "409 already_signed_in",
+        "account": "ok"
+      }
+    },
+    {
+      "case": "the passkey of the owner",
+      "as": "none",
+      "own": {
+        "accounts": "409 already_signed_in",
+        "ownerStale": "ok",
+        "ownerFresh": "ok"
+      }
+    },
+    {
+      "case": "the passkey of a deactivated account",
+      "as": "none",
+      "own": {
+        "ok": "403 account_deactivated"
+      }
+    },
+    {
+      "case": "to sign up",
+      "as": "none",
+      "own": {
+        "accounts": "409 already_signed_in"
+      },
+      "writes": {
+        "invites.used_at": "the invite is used up",
+        "invites.used_by": "by the new account",
+        "accounts.event_seq": "whoever made the invite is told",
+        "account_events": "whoever made the invite is told"
+      }
+    },
+    {
+      "case": "to prove it again",
+      "as": "none",
+      "why": "A phone whose session is gone starts the ceremony again, so its cookie is not the reason it is told.",
+      "own": {
+        "ok": "401 challenge_invalid",
+        "accounts": "ok"
+      }
+    },
+    {
+      "case": "to prove it again with the passkey of somebody else",
+      "as": "none",
+      "own": {
+        "ok": "401 challenge_invalid",
+        "accounts": "403 forbidden"
+      }
+    },
+    {
+      "case": "the ceremony of somebody else",
+      "as": "none",
+      "why": "The cookie of a ceremony is worth nothing on another device.",
+      "own": {
+        "ok": "401 challenge_invalid",
+        "account": "ok"
+      }
+    },
+    {
+      "case": "to add one",
+      "as": "none",
+      "own": {
+        "ok": "401 challenge_invalid",
+        "accounts": "403 fresh_signin_required",
+        "accountFresh": "ok",
+        "accountResetFresh": "ok",
+        "accountCodeFresh": "ok",
+        "ownerFresh": "ok"
+      }
+    },
+    {
+      "case": "a passkey whose count went back",
+      "as": "none",
+      "why": "There may be a copy of the passkey, so its account and the owner are told, though nobody is let in.",
+      "own": {
+        "ok": "401 passkey_invalid"
+      },
+      "writes": {
+        "account_events": "the history of the account says passkey.refused",
+        "accounts.event_seq": "the number of that event",
+        "jobs": "the owner is alerted"
+      }
+    }
+  ]
+}

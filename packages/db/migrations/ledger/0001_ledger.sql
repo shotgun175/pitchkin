@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   event_seq INTEGER NOT NULL DEFAULT 0,
   rev INTEGER NOT NULL DEFAULT 1,
   pw_updated_at INTEGER NULL,
+  alerted_at INTEGER NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (id)
@@ -136,7 +137,7 @@ CREATE TABLE IF NOT EXISTS guest_grants (
   PRIMARY KEY (device_id, group_id)
 );
 
-CREATE INDEX IF NOT EXISTS guest_grants_group ON guest_grants (group_id);
+CREATE INDEX IF NOT EXISTS guest_grants_group ON guest_grants (group_id, link_epoch);
 
 CREATE TABLE IF NOT EXISTS invites (
   id TEXT NOT NULL,
@@ -207,7 +208,7 @@ CREATE TABLE IF NOT EXISTS seats (
   PRIMARY KEY (group_id, id)
 );
 
-CREATE INDEX IF NOT EXISTS seats_account ON seats (account_id) WHERE account_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS seats_account ON seats (account_id, group_id) WHERE account_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS ops (
   group_id TEXT NOT NULL REFERENCES groups (id),
@@ -300,7 +301,8 @@ CREATE TABLE IF NOT EXISTS jobs (
 
 CREATE INDEX IF NOT EXISTS jobs_group ON jobs (group_id) WHERE group_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS jobs_heavy ON jobs (due_at) WHERE kind IN ('purge_group', 'purge_account', 'bulk', 'filepurge');
-CREATE INDEX IF NOT EXISTS jobs_light ON jobs (due_at) WHERE kind NOT IN ('purge_group', 'purge_account', 'bulk', 'filepurge');
+CREATE INDEX IF NOT EXISTS jobs_alert ON jobs (ref_id, due_at) WHERE kind = 'alert';
+CREATE INDEX IF NOT EXISTS jobs_light ON jobs (due_at) WHERE kind NOT IN ('alert', 'purge_group', 'purge_account', 'bulk', 'filepurge');
 
 CREATE TABLE IF NOT EXISTS fx_rates (
   day TEXT NOT NULL,

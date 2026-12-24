@@ -1,6 +1,6 @@
-# Testing the engine and the database
+# Testing
 
-The engine (`packages/engine`) turns bills into what each person owes. The phone and the Worker run the same engine, so it is tested in three runtimes, and its rounding is checked against a second implementation and against cases worked out by hand. The database package (`packages/db`) holds the ledger's schema and is tested on a local copy of Cloudflare D1. This page says what runs where and the rules for changing either.
+The engine (`packages/engine`) turns bills into what each person owes. The phone and the Worker run the same engine, so it is tested in three runtimes, and its rounding is checked against a second implementation and against cases worked out by hand. The database package (`packages/db`) holds the ledger's schema and is tested on a local copy of Cloudflare D1. The Worker (`apps/worker`) is tested in Cloudflare's own runtime with such a database, and the app's sync against a small server in memory. This page says what runs where and the rules for changing either.
 
 ## What runs where
 
@@ -49,6 +49,28 @@ PITCHKIN_FC_SEED=20261016 PITCHKIN_FC_RUNS=10000 npx --no-install vitest run --p
 
 When a property finds a real bug, add its smallest failing input as a permanent test in `packages/engine/test/regressions/` (the first one creates the folder). All three engine projects run that folder.
 
+## Replaying a seed
+
+Every random test takes its randomness from one number, the seed, so a failure can be had again exactly. When a property fails, fast-check prints the seed, the path to the smallest failing case and the case itself:
+
+```text
+Property failed after 12 tests
+{ seed: 20261016, path: "11:3:0", endOnFailure: true }
+Counterexample: [...]
+```
+
+1. Run only that file with the seed it printed: `PITCHKIN_FC_SEED=<seed> npx --no-install vitest run --project <project> <file>`. The seed reaches every project with random tests: the three engine projects, `app-node` and `worker`.
+2. To look for more, use other seeds and more runs: `PITCHKIN_FC_SEED=1 PITCHKIN_FC_RUNS=10000`. Only `engine-node` and `app-node` take a number of runs; the others always make 100.
+3. Once you found the reason, keep the counterexample as a plain test, so that it is tried on every run.
+
+## The Worker's tests
+
+`npm run test:worker` starts the Worker in workerd with a fresh local database for each test file. Most tests send a request through the whole pipeline with `call()` from `apps/worker/test/helpers/request.ts`; the plan of a write is tested on plain objects, without a database.
+
+- **Other services** are fakes, put in with `overrideDeps`. `test/helpers/fakes.ts` has them.
+- **Cost.** `apps/worker/src/budgets.ts` says how many queries, rows read and rows written each scenario of each route may cost, and tests measure them. When you raise a number, say why in your pull request: the free plan of D1 has 5 million rows read and 100,000 written a day for everybody together.
+- **Routes.** `test/routes/table.test.ts` fails when a route lacks an auth level, a cap for its body or a budget.
+
 ## Golden cases and frozen fixtures
 
 Golden cases under `packages/engine/test/golden/cases/` are worked out by hand, with the arithmetic in each case's `why`; CONTRIBUTING.md says how to add one. If the engine and a golden case disagree, find which one breaks the rule before changing either, and never paste the engine's answer into a case.
@@ -57,7 +79,20 @@ Golden cases under `packages/engine/test/golden/cases/` are worked out by hand, 
 
 The tests read the lists in that file and in `packages/engine/test/golden/cases/index.ts`, not the folders. So `npm run check:append-only` always fails when a `.json` file is not both imported and listed there, and when an import names a file that is gone.
 
-Once a release contains them, both are append-only. `npm run check:append-only` compares them with the last `v*` tag: a released fixture may never disappear, a released upcaster fixture may never change, and a released golden case changes only with an entry in `packages/engine/test/golden/amendments.json` that names the file, the tag and the corrected arithmetic.
+Once a release contains them, both are append-only, and so are the rows of the authorization matrix below. `npm run check:append-only` compares them with the last `v*` tag: a released fixture may never disappear, a released upcaster fixture may never change, and a released golden case or file of rows changes only with an entry in `packages/engine/test/golden/amendments.json` that names the file, the tag and the corrected arithmetic or the changed rule.
+
+## The authorization matrix
+
+`apps/worker/test/authz` is the proof that nobody sees or changes a group that is not theirs. It sends every request of the API as each of 18 kinds of people (nobody, guests in five states, accounts in ten, and the owner with an old and a new sign-in), about their own group and about a group of others, on a small world that `world.ts` builds.
+
+For each of them it checks the exact answer, the cookies, that the answer holds no name, text or id of a group or person the caller may not see, that a refusal writes nothing but counts, that a granted write touches only what the request is about and carries the caller's own name, and that everything out of reach gets one and the same refusal.
+
+- Every route has a plain row, made from its level in `apps/worker/src/routes.ts` by the table in `matrix.ts`. Where a route answers otherwise, and for every further case, `rows/` holds a JSON file that says which level to start from (`as`), who gets something else (`own`, `other`), and in words (`writes`) what the request changes beyond the usual.
+- Write a row from the rule it stands for, before running it. When a row and the Worker disagree, find out which of them breaks the rule, and never copy the Worker's answer into the row.
+- A new route or kind of op needs a request in `requests.ts` and rows in a new file under `rows/`. `completeness.test.ts` fails until every route, every kind of op a phone sends and every daily limit is covered.
+- A released file of rows changes only with an entry in the amendments file, as a golden case does.
+
+Run it alone with `npm run test:worker -- apps/worker/test/authz`; it takes about a minute.
 
 ## Vectors across runtimes
 
@@ -96,6 +131,6 @@ Commit `packages/db/schema.snapshot.sql` in the same commit as the migration; ne
 
 ## The release checks
 
-`npm run check:migrations` and `npm run check:append-only` compare the repository with the last `v*` tag: the schema only grows (apart from what a new contract migration drops), released migrations and fixtures stay as they were, and a released golden case changes only with an amendment. Before the first release they pass and say "no v* tag yet". In a shallow clone they refuse to run, because there a missing tag cannot be told from no release: run `git fetch --unshallow --tags` and try again. Once `scripts/first-release.json` records the first release, a clone without any `v*` tag is refused in the same way: run `git fetch --tags`. While that file still says null, every commit after the first release is refused too, and the message names the version to put in; the released commit itself passes. CI checks out the whole history for them.
+`npm run check:migrations` and `npm run check:append-only` compare the repository with the last `v*` tag: the schema only grows (apart from what a new contract migration drops), released migrations and fixtures stay as they were, and a released golden case or file of matrix rows changes only with an amendment. Before the first release they pass and say "no v* tag yet". In a shallow clone they refuse to run, because there a missing tag cannot be told from no release: run `git fetch --unshallow --tags` and try again. Once `scripts/first-release.json` records the first release, a clone without any `v*` tag is refused in the same way: run `git fetch --tags`. While that file still says null, every commit after the first release is refused too, and the message names the version to put in; the released commit itself passes. CI checks out the whole history for them.
 
 `npm run check:migrations` also compares the migrations with those of `main`, once `stagingApplied` in `packages/db/d1-facts.json` is true: it takes the commit where your branch left `origin/main` (on `main` itself, the commit before) and refuses a migration file that changed or is gone since, and a `stagingApplied` that went back to false. The maintainer sets it to true when the staging database first applies the migrations; until then the check prints one line saying so. It needs `origin/main`: if your clone has none, run `git fetch origin main:refs/remotes/origin/main`.

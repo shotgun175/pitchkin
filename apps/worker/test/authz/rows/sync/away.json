@@ -1,0 +1,67 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "group.set in a group that was put away",
+      "as": "op",
+      "on": {
+        "own": "away"
+      },
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "group_deleted"
+    },
+    {
+      "case": "group.delete in a group that was put away",
+      "as": "op",
+      "on": {
+        "own": "away"
+      },
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "group_deleted"
+    },
+    {
+      "case": "seat.add in a group that was put away",
+      "as": "op",
+      "on": {
+        "own": "away"
+      },
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "group_deleted"
+    },
+    {
+      "case": "expense.put in a group that was put away",
+      "as": "op",
+      "on": {
+        "own": "away"
+      },
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "group_deleted"
+    },
+    {
+      "case": "link.set in a group that was put away",
+      "as": "op",
+      "on": {
+        "own": "away"
+      },
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "group_deleted"
+    },
+    {
+      "case": "group.restore of a group that was put away",
+      "as": "op",
+      "on": {
+        "own": "away"
+      }
+    }
+  ]
+}

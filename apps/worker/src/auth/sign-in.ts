@@ -107,9 +107,10 @@ function alarming(m: Mint, events: WriteSet['events']): number {
 }
 
 /**
- * Queues the notice for the other devices of an account about its event of number seq, and with own for
- * the device behind it too. With their subscriptions copied into it, it still reaches devices that the
- * same write signs out.
+ * Queues the notice for the other devices of an account about its event of number seq. With copy it
+ * holds the subscriptions as they are before the write, so it still reaches devices that the same write
+ * signs out. With own the device behind it is told too, where it was told until then: a copy as well,
+ * since whoever has the device now can change its subscription before the notice goes out.
  */
 export function queueAlert(
   ctx: Ctx,
@@ -123,14 +124,15 @@ export function queueAlert(
   },
   copy = false,
 ): Stmt {
+  const { own = false } = a;
   return stmt(
     HOT_STATEMENTS.queueAlert,
     a.accountId,
     `alert:${a.accountId}:${a.seq}`,
-    JSON.stringify({ e: a.kind, l: a.label, ...(a.own === true ? { own: 1 } : {}) }),
-    a.own === true ? '' : a.deviceId,
+    JSON.stringify({ e: a.kind, l: a.label }),
+    own ? '' : a.deviceId,
     ctx.now,
-    copy ? 1 : 0,
+    copy || own ? 1 : 0,
   );
 }
 

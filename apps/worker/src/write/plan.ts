@@ -19,7 +19,7 @@ import { createGroup, createThing } from './creates';
 import { isClaimed, planPatch, planRestore, planUndo } from './edits';
 import type { PlanInput } from './input';
 import { linkedBefore, planLink } from './links';
-import { capAnswer, type GroupLimit } from './quota';
+import { capAnswer, limitOf } from './quota';
 import type { WriteSet } from './types';
 import { Working, type GroupWork } from './working';
 
@@ -119,18 +119,6 @@ function planOne(work: Working, group: GroupWork, op: GroupOp): Answer {
     case 'link.reset':
       return planLink(work, group, op);
   }
-}
-
-/**
- * Which limit of its group holds for an op. The ways out of what somebody else did are never closed by
- * using up the group's day. A reset and a deletion have a number of their own; to turn the link off or
- * to bring the group back has none, for these need a link or a deletion that was there before.
- */
-function limitOf(op: GroupOp): GroupLimit {
-  if (op.k === 'link.set') return op.link.to === null ? null : 'changes';
-  if (op.k === 'link.reset') return 'resets';
-  if (op.k === 'group.delete') return 'deletes';
-  return op.k === 'group.restore' ? null : 'changes';
 }
 
 /**

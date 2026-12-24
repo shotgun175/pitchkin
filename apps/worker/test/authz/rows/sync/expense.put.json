@@ -1,0 +1,13 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "expense.put",
+      "as": "op"
+    },
+    {
+      "case": "expense.put, a change",
+      "as": "op"
+    }
+  ]
+}

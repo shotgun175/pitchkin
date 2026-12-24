@@ -1,0 +1,153 @@
+# Architecture
+
+How the server side of Pitchkin works, and how to add to it. [Getting started](getting-started.md) shows how to run it, [testing](testing.md) how it is tested.
+
+## The parts
+
+| Part              | Folder                  | What it is                                                                                                                                     |
+| ----------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine            | `packages/engine`       | The rules of money and of changes: what a bill makes each person owe, what a change may hold, how changes fold into balances. No I/O, no clock |
+| Database          | `packages/db`           | The schema of the ledger (migrations), its row types, and every statement that runs often (`src/statements.ts`)                                |
+| Worker            | `apps/worker`           | One Cloudflare Worker. It answers every request under `/api` and does background jobs once a minute                                            |
+| App               | `apps/web`              | The web app. So far only its sync client, in `src/lib/sync`                                                                                    |
+| The ledger        | D1, `LEDGER`            | The one database with groups, changes, accounts, devices and jobs                                                                              |
+| Receipt databases | D1, `RECEIPTS_1` and up | Photos, as base64 text in parts, apart from the ledger so that they never fill it. The storage is there; nothing uses it yet                   |
+| Firebase          | outside                 | Knows passwords and emails, and nothing else. The Worker checks its token once, at sign-in, and then works with a session of its own           |
+
+Phones keep a full copy of their groups and work without a network. The ledger decides what counts: a phone sends what its person did, and the Worker accepts or refuses each change.
+
+Some words that the code uses:
+
+- An **op** is one saved change: a bill put in, a name changed, a comment. Ops of a group are numbered 1, 2, 3 and so on, without a gap; the number is its **seq**, and the last one is the group's **head**.
+- An **entity** is what ops are about: a bill, a comment, a seat, the group itself. Its **revision** (`rev`) goes up by one with each op on it.
+- A **seat** is a person's place in a group. A seat can belong to a guest, who came by the link, or to an account.
+- A **cursor** is the seq up to which a phone has a group.
+
+## The life of a request
+
+`apps/worker/src/routes.ts` lists every route with what it needs. `src/mw/pipeline.ts` reads that and takes each request through the same steps, so a handler cannot forget one. The first step that refuses ends the request.
+
+| Step               | What it refuses                                                             | Answer                             |
+| ------------------ | --------------------------------------------------------------------------- | ---------------------------------- |
+| Match              | A path or a method that no route has                                        | 404 `not_found`, 405               |
+| `pinHost`          | A host other than that of `APP_ORIGIN`, such as a preview address           | 421 `misdirected`                  |
+| `checkFreeze`      | Everything but health while `MAINTENANCE` is on                             | 503 `maintenance`                  |
+| `checkOrigin`      | A write that another site made the browser send; a body of the wrong type   | 403 `bad_origin`, 415              |
+| `readBody`         | A body over the cap of the route                                            | 413                                |
+| `preFilter`        | Too many requests a minute from one address, on routes that need no session | 429 `rate_limited`                 |
+| `checkEnvironment` | Settings that do not fit the database, such as staging's with dev's         | 503 `misconfigured`                |
+| `checkSession`     | No live session, where the route needs one                                  | 401 `signed_out`                   |
+| `checkRouteLevel`  | A session that is not enough: a guest, an old sign-in, not the owner        | 403, or 404 for the owner's routes |
+| `checkMember`      | A caller who is not in the group of the path, whatever the reason           | 404 `not_found`                    |
+| The schema         | A body or a query of the wrong shape                                        | 400 `invalid`                      |
+| The handler        | What only it can know                                                       | its own                            |
+
+After the answer the pipeline writes one line to the log. It holds the route, the status, a code and counts, and never a name, an amount, an email, a body or the message of an error.
+
+A handler reaches the world only through `ctx.deps` (`src/deps.ts`): the database, the clock, randomness, Firebase, push. Tests put fakes there. The database is wrapped in `CountingDb`, which refuses more than 45 queries in one request, because the free plan of D1 stops at 50.
+
+## One sync, step by step
+
+`POST /api/sync` is the one call by which a phone and the ledger become the same. It takes what the phone did and brings what others did.
+
+```mermaid
+sequenceDiagram
+  participant P as Phone
+  participant W as Worker
+  participant L as Ledger
+  P->>W: ops, a cursor for each group
+  W->>L: session, memberships
+  W->>L: read what the ops are about
+  Note over W: plan: decide each op, without any I/O
+  W->>L: one batch: guards, then writes
+  alt a guard refused
+    W->>L: read again
+    Note over W: plan again, once
+    W->>L: one batch: guards, then writes
+  end
+  W->>L: ops above each cursor, one page
+  W->>P: a result for each op, groups, ops, account, settings
+```
+
+1. **The phone sends** its queued ops, a cursor for each group it holds, and the tag of its session. The tag shows that the ops belong to the person who is signed in; ops with another tag are told to come back (409 `busy`), and the rest of the sync goes on.
+2. **The handler** (`src/handlers/sync.ts`) weighs the body before it checks it, since checking a huge one is itself too much work.
+3. **Read.** `readInput` (`src/write/read.ts`) loads in few queries what the ops are about: heads, seats, entities, what was changed since. How many queries it takes does not depend on how many ops there are.
+4. **Plan.** `planOps` (`src/write/plan.ts`) decides each op in order and gives two things: a result for each op and one `WriteSet`, the list of rows to write. It does no I/O, so tests run it on plain objects. An op that was applied before gets its old answer again, so a phone that never heard the answer can simply send it again.
+5. **Commit.** `commitWrites` (`src/write/commit.ts`) turns the write set into one D1 batch. A batch lands whole or not at all.
+6. **If a guard refused**, somebody else wrote in between. `applyOps` reads and plans once more. If that fails too, the ops that would have landed answer 409 `busy`, and the phone sends them again later.
+7. **Pull.** `pullPage` (`src/sync/pull.ts`) reads the ops above the cursors, one page over all groups. `more: true` asks the phone to come again. A group for which the phone has no cursor, or one that is too far behind, is marked `boot`: the phone loads it with `GET /api/groups/:group/bootstrap`.
+8. **The answer** also names the groups that are gone and why, and brings what changed in the account and in the settings.
+
+A result is 200 for an op that is saved, or the reason why not: 404 `not_found` for a group the caller is not in, 403 `forbidden`, 409 `conflict` with the newer version of the thing, 422 `rejected` with a reason, 429 when a limit of the day is reached.
+
+## The write guards
+
+D1 has no transaction that reads, decides and then writes. So each batch starts with statements that check whether what the plan was made on is still true. They insert a 0 into the table `batch_guard`, whose `CHECK` refuses it, exactly when something changed. That error rolls the whole batch back. No guard ever leaves a row.
+
+| Guard                                     | Refuses when                                                              |
+| ----------------------------------------- | ------------------------------------------------------------------------- |
+| `guardHeads`                              | A group got another op since it was read, is being erased, or was deleted |
+| `guardRevs`                               | An entity has another revision                                            |
+| `guardSeatRevs`                           | A seat has another revision                                               |
+| `guardNewGroups`                          | The id of a new group is that of an account                               |
+| `guardOnce`                               | Something that happens only once has happened                             |
+| `guardInvite`, `guardCode`, `guardDevice` | An invite or recovery code was used, or a device changed, in the meantime |
+| `guardLease`                              | A job is no longer this run's (see below)                                 |
+
+`commitWrites` throws `unguarded_write` when a write set touches a group without a guard for its head. A unique key that exists already counts like a refused guard: read again, plan again.
+
+## Jobs
+
+The cron trigger calls the Worker once a minute. `src/jobs/dispatcher.ts` adds the jobs that the clock asks for, leases up to eight that are due for two minutes, at most one heavy one among them, and does as many as its budget of queries and written rows covers. The rest goes back. The table `jobs` is the queue: a row holds a kind, a due time and what the job must remember.
+
+| Job                | When                        | What it does                                                                             |
+| ------------------ | --------------------------- | ---------------------------------------------------------------------------------------- |
+| `alert`            | An account's security event | Tells the other devices of the account by push                                           |
+| `owner_alert`      | A limit or a failure        | Tells the owner by push, once a day for each thing                                       |
+| `analytics:hourly` | Every hour                  | Raises the Worker's own counts to Cloudflare's numbers                                   |
+| `sweep:alerts`     | Every hour                  | Compares the counts of the day with the limits                                           |
+| `sweep:counters`   | Every hour                  | Deletes counters that ran out                                                            |
+| `sweep:devices`    | Every day                   | Deletes old sessions                                                                     |
+| `sweep:invites`    | Every day                   | Deletes old invites                                                                      |
+| `sweep:retention`  | Every day                   | Deletes account history and daily counts after 400 days, and queues purges that got lost |
+| `sweep:dormant`    | Every Sunday                | Deletes groups that nobody used for a year; their link brings them back for 90 days      |
+| `sweep:refold`     | Every Sunday                | Folds a few groups anew and tells the owner when a balance is not what the ops say       |
+| `purge_group`      | 90 days after a deletion    | Erases a group, one step a run                                                           |
+
+Jobs of the clock start 5 minutes past the hour, in UTC. A job stores its writes and its own end in one batch behind `guardLease`, so a run that took too long changes nothing. After a failure it waits 1 minute, then 5, 30 and 120; the fifth failure in a row ends it and tells the owner.
+
+## How to add a route
+
+1. Describe its body in `packages/engine/src/api/` with a schema, and export it from `packages/engine/src/index.ts`. The app will use the same schema.
+2. Write the handler in `apps/worker/src/handlers/`. It gets `ctx` and the checked input. It refuses with `fail('<code>')`; a new code goes into `packages/engine/src/api/codes.ts`. New statements go into `packages/db/src/statements.ts`, each with its expected plan in `packages/db/test/`.
+3. Add it to `ROUTES` in `apps/worker/src/routes.ts`: the method, the path, `auth`, the cap and type of the body, and the `limits` its handler takes. A route with `auth: 'none'` should have a `prefilter`. `auth: 'member'` needs `/:group` in the path, and then `ctx.member` is the caller's place in it.
+4. Add at least one line to `BUDGETS` in `apps/worker/src/budgets.ts`, `"<METHOD> <path>#<scenario>"`, and a test that measures it. `apps/worker/test/routes/table.test.ts` fails for a route without one.
+5. Write its tests in `apps/worker/test/routes/`. `call()` in `apps/worker/test/helpers/request.ts` sends a request through the whole Worker.
+6. Add its row to the authorization matrix (below).
+
+## How to add an op kind
+
+1. In the engine, add the kind to `OP_KINDS` and `KIND_ENTITY` in `src/schemas/op.ts`, the shape of its state in `src/schemas/states.ts`, its checks in `src/schemas/validate.ts`, and what it does to balances in `src/fold/`. Then add it to `SUPPORTED_KINDS`.
+2. If phones may send it, add it to `PHONE_KINDS` and `PhoneOp` in `src/api/sync.ts`, with its schema and its weight. A kind that only the Worker writes stays out, and a phone that sends it gets 422 `kind_not_supported`.
+3. In the Worker, add its case to `planOne` in `src/write/plan.ts`, and say in `limitOf` which limit it counts against. The compiler names the first when it is missing.
+4. Old phones and old rows live on. Never change what a stored op means: a new shape gets a new version and an upcaster (see [testing](testing.md)).
+5. Test the plan on plain objects as `apps/worker/test/routes/plan-edits.test.ts` does, the whole way as `sync.test.ts` does, and what the kind does to money by golden cases. Add its row to the matrix.
+
+## How to add a job
+
+1. Write a `JobDef` (`src/jobs/types.ts`) in `src/jobs/`. `run` returns its result (`done`, `again` at a time, `retry`, or `final`) and its writes; it does not store them itself. `worst` is the most that one run costs; the dispatcher starts a job only while its budget covers that. `apps/worker/test/dispatcher/budget.test.ts` fails when not even a fresh run covers it.
+2. Split long work into steps: do some, store where you are in `payload`, and return `again`. A step that runs twice must do no harm.
+3. Add it to `JOBS` in `src/jobs/registry.ts`. One that the clock starts also goes into a list of `src/jobs/seed.ts`; any other is inserted by the write that causes it, in the same batch.
+4. If it can wait on a day with many writes, set `pausable`. A heavy kind also goes into the lists of heavy kinds in `src/jobs/lease.ts` and in `leaseJobs` of `packages/db/src/statements.ts`.
+5. Test it in `apps/worker/test/dispatcher/`, also with a second run that takes over in the middle.
+
+## How to add a row to the authorization matrix
+
+The matrix sends every route as every kind of person, from nobody at all to a removed member and the owner, and compares the answers with a table. It lives in `apps/worker/test/authz/`.
+
+1. The level of the route (`auth`) gives the expected answers for all actors. A route whose answers are exactly those needs no row of its own, only the request to send.
+2. Anything else is a row in a `.json` file under `apps/worker/test/authz/rows/`: the route, a `case` in words, and who gets which answer, about their own group (`own`) and about one of others (`other`). An answer is `ok`, a status with a code such as `404 not_found`, or `result 404 not_found` for an op inside a sync that itself answers 200.
+3. A new op kind needs a row for `POST /api/sync`.
+4. The completeness test fails for a route or an op kind that is missing, and for a row whose route is gone.
+
+A row that was released changes only with a dated entry in the amendments file, as a golden case does.
