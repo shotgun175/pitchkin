@@ -1,4 +1,10 @@
-import type { PasskeyOptions, PasskeyVerify, SessionReply, SignupReply } from '@pitchkin/engine';
+import type {
+  Clock,
+  PasskeyOptions,
+  PasskeyVerify,
+  SessionReply,
+  SignupReply,
+} from '@pitchkin/engine';
 import {
   browserSupportsWebAuthn,
   browserSupportsWebAuthnAutofill,
@@ -9,6 +15,7 @@ import {
   type PublicKeyCredentialCreationOptionsJSON,
   type PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/browser';
+import { hasMarker, within } from '../app/wipe';
 import { i18n } from '../i18n/index.svelte';
 import {
   askInside,
@@ -20,7 +27,7 @@ import {
   type Trouble,
   type Way,
 } from './api';
-import { earlierBy, whileUnseen, type CodesSettings } from './codes';
+import { earlierBy, foundOwner, whileUnseen } from './codes';
 import { problemIn, problemOf, type AuthCode, type Problem } from './errors';
 import { isLabel, isName } from './names';
 
@@ -28,8 +35,9 @@ import { isLabel, isName } from './names';
 export type PasskeyCode = Trouble | 'cancelled' | 'unsupported' | 'already';
 /**
  * The answer to a passkey. `problem` is null when there is nothing to say, as after a person closed the
- * prompt. With `unsure` it may have worked, though its answer was lost, and says what the person can sign
- * in with then: the passkey, or the email and password of an earlier sign-up.
+ * prompt; when a sign-out had to be finished first, `cancelled` has one. With `unsure` it may have worked,
+ * though its answer was lost, and says what the person can sign in with then: the passkey, or the email and
+ * password of an earlier sign-up.
  */
 export type PasskeyAnswer<T> =
   | { ok: true; body: T }
@@ -48,13 +56,15 @@ type Ceremony<T> = {
   both?: Pick<PasskeyOptions, 'invite'>;
   last?: Pick<PasskeyVerify, 'displayName' | 'label'>;
   /** Opens the prompt of the browser. */
-  prompt: (options: unknown) => Promise<object>;
-  /** Undoes what the prompt made, for a request that did nothing. */
+  prompt: (options: unknown) => Promise<{ id: string }>;
+  /** The refusals after which the prompt is undone: the server cannot know what it made. */
+  unknown?: readonly Trouble[];
+  /** Undoes what the prompt made. */
   undo?: () => Promise<void>;
   /** The text for an answer that was lost. */
   lost: AuthCode;
-  /** What surrounds the last request. */
-  around?: (send: () => Promise<Api<T>>) => Promise<Api<T>>;
+  /** What surrounds the last request, for the passkey with this id. */
+  around?: (send: () => Promise<Api<T>>, id: string) => Promise<Api<T>>;
 };
 
 /** What the errors of the prompt mean. Everything else is a passkey that did not work. */
@@ -77,23 +87,21 @@ const failed = (code: Exclude<PasskeyCode, 'cancelled'>): Failed => ({
 const CANCELLED: Failed = { ok: false, code: 'cancelled', unsure: false, problem: null };
 
 /**
- * The refusals after which it is certain that the server does not know a new passkey. A network may bring
- * a request twice, and the answer to the second one tells of an invite or a challenge that the first one
- * used, so those are not here: to forget the passkey of an account that was just made is to lose it.
+ * The refusals after which a new passkey opens nothing for certain. A network may bring a request twice,
+ * and then the answer is the one to the second: to forget the passkey of an account that the first one made
+ * is to lose the account. So a code is here only when a test of the server shows that it never says it to a
+ * request that it has done already. `signing_out` is the word of the app, which has sent nothing then.
  */
-const UNKNOWN_TO_SERVER: readonly Trouble[] = [
-  'busy',
-  'rate_limited',
-  'upstream_unavailable',
-  'name_invalid',
-  'fresh_signin_required',
-  'signing_out',
-];
+const NEVER_ADDED: readonly Trouble[] = ['name_invalid', 'signing_out'];
+/** The same for a sign-up, for which only the app itself says `busy`, before it has sent anything. */
+const NEVER_SIGNED_UP: readonly Trouble[] = [...NEVER_ADDED, 'busy'];
+/** How long the answer to the person waits for the phone to forget a passkey. */
+const FORGET_PATIENCE = 2_000;
 
 /** Tells the phone to forget a passkey that opens nothing, where the browser can do that. */
 async function forget(credentialID: string, rpID: string): Promise<void> {
   const signal = { signalName: 'unknownCredential', credentialID, rpID } as const;
-  await sendSignal(signal).catch(() => undefined);
+  await within(FORGET_PATIENCE, sendSignal(signal)).catch(() => undefined);
 }
 
 /** The number of the last use of a passkey; a browser has one prompt, and the last one gets it. */
@@ -113,7 +121,16 @@ export function endPasskeys(): void {
 
 /** Asks for the options, opens the prompt, and sends what it gave inside the app's one way in. */
 async function run<T extends SessionReply>(
-  { purpose, both = {}, last = {}, prompt, undo, lost, around = (send) => send() }: Ceremony<T>,
+  {
+    purpose,
+    both = {},
+    last = {},
+    prompt,
+    unknown = [],
+    undo,
+    lost,
+    around = (send) => send(),
+  }: Ceremony<T>,
   { enter }: Way,
   mine: number,
 ): Promise<PasskeyAnswer<T>> {
@@ -124,7 +141,7 @@ async function run<T extends SessionReply>(
   });
   if (mine !== latest) return CANCELLED;
   if (!options.ok) return refused(options);
-  let response: object;
+  let response: { id: string };
   try {
     response = await prompt(options.body.options);
   } catch (e) {
@@ -134,10 +151,10 @@ async function run<T extends SessionReply>(
   if (mine !== latest) return CANCELLED;
   const body = { purpose, response, ...both, ...last, locale: i18n.locale };
   const answer = await askInside(enter, () =>
-    around(() => call<T>('POST', '/api/auth/passkey/verify', body)),
+    around(() => call<T>('POST', '/api/auth/passkey/verify', body), response.id),
   );
   if (answer.ok) return answer;
-  if (UNKNOWN_TO_SERVER.includes(answer.code)) await undo?.();
+  if (unknown.includes(answer.code)) await undo?.();
   return refused(answer, lost);
 }
 
@@ -163,6 +180,7 @@ export async function passkeySignIn(
   const mine = next();
   if (!browserSupportsWebAuthn())
     return autofill ? quiet(failed('unsupported')) : failed('unsupported');
+  const waited = hasMarker();
   if (!(await isFree(way))) return autofill ? quiet(failed('signing_out')) : failed('signing_out');
   if (autofill && !(await browserSupportsWebAuthnAutofill())) return quiet(failed('unsupported'));
   let isPicked = false;
@@ -177,6 +195,11 @@ export async function passkeySignIn(
           return response;
         },
         lost: 'signin_unsure',
+        around: async (send, id) => {
+          const answer = await send();
+          if (answer.ok) await foundOwner(way.settings, id, answer.body);
+          return answer;
+        },
       },
       way,
       mine,
@@ -191,11 +214,24 @@ export async function passkeySignIn(
     // must hear why nothing came of it.
     return !second.ok && second.code === 'cancelled' && mine === latest ? answer : second;
   }
-  return autofill && !isPicked ? quiet(answer) : answer;
+  return autofill && !isPicked ? quiet(answer) : afterSignOut(answer, waited, mine);
 }
 
 /** The same without a word, for what the person did not ask for. */
 const quiet = (answer: Failed): Failed => ({ ...answer, problem: null });
+
+/**
+ * Has a word for a prompt that was refused right after the tap had to finish a sign-out. That may take
+ * longer than a browser remembers a tap, and then it opens none, and says no more than that.
+ */
+const afterSignOut = <T>(
+  answer: PasskeyAnswer<T>,
+  waited: boolean,
+  mine: number,
+): PasskeyAnswer<T> =>
+  waited && !answer.ok && answer.code === 'cancelled' && mine === latest
+    ? { ...answer, problem: problemOf('signed_out_now') }
+    : answer;
 
 /** Makes a passkey, and can have the phone forget it again. */
 function maker(): Pick<Ceremony<never>, 'prompt' | 'undo'> {
@@ -233,25 +269,33 @@ async function cannotMake(isNamed: boolean, way: Way): Promise<Failed | null> {
 export async function passkeySignUp(
   invite: { id: string; secret: string },
   name: string,
-  way: Way & { settings: () => CodesSettings },
+  way: Way & { clock: Clock },
 ): Promise<PasskeyAnswer<SignupReply>> {
   const mine = next();
+  const waited = hasMarker();
   const refusal = await cannotMake(isName(name), way);
   if (refusal !== null) return refusal;
-  const earlier = await earlierBy(way.settings, invite.id);
   const answer = await run<SignupReply>(
     {
       purpose: 'signup',
       both: { invite },
       last: { displayName: name },
       ...maker(),
+      unknown: NEVER_SIGNED_UP,
       lost: 'signup_unsure',
-      around: (send) => whileUnseen(way.settings(), { by: 'passkey', invite: invite.id }, send),
+      around: (send, key) => {
+        const note = { by: 'passkey', invite: invite.id, key, account: null } as const;
+        return whileUnseen(way.settings(), { ...note, at: way.clock.now() }, send);
+      },
     },
     way,
     mine,
   );
-  if (answer.ok || answer.code !== 'invite_invalid' || earlier === null) return answer;
+  if (answer.ok || answer.code !== 'invite_invalid') return afterSignOut(answer, waited, mine);
+  // The note of this one is gone by now. It is asked for here and not before, because between the tap and
+  // the options nothing may wait: a browser may not count the tap any more then.
+  const earlier = await earlierBy(way.settings, invite.id);
+  if (earlier === null) return answer;
   // The sign-up whose answer was lost may be the one that used the invite.
   const text = earlier === 'passkey' ? 'signup_unsure' : 'password_unsure';
   return { ...answer, unsure: earlier, problem: problemOf(text) };
@@ -269,7 +313,7 @@ export async function passkeyAdd(label: string, way: Way): Promise<PasskeyAnswer
   const refusal = await cannotMake(isLabel(label), way);
   if (refusal !== null) return refusal;
   return run<SessionReply>(
-    { purpose: 'add', last: { label }, ...maker(), lost: 'add_unsure' },
+    { purpose: 'add', last: { label }, ...maker(), unknown: NEVER_ADDED, lost: 'add_unsure' },
     way,
     mine,
   );

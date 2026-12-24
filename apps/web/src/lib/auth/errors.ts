@@ -18,6 +18,7 @@ export type PhoneCode =
   // Passkeys.
   | 'already'
   | 'unsupported'
+  | 'signed_out_now'
   // A request that may have done its work, though its answer was lost.
   | 'signin_unsure'
   | 'recovery_unsure'
@@ -71,6 +72,7 @@ const TEXTS: Record<AuthCode, MessageKey> = {
   offline: 'auth.error.offline',
   blocked: 'auth.error.closed',
   signing_out: 'auth.error.signing_out',
+  signed_out_now: 'auth.signin.signed_out_now',
 
   email_exists: 'auth.signup.email_exists',
   wrong_login: 'auth.error.wrong_login',

@@ -13,8 +13,17 @@ export type GoneGroup = {
   at: number;
 };
 
-/** A sign-up by what it gave the person to sign in with, and by the id of its invite. */
-export type UnseenCodes = { by: 'passkey' | 'password'; invite: string };
+/** A sign-up that was sent and whose recovery codes were not shown to the end. */
+export type UnseenCodes = {
+  by: 'passkey' | 'password';
+  /** The id of its invite. */
+  invite: string;
+  /** What it gave the person to sign in with: the id of the passkey, or that of the login. */
+  key: string;
+  /** Whose it is; null while nobody can tell. */
+  account: string | null;
+  at: number;
+};
 
 /** What the app remembers of itself on this phone. It outlasts every wipe but a full sign-out. */
 export type Settings = {
@@ -28,7 +37,6 @@ export type Settings = {
   goneOf: Identity | null;
   /** The account the notices were switched on for. */
   pushFor: string | null;
-  /** The sign-ups that were sent and whose recovery codes were not shown to the end. */
   codesUnseen: UnseenCodes[];
 };
 
@@ -78,7 +86,9 @@ export class SettingsStore {
   private async read(): Promise<Settings> {
     const rows = await this.db.settings.toArray();
     const set = Object.fromEntries(rows.map(({ key, value }) => [key, value]));
-    return { ...structuredClone(DEFAULTS), ...set };
+    const all: Settings = { ...structuredClone(DEFAULTS), ...set };
+    // Something else than a list there would end every sign-up of this phone with an error.
+    return Array.isArray(all.codesUnseen) ? all : { ...all, codesUnseen: [] };
   }
 }
 
@@ -95,7 +105,7 @@ export type SignupState = {
 };
 
 /** How long an invite is good for. */
-const LIFE = 14 * 86_400_000;
+export const INVITE_LIFE = 14 * 86_400_000;
 /** The key of the one sign-up there can be. */
 const KEY = 'state';
 
@@ -112,7 +122,7 @@ export class SignupStore {
   async get(now: number): Promise<SignupState | null> {
     const row = await askTwice(this.db, () => this.db.signup.get(KEY));
     const state = row?.value ?? null;
-    if (state === null || now - state.startedAt < LIFE) return state;
+    if (state === null || now - state.startedAt < INVITE_LIFE) return state;
     await this.clear();
     return null;
   }

@@ -7,6 +7,7 @@ import {
 } from '@pitchkin/engine';
 import type { App } from '../app/app.svelte';
 import { httpTransport } from '../sync';
+import type { CodesSettings } from './codes';
 
 /** The one way in, as the app gives it; a screen may bind the changes to it that the person gives up. */
 export type Enter = App['enter'];
@@ -15,6 +16,8 @@ export type Way = {
   enter: Enter;
   /** Finishes a sign-out that waits for the network; false when that cannot be done now. */
   finishSignOut: App['finishSignOut'];
+  /** Gives the settings of now: after a sign-out the app has others. */
+  settings: () => CodesSettings;
 };
 /**
  * Says whether somebody new can come in. It is asked before anything else, because until then the server

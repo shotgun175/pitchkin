@@ -3,6 +3,7 @@ import type { SignupStore } from '../db/settings';
 import type { Lock } from '../sync';
 import { webLock } from '../app/lock';
 import { askInside, call, isFree, isLost, type Enter, type Trouble, type Way } from './api';
+import { foundOwner } from './codes';
 import { problemIn, problemOf, type AuthCode, type Problem } from './errors';
 import type { FirebaseClient, Login } from './firebase';
 import { SIGNUP_LOCK } from './signup';
@@ -86,7 +87,7 @@ export class PasswordSignIn {
 
   /** Tries once more with the login of the last try. */
   async again(): Promise<SigninAnswer> {
-    const { enter, clock, locale } = this.p;
+    const { enter, settings, clock, locale } = this.p;
     const { now, latest: mine } = this;
     if (now === null || clock.now() - now.since >= LOGIN_LIFE) {
       this.now = null;
@@ -105,7 +106,10 @@ export class PasswordSignIn {
     const next = answer.ok ? null : NEXT[answer.code];
     now.isUnused = next === 'remove';
     if (this.now === now && (next === 'password' || next === null)) this.now = null;
-    if (answer.ok) return answer;
+    if (answer.ok) {
+      await foundOwner(settings, now.login.uid, answer.body);
+      return answer;
+    }
     return failed(answer.code, next === undefined ? 'again' : next, problemAfter(answer));
   }
 
