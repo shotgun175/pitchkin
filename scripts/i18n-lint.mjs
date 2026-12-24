@@ -1,12 +1,23 @@
-// The language lint: every word that a person sees goes through the translation. It refuses, in the app's
-// sources, a word that is written out, a key that no text has, a text that nothing uses, a number that
-// is not written by intl.ts, and one that goes by the language of the words. The texts themselves are held to the rules of catalog-plugin.ts.
+// The language lint: every word that a person sees goes through the translation. In a component, and in
+// what stands beside a route, it refuses each written text that is not known to be something else, and
+// says so by where the text stands: a kind that the file compares or names in a type, a route, an
+// attribute that holds no words. In the other files it refuses what reads like words. It also refuses a
+// key that no text has, other arguments than the text takes, a text that nothing uses, and a number or a
+// date that intl.ts does not write. The texts themselves are held to the rules of catalog-plugin.ts.
+//
+// Where it is wrong, the line above says why, for the statement or the element that begins there:
+//   // i18n-lint words: the names of icons
+//   // i18n-lint key: each kind of event has a text, and events.test.ts holds them to it
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildCatalogs, readMessages } from '../apps/web/src/lib/i18n/catalog-plugin.ts';
+import {
+  argumentsOf,
+  buildCatalogs,
+  readMessages,
+} from '../apps/web/src/lib/i18n/catalog-plugin.ts';
 import { isMain, report } from './lib/cli.mjs';
 import { ownRoot } from './lib/git.mjs';
-import { everything, isNode, readTree } from './lib/svelte-tree.mjs';
+import { below, everything, isNode, readTree } from './lib/svelte-tree.mjs';
 
 /** @typedef {import('./lib/svelte-tree.mjs').Node} Node */
 
@@ -16,11 +27,47 @@ const NUMBERS = `${APP}/src/lib/i18n/intl.ts`;
 const MESSAGES = 'src/lib/i18n/messages';
 /** What intl.ts writes, which goes by the region of the phone. */
 const FORMATTERS = new Set(['formatMoney', 'formatDay', 'formatWhen', 'formatCount']);
+/** What the others may take from Intl: it writes nothing. */
+const INTL = new Set(['Segmenter', 'Collator', 'PluralRules']);
+/** What writes a number or a date the way of the browser, not the way of the app. */
+const WRITERS = /^to(?:Locale(?:Date|Time)?String|Fixed|Precision)$/;
+/** The files that name keys without showing them. */
+const KEEPERS = new Set([NUMBERS, `${APP}/src/lib/i18n/catalog-plugin.ts`]);
+/** The files that run when the app is built; no phone has their texts. */
+const BUILDERS = new Set([
+  `${APP}/src/lib/i18n/catalog-plugin.ts`,
+  `${APP}/src/lib/i18n/pseudo.ts`,
+  `${APP}/src/lib/ui/tokens.ts`,
+]);
+/** The files that hand a key on: the translation itself. */
+const TRANSLATORS = new Set([
+  `${APP}/src/lib/i18n/index.svelte.ts`,
+  `${APP}/src/lib/ui/Msg.svelte`,
+]);
 /** Attributes whose text a person sees or hears. */
-const LABELS = new Set(['aria-label', 'title', 'placeholder', 'alt']);
+const LABELS = new Set([
+  ...['aria-label', 'aria-description', 'aria-roledescription', 'aria-valuetext'],
+  ...['aria-placeholder', 'aria-braillelabel', 'aria-brailleroledescription'],
+  ...['title', 'placeholder', 'alt', 'label', 'abbr', 'summary'],
+]);
+/** Props of our components that take a kind, an id or a route. */
+const KIND_PROPS = new Set([
+  ...['kind', 'tone', 'icon', 'type', 'id', 'seed', 'current', 'href', 'back', 'autocomplete'],
+]);
 /** The one word that is the same in every language. */
 const NAME = 'Pitchkin';
 const LETTER = /\p{L}/u;
+/** How a kind is written, and how a route, or the end of one or of an id. */
+const KIND = /^[a-z][\w.-]*$/;
+const ROUTE = /^[/#?&=.-]\S*$/;
+/** Two words, a word beside a value, a word that begins a sentence, or one that is not English. */
+const WORDS =
+  /\p{L}{2,}[^]*\s[^]*\p{L}{2,}|^\s+\p{L}{2,}|\p{L}{2,}\s+$|^\p{Lu}\p{Ll}+$|[^\P{L}A-Za-z]/u;
+const COMPARISONS = new Set(['===', '!==', '==', '!=', 'in']);
+const REASON = /^\s*(?:\/\/|<!--) i18n-lint (words|key): (.*?)(?: -->)?$/;
+/** What a reason on the line above may be for. */
+const UNITS =
+  /^(?:VariableDeclaration|ExpressionStatement|ReturnStatement|Property|ExpressionTag|Component|RegularElement|ExportNamedDeclaration)$/;
 
 /**
  * Lists the texts that a value may be, or be put together from: both sides of a choice, for example.
@@ -62,6 +109,12 @@ function textsOf(value) {
   }
 }
 
+/** Gives the name or the text of a node, such as that of a in x.a and in x['a']. @param {unknown} node */
+const nameOf = (node) =>
+  isNode(node) && ['Identifier', 'Literal'].includes(node.type)
+    ? String(node['name'] ?? node['value'])
+    : '';
+
 /** @param {unknown} node @param {string} name @returns {boolean} */
 const isNamed = (node, name) => isNode(node) && node.type === 'Identifier' && node['name'] === name;
 
@@ -80,6 +133,63 @@ function isProperty(node, object, name) {
   return isNamed(property, name) || (isNode(property) && property['value'] === name);
 }
 
+/**
+ * Lists the texts that a value can be, when each of them is written out.
+ *
+ * @param {unknown} value A node, or the value of an attribute.
+ * @returns {string[] | null} The texts, or null when a part of the value is something else.
+ */
+function writtenOut(value) {
+  if (Array.isArray(value)) return value.length === 1 ? writtenOut(value[0]) : null;
+  if (!isNode(value)) return null;
+  if (value.type === 'ExpressionTag') return writtenOut(value['expression']);
+  if (value.type === 'ConditionalExpression') {
+    const [one, other] = [writtenOut(value['consequent']), writtenOut(value['alternate'])];
+    return one === null || other === null ? null : [...one, ...other];
+  }
+  if (value.type === 'TemplateLiteral' && below(value).length > 1) return null;
+  return ['Text', 'Literal', 'TemplateLiteral'].includes(value.type)
+    ? textsOf(value).map(({ text }) => text)
+    : null;
+}
+
+/**
+ * Lists the names in an object of arguments that is written out.
+ *
+ * @param {unknown} value The object, or nothing.
+ * @returns {string | null} The names as argumentsOf() lists them, or null when they cannot be read here.
+ */
+function namesIn(value) {
+  if (value === undefined) return '';
+  const node = Array.isArray(value) ? value[0] : value;
+  if (!isNode(node)) return null;
+  if (node.type === 'ExpressionTag') return namesIn(node['expression']);
+  if (node.type !== 'ObjectExpression') return null;
+  const names = [];
+  for (const property of /** @type {Node[]} */ (node['properties'])) {
+    const key = property['key'];
+    if (property.type !== 'Property' || property['computed'] === true || !isNode(key)) return null;
+    names.push(String(key['name'] ?? key['value']));
+  }
+  return names.sort().join(', ');
+}
+
+/** Lists a node and what is below it, but not the code or the markup that it holds. @param {Node} node @returns {Node[]} */
+const near = (node) => [
+  node,
+  ...below(node)
+    .filter(({ type }) => type !== 'BlockStatement' && type !== 'Fragment')
+    .flatMap(near),
+];
+
+/** Lists the texts in the types of a file, which everything() leaves out. @param {unknown} value @returns {string[]} */
+function typeTexts(value) {
+  if (Array.isArray(value)) return value.flatMap(typeTexts);
+  if (!isNode(value)) return [];
+  if (value.type === 'TSLiteralType') return textsOf(value['literal']).map(({ text }) => text);
+  return Object.values(value).flatMap(typeTexts);
+}
+
 /** @param {unknown} callee @returns {boolean} */
 const isFormatter = (callee) =>
   [callee, isNode(callee) ? callee['property'] : null].some(
@@ -87,12 +197,48 @@ const isFormatter = (callee) =>
   );
 
 /**
+ * Finds the written texts that are known to be no words, by where they stand.
+ *
+ * @param {Node[]} nodes Every node of the file.
+ * @returns {{ known: Set<Node>, kinds: Set<string> }} Their nodes, and the kinds that the file compares.
+ */
+function knownTexts(nodes) {
+  /** @type {Set<Node>} */
+  const known = new Set();
+  /** @type {Set<string>} */
+  const kinds = new Set();
+  /** @param {unknown[]} values */
+  const know = (...values) => textsOf(values).map(({ node, text }) => (known.add(node), text));
+  for (const node of nodes) {
+    if (/^(?:Import|Export).*(?:Declaration|Expression)$/.test(node.type)) know(node['source']);
+    if (node.type === 'BinaryExpression' && COMPARISONS.has(String(node['operator'])))
+      know(node['left'], node['right']).forEach((text) => kinds.add(text));
+    if (node.type === 'SwitchCase') know(node['test']).forEach((text) => kinds.add(text));
+    if (node.type === 'MemberExpression') know(node['property']);
+    if (node.type === 'Property' || node.type === 'PropertyDefinition') know(node['key']);
+    if (node.type === 'StyleDirective') know(node['value']);
+    if (node.type === 'SvelteElement') know(node['tag']);
+    if (!Array.isArray(node['attributes'])) continue;
+    const isOurs = /Component$/.test(node.type);
+    for (const attribute of /** @type {Node[]} */ (node['attributes'])) {
+      if (attribute.type !== 'Attribute') continue;
+      const name = String(attribute['name']);
+      if (!isOurs) know(attribute['value']);
+      else if (KIND_PROPS.has(name) || (name === 'name' && node['name'] === 'Icon'))
+        for (const { node: text, text: kind } of textsOf(attribute['value']))
+          if (KIND.test(kind)) known.add(text);
+    }
+  }
+  return { known, kinds };
+}
+
+/**
  * Checks one file.
  *
  * @param {string} path Its path, for the messages.
  * @param {string} source Its text.
- * @param {ReadonlySet<string>} keys The keys that have a text.
- * @returns {{ problems: string[], used: Set<string> }} Problems by line, and the keys that it holds.
+ * @param {ReadonlyMap<string, string>} keys The keys that have a text, with the arguments that it takes.
+ * @returns {{ problems: string[], used: Set<string> }} Problems by line, and the keys that it uses.
  */
 export function sourceProblems(path, source, keys) {
   /** @type {Set<string>} */
@@ -100,52 +246,202 @@ export function sourceProblems(path, source, keys) {
   const tree = readTree(path, source);
   if ('problem' in tree) return { problems: [tree.problem], used };
 
-  /** @type {{ at: number, message: string }[]} */
+  /** @type {{ line: number, message: string }[]} */
   const found = [];
   /** @param {Node} node @param {string} message */
-  const refuse = (node, message) => void found.push({ at: node.start, message });
+  const refuse = (node, message) => void found.push({ line: tree.lineOf(node.start), message });
+  const nodes = everything(tree.root);
+  const isStrict = path.endsWith('.svelte') || path.startsWith(`${APP}/src/routes/`);
+  const { known, kinds } = knownTexts(nodes);
+  for (const text of typeTexts(tree.root)) kinds.add(text);
+
+  // The reasons, and what each of them is for.
+  const reasons = source.split('\n').flatMap((line, index) => {
+    const [, what, why = ''] = REASON.exec(line.trimEnd()) ?? [];
+    if (what === undefined) return [];
+    const units = nodes.filter(
+      ({ type, start }) => UNITS.test(type) && tree.lineOf(start) === index + 2,
+    );
+    return [{ line: index + 1, what, why, units: new Set(units.flatMap(near)), needed: false }];
+  });
+  /** @param {Node} node @param {string} what */
+  const isExcused = (node, what) => {
+    const reason = reasons.find((one) => one.what === what && one.units.has(node));
+    if (reason === undefined || reason.why.trim() === '') return false;
+    return (reason.needed = true);
+  };
   /** @param {unknown} value @param {string} where */
   const refuseWords = (value, where) => {
-    for (const { node, text: words } of textsOf(value))
+    for (const { node, text: words } of textsOf(value)) {
+      known.add(node);
       if (LETTER.test(words) && words.trim() !== NAME)
         refuse(node, `"${words.trim()}" is written out${where}; use t() or Msg with a key`);
+    }
   };
-  /** @param {unknown} value */
-  const needKeys = (value) => {
-    for (const { node, text: key } of textsOf(value))
-      if (!keys.has(key)) refuse(node, `there is no text with the key ${key}`);
-  };
-
-  for (const node of everything(tree.root)) {
-    // A text that is the whole key counts as a use, whatever it stands in; the words of a page do not.
-    const isText = ['Attribute', 'Literal', 'TemplateLiteral'].includes(node.type);
-    const texts = isText ? textsOf(node.type === 'Attribute' ? node['value'] : node) : [];
-    if (texts.length === 1 && keys.has(texts[0].text)) used.add(texts[0].text);
-
-    if (node.type === 'Fragment') refuseWords(node['nodes'], '');
-    if (node.type === 'Attribute' && LABELS.has(String(node['name'])))
-      refuseWords(node['value'], ` in ${node['name']}`);
-    if (node.type === 'CallExpression' && isNamed(node['callee'], 't'))
-      needKeys(/** @type {unknown[]} */ (node['arguments'])[0]);
-    if (node.type === 'CallExpression' && isFormatter(node['callee']))
-      for (const argument of /** @type {unknown[]} */ (node['arguments']))
-        for (const part of isNode(argument) ? everything(argument) : [])
-          if (isProperty(part, 'i18n', 'locale'))
-            refuse(part, 'numbers and dates go by i18n.region; i18n.locale is for the words');
-    if (node.type === 'Component' && node['name'] === 'Msg')
-      for (const attribute of /** @type {Node[]} */ (node['attributes']))
-        if (attribute['name'] === 'key') needKeys(attribute['value']);
-    if (path !== NUMBERS && (isNamed(node, 'NumberFormat') || node['value'] === 'NumberFormat'))
+  /**
+   * Holds a use of a text to its key and its arguments.
+   *
+   * @param {Node} node The call or the component.
+   * @param {unknown} key What it gives as the key.
+   * @param {unknown} args What it gives as the arguments.
+   */
+  const needText = (node, key, args) => {
+    for (const { node: text } of textsOf(key)) known.add(text);
+    const names = writtenOut(key);
+    const given = namesIn(args);
+    for (const name of names ?? textsOf(key).map(({ text }) => text)) {
+      const wanted = keys.get(name);
+      if (wanted === undefined) refuse(node, `there is no text with the key ${name}`);
+      else used.add(name);
+      if (names !== null && wanted !== undefined && given !== null && wanted !== given)
+        refuse(node, `${name} takes the arguments (${wanted}), not (${given})`);
+    }
+    if ((names === null || given === null) && !isExcused(node, 'key'))
       refuse(
         node,
-        'Intl.NumberFormat belongs in intl.ts, which knows the decimals of each currency',
+        `the ${names === null ? 'key is' : 'arguments are'} not written out here, so nobody checks them; write them out, or put "i18n-lint key: <reason>" on the line above`,
       );
+  };
+
+  const translates = !TRANSLATORS.has(path);
+  /** What the file takes from the translation; each may only be called, under its own name. */
+  const taken = new Set();
+  /** The places where it may stand, and those where Intl may. */
+  const placed = new Set();
+  for (const node of nodes) {
+    if (node.type === 'Fragment') refuseWords(node['nodes'], '');
+    if (Array.isArray(node['attributes'])) {
+      const attributes = /** @type {Node[]} */ (node['attributes']);
+      /** @param {string} name */
+      const valueOf = (name) => attributes.find((one) => one['name'] === name)?.['value'];
+      const isButton =
+        node['name'] === 'input' &&
+        valueOf('type') !== undefined &&
+        (writtenOut(valueOf('type')) ?? ['submit']).some((type) =>
+          ['submit', 'button', 'reset'].includes(type),
+        );
+      for (const attribute of attributes) {
+        const name = String(attribute['name']);
+        if (
+          attribute.type === 'Attribute' &&
+          (LABELS.has(name.toLowerCase()) ||
+            (name === 'value' && isButton) ||
+            (name === 'content' && node['name'] === 'meta'))
+        )
+          refuseWords(attribute['value'], ` in ${name}`);
+      }
+      if (node.type === 'Component' && node['name'] === 'Msg') {
+        if (attributes.some(({ type }) => type !== 'Attribute')) needText(node, null, null);
+        else needText(node, valueOf('key'), valueOf('args'));
+      }
+    }
+    if (
+      (node.type === 'StyleDirective' && node['name'] === 'content') ||
+      (node.type === 'Declaration' && node['property'] === 'content')
+    )
+      if (hasWords(String(node['value'])) || node.type === 'StyleDirective')
+        refuse(node, 'a style writes words with content; put them in the page');
+
+    if (node.type === 'ImportDeclaration') {
+      const from = String(/** @type {Node} */ (node['source'])['value']);
+      const isMsg = from.endsWith('/Msg.svelte');
+      if (translates && (isMsg || from.endsWith('/i18n/index.svelte.ts')))
+        for (const one of /** @type {Node[]} */ (node['specifiers'])) {
+          const local = String(/** @type {Node} */ (one['local'])['name']);
+          const imported = isNode(one['imported']) ? String(one['imported']['name']) : null;
+          const name = isMsg ? 'Msg' : (imported ?? '*');
+          if (name === '*' || name === 'parts' || (['t', 'Msg'].includes(name) && local !== name))
+            refuse(one, 'take t or Msg from the translation, under its own name');
+          else if (local === 't' || local === 'Msg') taken.add(local);
+          everything(one).forEach((part) => placed.add(part));
+        }
+    }
+    if (node.type === 'CallExpression') {
+      const callee = node['callee'];
+      const given = /** @type {unknown[]} */ (node['arguments']);
+      if (isNamed(callee, 't') || (translates && isNamed(callee, 'textFor'))) {
+        placed.add(callee);
+        if (translates) needText(node, given[0], isNamed(callee, 't') ? given[1] : undefined);
+      }
+      if (isFormatter(callee))
+        for (const argument of given) {
+          // The code of a currency, a region or a day.
+          for (const { node: text } of textsOf(argument)) known.add(text);
+          for (const part of isNode(argument) ? everything(argument) : [])
+            if (isProperty(part, 'i18n', 'locale'))
+              refuse(part, 'numbers and dates go by i18n.region; i18n.locale is for the words');
+        }
+    }
+    // What stops the code is for the person who writes it; in a component it may end up on the screen.
+    if (
+      !isStrict &&
+      ((node.type === 'NewExpression' && /Error$/.test(nameOf(node['callee']))) ||
+        (node.type === 'CallExpression' && isNamed(node['callee'], 'mistake')))
+    )
+      for (const { node: text } of textsOf(node['arguments'])) known.add(text);
+
+    if (node.type === 'MemberExpression') {
+      const object = node['object'];
+      const intl =
+        isNode(object) && object.type === 'MemberExpression' ? object['property'] : object;
+      if (INTL.has(nameOf(node['property']))) placed.add(intl);
+      if (node['computed'] !== true && nameOf(node['property']) !== 'Intl')
+        placed.add(node['property']);
+    }
+    if (node.type === 'Property' && node['computed'] !== true && node['shorthand'] !== true)
+      placed.add(node['key']);
+    if (path !== NUMBERS && WRITERS.test(nameOf(node)))
+      refuse(node, `${nameOf(node)} does not write as the app does; use intl.ts`);
   }
+  for (const node of nodes) {
+    if (
+      path !== NUMBERS &&
+      nameOf(node) === 'Intl' &&
+      (node.type === 'Literal' || !placed.has(node))
+    )
+      refuse(node, 'Intl belongs in intl.ts, which knows the decimals of each currency');
+    if (node.type === 'Identifier' && taken.has(node['name']) && !placed.has(node))
+      refuse(node, `${node['name']} may only be used in place, so that its key can be checked`);
+  }
+
+  // Keys that a table names count only where a reason says that the table is used, or in a keeper.
+  const isKeeper =
+    KEEPERS.has(path) || reasons.some(({ what, needed }) => what === 'key' && needed);
+  for (const node of nodes) {
+    if (known.has(node) && !isKeeper) continue;
+    if (!['Literal', 'TemplateElement', 'Text'].includes(node.type)) continue;
+    for (const { text } of textsOf(node)) {
+      if (isKeeper && keys.has(text)) used.add(text);
+      else if (known.has(node) || BUILDERS.has(path) || !LETTER.test(text) || text.trim() === NAME)
+        continue;
+      else if (
+        isStrict ? ROUTE.test(text) || (KIND.test(text) && kinds.has(text)) : !WORDS.test(text)
+      )
+        continue;
+      else if (!isExcused(node, 'words'))
+        refuse(
+          node,
+          `"${text.trim()}" is written out; use t() or Msg with a key, or, when nobody reads it, put "i18n-lint words: <reason>" on the line above`,
+        );
+    }
+  }
+  for (const { line, what, why, needed } of reasons)
+    if (!needed)
+      found.push({
+        line,
+        message:
+          why.trim() === ''
+            ? `i18n-lint ${what}: says no reason`
+            : `nothing on the next line needs this reason for ${what}`,
+      });
   const problems = found
-    .sort((one, other) => one.at - other.at)
-    .map(({ at, message }) => `${path}:${tree.lineOf(at)}: ${message}`);
+    .sort((one, other) => one.line - other.line)
+    .map(({ line, message }) => `${path}:${line}: ${message}`);
   return { problems: [...new Set(problems)], used };
 }
+
+/** Says whether the value of content in a style shows words. @param {string} value */
+const hasWords = (value) => /["'][^"']*\p{L}|attr\(/u.test(value);
 
 /**
  * Checks the texts and the sources of the app.
@@ -160,9 +456,11 @@ export function i18nProblems(app) {
     languages,
   } = buildCatalogs(readMessages(join(app, MESSAGES)), false);
   const problems = wrong.map((problem) => `${APP}/${MESSAGES}/${problem}`);
-  const keys = new Set(Object.keys(catalogs['en'] ?? {}));
+  const keys = new Map(
+    Object.entries(catalogs['en'] ?? {}).map(([key, message]) => [key, argumentsOf(message)]),
+  );
   /** @type {Set<string>} */
-  const unused = new Set(keys);
+  const unused = new Set(keys.keys());
   const files = readdirSync(join(app, 'src'), { recursive: true, encoding: 'utf8' })
     .filter((name) => /\.(?:svelte|ts)$/.test(name))
     .sort();
@@ -172,6 +470,13 @@ export function i18nProblems(app) {
     problems.push(...checked.problems);
     for (const key of checked.used) unused.delete(key);
   }
+  for (const name of readdirSync(join(app, 'src'), { recursive: true, encoding: 'utf8' }))
+    if (name.endsWith('.css'))
+      for (const [, value = ''] of readFileSync(join(app, 'src', name), 'utf8').matchAll(
+        /[\s;{]content\s*:([^;}]*)/g,
+      ))
+        if (hasWords(value))
+          problems.push(`${APP}/src/${name.replaceAll('\\', '/')}: writes words with content`);
   for (const key of unused) problems.push(`${APP}/${MESSAGES}/en.json: nothing uses ${key}`);
   return { problems, keys: keys.size, languages };
 }

@@ -14,6 +14,7 @@
   );
   const { tone, ondismiss, dismissLabel, action, children }: Props = $props();
   /** The sign tells the tones apart for a person who does not see the colors. */
+  // i18n-lint words: the names of icons
   const ICON = { info: 'info', warn: 'warning', danger: 'error' } as const;
 
   function dismiss(event: MouseEvent & { currentTarget: HTMLElement }): void {

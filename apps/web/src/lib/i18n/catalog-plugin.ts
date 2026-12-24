@@ -89,7 +89,7 @@ export function compileMessage(message: string, locale: string): Compiled {
 }
 
 /** Lists the arguments of a message, sorted, each once. */
-function argumentsOf(m: Compiled): string {
+export function argumentsOf(m: Compiled): string {
   const names = new Set<string>();
   const add = (parts: Part[]): void => {
     for (const part of parts) {

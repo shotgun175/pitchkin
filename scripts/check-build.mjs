@@ -58,13 +58,13 @@ const APP_START = `<!doctype html>
     `;
 /** What follows the policy: the two scripts, links and named meta tags, and nothing around the app. */
 const APP_REST = [
-  /\n    <script src="\/tt\.js"><\/script>/y,
-  /\n    <script src="\/floor\.js"><\/script>/y,
-  /(?:\n    <(?:link|meta name="[\w-]+")(?: [\w-]+="[^"<>]*")* \/>)*/y,
-  /\n  <\/head>/y,
-  /\n  <body>/y,
-  /\n    <div class="pk-root">%sveltekit\.body%<\/div>/y,
-  /\n  <\/body>\n<\/html>\n$/y,
+  /\n {4}<script src="\/tt\.js"><\/script>/y,
+  /\n {4}<script src="\/floor\.js"><\/script>/y,
+  /(?:\n {4}<(?:link|meta name="[\w-]+")(?: [\w-]+="[^"<>]*")* \/>)*/y,
+  /\n {2}<\/head>/y,
+  /\n {2}<body>/y,
+  /\n {4}<div class="pk-root">%sveltekit\.body%<\/div>/y,
+  /\n {2}<\/body>\n<\/html>\n$/y,
 ];
 
 /** What tells the emulator and a server on the developer's computer. */

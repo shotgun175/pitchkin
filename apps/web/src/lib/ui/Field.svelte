@@ -47,6 +47,7 @@
   );
   const type = $derived(secret && !shown ? 'password' : kind === 'email' ? 'email' : 'text');
   /** What a phone and a password manager fill in, unless the caller knows better. */
+  // i18n-lint words: what autocomplete takes
   const FILL = {
     text: 'off',
     email: 'email',
