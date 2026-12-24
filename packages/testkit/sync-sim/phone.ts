@@ -51,6 +51,8 @@ export class SimPhone {
   readonly lock: StageLock;
   /** Everything that ever left the queue. */
   readonly left: Left[] = [];
+  /** The files whose bytes the store was told to forget. */
+  readonly droppedFiles: string[] = [];
   /** How many commits still land before the app is stopped; null for no stop. */
   commitsLeft: number | null = null;
   /** How long the client waited inside its rounds. */
@@ -99,6 +101,7 @@ export class SimPhone {
     const seats = new Map(groups.map(({ id, member }) => [id, member.seat]));
     for (const item of before)
       if (!kept.has(item.id)) this.left.push({ item, me: identity, seats });
+    this.droppedFiles.push(...(c.dropFiles ?? []));
     if (this.commitsLeft !== null) this.commitsLeft -= 1;
   }
 
@@ -130,6 +133,12 @@ export class SimPhone {
   restart(): void {
     this.commitsLeft = null;
     this.client = this.tab();
+  }
+
+  /** Starts the app again as another version of itself. */
+  update(version: string): void {
+    this.o.version = version;
+    this.restart();
   }
 
   /** Sets the phone's clock right or wrong by so much. */

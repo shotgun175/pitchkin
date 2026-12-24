@@ -3,6 +3,9 @@ import type { Lock } from '../../../apps/web/src/lib/sync/ports';
 /** What pauses a piece of work until it is its turn; fast-check's scheduler is one, and so is a stage. */
 export type Turns = { schedule<T>(task: Promise<T>, label?: string): Promise<T> };
 
+/** Who goes on: a number for each turn, or whoever is chosen of those who wait, by their labels. */
+export type Order = readonly number[] | ((waiting: readonly string[]) => number);
+
 /** Somebody who waits for a turn. */
 type Waiting = { label: string; go: () => void };
 
@@ -15,7 +18,7 @@ export class Stage implements Turns {
   /** Who went on, for a failure to show. */
   readonly trace: string[] = [];
   private readonly waiting: Waiting[] = [];
-  private order: readonly number[] = [];
+  private order: Order = [];
   private turn = 0;
   /** How much of the work has not ended, and how much of that does not stand still. */
   private open = 0;
@@ -63,7 +66,7 @@ export class Stage implements Turns {
    */
   async play<T>(
     works: readonly { label: string; work: () => Promise<T> }[],
-    order: readonly number[] = [],
+    order: Order = [],
   ): Promise<T[]> {
     if (this.open > 0) throw new Error('the stage is taken');
     [this.order, this.turn, this.failures] = [order, 0, []];
@@ -108,7 +111,10 @@ export class Stage implements Turns {
         await new Promise<void>((resolve) => (this.wake = resolve));
         continue;
       }
-      const pick = (this.order[this.turn] ?? 0) % Math.max(1, this.waiting.length);
+      const { order, turn, waiting } = this;
+      const wanted =
+        typeof order === 'function' ? order(waiting.map(({ label }) => label)) : (order[turn] ?? 0);
+      const pick = wanted % Math.max(1, waiting.length);
       this.turn += 1;
       const [next] = this.waiting.splice(pick, 1);
       if (next === undefined) throw new Error('everybody waits for somebody else');

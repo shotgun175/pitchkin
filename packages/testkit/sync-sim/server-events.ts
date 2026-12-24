@@ -117,8 +117,12 @@ export async function claim(w: World, a: number, b: number): Promise<boolean> {
   const seat = pick(free, a);
   // An account may be gone with everything else that an older ledger does not have.
   const isThere = (await w.server.ledger.first(ACCOUNT, account)) !== null;
-  if (seat === undefined || !isThere) return false;
-  return changeSeat(w, seat.group_id, seat.id, {
+  return seat !== undefined && isThere && claimAs(w, seat.group_id, seat.id, account);
+}
+
+/** Links one name of a group to an account. */
+export function claimAs(w: World, g: string, seat: string, account: string): Promise<boolean> {
+  return changeSeat(w, g, seat, {
     kind: 'seat.claim',
     state: (before) => ({ ...before, acct: account }),
     sql: 'UPDATE seats SET account_id = ?3, claimed_at = last_seq WHERE group_id = ?1 AND id = ?2',
@@ -152,8 +156,12 @@ export async function removeSeat(w: World, a: number): Promise<boolean> {
     w.ledger.seats.filter(({ status }) => status === 'active'),
     a,
   );
-  if (seat === undefined) return false;
-  return changeSeat(w, seat.group_id, seat.id, {
+  return seat !== undefined && removeName(w, seat.group_id, seat.id);
+}
+
+/** Removes one name of a group. */
+export function removeName(w: World, g: string, seat: string): Promise<boolean> {
+  return changeSeat(w, g, seat, {
     kind: 'seat.remove',
     state: (before) => ({ ...before, st: 'removed' }),
     sql: "UPDATE seats SET status = 'removed' WHERE group_id = ?1 AND id = ?2",

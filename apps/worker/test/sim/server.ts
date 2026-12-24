@@ -25,6 +25,8 @@ export type ServerOptions = {
   limits?: Partial<Deps['limits']>;
   /** Puts something between the server and its database, such as a fault. */
   db?: (inner: Db) => Db;
+  /** Does something right before a request gets there. */
+  arrives?: (r: SimRequest) => Promise<void>;
 };
 
 /**
@@ -38,17 +40,26 @@ export class SimServer implements Server {
   readonly ledger: Db = d1Db(env.LEDGER);
   readonly paused: Db;
   private readonly lines = new Map<string, RequestLine>();
+  private readonly env: Deps['env'];
+  private readonly arrives: (r: SimRequest) => Promise<void>;
 
   /** Puts the parts of a story into the Worker, for every request that follows. */
   constructor(
     turns: Turns,
-    { capScale = 1, limits = {}, db = (inner) => inner }: ServerOptions = {},
+    {
+      capScale = 1,
+      limits = {},
+      db = (inner) => inner,
+      arrives = () => Promise.resolve(),
+    }: ServerOptions = {},
   ) {
+    this.arrives = arrives;
     const made = makeDeps(env as Env);
     this.paused = pausingDb(this.ledger, turns);
     const ledger = db(this.paused);
+    this.env = { ...made.env, capScale };
     const parts: Partial<Deps> = {
-      env: { ...made.env, capScale },
+      env: this.env,
       clock: this.clock,
       rng: seededRng(24),
       limits: { ...made.limits, ...limits },
@@ -78,6 +89,11 @@ export class SimServer implements Server {
     overrideDeps(parts);
   }
 
+  /** Asks every app for a version from now on, as a release does that older ones cannot read. */
+  require(version: string): void {
+    this.env.minClientVersion = version;
+  }
+
   /** The parts of one run of the jobs. */
   deps(): Deps {
     return makeDeps(env as Env);
@@ -89,6 +105,7 @@ export class SimServer implements Server {
    * may not be of different contexts, for the runtime lets none of them wake another one's.
    */
   readonly fetch: ServerFetch = async (r: SimRequest): Promise<SimResponse> => {
+    await this.arrives(r);
     const { ray, method, path, body, cookie: sent } = r;
     const request = requestTo(path, {
       method,
