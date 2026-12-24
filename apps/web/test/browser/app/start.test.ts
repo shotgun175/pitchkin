@@ -184,11 +184,12 @@ describe('a round', () => {
     await world.pass(5 * SECOND);
     const say = (data: unknown): boolean =>
       navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data }));
+    const before = world.requests.length;
     for (const data of [null, 'pushed', { t: 'open', path: '/' }]) say(data);
     await world.pass(5 * SECOND);
-    expect(world.requests).toHaveLength(1);
+    expect(world.requests).toHaveLength(before);
     say({ t: 'pushed' });
-    await until(() => world.requests.length === 2);
+    await until(() => world.requests.length === before + 1);
   });
 
   it('of an app that is too old asks for the new one', async () => {

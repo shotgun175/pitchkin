@@ -71,6 +71,20 @@ describe('a form', () => {
     await until(() => !isTyping());
   });
 
+  it('lets go only when the last of two such screens is left', async () => {
+    const screens = [await render(BillForm), await render(BillForm)] as const;
+    for (const { container } of screens) {
+      const field = container.querySelector('textarea');
+      if (field === null) throw new Error('no_field');
+      await userEvent.fill(field, 'a');
+    }
+    await screens[0].unmount();
+    await calm();
+    expect(isTyping()).toBe(true);
+    await screens[1].unmount();
+    await until(() => !isTyping());
+  });
+
   it('says nothing of a field that belongs to no form', async () => {
     const screen = await render(BillForm);
     await userEvent.fill(screen.getByLabelText('Search'), 'Dinner');

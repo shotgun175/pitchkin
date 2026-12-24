@@ -194,6 +194,13 @@ describe('a new version', () => {
     once(reload);
   });
 
+  it('loads the page again once, however many ask for it', async () => {
+    const { reload, update } = await page();
+    update.reload();
+    update.reload();
+    once(reload);
+  });
+
   it('comes at a tap, once, and only when the changes are sent', async () => {
     app.unsent.waiting = 2;
     const { workers, reload, update } = await page();
@@ -354,7 +361,8 @@ describe('a hold', () => {
     ];
     workers.arrive();
     await away(MINUTE);
-    for (const free of [codes, typing]) {
+    // One that is let go of twice counts once.
+    for (const free of [codes, typing, typing]) {
       free();
       await pass(SECOND);
     }
@@ -363,6 +371,34 @@ describe('a hold', () => {
     more();
     await pass(SECOND);
     once(reload);
+  });
+
+  it('brings nothing any more once the page is closed', async () => {
+    const { workers, reload, update } = await page();
+    const free = hold(update);
+    const next = workers.arrive();
+    await calm();
+    update.stop();
+    free();
+    await pass(MINUTE);
+    expect(next.heard).toEqual([]);
+    never(reload);
+  });
+
+  it('that opens just when the last one is let go of keeps the page as well', async () => {
+    const { workers, reload, update } = await page();
+    const free = hold(update);
+    workers.arrive();
+    await calm();
+    free();
+    let looks = 0;
+    await timers.pass(SECOND, async () => {
+      // The browser is freeing the lock at the second look.
+      if ((looks += 1) === 2) hold(update, 'codes');
+      await calm();
+    });
+    never(reload);
+    expect(await navigator.locks.request(HOLD_LOCK, { ifAvailable: true }, (l) => l)).toBeNull();
   });
 
   it('does not bring what was put off when the saved change waits to be sent by then', async () => {

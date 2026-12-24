@@ -208,6 +208,9 @@ export class Updates {
   stop(): void {
     for (const letGo of this.letGoOf.splice(0)) letGo();
     this.retry?.();
+    // Whoever still holds something must not bring a version when that ends.
+    this.app = this.wish = null;
+    this.endTakeover?.();
   }
 
   /**

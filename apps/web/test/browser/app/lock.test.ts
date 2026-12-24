@@ -96,6 +96,16 @@ describe('the lock between tabs', () => {
     expect(await tryIt()).toBe(1);
   });
 
+  it('is free again however soon a sharer lets go', async () => {
+    const name = newName();
+    for (let ms = 0; ms < 12; ms += 1) {
+      const letGo = shareLock(name);
+      if (ms > 0) await new Promise((done) => setTimeout(done, ms / 2));
+      await letGo();
+    }
+    expect(await isHeld(name)).toBe(false);
+  });
+
   it('is not taken by a sharer who let go before the turn came', async () => {
     const name = newName();
     const first = hold(name);
