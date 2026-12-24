@@ -150,6 +150,23 @@ describe('the catalogs', () => {
     expect(buildCatalogs({ en: text }, false).problems).toEqual([]);
   });
 
+  it('take a soft hyphen inside a word, but not in English', () => {
+    const german = (message: string): string[] =>
+      buildCatalogs({ en: file({ 'a.b': 'Sharing costs' }), de: file({ 'a.b': message }) }, false)
+        .problems;
+    expect(german('Kosten\u{AD}teilung in Euro')).toEqual([]);
+    for (const wrong of [
+      '\u{AD}Kosten',
+      'Kosten\u{AD}',
+      'Kosten \u{AD}teilung',
+      'Kosten\u{AD}\u{AD}teilung',
+    ])
+      expect(german(wrong)).toEqual([expect.stringContaining('nobody sees')]);
+    expect(buildCatalogs({ en: file({ 'a.b': 'Cost\u{AD}sharing' }) }, false).problems).toEqual([
+      expect.stringContaining('nobody sees'),
+    ]);
+  });
+
   it('take keys with an underscore, sorted by code unit', () => {
     const text = file({ 'push.security.devices.signout_all': 'a', 'push.securityB.a1': 'b' });
     expect(buildCatalogs({ en: text }, false).problems).toEqual([]);
