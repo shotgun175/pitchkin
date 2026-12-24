@@ -20,6 +20,7 @@ import {
 } from '@pitchkin/testkit/sync-sim';
 import { expect } from 'vitest';
 import type { SyncOutcome } from '../../../../web/src/lib/sync/round';
+import { httpTransport } from '../../../../web/src/lib/sync/transport';
 import type { Db } from '../../../src/ports/db';
 import { WIDE } from '../hear';
 import { SimServer, type ServerOptions } from '../server';
@@ -74,10 +75,10 @@ export const stage = (phones: number, options: ServerOptions = {}): Promise<Worl
 
 /** Does something and tells what was said meanwhile, without looking whether the world is still right. */
 export async function watch<T>(w: World, work: () => Promise<T>): Promise<Step<T>> {
-  w.net.exchanges.length = 0;
-  w.since.rounds.length = 0;
+  // What came before this and was not checked yet stays there for the next check.
+  const [sent, ended] = [w.net.exchanges.length, w.since.rounds.length];
   const value = await work();
-  const talk = w.net.exchanges.map(({ phone, request, answer, heard }): Talk => {
+  const talk = w.net.exchanges.slice(sent).map(({ phone, request, answer, heard }): Talk => {
     const { path, body = '' } = request;
     return {
       phone,
@@ -89,7 +90,9 @@ export async function watch<T>(w: World, work: () => Promise<T>): Promise<Step<T
       queries: answer?.queries ?? 0,
     };
   });
-  const ends = w.since.rounds.map(({ phone, outcome }) => ({ phone: phone.name, ...outcome }));
+  const ends = w.since.rounds
+    .slice(ended)
+    .map(({ phone, outcome }) => ({ phone: phone.name, ...outcome }));
   return { value, talk, rounds: ends };
 }
 
@@ -260,6 +263,48 @@ export const send = async (w: World, phone: SimPhone, op: PhoneOp) =>
 export async function change(w: World, phone: SimPhone, op: PhoneOp): Promise<void> {
   const { value } = await send(w, phone, op);
   expect(value).toMatchObject({ result: { status: 200 } });
+}
+
+/** How many ops one request brings while a group is filled, and how many of them change a bill. */
+const [POUR, CHANGED] = [50, 10];
+
+/**
+ * Puts so many ops into a group: bills, and among them changes of the bills before. The session of a phone
+ * sends them, but that phone hears of them no sooner than the others.
+ */
+export async function pour(w: World, phone: SimPhone, to: Party, n: number): Promise<void> {
+  const { g, seats } = to;
+  const line = httpTransport(w.net.fetchFor(phone.name, phone.jar), '');
+  const { identity } = await phone.memory.meta();
+  const ep = w.ledger.groups.find(({ id }) => id === g)?.epoch ?? 0;
+  await step(w, async () => {
+    let last: string[] = [];
+    for (let left = n; left > 0; left -= POUR) {
+      const old = last.slice(0, CHANGED);
+      last = Array.from({ length: Math.min(left, POUR) - old.length }, () => w.newId());
+      const put = (e: string, b: 0 | 1): BillOp => ({
+        ...base(w, phone, g),
+        k: 'expense.put',
+        e,
+        s: billFor(w, g, e, seats, 1_000 + b),
+        ...(b === 0 ? { b } : { b, ep }),
+      });
+      const body: SyncRequest = {
+        tag: identity?.tag ?? null,
+        account: identity?.account ?? null,
+        cursors: {},
+        account_seq: null,
+        account_rev: null,
+        client_version: '1.0.0',
+        ops: [...old.map((e) => put(e, 1)), ...last.map((e) => put(e, 0))],
+        diag: null,
+      };
+      const answer = await line.send({ method: 'POST', path: '/api/sync', body });
+      if (answer.kind !== 'ok') throw new Error(answer.kind);
+      const { results } = answer.body as SyncReply;
+      expect(results.map(({ status }) => status)).toEqual(body.ops.map(() => 200));
+    }
+  });
 }
 
 /** The log of a group as the ledger has it now. */
