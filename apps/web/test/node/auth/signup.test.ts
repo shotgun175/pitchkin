@@ -16,6 +16,8 @@ const PASSWORD = 'four words nobody knows';
 const INVITE = { id: 'invite-1', secret: 'the-secret-of-the-link' };
 const INPUT = { invite: INVITE, name: 'Ana', email: EMAIL, password: PASSWORD };
 const CODES = Array.from({ length: 10 }, (_, i) => `CODE-${i}`);
+/** What the phone notes of this sign-up while its codes were not seen. */
+const NOTED = [{ by: 'password', invite: INVITE.id }];
 const DONE = {
   account: { id: 'a', name: 'Ana' },
   fresh: true,
@@ -71,8 +73,9 @@ const open = (): PasswordSignup =>
   new PasswordSignup({
     enter: (ask, ids) => enter(ask, ids),
     firebase: firebaseClient(CONFIG, web.fetch),
-    state: signups,
-    settings,
+    finishSignOut: () => Promise.resolve(true),
+    state: () => signups,
+    settings: () => settings,
     clock,
     locale: () => 'en-XA',
     lock,
@@ -325,7 +328,7 @@ describe('the end of a sign-up', () => {
     expect(subjectOf(sent.idToken)).toBe('uid-1');
     expect(signups.kept).toBeNull();
     // Until the person has seen them.
-    expect(settings.now.codesUnseen).toBe(true);
+    expect(settings.now.codesUnseen).toEqual(NOTED);
     expect(JSON.stringify(signup)).not.toContain('refresh:');
   });
 
@@ -352,7 +355,7 @@ describe('the end of a sign-up', () => {
       return answer(r);
     };
     await signup.tapped();
-    expect(seen).toEqual([true, true]);
+    expect(seen).toEqual([true, NOTED]);
   });
 
   it('is not sent when the phone cannot note that', async () => {
@@ -442,7 +445,7 @@ describe('the end of a sign-up', () => {
       says = [no(code)];
       await signup.tapped();
       expect(signups.kept?.sent).toBe(true);
-      expect(settings.now.codesUnseen).toBe(true);
+      expect(settings.now.codesUnseen).toEqual(NOTED);
       says = [no('invite_invalid')];
       expect(await signup.tapped()).toMatchObject(stopped('may_exist', 'signin'));
       expect(google.deleted).toEqual([]);
@@ -454,7 +457,7 @@ describe('the end of a sign-up', () => {
     enter = (() => Promise.resolve({ ok: false, code: 'signing_out' })) as unknown as Enter;
     expect(await signup.tapped()).toMatchObject(verify(problem('signing_out')));
     expect(signups.kept?.sent).toBe(false);
-    expect(settings.now.codesUnseen).toBe(false);
+    expect(settings.now.codesUnseen).toEqual([]);
   });
 
   it.each<[ErrorCode, object, AuthCode]>([
@@ -472,7 +475,7 @@ describe('the end of a sign-up', () => {
     ]);
     expect(google.deleted).toEqual(['uid-1']);
     expect(signups.kept).toBeNull();
-    expect(settings.now.codesUnseen).toBe(false);
+    expect(settings.now.codesUnseen).toEqual([]);
   });
 
   it.each<[ErrorCode, object, AuthCode, 'signin' | null]>([
@@ -508,7 +511,7 @@ describe('the end of a sign-up', () => {
     expect(await signup.tapped()).toMatchObject(verify(problem('offline')));
     says = [no('conflict')];
     expect(await signup.tapped()).toMatchObject(stopped('may_exist', 'signin'));
-    expect(settings.now.codesUnseen).toBe(true);
+    expect(settings.now.codesUnseen).toEqual(NOTED);
   });
 });
 

@@ -17,6 +17,8 @@ import { until } from './db/names';
 
 const HERE = { account: { id: 'a', name: 'Ana' }, fresh: true, me: { account: 'a', tag: 't' } };
 const INVITE = { id: 'invite-1', secret: 'the-secret-of-the-link' };
+/** What the phone notes of this sign-up while its codes were not seen. */
+const NOTED = [{ by: 'passkey', invite: INVITE.id }];
 const LOST = new TypeError('failed');
 const NEW = {
   challenge: 'Y2hhbGxlbmdl',
@@ -97,11 +99,17 @@ afterEach(() => {
 });
 
 const no = (code: ErrorCode): Answer => ({ status: 409, json: { code } });
+const way = {
+  enter: ((ask, ids) => enter(ask, ids)) as Enter,
+  finishSignOut: () => Promise.resolve(true),
+  settings: () => settings,
+};
 const signIn = (autofill = false): ReturnType<typeof passkeySignIn> =>
-  passkeySignIn({ autofill }, enter);
-const signUp = (): ReturnType<typeof passkeySignUp> =>
-  passkeySignUp(INVITE, 'Ana', enter, settings);
-const add = (): ReturnType<typeof passkeyAdd> => passkeyAdd('My phone', enter);
+  passkeySignIn({ autofill }, way);
+const signUp = (name = 'Ana'): ReturnType<typeof passkeySignUp> => passkeySignUp(INVITE, name, way);
+const add = (label = 'My phone'): ReturnType<typeof passkeyAdd> => passkeyAdd(label, way);
+/** Ana's sign-in, sign-up and new passkey, each as a screen asks for it. */
+const ALL = [() => signIn(), () => signUp(), () => add()];
 const requests = (): unknown[] =>
   web.sent.map(({ url, body }) => [url, JSON.parse(body) as unknown]);
 const verifies = (): number => web.sent.filter(({ url }) => url.endsWith('/verify')).length;
@@ -139,7 +147,7 @@ describe('two requests and one prompt', () => {
       ],
     ]);
     // Until the person has seen the codes.
-    expect(settings.now.codesUnseen).toBe(true);
+    expect(settings.now.codesUnseen).toEqual(NOTED);
   });
 
   it('add a passkey', async () => {
@@ -163,10 +171,9 @@ describe('a prompt that gives nothing', () => {
     ['UnknownError', 'passkey_invalid', 'passkey_invalid'],
   ])('with %s is %s', async (name, code, text) => {
     prompts = [failsWith(name)];
-    for (const ceremony of [signIn, signUp, add])
-      expect(await ceremony()).toMatchObject(failed(code, text));
+    for (const ceremony of ALL) expect(await ceremony()).toMatchObject(failed(code, text));
     expect(verifies()).toBe(0);
-    expect(settings.now.codesUnseen).toBe(false);
+    expect(settings.now.codesUnseen).toEqual([]);
   });
 
   it('with nothing at all is not a success', async () => {
@@ -181,8 +188,7 @@ describe('a prompt that gives nothing', () => {
         return PASSKEY;
       },
     ];
-    for (const ceremony of [signIn, signUp, add])
-      expect(await ceremony()).toEqual(failed('cancelled', null));
+    for (const ceremony of ALL) expect(await ceremony()).toEqual(failed('cancelled', null));
     expect(verifies()).toBe(0);
   });
 
@@ -191,7 +197,7 @@ describe('a prompt that gives nothing', () => {
     expect(await signIn()).toMatchObject(failed('rate_limited', 'rate_limited'));
     const { length } = web.sent;
     vi.stubGlobal('PublicKeyCredential', undefined);
-    for (const ceremony of [signIn, signUp, add])
+    for (const ceremony of ALL)
       expect(await ceremony()).toMatchObject(failed('unsupported', 'unsupported'));
     expect(web.sent).toHaveLength(length);
     expect(prompt).not.toHaveBeenCalled();
@@ -205,18 +211,18 @@ describe('the answer of the server', () => {
     [no('busy'), 'busy', ['busy', 'busy', 'busy'], false],
   ])('%j is %s', async (answer, code, texts, unsure) => {
     says = [answer];
-    for (const [i, ceremony] of [signIn, signUp, add].entries()) {
-      settings.now.codesUnseen = false;
+    for (const [i, ceremony] of ALL.entries()) {
+      settings.now.codesUnseen = [];
       expect(await ceremony()).toMatchObject(failed(code, texts[i] ?? null, unsure));
-      expect(settings.now.codesUnseen).toBe(ceremony === signUp && unsure);
+      expect(settings.now.codesUnseen).toEqual(i === 1 && unsure ? NOTED : []);
     }
   });
 
   it('is not unsure when only the options were lost', async () => {
     options = LOST;
-    for (const ceremony of [signIn, signUp, add])
+    for (const ceremony of ALL)
       expect(await ceremony()).toMatchObject(failed('offline', 'offline'));
-    expect(settings.now.codesUnseen).toBe(false);
+    expect(settings.now.codesUnseen).toEqual([]);
   });
 
   it('that a sign-up was lost stays known when the invite is used now', async () => {
@@ -227,8 +233,8 @@ describe('the answer of the server', () => {
     options = { json: { options: NEW } };
     says = [no('invite_invalid')];
     expect(await signUp()).toMatchObject(failed('invite_invalid', 'signup_unsure', true));
-    expect(settings.now.codesUnseen).toBe(true);
-    settings.now.codesUnseen = false;
+    expect(settings.now.codesUnseen).toEqual(NOTED);
+    settings.now.codesUnseen = [];
     expect(await signUp()).toMatchObject(failed('invite_invalid', 'invite_invalid'));
   });
 
@@ -243,7 +249,7 @@ describe('the answer of the server', () => {
     await signUp();
     says = [no('busy')];
     expect(await signUp()).toMatchObject(failed('busy', 'busy'));
-    expect(settings.now.codesUnseen).toBe(true);
+    expect(settings.now.codesUnseen).toEqual(NOTED);
   });
 
   it('is not asked for when the phone does not know whether codes were seen', async () => {
@@ -367,7 +373,12 @@ describe('in the running app', () => {
       seen.push([r.url.split('/').at(-1) ?? '', await isHeld()]);
       return answer(r);
     };
-    expect(await passkeySignIn({ autofill: false }, (ask, ids) => app.enter(ask, ids))).toEqual({
+    expect(
+      await passkeySignIn(
+        { autofill: false },
+        { ...way, enter: (ask, ids) => app.enter(ask, ids) },
+      ),
+    ).toEqual({
       ok: true,
       body: HERE,
     });

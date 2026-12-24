@@ -30,7 +30,7 @@ describe('the settings', () => {
       goneGroups: [],
       goneOf: null,
       pushFor: null,
-      codesUnseen: false,
+      codesUnseen: [],
     });
   });
 

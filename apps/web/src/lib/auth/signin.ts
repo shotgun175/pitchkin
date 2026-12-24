@@ -1,15 +1,19 @@
 import type { Clock, SessionReply } from '@pitchkin/engine';
-import { askInside, call, isLost, type Enter, type Trouble } from './api';
+import type { SignupStore } from '../db/settings';
+import type { Lock } from '../sync';
+import { askInside, call, isLost, type Enter, type Trouble, type Way } from './api';
 import { problemIn, problemOf, type AuthCode, type Problem } from './errors';
 import type { FirebaseClient, Login } from './firebase';
 
 /** What a sign-in with a password needs. */
-export type SigninPorts = {
-  /** The app's way in; a screen may bind the changes to it that the person gives up. */
-  enter: Enter;
+export type SigninPorts = Way & {
   firebase: Pick<FirebaseClient, 'signIn' | 'remove'>;
+  /** Gives the store of now, where a sign-up with the same login may wait. */
+  state: () => Pick<SignupStore, 'get' | 'clear'>;
   clock: Clock;
   locale: () => string;
+  /** The lock between the tabs of this phone. */
+  lock?: Lock;
 };
 
 /**

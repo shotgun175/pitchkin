@@ -10,6 +10,12 @@ import { httpTransport } from '../sync';
 
 /** The one way in, as the app gives it; a screen may bind the changes to it that the person gives up. */
 export type Enter = App['enter'];
+/** What everything here needs of the app that can change who is here. */
+export type Way = {
+  enter: Enter;
+  /** Finishes a sign-out that waits for the network; false when that cannot be done now. */
+  finishSignOut: () => Promise<boolean>;
+};
 /** Why a request to our own API did not work; `signing_out` is the app's own word for a sign-out that waits. */
 export type Trouble = ErrorCode | 'offline' | 'blocked' | 'signing_out';
 /** A request that did not work; `retryAfter` is in seconds, and `reason` belongs to `rejected`. */

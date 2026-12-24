@@ -63,8 +63,9 @@ afterEach(() => {
 const ports = () => ({
   enter: (ask: () => Promise<never>) => ask(),
   firebase: firebaseClient(CONFIG, web.fetch),
-  state: signups,
-  settings,
+  finishSignOut: () => Promise.resolve(true),
+  state: () => signups,
+  settings: () => settings,
   clock,
   locale: () => 'en',
   lock: { run: (_: string, fn: () => Promise<unknown>) => fn() },

@@ -9,7 +9,7 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/browser';
 import { i18n } from '../i18n/index.svelte';
-import { askInside, call, isLost, type Api, type Enter, type Refusal, type Trouble } from './api';
+import { askInside, call, isLost, type Api, type Refusal, type Trouble, type Way } from './api';
 import { whileUnseen, type CodesSettings } from './codes';
 import { problemIn, problemOf, type AuthCode, type Problem } from './errors';
 
@@ -75,7 +75,7 @@ export function endPasskeys(): void {
 /** Asks for the options, opens the prompt, and sends what it gave inside the app's one way in. */
 async function run<T extends SessionReply>(
   { purpose, both = {}, last = {}, prompt, lost, around = (send) => send() }: Ceremony<T>,
-  enter: Enter,
+  { enter }: Way,
   mine: number,
 ): Promise<PasskeyAnswer<T>> {
   const options = await call<{ options: unknown }>('POST', '/api/auth/passkey/options', {
@@ -115,11 +115,11 @@ function refused(answer: Refusal, lost?: AuthCode): Failed {
  *
  * @param o With `autofill` the browser offers the passkeys below the field for the email, and nothing is
  *   said until the person picks one. A tap on a button takes its place.
- * @param enter The app's way in.
+ * @param way What it needs of the app.
  */
 export async function passkeySignIn(
   { autofill }: { autofill: boolean },
-  enter: Enter,
+  way: Way,
 ): Promise<PasskeyAnswer<SessionReply>> {
   const mine = next();
   if (!browserSupportsWebAuthn())
@@ -139,7 +139,7 @@ export async function passkeySignIn(
         },
         lost: 'signin_unsure',
       },
-      enter,
+      way,
       mine,
     );
   const answer = await ask(autofill);
@@ -163,19 +163,17 @@ const make = async (options: unknown): Promise<object> =>
  *
  * @param invite The invite of the link.
  * @param name The name for the account.
- * @param enter The app's way in.
- * @param settings Where the phone notes that codes were not seen.
+ * @param way What it needs of the app.
  */
 export async function passkeySignUp(
   invite: { id: string; secret: string },
   name: string,
-  enter: Enter,
-  settings: CodesSettings,
+  way: Way & { settings: () => CodesSettings },
 ): Promise<PasskeyAnswer<SignupReply>> {
   const mine = next();
   if (!browserSupportsWebAuthn()) return failed('unsupported');
   // Without an answer of the store the last request is not sent either.
-  const before = await settings.all().catch(() => null);
+  const before = await way.settings().all().catch(() => null);
   const answer = await run<SignupReply>(
     {
       purpose: 'signup',
@@ -183,13 +181,13 @@ export async function passkeySignUp(
       last: { displayName: name },
       prompt: make,
       lost: 'signup_unsure',
-      around: (send) => whileUnseen(settings, send),
+      around: (send) => whileUnseen(way.settings(), { by: 'passkey', invite: invite.id }, send),
     },
-    enter,
+    way,
     mine,
   );
   // The sign-up whose answer was lost may be the one that used the invite.
-  return !answer.ok && answer.code === 'invite_invalid' && before?.codesUnseen === true
+  return !answer.ok && answer.code === 'invite_invalid' && before?.codesUnseen.some((one) => one.invite === invite.id) === true
     ? { ...answer, unsure: true, problem: problemOf('signup_unsure') }
     : answer;
 }
@@ -199,17 +197,17 @@ export async function passkeySignUp(
  * and answers `fresh_signin_required` otherwise.
  *
  * @param label The name of the passkey, such as the phone it is on.
- * @param enter The app's way in.
+ * @param way What it needs of the app.
  */
 export async function passkeyAdd(
   label: string,
-  enter: Enter,
+  way: Way,
 ): Promise<PasskeyAnswer<SessionReply>> {
   const mine = next();
   if (!browserSupportsWebAuthn()) return failed('unsupported');
   return run<SessionReply>(
     { purpose: 'add', last: { label }, prompt: make, lost: 'add_unsure' },
-    enter,
+    way,
     mine,
   );
 }

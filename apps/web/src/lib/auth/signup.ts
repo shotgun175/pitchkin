@@ -8,20 +8,19 @@ import {
 import { webLock } from '../app/lock';
 import type { SignupState, SignupStore } from '../db/settings';
 import type { Lock } from '../sync';
-import { askInside, call, refusal, type Api, type Enter, type Trouble } from './api';
+import { askInside, call, refusal, type Api, type Trouble, type Way } from './api';
 import { whileUnseen, type CodesSettings } from './codes';
 import { problemIn, problemOf, type Problem } from './errors';
 import { emailVerified, type Fb, type FirebaseClient, type Login } from './firebase';
 import { breached, checkPassword } from './password';
 
 /** What a sign-up with a password needs. */
-export type SignupPorts = {
-  /** The app's way in; a screen may bind the changes to it that the person gives up. */
-  enter: Enter;
+export type SignupPorts = Way & {
   firebase: FirebaseClient;
-  /** Where the sign-up is kept while the person is away in their mail. */
-  state: Pick<SignupStore, 'get' | 'put' | 'clear'>;
-  settings: CodesSettings;
+  /** Gives the store of now, where the sign-up is kept while the person is away in their mail. */
+  state: () => Pick<SignupStore, 'get' | 'put' | 'clear'>;
+  /** Gives the settings of now: after a sign-out the app has others. */
+  settings: () => CodesSettings;
   clock: Clock;
   /** The language of the emails and of the account. */
   locale: () => string;
@@ -148,7 +147,7 @@ export class PasswordSignup {
 
   /** The sign-up on the disk. A login that belongs to another one is of no use any more. */
   private async read(): Promise<SignupState | null> {
-    const state = await this.p.state.get(this.p.clock.now());
+    const state = await this.p.state().get(this.p.clock.now());
     if (this.login?.uid !== state?.uid) this.login = null;
     return state;
   }
@@ -162,7 +161,7 @@ export class PasswordSignup {
   /** Forgets the sign-up. */
   private async end(): Promise<void> {
     this.login = null;
-    await this.p.state.clear();
+    await this.p.state().clear();
   }
 
   private async begin({ invite, name, email, password }: SignupInput): Promise<SignupStep> {
@@ -189,7 +188,7 @@ export class PasswordSignup {
       ...{ invite, name, email, uid, step: 'verify', made, sent: false, startedAt },
     };
     try {
-      await state.put(begun);
+      await state().put(begun);
     } catch {
       // The phone has no room. A login that was made a moment ago has no account yet.
       if (made) await firebase.remove(idToken);
@@ -245,7 +244,7 @@ export class PasswordSignup {
     if (login.uid !== state.uid) {
       // The email has a new login, which this sign-up did not make.
       state = { ...state, uid: login.uid, made: false };
-      await this.p.state.put(state);
+      await this.p.state().put(state);
     }
     if (!emailVerified(login.idToken)) return this.waits(state, problemOf('unconfirmed'));
     return this.submit(state, login, mayRepeat);
@@ -254,12 +253,13 @@ export class PasswordSignup {
   /** Has the account made. */
   private async submit(state: SignupState, login: Login, mayRepeat: boolean): Promise<SignupStep> {
     const answer = await askInside(this.p.enter, () =>
-      whileUnseen(this.p.settings, () => this.post(login)),
+      whileUnseen(
+ this.p.settings(), { by: 'password', invite: state.invite.id }, () => this.post(login)),
     );
     if (answer.ok) {
       this.login = null;
       // The next look at a sign-up that stays there finds that it is over.
-      await this.p.state.clear().catch(() => undefined);
+      await this.p.state().clear().catch(() => undefined);
       return { at: 'done', codes: answer.body.codes };
     }
     switch (answer.code) {
@@ -299,10 +299,10 @@ export class PasswordSignup {
    */
   private async post(login: Login): Promise<Api<SignupReply>> {
     const { state, clock, locale } = this.p;
-    const before = await state.get(clock.now());
+    const before = await state().get(clock.now());
     // Another tab has ended it while this one waited for the app.
     if (before?.uid !== login.uid) return refusal('busy');
-    await state.put({ ...before, sent: true });
+    await state().put({ ...before, sent: true });
     const answer = await call<SignupReply>('POST', '/api/auth/signup', {
       invite: before.invite,
       idToken: login.idToken,
@@ -310,7 +310,7 @@ export class PasswordSignup {
       locale: locale(),
     });
     if (!answer.ok && WROTE_NOTHING.includes(answer.code))
-      await state.put(before).catch(() => undefined);
+      await state().put(before).catch(() => undefined);
     return answer;
   }
 }

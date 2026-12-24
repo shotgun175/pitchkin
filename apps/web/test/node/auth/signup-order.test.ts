@@ -195,13 +195,15 @@ class World {
 
   private open(): Tab {
     this.opened += 1;
+    const settings = new FakeSettings();
     const name = `tab-${this.opened}`;
     const tab: Partial<Tab> = { op: null, gate: null, hasLock: false, name };
     tab.signup = new PasswordSignup({
       enter: (ask) => ask(),
       firebase: this.google(tab as Tab),
-      state: this.disk,
-      settings: new FakeSettings(),
+      finishSignOut: () => Promise.resolve(true),
+      state: () => this.disk,
+      settings: () => settings,
       clock: testClock(TEST_EPOCH),
       locale: () => name,
       lock: this.lockOf(tab as Tab),

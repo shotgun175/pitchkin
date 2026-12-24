@@ -5,6 +5,7 @@ import type { Enter } from '../../../src/lib/auth/api';
 import { errorKey, type AuthCode } from '../../../src/lib/auth/errors';
 import { firebaseClient } from '../../../src/lib/auth/firebase';
 import { PasswordSignIn, recoverySignIn } from '../../../src/lib/auth/signin';
+import { FakeSignups } from './fakes';
 import { CONFIG, FakeGoogle, refuse, subjectOf } from './google';
 import { FakeWeb, type Answer } from './web';
 
@@ -21,6 +22,7 @@ let google: FakeGoogle;
 let says: Answer[];
 let enter: Enter;
 let signin: PasswordSignIn;
+let signups: FakeSignups;
 
 beforeEach(() => {
   clock = testClock(TEST_EPOCH);
@@ -28,11 +30,15 @@ beforeEach(() => {
   google.add(EMAIL, PASSWORD, true);
   says = [{ json: HERE }];
   enter = (ask) => ask();
+  signups = new FakeSignups();
   web = new FakeWeb().install();
   web.answer = (r) =>
     google.answer(r) ?? (says.length > 1 ? says.shift() : says[0]) ?? new Error('no answer');
   signin = new PasswordSignIn({
     enter: (ask, ids) => enter(ask, ids),
+    finishSignOut: () => Promise.resolve(true),
+    state: () => signups,
+    lock: { run: (_, fn) => fn() },
     firebase: firebaseClient(CONFIG, web.fetch),
     clock,
     locale: () => 'en-XA',

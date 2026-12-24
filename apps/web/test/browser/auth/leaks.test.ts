@@ -63,8 +63,9 @@ it('a sign-up in the running app leaves no password, token or code in the browse
   const signup = new PasswordSignup({
     enter: (ask, ids) => app.enter(ask, ids),
     firebase: firebaseClient(CONFIG, web.fetch),
-    state: new SignupStore(db),
-    settings: app.settings,
+    finishSignOut: () => Promise.resolve(true),
+    state: () => new SignupStore(db),
+    settings: () => app.settings,
     clock: world.timers.clock,
     locale: () => 'en',
   });
@@ -95,6 +96,6 @@ it('a sign-up in the running app leaves no password, token or code in the browse
   const after = await everything();
   expect(after).not.toMatch(secrets);
   expect(after).not.toContain(EMAIL);
-  expect((await app.settings.all()).codesUnseen).toBe(true);
+  expect((await app.settings.all()).codesUnseen).toHaveLength(1);
   db.close();
 });
