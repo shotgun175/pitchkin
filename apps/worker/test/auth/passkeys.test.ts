@@ -322,6 +322,20 @@ describe('signing in with a passkey', () => {
     );
   }, 60_000);
 
+  it('goes 20 times a day also with a count that went back, which writes to the history', async () => {
+    const old = await Authenticator.create();
+    await storePasskey(account, old, 5);
+    const statuses = [];
+    for (let i = 0; i < 20; i += 1)
+      statuses.push((await signIn(undefined, { count: 1 }, 'signin', null, old)).status);
+    expect(new Set(statuses)).toEqual(new Set([401]));
+    const before = await dumpAll();
+    const refused = await signIn(undefined, { count: 1 }, 'signin', null, old);
+    expect(await problemOf(refused)).toEqual([429, 'rate_limited']);
+    expect(await dumpAll()).toEqual(before);
+    expect(await eventsOf(account)).toHaveLength(20);
+  }, 60_000);
+
   it('is not counted before the answer was checked', async () => {
     const stranger = await Authenticator.create();
     const challenge = newChallenge();
