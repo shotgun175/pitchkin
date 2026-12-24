@@ -178,16 +178,28 @@ const wordsOf = ({ row, half }: Checked): Record<string, Word> =>
 const namesOf = ({ table, columns }: Change): string[] =>
   columns.length === 0 ? [table] : columns.map((each) => `${table}.${each}`);
 
-/** What a request changed that neither its kind nor its row allows, or that is not whose the row says. */
+/** Says whether a word is about a meter, which also moves when the sync refuses its op. */
+const isMeterWord = (name: string): boolean => METERS.has(name.split('.')[1] ?? '');
+
+/** Says whether a row grants nobody anything about this group, so that its words are about refusals. */
+const isAllRefused = ({ row, half }: Checked): boolean =>
+  Object.values(row[half] ?? {}).every((answer) => answer !== 'ok');
+
+/**
+ * What a request changed that neither its kind nor its row allows, or that is not whose the row says. The
+ * words are for whoever is granted something: one who is refused in the same row may only move meters.
+ */
 export const wrongChanges = (changes: readonly Change[], checked: Checked): string[] =>
   changes
     .filter((change) => !isAllowed(change, checked))
     .flatMap((change) => {
       const words = wordsOf(checked);
+      const holds = checked.expected === 'ok' || isAllRefused(checked);
       return namesOf(change)
         .filter((name) => {
           const word = words[name];
-          return word === undefined || !IS_OF[word.whose](change, checked);
+          if (word === undefined || !(holds || isMeterWord(name))) return true;
+          return !IS_OF[word.whose](change, checked);
         })
         .map((name) =>
           name === 'counters' ? `counters ${String(rowOf(change)['bucket'])}` : name,
@@ -204,13 +216,8 @@ export function missingChanges(changes: readonly Change[], checked: Checked): st
   const written = new Set(made.flatMap((change) => [change.table, ...namesOf(change)]));
   const missing = (names: readonly string[]): string[] =>
     names.filter((name) => !written.has(name)).map((name) => `nothing in ${name}`);
-  const words = Object.keys(wordsOf(checked)).filter(
-    (name) => !METERS.has(name.split('.')[1] ?? ''),
-  );
-  if (expected !== 'ok') {
-    const isRefusal = Object.values(row[half] ?? {}).every((answer) => answer !== 'ok');
-    return isRefusal ? missing(words) : [];
-  }
+  const words = Object.keys(wordsOf(checked)).filter((name) => !isMeterWord(name));
+  if (expected !== 'ok') return isAllRefused(checked) ? missing(words) : [];
   if (sent.writes !== true) return [];
   const lands = row.lands?.[half][actor];
   if (lands === undefined) return ['the row does not say what it writes'];
