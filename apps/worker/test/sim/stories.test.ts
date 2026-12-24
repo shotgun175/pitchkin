@@ -173,6 +173,18 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       ...steps(['removeSeat', 8, 830, 310]),
     ],
   ],
+  // The join is over before the removal begins, and between them nobody looks.
+  'a bill on a phone that joins as a name which is removed at the same moment': [
+    4,
+    [
+      ...steps(['bill', 3]),
+      {
+        do: 'together',
+        steps: steps(['join', 3, 0, 1], ['removeSeat', 0, 1]),
+        order: [0, ...Array<number>(40).fill(1)],
+      },
+    ],
+  ],
   // The first number means a sign-out and then a join, the second that the answer is lost after its cookie.
   'an account that signs out and a guest who joins on its phone, and neither answer is heard': [
     3,
