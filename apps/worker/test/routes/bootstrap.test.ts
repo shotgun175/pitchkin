@@ -214,7 +214,8 @@ describe('a group loaded from the start', () => {
     const { epoch, first } = await boot(ana, g);
     // By another epoch a phone finds out that the group was restored.
     expect(epoch).toBe(2);
-    expect(first?.seats.map(({ id, st, into }) => [id, st, into])).toEqual([
+    // They come in no order, and an index more could change it.
+    expect(first?.seats.map(({ id, st, into }) => [id, st, into]).sort()).toEqual([
       [S0, 'active', null],
       [S1, 'active', null],
       [gone, 'removed', null],
