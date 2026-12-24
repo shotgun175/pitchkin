@@ -9,7 +9,19 @@ import type { Db, Stmt } from '../../src/ports/db';
 import { apply, interrupted, person, stored, visitor, type Who } from '../helpers/apply';
 import { dumpAll, ledger } from '../helpers/db';
 import { recordingDb } from '../helpers/fakes';
-import { adds, bill, comments, creates, op, puts, renames, seatNo } from '../helpers/plan';
+import {
+  adds,
+  bill,
+  comments,
+  creates,
+  op,
+  puts,
+  renames,
+  restores,
+  seatNo,
+  SECRET,
+  undoes,
+} from '../helpers/plan';
 import { makeGrant } from '../helpers/world';
 
 const rng = seededRng(9);
@@ -67,6 +79,18 @@ describe('applying ops', () => {
       .bind(g)
       .all();
     expect(jobs).toMatchObject([{ id: `purge_group:${g}`, due_at: TEST_EPOCH + 7_776_000_000 }]);
+  });
+
+  it('plans a third time when the second one asks for something else', async () => {
+    const { g, ana } = await started();
+    const db = recordingDb(ledger());
+    const reset = op('link.reset', { g, link: { from: SECRET, to: 'B'.repeat(22) } });
+    const { results } = await apply(ana, [adds(seatNo(2), 'Cy', { g }), reset], { db });
+    expect(statuses(results)).toEqual([200, 200]);
+    // The guests are counted only once the reset is known to land.
+    const [, , names, guests, writes] = namesOf(db.calls);
+    expect([names, guests]).toEqual([['writeSeats'], ['grantCounts']]);
+    expect(writes?.[0]).toBe('guardHeads');
   });
 
   it('reads nothing of a group the caller is not in, and nothing at all for no op', async () => {
@@ -368,6 +392,66 @@ describe('two phones at once', () => {
     expect(both.map((each) => each.results[0]?.status)).toEqual([200, 200]);
     expect(both.filter(({ results: [one] }) => one && 'replay' in one)).toHaveLength(1);
     expect((await stored(first.g)).ops).toHaveLength(3);
+  });
+
+  describe('that change one name, the other between two reads of the first', () => {
+    const [ADDED, CHANGED] = [4, 6] as const;
+    /** What the first phone does to the name, and what it hears when the other one was quicker. */
+    const CASES: [string, (g: string) => PhoneOp, object][] = [
+      ['renames it', (g) => renames(S1, 2, { name: 'Bea' }, { g }), { status: 409 }],
+      ['puts it in a household', (g) => renames(S1, 2, { hh: S0 }, { g }), { status: 200, rev: 4 }],
+      ['undoes a change', (g) => ({ ...undoes('seat', S1, 2, CHANGED), g }), { status: 409 }],
+      ['restores it', (g) => ({ ...restores('seat', S1, 2, ADDED), g }), { status: 409 }],
+    ];
+    const READS = ['writeSeatsAt', 'opsAt', 'writeSeats'] as const;
+
+    it.each(
+      CASES.flatMap(([what, make, want]) => READS.map((at) => [what, at, make, want] as const)),
+    )('the first %s, the other renames it before %s', async (_, at, make, want) => {
+      const { g, ana, guest } = await started();
+      await apply(ana, [renames(S1, 1, { name: 'Bob' }, { g })]);
+      const other = async (): Promise<void> => {
+        const { results } = await apply(guest, [renames(S1, 2, { name: 'Ben' }, { g })]);
+        expect(statuses(results)).toEqual([200]);
+      };
+      const db = interrupted(other, 1, HOT_STATEMENTS[at]);
+      const { results, errors } = await apply(ana, [make(g)], { db });
+      expect(results).toMatchObject([want]);
+      expect(errors).toEqual([]);
+      const { group, seats, ops } = await stored(g);
+      expect(seats.find(({ id }) => id === S1)).toMatchObject({ name: 'Ben' });
+      expect(group?.['head_seq']).toBe(ops.length);
+    });
+
+    it.each(['the same op', 'another op'])(
+      'the first adds one, and %s adds it before the names are read',
+      async (which) => {
+        const { g, ana } = await started();
+        const S2 = seatNo(2);
+        const add = adds(S2, 'Cy', { g });
+        const quick = which === 'the same op' ? add : adds(S2, 'Di', { g });
+        const db = interrupted(() => apply(ana, [quick]), 1, HOT_STATEMENTS.writeSeats);
+        const { results, errors } = await apply(ana, [add], { db });
+        expect(results).toMatchObject([
+          quick === add ? { status: 200, seq: 6, replay: 1 } : { status: 422, reason: 'id_taken' },
+        ]);
+        expect(errors).toEqual([]);
+        expect((await stored(g)).ops).toHaveLength(6);
+      },
+    );
+
+    it('the first changes one that is not there yet, the other adds it before the names are read', async () => {
+      const { g, ana, guest } = await started();
+      const S2 = seatNo(2);
+      const other = (): Promise<unknown> => apply(guest, [adds(S2, 'Cy', { g })]);
+      const db = interrupted(other, 1, HOT_STATEMENTS.writeSeats);
+      const ops = [renames(S2, 1, { name: 'Di' }, { g }), adds(seatNo(3), 'Eve', { g })];
+      const { results, errors } = await apply(ana, ops, { db });
+      // Everything is planned anew on what the other one left.
+      expect(statuses(results)).toEqual([200, 200]);
+      expect(errors).toEqual([]);
+      expect((await stored(g)).seats.map(({ name }) => name)).toEqual(['Ana', 'Bo', 'Di', 'Eve']);
+    });
   });
 
   it('do not plan again when that could pass the queries of one request', async () => {

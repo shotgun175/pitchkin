@@ -40,8 +40,9 @@ export async function subscribe(ctx: Ctx, input: PushSubscriptionBody): Promise<
   if (stored?.changes !== 1) {
     // The session ended since it was read. Reading it again tells the phone how.
     await loadSession(ctx, 'device');
-    // A guest whose session lives has no place in any group: to push, such a phone is nobody.
-    fail(session.kind === 'guest' ? 'signed_out' : 'busy');
+    // A guest whose session lives has no place in any group, so nobody would write to it. It may join
+    // again: only a session that is over is answered by a 401, on which a phone deletes its copies.
+    fail(session.kind === 'guest' ? 'forbidden' : 'busy');
   }
   return reply(ctx, { ok: true });
 }

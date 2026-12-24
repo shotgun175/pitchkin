@@ -137,15 +137,21 @@ export async function stored(g: string): Promise<{
   };
 }
 
-/** A database in which something happens right before each batch that writes, as often as told. */
-export function interrupted(before: () => Promise<unknown>, times: number): Db {
+/**
+ * A database in which something happens right before each batch that writes, or that holds another
+ * statement, as often as told.
+ */
+export function interrupted(
+  before: () => Promise<unknown>,
+  times: number,
+  statement: string = HOT_STATEMENTS.guardHeads,
+): Db {
   const inner = ledger();
   let left = times;
   return {
     ...inner,
     batch: async (stmts) => {
-      const writes = stmts.some(({ sql }) => sql === HOT_STATEMENTS.guardHeads);
-      if (writes && left > 0) {
+      if (left > 0 && stmts.some(({ sql }) => sql === statement)) {
         left -= 1;
         await before();
       }
