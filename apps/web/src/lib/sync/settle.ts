@@ -143,6 +143,8 @@ export function settle(items: readonly OutboxItem[], answer: Answer): Settled {
     if (owner === 'mine') delete next.doubt;
     // Nothing of somebody else's is sent for that, nor of one whose owner cannot be told yet.
     if (back.has(item.g) && OVER_WHEN_BACK.has(item.reason)) next.reason = null;
+    // The phone may have been out and in again without losing the group.
+    if (item.reason === 'not_found' && seats.has(item.g)) next.reason = null;
     if (why !== undefined) {
       if (item.reason === null || LEFT.has(item.reason)) next.reason = why;
     } else if (result !== undefined) {
