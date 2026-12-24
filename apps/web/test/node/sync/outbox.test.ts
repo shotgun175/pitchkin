@@ -470,6 +470,16 @@ describe('the list of what was refused', () => {
     expect((await listed(ANA, [])).nobodys).toEqual({ count: 0, oldest: null, ids: [] });
   });
 
+  it('counts what another guest typed as long as nobody can say whose it is', async () => {
+    const items = [queued(addBill(1, undefined, { g: G2 }), 1, { by: guest, queuedAt: HOUR })];
+    const list = { mine: [], nobodys: { count: 1, oldest: HOUR, ids: [uuid('op', 1)] } };
+    expect(await listed({ tag: OTHER_TAG, account: null }, items)).toEqual(list);
+    expect(await listed({ tag: OTHER_TAG, account: uuid('account', 2) }, items)).toEqual({
+      mine: [],
+      nobodys: { count: 0, oldest: null, ids: [] },
+    });
+  });
+
   it('has only what nobody was asked about yet when nobody is signed in', async () => {
     const items = [queued(addBill(1), 1), queued(addBill(2), 2, { by: nobody })];
     expect(places((await listed(null, items)).mine)).toEqual([2]);

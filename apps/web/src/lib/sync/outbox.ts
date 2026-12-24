@@ -98,6 +98,49 @@ export function ownerOf(
   return by.seat === null && sameDevice ? 'unknown' : 'other';
 }
 
+/** The queue, and who is here to see it, with the name the phone has in each of its groups. */
+export type Seen = {
+  items: readonly OutboxItem[];
+  me: Identity | null;
+  seats: ReadonlyMap<string, string>;
+};
+
+/**
+ * Says whether the app may show an item: whoever is here made it. What a guest put in a group of their
+ * own goes with that group for as long as the same guest is here, also when the server refused it.
+ */
+export function isShown(item: OutboxItem, { items, me, seats }: Seen): boolean {
+  if (me === null) return item.by.tag === null && item.reason !== 'identity';
+  const owner = ownerOf(item, me, seats);
+  if (owner !== 'unknown') return owner === 'mine';
+  // The one who started it can only be the same guest.
+  return items.some(
+    (other) =>
+      other.op.k === 'group.create' && other.g === item.g && ownerOf(other, me, seats) === 'mine',
+  );
+}
+
+/**
+ * Says whether nobody can tell whose an item is, or not yet: it cannot be sent, is on no screen, and
+ * must not be given up in silence. An account that signs in where a guest was may be somebody else.
+ */
+export function isNobodys(item: OutboxItem, seen: Seen): boolean {
+  const { me, seats } = seen;
+  if (me === null) return item.reason === 'identity';
+  return ownerOf(item, me, seats) === 'unknown' && !isShown(item, seen);
+}
+
+/**
+ * Reads the queue and who is here. The queue comes first, and a view reads the rows after it: a change
+ * that lands meanwhile is seen in both places, where the server's row counts, and never in neither.
+ */
+export async function readSeen(store: LocalStore): Promise<Seen> {
+  const items = await store.outbox();
+  const { identity } = await store.meta();
+  const seats = new Map((await store.groups()).map(({ id, member }) => [id, member.seat]));
+  return { items, me: identity, seats };
+}
+
 /**
  * Puts a change made on this phone in the queue. It works without a connection, so only new things may
  * be queued. The local copy stays as it is: views lay the queue over it. Whoever calls this holds the
@@ -209,29 +252,28 @@ export type ReviewList = {
   /** The items of the person who is here, those that wait and those that were refused, by `n`. */
   mine: OutboxItem[];
   /**
-   * What was made before the phone knew who was using it, and can never be sent: how much, when the
-   * oldest was made, and the ids to take it out by. It says nothing of what they hold, because nobody
-   * can say whose they are.
+   * What nobody can say the owner of: made before the phone knew who was using it, or by a guest in a
+   * group the phone is not in, where somebody signed in or the group is gone. How much, when the oldest
+   * was made, and the ids to take it out by. It says nothing of what they hold. Some of it is somebody's
+   * again once its group is back.
    */
   nobodys: { count: number; oldest: number | null; ids: string[] };
 };
 
-/** The queue as the app may show it to whoever is here now: nothing of anybody else. */
+/**
+ * The queue as the app may show it to whoever is here now. Each item is in it once, but for those that
+ * are certainly somebody else's, which the next round gives up and counts.
+ */
 export async function reviewList(store: LocalStore): Promise<ReviewList> {
-  const items = await store.outbox();
-  const { identity } = await store.meta();
-  const seats = new Map((await store.groups()).map(({ id, member }) => [id, member.seat]));
-  const nobodys = items.filter(({ reason }) => reason === 'identity');
-  const mine = items.filter((item) => {
-    if (item.reason === 'identity') return false;
-    return identity === null ? item.by.tag === null : ownerOf(item, identity, seats) === 'mine';
-  });
+  const seen = await readSeen(store);
+  const mine = seen.items.filter((item) => isShown(item, seen));
+  const nobodys = seen.items.filter((item) => isNobodys(item, seen));
   const times = nobodys.map(({ queuedAt }) => queuedAt);
   const oldest = times.length === 0 ? null : Math.min(...times);
   return { mine, nobodys: { count: nobodys.length, oldest, ids: nobodys.map(({ id }) => id) } };
 }
 
-/** What the app says about the queue: how much waits and since when, and how much was refused. */
+/** What the app says about the items it may show: how much waits and since when, and how much was refused. */
 export function outboxStatus(
   items: OutboxItem[],
   now: number,

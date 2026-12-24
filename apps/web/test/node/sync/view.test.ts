@@ -55,12 +55,15 @@ describe('a group with a queue laid over it', () => {
   it('leaves out of the balances what is too much to add up', async () => {
     const { phone } = await synced();
     const huge = Number.MAX_SAFE_INTEGER;
-    await type(phone, addBill(1, undefined, { tot: huge }), addBill(2, undefined, { tot: huge }));
-    await type(phone, addBill(3, undefined, { tot: huge }), addBill(4, undefined, { tot: 200 }));
-    const view = await viewGroup(phone.memory, G);
-    expect(view?.entities.filter(({ item }) => item)).toHaveLength(4);
-    const mine = view?.balances['USD']?.[seat(1)] as number;
-    expect(Number.isSafeInteger(mine)).toBe(true);
+    const balance = async (): Promise<number | undefined> =>
+      (await viewGroup(phone.memory, G))?.balances['USD']?.[seat(1)];
+    await type(phone, ...[1, 2, 3].map((n) => addBill(n, undefined, { tot: huge })));
+    const before = (await balance()) as number;
+    expect(Number.isSafeInteger(before)).toBe(true);
+    // What comes after it counts all the same.
+    await type(phone, addBill(4, undefined, { tot: 200 }));
+    expect(await balance()).toBe(before + 100);
+    expect((await viewGroup(phone.memory, G))?.entities.filter(({ item }) => item)).toHaveLength(4);
   });
 
   it('shows a refused bill with its reason, and does not count it', async () => {
@@ -184,9 +187,9 @@ describe('a group that is only in the queue', () => {
     expect(await viewGroup(store, G)).toBeNull();
     await store.commit({ meta: { identity: guest } });
     expect(await viewGroups(store)).toHaveLength(1);
-    // Who signs in on that phone may be the same person, and it is still there.
+    // Whoever signs in on that phone may be somebody else.
     await store.commit({ meta: { identity: ANA } });
-    expect(await viewGroups(store)).toHaveLength(1);
+    expect(await viewGroups(store)).toEqual([]);
   });
 
   it('is not shown to anybody once nobody is signed in', async () => {

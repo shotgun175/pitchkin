@@ -157,6 +157,38 @@ describe('a server that takes no ops for now', () => {
     expect(sends(phone)).toEqual([]);
   });
 
+  it('is not waited for when the clock was set back', async () => {
+    const { phone } = await typed(2);
+    phone.before = (r) =>
+      hasOps(r) ? problem(503, 'quota_exhausted', { retryAfter: 80_000 }) : null;
+    await phone.client.sync();
+    phone.clock.advance(-30 * DAY);
+    // A new wait counts from the new time, and is not lost behind the old one.
+    await phone.client.sendNow(addBill(9));
+    phone.requests.length = 0;
+    phone.clock.advance(HOUR);
+    await phone.client.sync();
+    expect(sends(phone)).toEqual([]);
+    phone.before = () => null;
+    phone.clock.advance(DAY);
+    await phone.client.sync();
+    expect(await phone.memory.outbox()).toEqual([]);
+  });
+
+  it('is asked again for a group, whatever the clock said when it was left alone', async () => {
+    const { server, phone } = await typed(0);
+    const [group] = await phone.memory.groups();
+    if (group !== undefined) await phone.memory.commit({ groups: [{ ...group, loading: '' }] });
+    phone.before = (r) =>
+      r.path === FIRST ? problem(429, 'daily_cap', { retryAfter: 80_000 }) : null;
+    await phone.client.sync();
+    phone.before = () => null;
+    phone.clock.advance(-30 * DAY);
+    await phone.client.sync();
+    expect((await phone.memory.group(G))?.loading).toBeNull();
+    expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
+  });
+
   it('is not asked sooner because it named a shorter wait too', async () => {
     const { server, phone } = await typed(2);
     answering(server, phone, (id) => ({

@@ -26,11 +26,14 @@ export function drawn(rng: Rng, below: number): number {
 }
 
 /**
- * When the round a trigger asks for may start: now, or once the last wait is over. No wait is longer
- * than a day and the spread after it, so a later time means that the clock was set back since.
+ * Says whether the end of a wait lies too far ahead to be one. No wait is longer than a day and the
+ * spread after it, so the clock was set back since.
  */
+export const isTooFar = (until: number, now: number): boolean => until > now + DAY + SPREAD;
+
+/** When the round a trigger asks for may start: now, or once the last wait is over. */
 export function dueAt(m: SyncMeta, trigger: Trigger, now: number): number {
-  if (m.nextAt > now + DAY + SPREAD) return now;
+  if (isTooFar(m.nextAt, now)) return now;
   return Math.max(now, trigger === 'tick' ? m.nextAt + TICK - GAP : m.nextAt);
 }
 

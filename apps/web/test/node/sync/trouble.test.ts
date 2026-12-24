@@ -546,6 +546,18 @@ describe('the search for a group that makes a pull fail', () => {
     }
   });
 
+  it('is not begun again by changes made at once', async () => {
+    const { server, phone, ids } = await inGroups(3);
+    const [bad = '', good = '', other = ''] = ids;
+    failing(phone, [bad]);
+    for (let n = 1; n <= 3; n += 1) {
+      await phone.client.sync();
+      await phone.client.sendNow(addBill(n, undefined, { g: good }));
+      phone.clock.advance(60_000);
+    }
+    expect(await copyOf(phone, other)).toEqual(truthOf(server, other));
+  });
+
   it('does not keep a change from being made at once in that group', async () => {
     const { phone, ids } = await inGroups(3);
     const [bad = ''] = ids;

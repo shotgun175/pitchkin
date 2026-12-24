@@ -2,10 +2,16 @@ import { balancesOf, type PhoneOp } from '@pitchkin/engine';
 import fc from 'fast-check';
 import { describe, expect, inject, it } from 'vitest';
 import type { SyncOutcome } from '../../../src/lib/sync/round';
-import { dropQueued, enqueue, isWaitingFor, ownerOf } from '../../../src/lib/sync/outbox';
+import {
+  dropQueued,
+  enqueue,
+  isWaitingFor,
+  ownerOf,
+  reviewList,
+} from '../../../src/lib/sync/outbox';
 import { OUTBOX_LOCK } from '../../../src/lib/sync/ports';
 import type { OutboxItem } from '../../../src/lib/sync/types';
-import { viewGroup } from '../../../src/lib/sync/view';
+import { viewGroup, viewGroups } from '../../../src/lib/sync/view';
 import { addBill, addComment, addSeat, bill, createGroup, G, seat, uuid } from './helpers/make';
 import { copyOf, Killed, Phone, truthOf } from './helpers/phone';
 import { LedgerServer, problem, type Copy, type Session } from './helpers/server';
@@ -336,13 +342,11 @@ class World {
     this.costs.push(requests.length - before);
     if (outcome.status !== 'done') return outcome;
     const items = await memory.outbox();
-    const { identity } = await memory.meta();
     const groups = await memory.groups();
-    const seats = new Map(groups.map(({ id, member }) => [id, member.seat]));
     expect(groups.filter(({ loading }) => loading !== null)).toEqual([]);
     for (const item of items)
-      if (item.reason === null && !isWaitingFor(item, items))
-        expect(identity && ownerOf(item, identity, seats)).toBe('unknown');
+      if (item.reason === null) expect(isWaitingFor(item, items)).toBe(true);
+    expect((await reviewList(memory)).nobodys.count).toBe(0);
     return outcome;
   }
 
@@ -355,7 +359,9 @@ class World {
       for (const phone of this.phones) {
         phone.clock.advance(3_600_000);
         const outcome = await this.round(phone);
-        expect(outcome.status).toBe(phone.session === null ? 'signed_out' : 'done');
+        const { nobodys } = await reviewList(phone.memory);
+        const inside = nobodys.count === 0 ? 'done' : 'waiting';
+        expect(outcome.status).toBe(phone.session === null ? 'signed_out' : inside);
       }
     }
   }
@@ -386,6 +392,14 @@ async function checkPhone(world: World, index: number): Promise<void> {
       if (!items.some((item) => item.g === g))
         expect(view?.balances).toEqual(balancesOf(server.fold(g)));
     }
+    // All of the queue is in the list, once, and nothing of nobody's is on a screen.
+    const { mine: own, nobodys } = await reviewList(memory);
+    expect([...own.map(({ id }) => id), ...nobodys.ids].sort()).toEqual(
+      items.map(({ id }) => id).sort(),
+    );
+    for (const { entities, seats: names, item } of await viewGroups(memory))
+      for (const shown of [item, ...[...entities, ...names].map((row) => row.item)])
+        expect(nobodys.ids).not.toContain(shown);
     // Whatever is left in the queue has a reason, waits for something that has, or is of a guest who
     // is not in the group now.
     for (const item of items)

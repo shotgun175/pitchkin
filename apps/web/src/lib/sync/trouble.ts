@@ -2,7 +2,7 @@ import { isObject, type Clock, type Rng } from '@pitchkin/engine';
 import { BATCH_LIMITS, utf8Bytes } from './outbox';
 import type { Reply } from './ports';
 import { FAILED, type End, type Round } from './round';
-import { afterMidnight, spreadOut, toldWait, waitAfter } from './schedule';
+import { afterMidnight, isTooFar, spreadOut, toldWait, waitAfter } from './schedule';
 import type { Settled } from './settle';
 import type { OutboxItem } from './types';
 
@@ -75,7 +75,10 @@ export class Trouble {
 
   /** Says whether nothing of a group is to be sent for now, or nothing at all when it is ''. */
   isPaused(g: string): boolean {
-    return this.p.clock.now() < (this.paused.get(g) ?? 0);
+    const now = this.p.clock.now();
+    const until = this.paused.get(g) ?? 0;
+    if (isTooFar(until, now)) this.paused.delete(g);
+    return now < (this.paused.get(g) ?? 0);
   }
 
   /** Says whether an item is to be left alone for now. */
@@ -140,7 +143,9 @@ export class Trouble {
 
   /** Says whether something is still to be left alone. */
   private isResting(rest: Rest | undefined): boolean {
-    return rest !== undefined && this.p.clock.now() < rest.until;
+    const now = this.p.clock.now();
+    if (rest !== undefined && isTooFar(rest.until, now)) rest.until = now;
+    return rest !== undefined && now < rest.until;
   }
 
   /** Leaves something alone, longer each time in a row, or for as long as the server says. */
@@ -186,7 +191,8 @@ export class Trouble {
 
   /** Sends nothing of a group until a time, or nothing at all when the group is ''; no wait gets shorter. */
   private pauseSending(g: string, until: number): void {
-    this.paused.set(g, Math.max(until, this.paused.get(g) ?? 0));
+    const last = this.isPaused(g) ? (this.paused.get(g) ?? 0) : 0;
+    this.paused.set(g, Math.max(until, last));
   }
 
   /**
