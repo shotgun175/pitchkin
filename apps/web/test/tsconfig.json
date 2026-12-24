@@ -7,7 +7,7 @@
     "outDir": "../dist/test",
     "types": ["node"]
   },
-  "include": ["node/**/*.ts", "../package.json"],
+  "include": ["node/sync/**/*.ts", "node/manifest.test.ts", "../package.json"],
   "references": [
     { "path": "../tsconfig.lib.json" },
     { "path": "../../../packages/engine" },

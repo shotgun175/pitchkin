@@ -87,12 +87,13 @@ describe('check-build', () => {
     write('index.html', page(policy(`${GOOGLE} http://127.0.0.1:9099`)));
     write(
       '_app/immutable/entry/app.js',
-      'const base = "http://127.0.0.1:9099/x", s = "pk-diagnostics";',
+      'const base = "http://127.0.0.1:9099/x", s = "pk-diagnostics", l = "en-XA";',
     );
     expect(buildProblems(folder, 'e2e')).toEqual([]);
     const problems = buildProblems(folder, 'production');
     expect(problems).toContain('index.html: the policy names 127.0.0.1');
     expect(problems).toContain('_app/immutable/entry/app.js: holds :9099');
+    expect(problems).toContain('_app/immutable/entry/app.js: holds en-XA');
     expect(problems).toContain('_app/immutable/entry/app.js: holds pk-diagnostics');
     expect(buildProblems(folder, 'staging')).toEqual([
       'index.html: connect-src has http://127.0.0.1:9099, which it must not',

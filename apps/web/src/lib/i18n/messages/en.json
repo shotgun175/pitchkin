@@ -1,0 +1,14 @@
+{
+  "floor.body": {
+    "message": "Pitchkin needs iOS 16.4 or later, or Chrome 111 or later. Update your phone or your browser, then open Pitchkin again.",
+    "note": "The text of the page that a phone shows when it is too old for the app. Below floor.title."
+  },
+  "floor.title": {
+    "message": "Please update your phone",
+    "note": "The heading of the page that a phone shows when it is too old for the app."
+  },
+  "time.now": {
+    "message": "just now",
+    "note": "Stands where a time stands, for something that happened less than a minute ago, such as a change in the activity list."
+  }
+}

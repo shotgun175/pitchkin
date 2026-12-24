@@ -1,5 +1,6 @@
 {
   "extends": ["../../tsconfig.base.json", "$app/tsconfig"],
-  "include": ["src", "test/browser", "config", "vite.config.ts"],
+  "include": ["src", "test/browser", "test/node", "config", "vite.config.ts"],
+  "exclude": ["test/node/sync", "test/node/manifest.test.ts"],
   "references": [{ "path": "./tsconfig.lib.json" }, { "path": "./test" }]
 }

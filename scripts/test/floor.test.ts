@@ -150,6 +150,13 @@ describe('the texts of floor.js', () => {
     expect(floorTexts(FLOOR)).toEqual({ en: EN });
   });
 
+  it('are the English ones of the catalog', () => {
+    const catalog = JSON.parse(
+      readFileSync('apps/web/src/lib/i18n/messages/en.json', 'utf8'),
+    ) as Record<string, { message: string }>;
+    expect([catalog['floor.title']?.message, catalog['floor.body']?.message]).toEqual(EN);
+  });
+
   it('takes every language of a build', () => {
     expect(floorTexts(source)).toEqual(all);
     expect(() => parse(source, { ecmaVersion: 5 })).not.toThrow();

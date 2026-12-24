@@ -1,0 +1,65 @@
+// Money, days, times and numbers, written the way of the language. Nothing else uses Intl.NumberFormat.
+import { currencyExponent, formatMinor } from '@pitchkin/engine';
+import WORDS from 'virtual:catalog/time';
+
+/** Making one of these takes far longer than using it, and a list shows many amounts. */
+const moneyFormats = new Map<string, Intl.NumberFormat>();
+
+/**
+ * Writes an amount with every decimal of its currency.
+ *
+ * @param minor The amount in minor units.
+ * @param currency The code of the currency.
+ * @param locale The language.
+ * @returns The amount, such as "$12.50".
+ * @throws {RangeError} When the table of currencies has not the code.
+ */
+export function formatMoney(minor: bigint, currency: string, locale: string): string {
+  const exponent = currencyExponent(currency);
+  if (exponent === null) throw new RangeError('unknown currency');
+  const name = `${locale} ${currency}`;
+  let numbers = moneyFormats.get(name);
+  if (numbers === undefined) {
+    // The browser's own number of decimals differs for some currencies and would hide their cents.
+    numbers = new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency,
+      minimumFractionDigits: exponent,
+      maximumFractionDigits: exponent,
+    });
+    moneyFormats.set(name, numbers);
+  }
+  // As a text, so that no amount becomes a float on the way.
+  return numbers.format(formatMinor(minor, exponent) as Intl.StringNumericLiteral);
+}
+
+/** Writes a day, 'YYYY-MM-DD', which is the same day wherever the phone is. */
+export function formatDay(day: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
+}
+
+/**
+ * Says when something was: "just now", "5 min. ago", and after an hour the date and the time.
+ *
+ * @param at The time, in milliseconds.
+ * @param now The time now.
+ * @param locale The language.
+ * @returns The words.
+ */
+export function formatWhen(at: number, now: number, locale: string): string {
+  const minutes = Math.trunc((now - at) / 60_000);
+  if (minutes === 0) {
+    const words = WORDS[locale]?.['time.now'] ?? WORDS['en']?.['time.now'];
+    return typeof words === 'string' ? words : '';
+  }
+  if (minutes > 0 && minutes < 60)
+    return new Intl.RelativeTimeFormat(locale, { style: 'short' }).format(-minutes, 'minute');
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
+}
+
+/** Writes a number that counts things. */
+export function formatCount(n: number, locale: string): string {
+  return new Intl.NumberFormat(locale).format(n);
+}
