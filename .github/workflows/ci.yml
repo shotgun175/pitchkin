@@ -79,6 +79,7 @@ jobs:
       - run: npm run check:workflows
       - run: npm run check:migrations
       - run: npm run check:append-only
+      - run: npm run check:owner-sql
       - name: Install actionlint and zizmor (release binaries with pinned SHA-256)
         run: |
           bin="$RUNNER_TEMP/bin"
