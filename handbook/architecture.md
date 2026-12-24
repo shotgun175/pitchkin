@@ -113,7 +113,7 @@ D1 has no transaction that reads, decides and then writes. So each batch starts 
 - `openLink` comes first and compares the secret in every request. Only what it opened is looked at further.
 - A join reads the name it asks for, the one its phone has and the one its account has. It reads all names only to add a new one, because they count against the 200 of a group.
 - The phone makes the id of a new name (`newSeat: { id, name }`), as it does for everything it adds. A phone without a session whose answer was lost sends the join again, and nothing ties the two together but that id: when the group has a name with it, the join goes on as if that name had been picked. It is a new device each time, but one name.
-- All names of a group, for a peek and for a new name, are kept in the memory of the isolate for 30 seconds, of 100 groups at most (`src/write/names.ts`). They are kept under the group's `head_seq`, `link_epoch` and `epoch` from the row that `openLink` just read, so a claimed name, a reset link or a deleted group shows at once. **A write that changes a name must move `head_seq`**, as every op does.
+- All names of a group, for a peek and for a new name, are kept in the memory of the isolate for 30 seconds, of 100 groups at most (`src/write/names.ts`). They are kept under the group's `head_seq`, `link_epoch` and `epoch` from the row that `openLink` just read, so a claimed name, a reset link or a deleted group shows at once. Names whose time is over leave the memory with the next look at any group, those of an erased group too. **A write that changes a name must move `head_seq`**, as every op does.
 
 The lines with `full` in `BUDGETS` say what each costs in a group with as many names as one may have.
 
