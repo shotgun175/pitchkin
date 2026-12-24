@@ -1,10 +1,12 @@
 import process from 'node:process';
 import adapter from '@sveltejs/adapter-static';
-import { sveltekit } from '@sveltejs/kit/vite';
+import { sveltekit, type Config } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
+import { cspDirectives } from './config/csp.ts';
 import { compileTime, flavorFrom } from './config/flavor.ts';
 
 const flavor = flavorFrom(process.env);
+type Directives = NonNullable<NonNullable<Config['csp']>['directives']>;
 
 export default defineConfig({
   // A data: address would need a hole in the content policy, so every asset stays a file.
@@ -26,6 +28,7 @@ export default defineConfig({
         strict: true,
       }),
       paths: { relative: false },
+      csp: { mode: 'hash', directives: cspDirectives(flavor) as Directives },
       serviceWorker: { register: !flavor.killSwitch },
       version: { name: flavor.buildId },
     }),

@@ -9,4 +9,11 @@ declare global {
   const __PK_DIAG__: boolean;
   /** The build's own name, which differs from one build to the next. */
   const __PK_BUILD_ID__: string;
+
+  interface Window {
+    /** How often each directive of the content policy was violated; tt.js counts. */
+    __pkCsp: Record<string, number>;
+    /** False on a phone that is too old for the app; floor.js says so. */
+    __pkFloor?: false;
+  }
 }

@@ -36,6 +36,8 @@ let base = '';
 let root = '';
 let lines: string[] = [];
 const print = (line: string): void => void lines.push(line);
+/** The build of the stand-in for Vite is no real one, so the check of it is left out. */
+const check = (): string[] => [];
 beforeEach(() => {
   base = mkdtempSync(join(tmpdir(), 'pitchkin app '));
   root = join(base, 'with space');
@@ -190,7 +192,7 @@ describe('app-build', () => {
     const out = join(root, 'apps', 'web', 'build');
     mkdirSync(out);
     writeFileSync(join(out, 'old.txt'), 'old');
-    expect(await appBuild(['--env', 'production'], { root, print, warn: print })).toBe(0);
+    expect(await appBuild(['--env', 'production'], { root, print, warn: print, check })).toBe(0);
     expect(() => readFileSync(join(out, 'old.txt'))).toThrow();
     const started = JSON.parse(
       readFileSync(join(root, 'apps', 'web', 'started.json'), 'utf8'),
@@ -218,7 +220,7 @@ describe('app-build', () => {
       ['--env', 'e2e', '--build-id', 'x'.repeat(41)],
     ]) {
       lines = [];
-      expect(await appBuild(args, { root, print, warn: print }), args.join(' ')).toBe(1);
+      expect(await appBuild(args, { root, print, warn: print, check }), args.join(' ')).toBe(1);
       expect(lines.at(-1), args.join(' ')).toBe(USAGE);
     }
     expect(() => readFileSync(join(root, 'apps', 'web', 'started.json'))).toThrow();
@@ -226,31 +228,42 @@ describe('app-build', () => {
 
   it('refuses a BUILD_SHA that is no build id', async () => {
     vi.stubEnv('BUILD_SHA', 'a b');
-    expect(await appBuild(['--env', 'e2e'], { root, print, warn: print })).toBe(1);
+    expect(await appBuild(['--env', 'e2e'], { root, print, warn: print, check })).toBe(1);
     expect(lines.join('\n')).toContain('BUILD_SHA');
   });
 
   it('warns about an empty Firebase key, and stops when the key is required', async () => {
     const warning = 'warning: no Firebase key for staging; email sign-in will be off';
-    expect(await appBuild(['--env', 'staging'], { root, print, warn: print })).toBe(0);
+    expect(await appBuild(['--env', 'staging'], { root, print, warn: print, check })).toBe(0);
     expect(lines).toEqual([warning, 'build: staging 1.2.3-abc1234 ok']);
     lines = [];
     rmSync(join(root, 'apps', 'web', 'started.json'));
     expect(
-      await appBuild(['--env', 'staging', '--require-config'], { root, print, warn: print }),
+      await appBuild(['--env', 'staging', '--require-config'], { root, print, warn: print, check }),
     ).toBe(1);
     expect(lines).toEqual([warning]);
     expect(() => readFileSync(join(root, 'apps', 'web', 'started.json'))).toThrow();
     expect(
-      await appBuild(['--env', 'production', '--require-config'], { root, print, warn: print }),
+      await appBuild(['--env', 'production', '--require-config'], {
+        root,
+        print,
+        warn: print,
+        check,
+      }),
     ).toBe(0);
   });
 
   it('fails when Vite fails', async () => {
     expect(
-      await appBuild(['--env', 'e2e', '--build-id', 'broken'], { root, print, warn: print }),
+      await appBuild(['--env', 'e2e', '--build-id', 'broken'], { root, print, warn: print, check }),
     ).toBe(1);
     expect(lines.at(-1)).toBe('build: Vite failed with exit code 3');
+  });
+
+  it('fails when the build is not as it must be', async () => {
+    const bad = (folder: string, name: string): string[] => [`${name} in ${folder}`];
+    expect(await appBuild(['--env', 'e2e'], { root, print, warn: print, check: bad })).toBe(1);
+    expect(lines).toEqual([`check-build: e2e in ${join(root, 'apps', 'web', 'build-e2e')}`]);
   });
 
   it('ends the command with exit code 1 and the usage line', () => {

@@ -109,11 +109,17 @@ describe('ci.yml (spec 12.8)', () => {
     ).scripts;
     const checks = Object.keys(scripts).filter((name) => name.startsWith('check:'));
     expect(checks).toEqual(expect.arrayContaining(['check:migrations', 'check:append-only']));
-    // The bundle is the Worker's, so its check stands beside the Worker's tests; the others are in static.
+    // Two need something built: the Worker's bundle, and the app. The others are in static.
+    const elsewhere: Record<string, string> = { 'check:bundle': 'worker', 'check:build': 'app' };
     for (const name of checks)
-      expect(jobs.get(name === 'check:bundle' ? 'worker' : 'static'), name).toContain(
-        `      - run: npm run ${name}`,
-      );
+      expect(jobs.get(elsewhere[name] ?? 'static'), name).toContain(`      - run: npm run ${name}`);
+  });
+
+  it('builds the app before it checks the build', () => {
+    const block = jobs.get('app') ?? [];
+    const build = block.indexOf('      - run: npm run build');
+    expect(build).toBeGreaterThanOrEqual(0);
+    expect(block.indexOf('      - run: npm run check:build')).toBeGreaterThan(build);
   });
 
   it('installs WebKit for engine-webkit before the engine tests, cached by Playwright version', () => {

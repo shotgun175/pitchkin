@@ -287,6 +287,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm run check:build
       - run: npm run test:app
 
   e2e:

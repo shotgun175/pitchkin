@@ -50,6 +50,7 @@
     "check:append-only": "node scripts/append-only.mjs",
     "check:owner-sql": "node scripts/owner-sql-check.mjs",
     "check:bundle": "node scripts/bundle-check.mjs",
+    "check:build": "node scripts/check-build.mjs apps/web/build --env production",
     "test:compat": "node scripts/compat.mjs"
   },
   "devDependencies": {

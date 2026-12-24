@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import ts from 'typescript';
 import { flavorOf } from '../apps/web/config/flavor.ts';
+import { checkBuild } from './check-build.mjs';
 import { isMain } from './lib/cli.mjs';
 import { git, ownRoot } from './lib/git.mjs';
 
@@ -105,13 +106,13 @@ function runVite(root, flavor) {
  * Builds the app.
  *
  * @param {string[]} argv The arguments.
- * @param {{ root?: string, print?: (line: string) => void, warn?: (line: string) => void }} [parts] Another
- *   repository, and what writes a line or a warning, for a test.
+ * @param {{ root?: string, print?: (line: string) => void, warn?: (line: string) => void, check?: typeof checkBuild }} [parts]
+ *   Another repository, what writes a line or a warning, and what checks the build, for a test.
  * @returns {Promise<number>} The exit code.
  */
 export async function appBuild(
   argv,
-  { root = ownRoot(), print = console.log, warn = console.error } = {},
+  { root = ownRoot(), print = console.log, warn = console.error, check = checkBuild } = {},
 ) {
   const wanted = readArgs(argv);
   if (wanted === null) {
@@ -131,6 +132,9 @@ export async function appBuild(
       warn(`build: Vite failed with exit code ${code}`);
       return 1;
     }
+    const problems = check(folder, flavor.name);
+    for (const problem of problems) warn(`check-build: ${problem}`);
+    if (problems.length > 0) return 1;
     print(`build: ${flavor.name} ${flavor.buildId} ok`);
     return 0;
   } catch (error) {
