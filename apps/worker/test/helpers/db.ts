@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { LEDGER_TABLES } from '@pitchkin/db';
 import { d1Db, type Db } from '../../src/ports/db';
 
 /** Every table of the ledger, each with the statement that reads all of it. */
@@ -39,12 +40,21 @@ export function ledger(): Db {
   return d1Db(env.LEDGER);
 }
 
+/** A row without the columns that this code does not know, which a later migration may have added. */
+export const known = (table: TableName, row: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(row).filter(([column]) => Object.hasOwn(LEDGER_TABLES[table], column)),
+  );
+
 /** Reads every row of every ledger table. */
 export async function dumpAll(): Promise<Dump> {
   const results = await env.LEDGER.batch<Record<string, unknown>>(
     EVERY_TABLE.map(([, sql]) => env.LEDGER.prepare(sql)),
   );
   return Object.fromEntries(
-    EVERY_TABLE.map(([table], index) => [table, results[index]?.results ?? []]),
+    EVERY_TABLE.map(([table], index) => [
+      table,
+      (results[index]?.results ?? []).map((row) => known(table, row)),
+    ]),
   ) as Dump;
 }

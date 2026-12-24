@@ -25,6 +25,15 @@ const MIXED_SELECT =
   /^\s*select\s+(?:distinct\s+)?[^\s,]+(?:\s+as\s+[^\s,]+)?(?:\s*,\s*[^\s,]+(?:\s+as\s+[^\s,]+)?)*\s+from\b/i;
 /** What tells that a whole text is SQL. */
 const WHOLE_STATEMENTS = [STATEMENT, PLAIN_STATEMENT, LOWER_SELECT, MIXED_SELECT];
+/**
+ * Says whether a whole text is a SQL statement.
+ *
+ * @param {string} text The text, with nothing left out of it.
+ * @returns {boolean} True when it starts like one.
+ */
+export function isStatementText(text) {
+  return WHOLE_STATEMENTS.some((start) => start.test(text));
+}
 /** What stands for a value when a text is read whole. */
 const VALUE = '?';
 /** The end of a text after which a list follows, for SQL that starts in another variable. */
@@ -161,9 +170,7 @@ export const noJoinedSql = {
       if (node.type === 'TemplateLiteral' && node.expressions.length === 0) return;
       const texts = textsOf(node);
       const whole = wholeText(node);
-      const isStatement =
-        WHOLE_STATEMENTS.some((start) => start.test(whole)) ||
-        texts.some((text) => STATEMENT.test(text));
+      const isStatement = isStatementText(whole) || texts.some((text) => STATEMENT.test(text));
       const takesList = texts.some((text) => LIST_FOLLOWS.test(text));
       if (isStatement || (takesList && holdsJoin(node, new Set())))
         context.report({ node, messageId: 'joined' });
