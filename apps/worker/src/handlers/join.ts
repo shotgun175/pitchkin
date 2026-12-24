@@ -4,7 +4,6 @@ import {
   type GroupLinkRow,
   type GuestGrantRow,
   type OpRow,
-  type SeatRow,
 } from '@pitchkin/db';
 import {
   newEntityId,
@@ -30,7 +29,7 @@ import type { Ctx } from '../route';
 import type { Answer } from '../write/answers';
 import { commitWrites } from '../write/commit';
 import { InternalError } from '../write/internal';
-import { planJoin } from '../write/join';
+import { planJoin, type ActiveName } from '../write/join';
 import { capsOf, toOpRecord } from '../write/read';
 import type { WriteSet } from '../write/types';
 
@@ -65,15 +64,13 @@ async function openLink(ctx: Ctx, { group: g, secret }: JoinPeek): Promise<Opene
   return dormant && now < (row.purge_after ?? 0) ? { row, settings, dormant } : null;
 }
 
-/** Says whether a guest may be a name: it is in use, and no account claimed it. */
-const isOpen = ({ status, account_id }: SeatRow): boolean =>
-  status === 'active' && account_id === null;
+/** Says whether a guest may be a name that is in use: no account claimed it. */
+const isOpen = ({ account_id }: ActiveName): boolean => account_id === null;
 
 /** The names a guest may pick, in the order a list of people has. */
-function openSeats(seats: readonly SeatRow[]): OpenSeat[] {
+function openSeats(seats: readonly OpenSeat[]): OpenSeat[] {
   const { compare } = new Intl.Collator('en');
   return seats
-    .filter(isOpen)
     .map(({ id, name }) => ({ id, name }))
     .sort((a, b) => compare(a.name, b.name) || (a.id < b.id ? -1 : 1));
 }
@@ -83,8 +80,7 @@ export async function peek(ctx: Ctx, link: JoinPeek): Promise<Response> {
   const opened = await openLink(ctx, link);
   if (opened === null) fail('not_found');
   const { row, dormant } = opened;
-  const seats = await ctx.deps.db.all<SeatRow>(H.writeSeats, JSON.stringify([row.id]));
-  const shown = { name: row.name, seats: openSeats(seats) };
+  const shown = { name: row.name, seats: openSeats(await ctx.deps.db.all(H.openSeats, row.id)) };
   const body: JoinPeekReply = dormant
     ? { deleted: true, restorable_until: row.purge_after ?? 0, ...shown }
     : shown;
@@ -104,7 +100,8 @@ const refuseSeat = (reason: 'seat_inactive' | 'seat_taken'): never =>
 
 /** What a join is decided on, read after the head of the group, which guards the write. */
 type Found = Opened & {
-  seats: SeatRow[];
+  /** The names that are in use. One that left is to a join as one that never was. */
+  seats: ActiveName[];
   /** The name that the caller's account has in the group, or null. */
   own: string | null;
   /** The place this phone has or had. */
@@ -133,16 +130,16 @@ async function find(ctx: Ctx, input: Join): Promise<Found> {
     { b: fresh, w: dayOf(now).start },
   ];
   const statements: Stmt[] = [
-    { sql: H.writeSeats, params: [JSON.stringify([g])] },
+    { sql: H.activeSeats, params: [g] },
     { sql: H.countersRead, params: [JSON.stringify(counters)] },
   ];
   if (session !== null) statements.push({ sql: H.grantOf, params: [session.deviceId, g] });
   const [seats, counts, grants] = await deps.db.batch(statements);
   const rows = (counts?.rows ?? []) as CounterRow[];
-  const people = (seats?.rows ?? []) as SeatRow[];
+  const people = (seats?.rows ?? []) as ActiveName[];
   const accountId = session?.accountId ?? null;
-  const isOwn = ({ status, account_id }: SeatRow): boolean =>
-    status === 'active' && accountId !== null && account_id === accountId;
+  const isOwn = ({ account_id }: ActiveName): boolean =>
+    accountId !== null && account_id === accountId;
   // The sweep deletes a watch that is over some time later.
   const watched = rows.some(({ bucket, expires_at }) => bucket === watch && expires_at > now);
   return {
@@ -174,9 +171,9 @@ function heldSeat(
 }
 
 /** Checks that a phone may be the name it picked. */
-function requireOpen(seats: readonly SeatRow[], picked: string): string {
+function requireOpen(seats: readonly ActiveName[], picked: string): string {
   const seat = seats.find(({ id }) => id === picked);
-  if (seat?.status !== 'active') return refuseSeat('seat_inactive');
+  if (seat === undefined) return refuseSeat('seat_inactive');
   return isOpen(seat) ? seat.id : refuseSeat('seat_taken');
 }
 

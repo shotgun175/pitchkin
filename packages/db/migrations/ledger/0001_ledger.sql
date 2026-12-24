@@ -209,6 +209,7 @@ CREATE TABLE IF NOT EXISTS seats (
 );
 
 CREATE INDEX IF NOT EXISTS seats_account ON seats (account_id, group_id) WHERE account_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS seats_active ON seats (group_id, account_id, id, name) WHERE status = 'active';
 
 CREATE TABLE IF NOT EXISTS ops (
   group_id TEXT NOT NULL REFERENCES groups (id),
