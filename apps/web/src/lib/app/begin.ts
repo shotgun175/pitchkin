@@ -13,9 +13,10 @@ import { update } from './update.svelte';
  * left it. This never rejects: the router would not start then, and the page stay empty.
  *
  * @param go Goes to a path of the app: that of a link that is opened later in the same tab, or of a notice.
+ *   What it gives settles when the screen is there.
  * @param app Gives the app, which goes on starting while the router does.
  */
-export async function begin(go: (path: string) => void, app: () => App): Promise<void> {
+export async function begin(go: (path: string) => unknown, app: () => App): Promise<void> {
   if (window.__pkFloor === false) await new Promise(() => undefined);
   watchLinks(go);
   let running: App;

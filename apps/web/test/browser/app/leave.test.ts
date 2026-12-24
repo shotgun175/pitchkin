@@ -1,16 +1,19 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { App } from '../../../src/lib/app/app.svelte';
 import { begin } from '../../../src/lib/app/begin';
 import { leave } from '../../../src/lib/app/leave.svelte';
+import { opened, type Link } from '../../../src/lib/app/links';
 import { hold, isHeld, type HoldReason } from '../../../src/lib/app/update.svelte';
 import { deleteDatabase, newName, until } from '../db/names';
 import LeaveHost from '../fixtures/LeaveHost.svelte';
 import { expectNoAxe } from '../ui/axe';
 import { expectNoOverflow, find, smallTargets } from '../ui/look';
+import { World } from './tab';
 
 const PATH = '/activity';
+const LINK: Link = { kind: 'invite', id: 'owner', secret: 'x'.repeat(43) };
 /** For how long a sheet does not listen. */
 const DEAF = 450;
 
@@ -22,7 +25,7 @@ const tapNotice = (path = PATH): void => {
 
 const name = newName();
 const app = new App({ name, transport: { send: () => Promise.resolve({ kind: 'offline' }) } });
-const go = vi.fn<(path: string) => void>();
+const go = vi.fn<(path: string) => unknown>();
 // The page hears of its worker once, however many tests there are.
 beforeAll(() => begin(go, () => app));
 afterAll(async () => {
@@ -31,7 +34,18 @@ afterAll(async () => {
 });
 afterEach(() => {
   leave.stay();
+  opened.clear();
   go.mockReset();
+});
+
+it('goes where the last tap leads once the router is there, and not before', () => {
+  tapNotice('/you');
+  tapNotice();
+  expect(go).not.toHaveBeenCalled();
+  leave.arrived();
+  expect(go.mock.calls).toEqual([[PATH]]);
+  leave.arrived();
+  expect(go).toHaveBeenCalledOnce();
 });
 
 describe('a tap on a notice while the app is open', () => {
@@ -51,9 +65,92 @@ describe('a tap on a notice while the app is open', () => {
   it('does nothing when the screen is there already', () => {
     const letGo = hold('typing');
     tapNotice(location.pathname);
+    expect(leave.asks).toBe(false);
+    // The last tap counts, and there is nothing to leave any more.
+    tapNotice();
+    expect(leave.asks).toBe(true);
+    tapNotice(location.pathname);
     letGo();
     expect(go).not.toHaveBeenCalled();
     expect(leave.asks).toBe(false);
+  });
+
+  it('asks first while a link is open, which nothing leads back to', () => {
+    opened.put(LINK);
+    tapNotice();
+    expect(leave.asks).toBe(true);
+    leave.stay();
+    expect(opened.link).toEqual(LINK);
+    expect(go).not.toHaveBeenCalled();
+    tapNotice();
+    leave.agree();
+    expect(go.mock.calls).toEqual([[PATH]]);
+    expect(opened.link).toBeNull();
+  });
+
+  it('keeps a new version waiting until the person has answered and the screen is there', async () => {
+    let arrive = (): void => undefined;
+    go.mockReturnValue(new Promise<void>((done) => (arrive = done)));
+    const letGo = hold('typing');
+    tapNotice();
+    tapNotice('/you');
+    letGo();
+    expect(isHeld('leaving')).toBe(true);
+    leave.stay();
+    expect(isHeld('leaving')).toBe(false);
+    tapNotice();
+    expect(leave.asks).toBe(false);
+    expect(isHeld('leaving')).toBe(true);
+    arrive();
+    await until(() => !isHeld('leaving'));
+  });
+
+  it('is no longer asked about once another screen has come', () => {
+    const letGo = hold('typing');
+    tapNotice();
+    leave.arrived();
+    letGo();
+    expect(leave.asks).toBe(false);
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  describe('while the question is open', () => {
+    let world: World;
+    let letGo: () => void;
+    let phone: App;
+    beforeEach(async () => {
+      world = new World();
+      phone = await world.started();
+      letGo = hold('typing');
+      tapNotice();
+      expect(leave.asks).toBe(true);
+    });
+    afterEach(async () => {
+      letGo();
+      await world.end();
+    });
+
+    it('stays asked through the rounds of the sync', async () => {
+      await world.pass(65_000);
+      expect(world.syncs.length).toBeGreaterThan(1);
+      expect(leave.asks).toBe(true);
+      // As when a notice is tapped over a link while the app still starts.
+      await world.started();
+      expect(leave.asks).toBe(true);
+    });
+
+    it('is no longer asked when the session is over', async () => {
+      world.session = null;
+      await world.pass(31_000);
+      expect(phone.phase).toBe('signed_out');
+      expect(leave.asks).toBe(false);
+    });
+
+    it('is no longer asked when the phone is signed out', async () => {
+      await phone.signOut({ waiting: 0, blocked: 0 });
+      expect(phone.phase).not.toBe('ready');
+      expect(leave.asks).toBe(false);
+    });
   });
 
   /** Types into a form and taps a notice; gives the question, once it listens. */

@@ -448,7 +448,7 @@ describe('a link that was just opened', () => {
 });
 
 describe('a hold', () => {
-  it.each(['codes', 'signup', 'typing', 'session'] as const)(
+  it.each(['codes', 'signup', 'typing', 'session', 'leaving'] as const)(
     'for %s puts off what would come by itself, until it ends',
     async (why) => {
       const { workers, reload, update } = await page();

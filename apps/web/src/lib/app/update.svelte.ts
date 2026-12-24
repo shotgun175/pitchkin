@@ -15,9 +15,10 @@ import { TOO_SLOW, within } from './wipe';
 
 /**
  * Why a page must not load again now: recovery codes are on the screen, a sign-up waits with a token in
- * memory, a form holds text, or a request is on its way that can change who is here.
+ * memory, a form holds text, a request is on its way that can change who is here, or the person is leaving
+ * for another screen, which would be forgotten.
  */
-export type HoldReason = 'codes' | 'signup' | 'typing' | 'session';
+export type HoldReason = 'codes' | 'signup' | 'typing' | 'session' | 'leaving';
 /**
  * What there is to say of a new version: it is `ready`; or the server takes nothing from this one any more,
  * and the new one is `held` up by something in this page, or could not be had, so that this one is `stuck`.
@@ -140,6 +141,7 @@ export class Updates {
     signup: 0,
     typing: 0,
     session: 0,
+    leaving: 0,
   });
   /** Lets go of the lock that the holds of this tab share; null when nothing holds the page. */
   private unshare: (() => Promise<void>) | null = null;
