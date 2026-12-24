@@ -3,7 +3,7 @@ import type { ErrorCode } from '@pitchkin/engine';
 import { TEST_EPOCH, testClock, type TestClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Enter } from '../../../src/lib/auth/api';
-import { errorKey, type AuthCode } from '../../../src/lib/auth/errors';
+import { errorKey, problemOf, type AuthCode } from '../../../src/lib/auth/errors';
 import { firebaseClient } from '../../../src/lib/auth/firebase';
 import { PasswordSignup } from '../../../src/lib/auth/signup';
 import type { Lock } from '../../../src/lib/sync';
@@ -33,6 +33,8 @@ let settings: FakeSettings;
 /** What our own server says to a sign-up, in this order; the last one stays. */
 let says: Answer[];
 let enter: Enter;
+/** Whether no sign-out waits, or it could be finished. */
+let isFree: boolean;
 
 beforeEach(() => {
   clock = testClock(TEST_EPOCH);
@@ -41,6 +43,7 @@ beforeEach(() => {
   settings = new FakeSettings();
   says = [{ json: DONE }];
   enter = (ask) => ask();
+  isFree = true;
   web = new FakeWeb().install();
   web.answer = (r) => {
     const answer = google.answer(r);
@@ -57,6 +60,7 @@ const no = (code: ErrorCode, more: object = {}): Answer => ({
   status: 409,
   json: { code, ...more },
 });
+const FAMILY = '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}\u200d\u{1f466}';
 const LOST = new TypeError('failed');
 
 /** One lock for all the tabs of the phone. */
@@ -73,7 +77,7 @@ const open = (): PasswordSignup =>
   new PasswordSignup({
     enter: (ask, ids) => enter(ask, ids),
     firebase: firebaseClient(CONFIG, web.fetch),
-    finishSignOut: () => Promise.resolve(true),
+    finishSignOut: () => Promise.resolve(isFree),
     state: () => signups,
     settings: () => settings,
     clock,
@@ -125,6 +129,8 @@ describe('the start of a sign-up', () => {
     ['a long password', { password: 'x'.repeat(4_097) }, 'long'],
     ['no name', { name: ' \u200b ' }, 'name_invalid'],
     ['a long name', { name: 'x'.repeat(41) }, 'name_invalid'],
+    // Thirty letters to the eye, and more bytes than the server takes.
+    ['a name of families', { name: FAMILY.repeat(30) }, 'name_invalid'],
   ])('sends nothing with %s', async (_, input, code) => {
     expect(await open().start({ ...INPUT, ...input })).toMatchObject(stopped(code));
     expect(web.sent).toEqual([]);
@@ -150,7 +156,11 @@ describe('the start of a sign-up', () => {
 
   it('ends when the email belongs to another password', async () => {
     google.add(EMAIL, 'some other words of somebody');
-    expect(await open().start(INPUT)).toMatchObject(stopped('email_exists'));
+    // The email goes along for the button that resets the password.
+    expect(await open().start(INPUT)).toEqual({
+      ...{ at: 'stopped', go: 'reset', email: EMAIL },
+      problem: problemOf('email_exists'),
+    });
     expect(signups.kept).toBeNull();
     expect(google.mails).toEqual([]);
   });
@@ -197,7 +207,10 @@ describe('a sign-up that waits for the email', () => {
     const again = open();
     expect(await again.resume()).toEqual(verify({ needsPassword: true }));
     expect(await again.tapped()).toEqual(verify({ needsPassword: true }));
-    expect(await again.resend()).toEqual(verify({ needsPassword: true }));
+    // Nothing can be sent without the login, and the person hears what is missing.
+    expect(await again.resend()).toMatchObject(
+      verify({ needsPassword: true, ...problem('login_gone') }),
+    );
     expect(web.sent).toHaveLength(length);
   });
 
@@ -274,11 +287,11 @@ describe('the email', () => {
     const signup = open();
     await signup.start(INPUT);
     clock.advance(59_999);
-    expect(await signup.resend()).toEqual(verify());
+    expect(await signup.resend()).toEqual(verify({ wait: 1 }));
     expect(google.mails).toHaveLength(1);
     clock.advance(1);
     expect(await signup.resend()).toEqual(verify());
-    expect(await signup.resend()).toEqual(verify());
+    expect(await signup.resend()).toEqual(verify({ wait: 60 }));
     expect(google.mails).toHaveLength(2);
     // A clock that is set back must not hold it back for hours.
     clock.advance(-3_600_000);
@@ -330,6 +343,24 @@ describe('the end of a sign-up', () => {
     // Until the person has seen them.
     expect(settings.now.codesUnseen).toEqual(NOTED);
     expect(JSON.stringify(signup)).not.toContain('refresh:');
+  });
+
+  it('takes a password that is typed while a look without one is under way', async () => {
+    await confirmed();
+    const again = open();
+    const [first, second] = await Promise.all([again.tapped(), again.tapped(PASSWORD)]);
+    expect(first).toEqual(verify({ needsPassword: true }));
+    expect(second).toEqual({ at: 'done', codes: CODES });
+  });
+
+  it('gives the codes also to a password that is not needed any more', async () => {
+    const signup = await confirmed();
+    const both = await Promise.all([signup.tapped(), signup.tapped(PASSWORD)]);
+    expect(both).toEqual([
+      { at: 'done', codes: CODES },
+      { at: 'done', codes: CODES },
+    ]);
+    expect(to('/api/auth/signup')).toHaveLength(1);
   });
 
   it('is the same for two taps at once', async () => {
@@ -402,7 +433,8 @@ describe('the end of a sign-up', () => {
     const signup = await confirmed();
     // A third would work, and is not sent.
     says = [no('token_invalid'), no('token_invalid'), { json: DONE }];
-    expect(await signup.tapped()).toMatchObject(verify(problem('token_invalid')));
+    // There is no field for a password, and the server says the same when it cannot check any token.
+    expect(await signup.tapped()).toEqual(verify({ problem: problemOf('busy') }));
     expect(to('/api/auth/signup')).toHaveLength(2);
     expect(signups.kept?.sent).toBe(false);
   });
@@ -505,6 +537,37 @@ describe('the end of a sign-up', () => {
     expect(JSON.stringify(signup)).not.toContain('refresh:');
   });
 
+  it.each<[string, Answer]>([
+    ['another reason', no('rejected', { details: { reason: 'invalid' } })],
+    ['no reason', no('rejected')],
+  ])('keeps everything after a rejection for %s', async (_, answer) => {
+    const signup = await confirmed();
+    says = [answer];
+    expect(await signup.tapped()).toMatchObject(verify(problem('rejected')));
+    expect(google.deleted).toEqual([]);
+    expect(signups.kept).not.toBeNull();
+  });
+
+  it.each<['passkey' | 'password', AuthCode]>([
+    ['passkey', 'signup_unsure'],
+    ['password', 'password_unsure'],
+  ])('leads to the sign-in when one by %s may have used the invite', async (by, code) => {
+    settings.now.codesUnseen = [{ by, invite: INVITE.id }];
+    const signup = await confirmed();
+    says = [no('invite_invalid')];
+    expect(await signup.tapped()).toMatchObject(stopped(code, 'signin'));
+    // The new login has no account all the same.
+    expect(google.deleted).toEqual(['uid-1']);
+    expect(settings.now.codesUnseen).toEqual([{ by, invite: INVITE.id }]);
+  });
+
+  it('does not take a sign-up with another invite for that', async () => {
+    settings.now.codesUnseen = [{ by: 'passkey', invite: 'invite-2' }];
+    const signup = await confirmed();
+    says = [no('invite_invalid')];
+    expect(await signup.tapped()).toMatchObject(stopped('invite_invalid'));
+  });
+
   it('leads to the sign-in when it had worked and the answer was lost', async () => {
     const signup = await confirmed();
     says = [LOST];
@@ -580,5 +643,79 @@ describe('a sign-up that is canceled', () => {
   it('can be canceled when there is none', async () => {
     await open().cancel();
     expect(web.sent).toEqual([]);
+  });
+});
+
+/** A sign-up on ports of which some are others. */
+const openWith = (more: Partial<ConstructorParameters<typeof PasswordSignup>[0]>): PasswordSignup =>
+  new PasswordSignup({ ...open()['p'], ...more });
+
+describe('while a sign-out waits', () => {
+  it('no login is made', async () => {
+    isFree = false;
+    expect(await open().start(INPUT)).toMatchObject(stopped('signing_out'));
+    expect(web.sent).toEqual([]);
+  });
+
+  it('nothing is sent for the sign-up that waits, and it stays', async () => {
+    const signup = await confirmed();
+    const { length } = web.sent;
+    isFree = false;
+    expect(await signup.tapped()).toMatchObject(verify(problem('signing_out')));
+    expect(await open().tapped(PASSWORD)).toMatchObject(stopped('signing_out'));
+    expect(web.sent).toHaveLength(length);
+    isFree = true;
+    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+  });
+
+  it('it is finished before the stores are asked for, which are others then', async () => {
+    const old = signups;
+    old.isFull = true;
+    const signup = openWith({
+      finishSignOut: () => {
+        signups = new FakeSignups();
+        settings = new FakeSettings();
+        return Promise.resolve(true);
+      },
+    });
+    expect(await signup.start(INPUT)).toEqual(verify());
+    expect(old.written).toEqual([]);
+    expect(google.deleted).toEqual([]);
+  });
+
+  it('that cannot be asked about counts as one that waits', async () => {
+    const signup = openWith({ finishSignOut: () => Promise.reject(new Error('gone')) });
+    expect(await signup.start(INPUT)).toMatchObject(stopped('signing_out'));
+  });
+});
+
+describe('in an app that is broken', () => {
+  const gone = (): never => {
+    throw new Error('not_ready');
+  };
+
+  it('every step has an answer, and no login is made', async () => {
+    const signup = openWith({ state: gone, settings: gone });
+    for (const step of [signup.start(INPUT), signup.resume(), signup.tapped(), signup.resend()])
+      expect(await step).toMatchObject(stopped('busy'));
+    expect(web.sent).toEqual([]);
+  });
+
+  it('a sign-up that is shown stays', async () => {
+    let state = (): FakeSignups => signups;
+    const signup = openWith({ state: () => state() });
+    await signup.start(INPUT);
+    state = gone;
+    expect(await signup.tapped()).toMatchObject(verify(problem('busy')));
+    state = () => signups;
+    google.confirm(EMAIL);
+    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+  });
+
+  it('that lets nobody in says so, and nothing is sent', async () => {
+    const signup = await confirmed();
+    enter = gone;
+    expect(await signup.tapped()).toMatchObject(verify(problem('busy')));
+    expect(to('/api/auth/signup')).toEqual([]);
   });
 });

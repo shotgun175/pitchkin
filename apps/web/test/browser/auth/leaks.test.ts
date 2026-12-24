@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { firebaseClient } from '../../../src/lib/auth/firebase';
 import { PasswordSignup } from '../../../src/lib/auth/signup';
-import { openDb } from '../../../src/lib/db/schema';
-import { SignupStore } from '../../../src/lib/db/settings';
 import { CONFIG, FakeGoogle } from '../../node/auth/google';
 import { FakeWeb, type Answer } from '../../node/auth/web';
 import { ANA } from '../../node/sync/helpers/phone';
@@ -59,12 +57,11 @@ async function everything(): Promise<string> {
 
 it('a sign-up in the running app leaves no password, token or code in the browser', async () => {
   const app = await world.started();
-  const db = openDb({ name: world.name });
   const signup = new PasswordSignup({
     enter: (ask, ids) => app.enter(ask, ids),
     firebase: firebaseClient(CONFIG, web.fetch),
-    finishSignOut: () => Promise.resolve(true),
-    state: () => new SignupStore(db),
+    finishSignOut: () => app.finishSignOut(),
+    state: () => app.signup,
     settings: () => app.settings,
     clock: world.timers.clock,
     locale: () => 'en',
@@ -97,5 +94,4 @@ it('a sign-up in the running app leaves no password, token or code in the browse
   expect(after).not.toMatch(secrets);
   expect(after).not.toContain(EMAIL);
   expect((await app.settings.all()).codesUnseen).toHaveLength(1);
-  db.close();
 });

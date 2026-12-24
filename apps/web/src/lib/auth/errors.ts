@@ -20,7 +20,9 @@ export type PhoneCode =
   | 'unsupported'
   // A request that may have done its work, though its answer was lost.
   | 'signin_unsure'
+  | 'recovery_unsure'
   | 'signup_unsure'
+  | 'password_unsure'
   | 'add_unsure'
   // Recovery codes that nobody saw, by the way the person came in.
   | 'codes_unseen_passkey'
@@ -93,7 +95,9 @@ const TEXTS: Record<AuthCode, MessageKey> = {
   already: 'auth.passkey.already',
   unsupported: 'auth.passkey.unsupported',
   signin_unsure: 'auth.signin.unsure',
+  recovery_unsure: 'auth.signin.recovery_unsure',
   signup_unsure: 'auth.signup.unsure',
+  password_unsure: 'auth.signup.password_unsure',
   add_unsure: 'auth.passkey.unsure',
   codes_unseen_passkey: 'auth.codes.unseen_passkey',
   codes_unseen_password: 'auth.codes.unseen_password',

@@ -12,6 +12,8 @@ import {
 import { SYNC_LOCK } from '../../src/lib/sync';
 import { FakeSettings } from '../node/auth/fakes';
 import { FakeWeb, type Answer } from '../node/auth/web';
+import type { App } from '../../src/lib/app/app.svelte';
+import { hasMarker, PENDING, setMarker } from '../../src/lib/app/wipe';
 import { World } from './app/tab';
 import { until } from './db/names';
 
@@ -19,6 +21,8 @@ const HERE = { account: { id: 'a', name: 'Ana' }, fresh: true, me: { account: 'a
 const INVITE = { id: 'invite-1', secret: 'the-secret-of-the-link' };
 /** What the phone notes of this sign-up while its codes were not seen. */
 const NOTED = [{ by: 'passkey', invite: INVITE.id }];
+/** One letter to the eye, of 25 bytes. */
+const FAMILY = '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}\u200d\u{1f466}';
 const LOST = new TypeError('failed');
 const NEW = {
   challenge: 'Y2hhbGxlbmdl',
@@ -64,12 +68,17 @@ let says: Answer[];
 let options: Answer;
 let settings: FakeSettings;
 let hasAutofill: boolean;
+let isFree: boolean;
+/** The passkeys that the phone was told to forget. */
+let forgotten: unknown[];
 let enter: Enter;
 
 beforeEach(() => {
   prompts = [() => PASSKEY];
   prompt.mockClear();
   hasAutofill = true;
+  isFree = true;
+  forgotten = [];
   settings = new FakeSettings();
   enter = (ask) => ask();
   says = [{ json: HERE }];
@@ -83,6 +92,10 @@ beforeEach(() => {
     'PublicKeyCredential',
     Object.assign(() => undefined, {
       isConditionalMediationAvailable: () => Promise.resolve(hasAutofill),
+      signalUnknownCredential: (which: unknown) => {
+        forgotten.push(which);
+        return Promise.resolve();
+      },
     }),
   );
   Object.defineProperty(navigator, 'credentials', {
@@ -101,7 +114,7 @@ afterEach(() => {
 const no = (code: ErrorCode): Answer => ({ status: 409, json: { code } });
 const way = {
   enter: ((ask, ids) => enter(ask, ids)) as Enter,
-  finishSignOut: () => Promise.resolve(true),
+  finishSignOut: () => Promise.resolve(isFree),
   settings: () => settings,
 };
 const signIn = (autofill = false): ReturnType<typeof passkeySignIn> =>
@@ -116,7 +129,7 @@ const verifies = (): number => web.sent.filter(({ url }) => url.endsWith('/verif
 const failed = (code: string, text: AuthCode | null, unsure = false): object => ({
   ok: false,
   code,
-  unsure,
+  unsure: unsure ? 'passkey' : false,
   problem: text === null ? null : { key: errorKey(text) },
 });
 
@@ -252,10 +265,40 @@ describe('the answer of the server', () => {
     expect(settings.now.codesUnseen).toEqual(NOTED);
   });
 
-  it('is not asked for when the phone does not know whether codes were seen', async () => {
+  it('is told as it is when the phone does not know of an earlier sign-up', async () => {
     settings.all = () => Promise.reject(new Error('gone'));
-    expect(await signUp()).toMatchObject(failed('busy', 'busy'));
-    expect(verifies()).toBe(0);
+    says = [no('invite_invalid')];
+    expect(await signUp()).toMatchObject(failed('invite_invalid', 'invite_invalid'));
+  });
+
+  it('leads to the password when an earlier sign-up by it may have used the invite', async () => {
+    settings.now.codesUnseen = [{ by: 'password', invite: INVITE.id }];
+    options = no('invite_invalid');
+    expect(await signUp()).toMatchObject({
+      ...{ ok: false, code: 'invite_invalid', unsure: 'password' },
+      problem: { key: errorKey('password_unsure') },
+    });
+    settings.now.codesUnseen = [{ by: 'passkey', invite: 'invite-2' }];
+    expect(await signUp()).toMatchObject(failed('invite_invalid', 'invite_invalid'));
+  });
+
+  it('that it took too long is told when the browser opens no second prompt', async () => {
+    for (const autofill of [true, false]) {
+      prompts = [() => PASSKEY, failsWith('NotAllowedError')];
+      says = [no('challenge_invalid')];
+      expect(await signIn(autofill)).toMatchObject(
+        failed('challenge_invalid', 'challenge_invalid'),
+      );
+    }
+  });
+
+  it('that it took too long is not told to a page that was left', async () => {
+    prompts = [() => PASSKEY, open];
+    says = [no('challenge_invalid')];
+    const waiting = signIn();
+    await until(() => prompt.mock.calls.length === 2);
+    endPasskeys();
+    expect(await waiting).toEqual(failed('cancelled', null));
   });
 
   it('that it took too long asks nothing more when the page was left', async () => {
@@ -279,6 +322,85 @@ describe('the answer of the server', () => {
     await add();
     await signUp();
     expect(web.sent).toHaveLength(12);
+  });
+});
+
+describe('a name that the server would refuse', () => {
+  it.each(['', ' \u200b ', 'x'.repeat(41), FAMILY.repeat(30)])(
+    'is refused before a passkey is made: %j',
+    async (name) => {
+      for (const ceremony of [signUp, add])
+        expect(await ceremony(name)).toMatchObject(failed('name_invalid', 'name_invalid'));
+      expect(web.sent).toEqual([]);
+      expect(prompt).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('a passkey that was made for nothing', () => {
+  const GONE = { rpId: 'localhost', credentialId: PASSKEY.id };
+
+  it.each<ErrorCode>([
+    ...(['busy', 'rate_limited', 'upstream_unavailable', 'name_invalid'] as const),
+    'fresh_signin_required',
+  ])('is forgotten after %s', async (code) => {
+    says = [no(code)];
+    await signUp();
+    expect(forgotten).toEqual([GONE]);
+    await add();
+    expect(forgotten).toEqual([GONE, GONE]);
+  });
+
+  // A network may bring a request twice, and then the answer to the second one is one of the last three.
+  it.each<[string, Answer]>([
+    ['a lost answer', LOST],
+    ['an internal error', no('internal')],
+    ['an invite that was used, perhaps by this very passkey', no('invite_invalid')],
+    ['a challenge that was used', no('challenge_invalid')],
+    ['a passkey that is there', no('conflict')],
+  ])('stays after %s', async (_, answer) => {
+    says = [answer];
+    await signUp();
+    await add();
+    expect(forgotten).toEqual([]);
+  });
+
+  it('stays after a success, and one that signed in stays always', async () => {
+    await signUp();
+    await add();
+    says = [no('busy')];
+    await signIn();
+    expect(verifies()).toBe(3);
+    expect(forgotten).toEqual([]);
+  });
+
+  it('is forgotten when the app let nobody in', async () => {
+    enter = (() => Promise.resolve({ ok: false, code: 'signing_out' })) as unknown as Enter;
+    await signUp();
+    expect(forgotten).toEqual([GONE]);
+  });
+
+  it('changes nothing where the browser cannot forget one', async () => {
+    says = [no('busy')];
+    const fails = { signalUnknownCredential: () => Promise.reject(new Error('no')) };
+    for (const can of [{}, fails]) {
+      vi.stubGlobal(
+        'PublicKeyCredential',
+        Object.assign(() => undefined, can),
+      );
+      expect(await signUp()).toMatchObject(failed('busy', 'busy'));
+    }
+  });
+});
+
+describe('while a sign-out waits', () => {
+  it('nothing is asked of the server or of the person', async () => {
+    isFree = false;
+    for (const ceremony of ALL)
+      expect(await ceremony()).toMatchObject(failed('signing_out', 'signing_out'));
+    expect(await signIn(true)).toEqual(failed('signing_out', null));
+    expect(web.sent).toEqual([]);
+    expect(prompt).not.toHaveBeenCalled();
   });
 });
 
@@ -355,7 +477,46 @@ describe('in the running app', () => {
     world = new World();
     world.session = null;
   });
-  afterEach(() => world.end());
+  afterEach(async () => {
+    localStorage.removeItem(PENDING);
+    await world.end();
+  });
+  const wayOf = (app: App) => ({
+    enter: ((ask, ids) => app.enter(ask, ids)) as Enter,
+    finishSignOut: () => app.finishSignOut(),
+    settings: () => app.settings,
+  });
+
+  it('a sign-out that waits is finished before the options are asked for', async () => {
+    world.isOnline = false;
+    setMarker();
+    const app = await world.started();
+    const signUpHere = () => passkeySignUp(INVITE, 'Ben', wayOf(app));
+    expect(await signUpHere()).toMatchObject(failed('signing_out', 'signing_out'));
+    expect(web.sent).toEqual([]);
+
+    // The network is back. Until the sign-out is over the server takes this phone for the last person's.
+    world.isOnline = true;
+    world.before = ({ path }) => (path === '/api/auth/signout' ? { kind: 'ok', body: {} } : null);
+    const { answer } = web;
+    web.answer = (r) => (hasMarker() ? no('already_signed_in') : answer(r));
+    says = [{ json: { ...HERE, codes: ['one'] } }];
+    expect(await signUpHere()).toMatchObject({ ok: true });
+    expect((await app.settings.all()).codesUnseen).toEqual(NOTED);
+    await world.quiet();
+  });
+
+  it('that is broken has an answer too', async () => {
+    const app = await world.started();
+    app.close();
+    for (const ceremony of [
+      () => passkeySignIn({ autofill: false }, wayOf(app)),
+      () => passkeySignUp(INVITE, 'Ana', wayOf(app)),
+      () => passkeyAdd('My phone', wayOf(app)),
+    ])
+      expect(await ceremony()).toMatchObject({ ok: false, problem: { key: errorKey('busy') } });
+    expect(verifies()).toBe(0);
+  });
 
   it('the lock is free while the prompt is open, and held during the verify', async () => {
     const app = await world.started();
@@ -373,12 +534,7 @@ describe('in the running app', () => {
       seen.push([r.url.split('/').at(-1) ?? '', await isHeld()]);
       return answer(r);
     };
-    expect(
-      await passkeySignIn(
-        { autofill: false },
-        { ...way, enter: (ask, ids) => app.enter(ask, ids) },
-      ),
-    ).toEqual({
+    expect(await passkeySignIn({ autofill: false }, wayOf(app))).toEqual({
       ok: true,
       body: HERE,
     });

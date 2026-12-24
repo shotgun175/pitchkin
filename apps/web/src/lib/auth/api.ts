@@ -14,8 +14,14 @@ export type Enter = App['enter'];
 export type Way = {
   enter: Enter;
   /** Finishes a sign-out that waits for the network; false when that cannot be done now. */
-  finishSignOut: () => Promise<boolean>;
+  finishSignOut: App['finishSignOut'];
 };
+/**
+ * Says whether somebody new can come in. It is asked before anything else, because until then the server
+ * takes this phone for the one of the last person, and the app has no store to keep anything in.
+ */
+export const isFree = (way: Pick<Way, 'finishSignOut'>): Promise<boolean> =>
+  way.finishSignOut().catch(() => false);
 /** Why a request to our own API did not work; `signing_out` is the app's own word for a sign-out that waits. */
 export type Trouble = ErrorCode | 'offline' | 'blocked' | 'signing_out';
 /** A request that did not work; `retryAfter` is in seconds, and `reason` belongs to `rejected`. */

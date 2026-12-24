@@ -123,6 +123,10 @@
     "message": "That password is too short. Use at least 15 characters: three or four random words work well.",
     "note": "Shown below the field for a new password."
   },
+  "auth.signin.recovery_unsure": {
+    "message": "Your sign-in may have gone through. Try again, and use another code if this one is refused.",
+    "note": "Shown when the answer to a sign-in with a recovery code was lost. If it had worked, the same code does not work a second time."
+  },
   "auth.signin.unsure": {
     "message": "Your sign-in may have gone through. Try again.",
     "note": "Shown when the answer to a sign-in was lost, beside a button to try again, which does no harm if it had worked."
@@ -136,8 +140,8 @@
     "note": "Shown when somebody opens an invite of a kind that this version cannot use."
   },
   "auth.signup.email_exists": {
-    "message": "That email already has a login. Use its password, or another email.",
-    "note": "Shown to somebody who signs up with an email that is known, and whose password is not the one of it."
+    "message": "That email already has a login. Use its password, reset the password, or use another email.",
+    "note": "Shown to somebody who signs up with an email that is known, and whose password is not the one of it. A button to reset the password stands beside it."
   },
   "auth.signup.mail_paused": {
     "message": "Sign-up emails are paused for today. Try again tomorrow, or use a passkey.",
@@ -154,6 +158,10 @@
   "auth.signup.passkey_only": {
     "message": "This link only works with a passkey.",
     "note": "Shown to the owner of a new Pitchkin, whose link cannot make an account with a password."
+  },
+  "auth.signup.password_unsure": {
+    "message": "Your account may be ready. Sign in with the email and password you used.",
+    "note": "Shown when an invite is used, and an earlier sign-up on this phone with an email and a password may have used it. A button to the sign-in stands below."
   },
   "auth.signup.unconfirmed": {
     "message": "Not confirmed yet. Tap the link in the email, then come back.",
