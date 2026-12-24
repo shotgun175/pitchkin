@@ -1,3 +1,9 @@
+// A day of the app on the real server, to count the rows that it costs.
+//
+// Not in it, so the true day costs more: pages of history, sign-ups and invites, passkeys, push
+// subscriptions, sign-outs, syncs that failed and are tried again, requests that are refused, the check
+// of the database by each new isolate, and a group of more than 11 people. One isolate does it all:
+// each further one writes its own counts of the day every 15 minutes, which are 4 to 5 rows.
 import { HOT_STATEMENTS, SWEEP_STATEMENTS } from '@pitchkin/db';
 import type { PhoneOp, SyncReply, SyncRequest } from '@pitchkin/engine';
 import { billState, seededRng, TEST_EPOCH } from '@pitchkin/testkit';
@@ -49,6 +55,8 @@ export type DayCost = {
   total: Cost;
   /** By what a request or a run was for. */
   by: Record<string, Cost>;
+  /** The jobs that were run, each by its kind and what became of it. */
+  jobs: Record<string, number>;
   /** By the name of the statement. */
   statements: Record<string, Cost>;
   /** The ids of the changes that were made, and the results the phones heard for them. */
@@ -130,6 +138,7 @@ class Generator {
   private readonly cronUsage = new Usage();
   private readonly push = fakeSender();
   private by: Record<string, Cost> = {};
+  private readonly jobs: Record<string, number> = {};
   private readonly server = new SimServer(this.stage, {
     db: this.meter.db,
     parts: {
@@ -443,6 +452,10 @@ class Generator {
         { ...this.server.deps(), usage: this.cronUsage },
         clock.now(),
       );
+      for (const [i, job] of line.jobs.entries()) {
+        const name = `${job} ${line.outcomes[i] ?? ''}`;
+        this.jobs[name] = (this.jobs[name] ?? 0) + 1;
+      }
       const jobs = [...new Set(line.jobs)].sort().join(' and ') || 'nothing';
       add(this.by, `run with ${jobs}`, line.rr, line.rw);
       for (const work of events.get(minute) ?? []) await work();
@@ -490,10 +503,11 @@ class Generator {
       'SELECT count(*) AS n FROM ops WHERE op_id IN (SELECT value FROM json_each(?1))',
       this.changes,
     );
-    const { by, changes, edits, problems, bootstraps, replays, rejoined } = this;
+    const { by, jobs, changes, edits, problems, bootstraps, replays, rejoined } = this;
     return {
       total,
       by,
+      jobs,
       statements,
       changes,
       results: this.results,

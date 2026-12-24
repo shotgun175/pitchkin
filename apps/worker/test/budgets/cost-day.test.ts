@@ -98,6 +98,14 @@ describe('what a day costs', () => {
         expect([day.replays, day.rejoined, day.left]).toEqual([1, 10, 0]);
         if (size.minutes === 1_440) expect(day.edits).toBeGreaterThan(size.changes / 10);
         expect(total.written).toBeGreaterThan(changes.length);
+        // So did its jobs: three each hour, which come again, five more on a Sunday, and the end of the
+        // deleted group. Some sweeps take more than one run.
+        const hours = Math.ceil((size.minutes - 5) / 60);
+        expect(day.jobs).toMatchObject({ 'analytics again': hours, 'purge_group done': 1 });
+        expect(day.jobs['sweep again']).toBeGreaterThanOrEqual(2 * hours + 5);
+        expect(
+          Object.keys(day.jobs).filter((job) => !/ (?:done|again|released)$/.test(job)),
+        ).toEqual([]);
 
         // Nothing was asked of the database that no request and no run has in its line.
         const lines = Object.values(by).reduce<Omit<Cost, 'n'>>(
