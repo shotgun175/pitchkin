@@ -38,6 +38,7 @@
   }: Props = $props();
 
   const id = $props.id();
+  const labelId = `${id}-label`;
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
   let shown = $state(false);
@@ -54,10 +55,18 @@
     'new-password': 'new-password',
     code: 'off',
   } as const;
+
+  /** Hides the password again once its form is sent, however far the event gets. */
+  function sent({ target }: SubmitEvent): void {
+    if (target instanceof HTMLFormElement && target.elements.namedItem(id) !== null) shown = false;
+  }
 </script>
 
+<svelte:window onsubmitcapture={sent} />
+
 <div class="field">
-  <label for={id}>{label}</label>
+  <!-- ui-lint id: made by Svelte -->
+  <label id={labelId} for={id}>{label}</label>
   <!-- ui-lint id: made by Svelte -->
   {#if hint !== undefined}<small id={hintId}>{hint}</small>{/if}
   <div class="box" class:wrong={error !== undefined}>
@@ -75,10 +84,10 @@
       oninput={(event) => (value = event.currentTarget.value)}
     />
     {#if secret}
-      <!-- Pressing it leaves the focus in the field, so the keyboard of the phone stays. -->
+      <!-- Its words say what it does now. Pressing it leaves the focus in the field, so the keyboard stays. -->
       <button
         type="button"
-        aria-pressed={shown}
+        aria-describedby={labelId}
         onmousedown={(event) => event.preventDefault()}
         onclick={() => (shown = !shown)}>{shown ? hideLabel : showLabel}</button
       >

@@ -49,18 +49,19 @@
     aria-disabled={busy || undefined}
     onclick={press}>{@render inside()}</button
   >
-{:else if busy || disabled}
-  <!-- Without its address a link leads nowhere. -->
+{:else}
+  <!-- Without its address a link leads nowhere. It stays the same one, so a busy one keeps the focus. -->
+  <!-- ui-lint href: the caller holds it to the same rule -->
   <a
-    role="link"
+    href={busy || disabled ? undefined : href}
+    role={busy || disabled ? 'link' : undefined}
+    tabindex={busy ? 0 : undefined}
     data-kind={kind}
     data-off={disabled || undefined}
     aria-busy={busy || undefined}
-    aria-disabled="true">{@render inside()}</a
+    aria-disabled={busy || disabled || undefined}
+    onclick={press}>{@render inside()}</a
   >
-{:else}
-  <!-- ui-lint href: the caller holds it to the same rule -->
-  <a {href} data-kind={kind} onclick={press}>{@render inside()}</a>
 {/if}
 
 <style>

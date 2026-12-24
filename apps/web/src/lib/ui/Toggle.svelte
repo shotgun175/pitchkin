@@ -1,9 +1,18 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+
   type Props = { label: string; checked: boolean; hint?: string };
   let { label, checked = $bindable(), hint }: Props = $props();
   const id = $props.id();
   const name = `${id}-label`;
   const more = `${id}-hint`;
+
+  /** Asks for the change, then shows what is so: the caller may have said no. */
+  async function change(box: HTMLInputElement): Promise<void> {
+    checked = box.checked;
+    await tick();
+    box.checked = checked;
+  }
 </script>
 
 <label>
@@ -20,7 +29,8 @@
     role="switch"
     aria-labelledby={name}
     aria-describedby={hint === undefined ? undefined : more}
-    bind:checked
+    {checked}
+    onchange={(event) => change(event.currentTarget)}
   />
 </label>
 
@@ -79,6 +89,8 @@
     inset-inline-start: 6px;
     width: 20px;
     height: 20px;
+    /* Seen only where a person chose the colors, and backgrounds go. */
+    border: 1px solid transparent;
     background: var(--control);
   }
 
