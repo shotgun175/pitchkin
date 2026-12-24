@@ -146,8 +146,8 @@ export async function removeSeat(w: World, a: number): Promise<boolean> {
 
 /** Signs a phone out from elsewhere. */
 export async function revoke(w: World, phone: SimPhone): Promise<boolean> {
-  const id = phone.jar.cookie?.split('.')[0];
-  if (id === undefined) return false;
+  const { device: id } = phone;
+  if (id === null) return false;
   const { changes } = await w.server.ledger.run(
     'UPDATE devices SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL',
     id,
@@ -158,8 +158,8 @@ export async function revoke(w: World, phone: SimPhone): Promise<boolean> {
 
 /** Lets the session of a phone run out, which nobody tells it until it asks. */
 export async function expire(w: World, phone: SimPhone): Promise<boolean> {
-  const id = phone.jar.cookie?.split('.')[0];
-  if (id === undefined) return false;
+  const { device: id } = phone;
+  if (id === null) return false;
   const { changes } = await w.server.ledger.run(
     'UPDATE devices SET expires_at = ?2 WHERE id = ?1 AND expires_at > ?2',
     id,

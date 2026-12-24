@@ -11,6 +11,7 @@ import {
   shorten,
   storyArb,
   tell,
+  type Stage,
   type Step,
   type Story,
   type World,
@@ -125,6 +126,19 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
 describe('phones against the real server', () => {
   it.each(Object.entries(STORIES))('%s', { timeout: 60_000 }, async (_name, [count, story]) => {
     await hear(story, count);
+  });
+
+  // The known gaps. Each fails until it is closed, and then its name can go from the list of them.
+  it.fails('a guest who joins anew, types and signs in before the next round', async () => {
+    const story = steps(['revoke', 1], ['join', 1], ['bill', 1], ['signIn', 1, 1]);
+    const server = (stage: Stage): SimServer => new SimServer(stage, WIDE);
+    await tell(server, { phones: 3, gaps: ['join'] }, story);
+  });
+
+  it.fails('a guest who types a group and signs in before the next round', async () => {
+    const story = steps(['group', 1], ['signIn', 1, 1]);
+    const server = (stage: Stage): SimServer => new SimServer(stage, WIDE);
+    await tell(server, { phones: 3, gaps: ['nobodys'] }, story);
   });
 
   it.each(SEEDS)('the stories of seed %i', { timeout: 600_000 + share * PER_STORY }, (seed) =>

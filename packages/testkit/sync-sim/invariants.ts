@@ -1,3 +1,4 @@
+import { reviewList } from '../../../apps/web/src/lib/sync/outbox';
 import { viewGroup } from '../../../apps/web/src/lib/sync/view';
 import { sha256 } from '../../../apps/worker/src/auth/keys';
 import type { Snapshot } from './ledger';
@@ -319,10 +320,12 @@ async function checkLeft(w: World, phone: SimPhone, since: Since): Promise<void>
     w.letGo.add(item.id);
     if (since.gaveUp.has(phone.name)) continue;
     const typed = w.typed.get(item.id);
+    // A guest is the name they had. An account on another device may be anybody, whatever its name is.
+    const isElsewhere = me?.account != null && phone.device !== typed?.device;
     const isOther =
       typed?.login != null
         ? w.accounts.get(typed.login) !== me?.account
-        : seats.get(item.g) !== typed?.seat;
+        : isElsewhere || seats.get(item.g) !== typed?.seat;
     must(isOther, 'nobody loses what they typed', () => [
       phone.name,
       item.op.k,
@@ -563,7 +566,14 @@ async function reasonToStay(w: World, phone: SimPhone, id: string): Promise<stri
   // Nobody is here to send it, or nobody can say whether it is theirs.
   const session = await sessionOf(w, phone);
   if (session === null) return 'nobody is here';
-  if (!session.places.has(item.g) && item.op.k !== 'group.create') return 'not in the group';
+  if (!session.places.has(item.g)) {
+    // Whether a guest's change is that of whoever is here now cannot be said without the group. It is
+    // on the list of such things, which tells how many there are and nothing of what they hold.
+    const { nobodys } = await reviewList(phone.memory);
+    if (w.typed.get(id)?.login === null && w.gaps.includes('nobodys'))
+      return nobodys.ids.includes(id) ? "nobody's" : null;
+    if (item.op.k !== 'group.create') return 'not in the group';
+  }
   const text = JSON.stringify(item.op);
   const needed = items.find(
     (other) =>

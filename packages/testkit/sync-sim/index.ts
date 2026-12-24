@@ -14,7 +14,16 @@ export {
   type Together,
 } from './commands';
 export { checkInvariants, checkQuiescent, sessionOf } from './invariants';
-export { Book, Broken, makeWorld, must, World, type Server, type WorldOptions } from './model';
+export {
+  Book,
+  Broken,
+  makeWorld,
+  must,
+  World,
+  type Gap,
+  type Server,
+  type WorldOptions,
+} from './model';
 export {
   claim,
   dormant,

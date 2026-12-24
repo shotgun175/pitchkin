@@ -108,10 +108,14 @@ const person: Act = async (w, s) => {
   return true;
 };
 
-/** Starts a group, which only an account may. */
+/** Starts a group. */
 const group: Act = async (w, s) => {
   const phone = w.phone(s.p);
-  if ((await w.shownLogin(phone)) === null || w.words.size > 4) return false;
+  // A guest may not, which only the server can say; now and then one tries.
+  const mayStart = (await w.shownLogin(phone)) !== null;
+  const isGuest = (await phone.memory.groups()).length > 0;
+  if (w.words.size > 4 || (!mayStart && (!isGuest || s.b % 3 > 0 || !w.gaps.includes('nobodys'))))
+    return false;
   const g = w.newId();
   w.nameGroup(g);
   const op: PhoneOp = {
@@ -348,19 +352,22 @@ const join =
     const seat = pick(names, s.b)?.id;
     if (!isNew && seat === undefined) return false;
     const as = isNew ? { newSeatName: w.text(g, 'Joined') } : { seat: seat ?? '' };
+    const { device } = phone;
+    const { identity } = await phone.memory.meta();
     await phone.join({
       group: g,
       secret: secret ?? '',
       ...as,
       ...(deleted_at === null ? {} : { restore: true }),
     });
+    if (identity !== null && phone.device !== device) w.newDevice.set(phone.name, identity.tag);
     return true;
   };
 
 /** Signs in: mostly the person whose phone it is, now and then somebody else. */
 const signIn: Act = async (w, s) => {
   const phone = w.phone(s.p);
-  if ((await w.shownLogin(phone)) !== null) return false;
+  if ((await w.shownLogin(phone)) !== null || (await w.wouldLose(phone))) return false;
   const login = s.a % 4 === 0 ? w.phone(s.b).name : phone.name;
   if ((await phone.signIn(login)).kind === 'ok') w.signedIn.set(phone.name, login);
   return true;

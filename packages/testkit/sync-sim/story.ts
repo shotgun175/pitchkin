@@ -1,4 +1,5 @@
 import fc from 'fast-check';
+import { reviewList } from '../../../apps/web/src/lib/sync/outbox';
 import { COMMANDS, doStep, type Step, type Story, type Together } from './commands';
 import { checkInvariants, checkQuiescent } from './invariants';
 import { makeWorld, must, type Server, type World, type WorldOptions } from './model';
@@ -104,8 +105,11 @@ export async function comeToRest(w: World): Promise<void> {
       const status = w.since.rounds.at(-1)?.outcome.status ?? '';
       await checkInvariants(w);
       const isStill = JSON.stringify(w.ledger.counts) === heads;
-      if (isStill && ['done', 'signed_out', 'device_revoked'].includes(status))
-        quiet.add(phone.name);
+      // What nobody can say the owner of waits for good, and keeps a round from being done.
+      const isStuck =
+        round > 2 && status === 'waiting' && (await reviewList(phone.memory)).nobodys.count > 0;
+      const isOver = ['done', 'signed_out', 'device_revoked'].includes(status) || isStuck;
+      if (isStill && isOver) quiet.add(phone.name);
     }
   }
 }

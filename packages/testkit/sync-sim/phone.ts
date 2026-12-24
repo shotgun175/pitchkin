@@ -126,6 +126,11 @@ export class SimPhone {
     });
   }
 
+  /** The device that the server knows this phone as now, by its cookie; null without one. */
+  get device(): string | null {
+    return this.jar.cookie?.split('.')[0] ?? null;
+  }
+
   /** Starts the app again after it was stopped or closed. */
   restart(): void {
     this.commitsLeft = null;
