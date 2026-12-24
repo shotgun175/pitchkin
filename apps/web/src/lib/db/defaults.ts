@@ -34,7 +34,7 @@ export type Settings = {
   goneGroups: GoneGroup[];
   /** Whose groups those were, so that nobody else reads their names. */
   goneOf: Identity | null;
-  /** The account the notices were switched on for. */
+  /** Whom the notices were switched on for: an account, or a guest as `guest:` and the tag of the device. */
   pushFor: string | null;
   codesUnseen: UnseenCodes[];
 };

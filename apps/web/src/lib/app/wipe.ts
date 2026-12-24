@@ -50,6 +50,12 @@ export function within<T>(ms: number, work: Promise<T>, limit: Limit = realLimit
 const workers = async (): Promise<readonly ServiceWorkerRegistration[]> =>
   (await (navigator.serviceWorker as ServiceWorkerContainer | undefined)?.getRegistrations()) ?? [];
 
+/** Closes the notices of the app that are shown. */
+export async function closeNotices(): Promise<void> {
+  for (const worker of await workers())
+    for (const notice of await worker.getNotifications()) notice.close();
+}
+
 /** Deletes a database. When something still holds it, it goes as soon as that lets go. */
 const deleteDatabase = (name: string): Promise<void> =>
   new Promise((done, fail) => {
@@ -68,10 +74,7 @@ const stepsFor = (
     for (const { pushManager } of await workers())
       await (await (pushManager as PushManager | undefined)?.getSubscription())?.unsubscribe();
   },
-  notices: async () => {
-    for (const worker of await workers())
-      for (const notice of await worker.getNotifications()) notice.close();
-  },
+  notices: closeNotices,
   badge: async () => {
     await (navigator as { clearAppBadge?: () => Promise<void> }).clearAppBadge?.();
   },

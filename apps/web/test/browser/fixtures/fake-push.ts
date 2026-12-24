@@ -27,6 +27,10 @@ export class FakePush {
   failure: DOMException | null = null;
   /** Says that the browser does not tell which key a subscription has. */
   isSilent = false;
+  /** What the end of a subscription fails with. */
+  stuck: DOMException | null = null;
+  /** How many notices stand on the lock screen. */
+  shown = 0;
   endpoint: string | null = null;
   private key = KEY;
   private made = 0;
@@ -61,6 +65,10 @@ export class FakePush {
         this.permission = this.answer;
         return Promise.resolve(this.answer);
       },
+      clear: () => {
+        this.shown = 0;
+        return Promise.resolve();
+      },
       manager: () => Promise.resolve(this.hasWorker ? (this.manager as PushManager) : null),
     };
   }
@@ -92,6 +100,7 @@ export class FakePush {
       options: { applicationServerKey: this.isSilent ? null : bytes(this.key) },
       toJSON: () => ({ endpoint, expirationTime: null, keys: { p256dh: 'p', auth: 'a' } }),
       unsubscribe: () => {
+        if (this.stuck !== null) return Promise.reject(this.stuck);
         this.log.push('unsubscribe');
         this.endpoint = null;
         return Promise.resolve(true);

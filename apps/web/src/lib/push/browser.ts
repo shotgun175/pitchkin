@@ -4,18 +4,19 @@
 import type { SyncConfig } from '@pitchkin/engine';
 import { isApplePhone, isInstalled } from '../app/device';
 import { webLock } from '../app/lock';
-import { within } from '../app/wipe';
+import { closeNotices, within } from '../app/wipe';
 import type { Settings } from '../db/defaults';
 import type { SettingsStore } from '../db/settings';
 import type { Identity, Lock, Transport } from '../sync';
 import { reconcilePush, shortName, subscriptionBody } from './reconcile';
 
 /**
- * What became of a tap that turns the notices on. After `offline` the choice is kept, and the server hears
- * of it as soon as there is a network. After every answer but these two the notices are off.
+ * What became of a tap that turns the notices on. After `on` and `offline` the choice is kept, and the server
+ * hears of it as soon as it can be reached. After every other answer the notices are off. After `not_yet` that
+ * is because the phone still has the address of whoever was here before, and cannot end it without a network.
  */
 export type NoticesAnswer =
-  'on' | 'offline' | 'denied' | 'dismissed' | 'unsupported' | 'install_first';
+  'on' | 'offline' | 'not_yet' | 'denied' | 'dismissed' | 'unsupported' | 'install_first';
 
 /** What the notices need of the browser. */
 export type PushBrowser = {
@@ -25,6 +26,8 @@ export type PushBrowser = {
   permission: () => NotificationPermission | null;
   /** Asks the person. */
   ask: () => Promise<NotificationPermission>;
+  /** Closes the notices of the app that are shown. */
+  clear: () => Promise<void>;
   /** The subscriptions of the app's service worker; null when there is no worker in time. */
   manager: () => Promise<PushManager | null>;
 };
@@ -57,6 +60,7 @@ export const realBrowser: PushBrowser = {
       ? Notification.permission
       : null,
   ask: () => Notification.requestPermission(),
+  clear: closeNotices,
   manager: () =>
     within(PATIENCE, navigator.serviceWorker.ready).then(
       ({ pushManager }) => pushManager,
@@ -64,8 +68,8 @@ export const realBrowser: PushBrowser = {
     ),
 };
 
-/** Whom the notices are for: an account, or whoever is a guest on this phone. */
-export const pushOwner = ({ account }: Identity): string => account ?? 'guest';
+/** Whom the notices are for: an account, or one guest, whom only the device tells from another. */
+export const pushOwner = ({ account, tag }: Identity): string => account ?? `guest:${tag}`;
 
 /** Reads a public key as the server writes it. */
 const bytesOf = (key: string): Uint8Array<ArrayBuffer> =>
@@ -88,13 +92,18 @@ async function fingerprintOf(subscription: PushSubscription | null): Promise<str
 /** Says whether a browser refused because nobody has just tapped. */
 const wantsTap = (error: unknown): boolean => (error as Error).name === 'NotAllowedError';
 
-/** How a request ended: `left` when somebody else came before it was sent. */
-type Sent = 'ok' | 'offline' | 'invalid' | 'left';
+/** How a request ended: `down` when the server could not say, `left` when somebody else came before it was sent. */
+type Sent = 'ok' | 'offline' | 'down' | 'invalid' | 'left';
+
+/** Says whether the server has to be asked again: it never heard of it, or could do nothing with it. */
+const isUnheard = (sent: Sent): boolean => sent === 'offline' || sent === 'down';
 
 /** Turns the notices of this phone on and off, and keeps the server and the browser the same. */
 export class PushNotices {
   private readonly p: PushPorts;
   private readonly lock: Lock = webLock;
+  /** Says that `settle` has something to do, once the server has said what it knows of this session. */
+  isDue = true;
 
   /** Creates it; nothing is asked before a tap. */
   constructor(p: PushPorts) {
@@ -135,17 +144,25 @@ export class PushNotices {
    * Turns the notices off. The server hears of it first: some push services go on taking messages for a
    * phone that has unsubscribed, so nothing else would ever tell it.
    *
-   * @returns Whether the server knows; if not, `settle` tells it.
+   * @returns Whether all is done; if not, `settle` does the rest.
    */
   async turnOff(): Promise<boolean> {
     return (await this.lock.run(PUSH_LOCK, async () => {
       const me = this.p.who();
       if (me === null) return true;
-      await this.p.settings().set({ notices: 'off', pushFor: pushOwner(me) });
+      const settings = this.p.settings();
+      const { pushFor } = await settings.all();
+      // As in `begin`: with this choice stored the address of the last person would pass for theirs.
+      if (pushFor !== pushOwner(me) && !(await this.endLast())) {
+        this.isDue = true;
+        return false;
+      }
+      await settings.set({ notices: 'off', pushFor: pushOwner(me) });
       const sent = await this.request(me, 'DELETE');
       const manager = await this.p.browser.manager();
       await (await manager?.getSubscription())?.unsubscribe();
-      return sent !== 'offline';
+      if (isUnheard(sent)) this.isDue = true;
+      return !isUnheard(sent);
     })) as boolean;
   }
 
@@ -154,7 +171,8 @@ export class PushNotices {
    * person nothing, and leaves a phone alone on which nobody chose anything.
    *
    * @param cfg What a sync has just said of the session that is here now.
-   * @returns False when it has to be done again, because there was no network or no service worker yet.
+   * @returns False when it has to be done again: there was no network or no service worker yet, the server
+   *   was down, or the address of the last person could not be ended.
    */
   async settle(cfg: SyncConfig): Promise<boolean> {
     const { browser } = this.p;
@@ -172,30 +190,59 @@ export class PushNotices {
     const choice = { notices: 'on', pushFor: pushOwner(me) } as const;
     const manager = await this.p.browser.manager();
     if (manager === null) return 'unsupported';
-    if (key === null) {
-      await settings.set(choice);
-      return 'offline';
+    // Whose address there is comes first, also before the key: with the choice stored, it would pass for theirs.
+    const { pushFor } = await settings.all();
+    if (pushFor !== choice.pushFor && !(await this.endLast())) {
+      this.isDue = true;
+      return this.p.isOnline() ? 'unsupported' : 'not_yet';
     }
+    if (key === null) return this.wait(choice);
     let subscription: PushSubscription;
     try {
       const there = await manager.getSubscription();
-      const fp = await fingerprintOf(there);
-      const { pushFor } = await settings.all();
-      // The server may still write to the address of whoever was here before.
-      const isTheirs = pushFor === choice.pushFor && fp === (await shortName(key));
-      if (!isTheirs) await there?.unsubscribe();
+      if ((await fingerprintOf(there)) !== (await shortName(key))) await there?.unsubscribe();
       subscription = await this.subscribe(manager, key);
     } catch (error) {
       // An iPhone may find that the tap was too long ago. The next one finds the permission given.
       if (wantsTap(error)) return 'dismissed';
-      if (this.p.isOnline()) return 'unsupported';
-      await settings.set(choice);
-      return 'offline';
+      return this.p.isOnline() ? 'unsupported' : this.wait(choice);
     }
     await settings.set(choice);
-    const sent = await this.put(me, subscription);
-    if (sent === 'ok') return 'on';
-    return sent === 'offline' ? 'offline' : sent === 'left' ? 'dismissed' : 'unsupported';
+    // What the server has is not known here, so an address that it refuses may leave an older one there.
+    const sent = await this.put(me, subscription, true);
+    if (isUnheard(sent)) this.isDue = true;
+    if (sent === 'left') return 'dismissed';
+    // It was refused for good, whether the server has heard the rest or not.
+    if ((await settings.all()).notices !== 'on') return 'unsupported';
+    return sent === 'offline' ? 'offline' : 'on';
+  }
+
+  /** Keeps a choice that nothing can be done about yet. */
+  private async wait(choice: Partial<Settings>): Promise<'offline'> {
+    await this.p.settings().set(choice);
+    this.isDue = true;
+    return 'offline';
+  }
+
+  /**
+   * Ends what the phone has of the last person: the server may still write to this address about them, so
+   * nobody else may take it over, and what is on the lock screen is theirs too.
+   *
+   * @returns Whether the address is gone.
+   */
+  private async endLast(): Promise<boolean> {
+    const { browser } = this.p;
+    try {
+      const manager = await browser.manager();
+      if (manager === null) return false;
+      await (await manager.getSubscription())?.unsubscribe();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      // Last, because until then another one may come.
+      await browser.clear().catch(() => undefined);
+    }
   }
 
   /** Does the work of `settle`. */
@@ -207,13 +254,16 @@ export class PushNotices {
     const { browser } = this.p;
     const manager = await browser.manager();
     if (manager === null) return false;
-    const there = await manager.getSubscription();
     if (pushFor !== pushOwner(me)) {
-      // The server may still write to this address about the last account, so nobody else may take it over.
-      await there?.unsubscribe();
-      await settings.set(UNASKED);
-      return true;
+      // Until the address is gone the settings have to say whose it is.
+      const isGone = await this.endLast();
+      if (isGone) await settings.set(UNASKED);
+      return isGone;
     }
+    const { subscribed } = cfg.push;
+    // The choice was given up while the server could not hear of it.
+    if (notices === 'unasked') return !isUnheard(await this.giveUp(me, subscribed));
+    const there = await manager.getSubscription();
     // Where the browser does not say which key it has, making a new one at every start would be worse.
     const keyFp = (await fingerprintOf(there)) ?? cfg.vapid.fp;
     const wanted = notices === 'on' && browser.permission() === 'granted';
@@ -221,14 +271,13 @@ export class PushNotices {
     let sent: Sent = 'ok';
     switch (await reconcilePush(cfg, known, wanted)) {
       case 'send':
-        if (there !== null) sent = await this.put(me, there);
+        if (there !== null) sent = await this.put(me, there, subscribed);
         break;
       case 'resubscribe': {
         await there?.unsubscribe();
         const next = await this.subscribeAgain(manager, cfg.vapid.key);
-        if (next !== null) sent = await this.put(me, next);
-        // The switch shows off now, and the server must not go on writing to an address that is gone.
-        else if (cfg.push.subscribed) sent = await this.request(me, 'DELETE');
+        // The browser wants a tap: the switch shows off until the next one.
+        sent = await (next === null ? this.giveUp(me, subscribed) : this.put(me, next, subscribed));
         break;
       }
       case 'clear':
@@ -236,7 +285,21 @@ export class PushNotices {
         break;
       default:
     }
-    return sent !== 'offline';
+    return !isUnheard(sent);
+  }
+
+  /**
+   * Takes back a choice that this browser cannot keep. The server must not go on writing to an address that
+   * is gone, so the settings say whose it was until it has heard.
+   *
+   * @param isSubscribed Says that the server has an address, or may have one.
+   */
+  private async giveUp(me: Identity, isSubscribed: boolean): Promise<Sent> {
+    const settings = this.p.settings();
+    await settings.set({ notices: 'unasked' });
+    const sent = isSubscribed ? await this.request(me, 'DELETE') : 'ok';
+    if (!isUnheard(sent)) await settings.set(UNASKED);
+    return sent;
   }
 
   /** Subscribes with a key of the server. */
@@ -253,24 +316,31 @@ export class PushNotices {
       return await this.subscribe(manager, key);
     } catch (error) {
       if (!wantsTap(error)) throw error;
-      await this.p.settings().set(UNASKED);
       return null;
     }
   }
 
-  /** Has the server know a subscription. One that it never takes is given up. */
-  private async put(me: Identity, subscription: PushSubscription): Promise<Sent> {
+  /**
+   * Has the server know a subscription. One that it never takes is given up.
+   *
+   * @param isSubscribed Says that the server has an address, or may have one.
+   */
+  private async put(
+    me: Identity,
+    subscription: PushSubscription,
+    isSubscribed: boolean,
+  ): Promise<Sent> {
     const { endpoint, keys } = subscription.toJSON();
     const body = subscriptionBody({
       endpoint: endpoint ?? '',
       keys: { p256dh: keys?.['p256dh'] ?? '', auth: keys?.['auth'] ?? '' },
     });
     const sent = await this.request(me, 'PUT', body);
-    if (sent === 'invalid') {
-      await this.p.settings().set(UNASKED);
-      await subscription.unsubscribe();
-    }
-    return sent;
+    if (sent !== 'invalid') return sent;
+    // Where the browser fails too, `turnOn` ends it: from now on nobody knows whose it is.
+    await subscription.unsubscribe().catch(() => undefined);
+    const heard = await this.giveUp(me, isSubscribed);
+    return isUnheard(heard) ? heard : sent;
   }
 
   /**
@@ -286,6 +356,10 @@ export class PushNotices {
       ...(body === undefined ? {} : { body }),
     });
     if (reply.kind === 'offline') return 'offline';
-    return reply.kind === 'problem' && reply.code === 'invalid' ? 'invalid' : 'ok';
+    if (reply.kind === 'blocked') return 'down';
+    if (reply.kind === 'ok') return 'ok';
+    const { code } = reply;
+    if (code === 'maintenance' || code === 'internal') return 'down';
+    return code === 'invalid' ? 'invalid' : 'ok';
   }
 }

@@ -37,6 +37,7 @@ import { cspDiag } from './diag';
 import { AppError } from './error';
 import { GaveUp } from './gave-up';
 import { beginLeaving, isCertain, isLeaving, leavePhone, type ExitPorts, type Loss } from './exits';
+import { leave } from './leave.svelte';
 import { opened } from './links';
 import { hasLocks, realLimit, webLock, type Limit } from './lock';
 import { keepGone, readLook, type Look } from './look';
@@ -171,8 +172,6 @@ export class App {
   /** Says that this tab has begun to use the database, so that a wipe is for it too. */
   private isUsing = false;
   private isClosed = false;
-  /** Says that the push subscription is to be looked at once the server has said what it knows of it. */
-  private isPushDue = true;
   private readonly counted = $derived.by((): Unsent => {
     const { seen } = this;
     const isIn = seen !== null && seen.meta.identity !== null;
@@ -423,15 +422,13 @@ export class App {
    */
   async turnOnNotices(): Promise<NoticesAnswer> {
     if (this.shownPhase !== 'ready' || this.asking) throw new AppError('not_ready');
-    const answer = await this.push.turnOn(this.config?.vapid.key ?? null);
-    if (answer === 'offline') this.isPushDue = true;
-    return answer;
+    return this.push.turnOn(this.config?.vapid.key ?? null);
   }
 
   /** Turns the notices of this phone off, for the server too as soon as it can be reached. */
   async turnOffNotices(): Promise<void> {
     if (this.shownPhase !== 'ready' || this.asking) throw new AppError('not_ready');
-    if (!(await this.push.turnOff())) this.isPushDue = true;
+    await this.push.turnOff();
   }
 
   /** Says by the settings whether the person who is here gets notices on this phone. */
@@ -675,6 +672,8 @@ export class App {
       await this.pendingOut.resume();
       return;
     }
+    // The tab with the sign-in may be closed before it has looked at the notices of the phone.
+    this.push.isDue = true;
     // An answer to what was asked before that is void.
     this.signIns += 1;
     this.isSignedOut = false;
@@ -683,6 +682,9 @@ export class App {
     await this.look().catch(() => undefined);
     this.question.endByOther();
     this.follow();
+    // Where nobody was, no clock runs that would ask for the first round. Whether that is so cannot be told
+    // here: the store may have said who came before this word did.
+    void this.triggers.fire('change');
   }
 
   /** Reads all that the app shows of itself, in one transaction. */
@@ -736,6 +738,8 @@ export class App {
 
   /** Shows other screens. */
   private show(phase: Phase, reason: Reason = null): void {
+    // The screen that somebody was asked about goes with the phase; before the first one there was none.
+    if (this.shownPhase !== 'booting' && phase !== this.shownPhase) leave.stay();
     this.shownPhase = phase;
     this.shownReason = reason;
   }
@@ -871,20 +875,23 @@ export class App {
   private async keepPush(before: Look, after: Look): Promise<void> {
     const [was, is] = [before.meta.identity, after.meta.identity];
     if (is === null || isSame(was, is)) return;
-    this.isPushDue = true;
+    this.push.isDue = true;
     if (was === null || was.account !== null || was.tag !== is.tag) return;
     await this.settings.update(({ pushFor }) =>
       pushFor === pushOwner(was) ? { pushFor: pushOwner(is) } : {},
     );
   }
 
-  /** Keeps the push subscription right, once after a start and once after everybody who came. */
+  /**
+   * Keeps the push subscription right, once after a start and once after everybody who came. What could not
+   * be done is done again after the next round that is answered.
+   */
   private async settlePush(): Promise<void> {
     const { config } = this;
-    if (!this.isPushDue || this.shownPhase !== 'ready' || config === null) return;
-    this.isPushDue = false;
+    if (!this.push.isDue || this.shownPhase !== 'ready' || config === null) return;
+    this.push.isDue = false;
     try {
-      if (!(await this.push.settle(config))) this.isPushDue = true;
+      if (!(await this.push.settle(config))) this.push.isDue = true;
     } catch {
       // The next start tries again.
       if (!this.isOver()) log('push_failed');
@@ -900,7 +907,7 @@ export class App {
     await this.keepList(before, now).catch(() => undefined);
     await this.keepPush(before, now).catch(() => undefined);
     // Also for somebody who came back: a lost cookie makes a new device, which the server never writes to.
-    this.isPushDue = true;
+    this.push.isDue = true;
     this.channel?.postMessage({ t: 'who' } satisfies Told);
     this.showWho(null);
   }
