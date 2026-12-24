@@ -143,67 +143,135 @@ const EMPTY = [
   'DELETE FROM accounts',
 ] as const;
 
-/** Where a backup is kept: a table beside each one that a story can change, parents first. */
-const SHELVES = [
-  'CREATE TABLE IF NOT EXISTS kept_accounts AS SELECT * FROM accounts WHERE 0',
-  'CREATE TABLE IF NOT EXISTS kept_auth_links AS SELECT * FROM auth_links WHERE 0',
-  'CREATE TABLE IF NOT EXISTS kept_invites AS SELECT * FROM invites WHERE 0',
-  'CREATE TABLE IF NOT EXISTS kept_recovery_codes AS SELECT * FROM recovery_codes WHERE 0',
-  'CREATE TABLE IF NOT EXISTS kept_devices AS SELECT * FROM devices WHERE 0',
-  'CREATE TABLE IF NOT EXISTS kept_groups AS SELECT * FROM groups WHERE 0',
-  'CREATE TABLE IF NOT EXISTS kept_seats AS SELECT * FROM seats WHERE 0',
-  'CREATE TABLE IF NOT EXISTS kept_ops AS SELECT * FROM ops WHERE 0',
-  'CREATE TABLE IF NOT EXISTS kept_entities AS SELECT * FROM entities WHERE 0',
-  'CREATE TABLE IF NOT EXISTS kept_guest_grants AS SELECT * FROM guest_grants WHERE 0',
-  'CREATE TABLE IF NOT EXISTS kept_account_events AS SELECT * FROM account_events WHERE 0',
-  'CREATE TABLE IF NOT EXISTS kept_counters AS SELECT * FROM counters WHERE 0',
-  'CREATE TABLE IF NOT EXISTS kept_jobs AS SELECT * FROM jobs WHERE 0',
-] as const;
+/** The statements of a shelf: they make it, put the ledger on it, and put it in the ledger's place. */
+type Shelf = Record<'make' | 'fill' | 'bringBack', readonly string[]>;
 
-const KEEP = [
-  'DELETE FROM kept_accounts',
-  'DELETE FROM kept_auth_links',
-  'DELETE FROM kept_invites',
-  'DELETE FROM kept_recovery_codes',
-  'DELETE FROM kept_devices',
-  'DELETE FROM kept_groups',
-  'DELETE FROM kept_seats',
-  'DELETE FROM kept_ops',
-  'DELETE FROM kept_entities',
-  'DELETE FROM kept_guest_grants',
-  'DELETE FROM kept_account_events',
-  'DELETE FROM kept_counters',
-  'DELETE FROM kept_jobs',
-  'INSERT INTO kept_accounts SELECT * FROM accounts',
-  'INSERT INTO kept_auth_links SELECT * FROM auth_links',
-  'INSERT INTO kept_invites SELECT * FROM invites',
-  'INSERT INTO kept_recovery_codes SELECT * FROM recovery_codes',
-  'INSERT INTO kept_devices SELECT * FROM devices',
-  'INSERT INTO kept_groups SELECT * FROM groups',
-  'INSERT INTO kept_seats SELECT * FROM seats',
-  'INSERT INTO kept_ops SELECT * FROM ops',
-  'INSERT INTO kept_entities SELECT * FROM entities',
-  'INSERT INTO kept_guest_grants SELECT * FROM guest_grants',
-  'INSERT INTO kept_account_events SELECT * FROM account_events',
-  'INSERT INTO kept_counters SELECT * FROM counters',
-  'INSERT INTO kept_jobs SELECT * FROM jobs',
-] as const;
-
-const BRING_BACK = [
-  'INSERT INTO accounts SELECT * FROM kept_accounts',
-  'INSERT INTO auth_links SELECT * FROM kept_auth_links',
-  'INSERT INTO invites SELECT * FROM kept_invites',
-  'INSERT INTO recovery_codes SELECT * FROM kept_recovery_codes',
-  'INSERT INTO devices SELECT * FROM kept_devices',
-  'INSERT INTO groups SELECT * FROM kept_groups',
-  'INSERT INTO seats SELECT * FROM kept_seats',
-  'INSERT INTO ops SELECT * FROM kept_ops',
-  'INSERT INTO entities SELECT * FROM kept_entities',
-  'INSERT INTO guest_grants SELECT * FROM kept_guest_grants',
-  'INSERT INTO account_events SELECT * FROM kept_account_events',
-  'INSERT INTO counters SELECT * FROM kept_counters',
-  'INSERT INTO jobs SELECT * FROM kept_jobs',
-] as const;
+/**
+ * Where two backups are kept: a table beside each one that a story can change, parents first. With two of
+ * them a restore can be undone.
+ */
+const SHELVES: readonly [Shelf, Shelf] = [
+  {
+    make: [
+      'CREATE TABLE IF NOT EXISTS kept_accounts AS SELECT * FROM accounts WHERE 0',
+      'CREATE TABLE IF NOT EXISTS kept_auth_links AS SELECT * FROM auth_links WHERE 0',
+      'CREATE TABLE IF NOT EXISTS kept_invites AS SELECT * FROM invites WHERE 0',
+      'CREATE TABLE IF NOT EXISTS kept_recovery_codes AS SELECT * FROM recovery_codes WHERE 0',
+      'CREATE TABLE IF NOT EXISTS kept_devices AS SELECT * FROM devices WHERE 0',
+      'CREATE TABLE IF NOT EXISTS kept_groups AS SELECT * FROM groups WHERE 0',
+      'CREATE TABLE IF NOT EXISTS kept_seats AS SELECT * FROM seats WHERE 0',
+      'CREATE TABLE IF NOT EXISTS kept_ops AS SELECT * FROM ops WHERE 0',
+      'CREATE TABLE IF NOT EXISTS kept_entities AS SELECT * FROM entities WHERE 0',
+      'CREATE TABLE IF NOT EXISTS kept_guest_grants AS SELECT * FROM guest_grants WHERE 0',
+      'CREATE TABLE IF NOT EXISTS kept_account_events AS SELECT * FROM account_events WHERE 0',
+      'CREATE TABLE IF NOT EXISTS kept_counters AS SELECT * FROM counters WHERE 0',
+      'CREATE TABLE IF NOT EXISTS kept_jobs AS SELECT * FROM jobs WHERE 0',
+    ],
+    fill: [
+      'DELETE FROM kept_accounts',
+      'DELETE FROM kept_auth_links',
+      'DELETE FROM kept_invites',
+      'DELETE FROM kept_recovery_codes',
+      'DELETE FROM kept_devices',
+      'DELETE FROM kept_groups',
+      'DELETE FROM kept_seats',
+      'DELETE FROM kept_ops',
+      'DELETE FROM kept_entities',
+      'DELETE FROM kept_guest_grants',
+      'DELETE FROM kept_account_events',
+      'DELETE FROM kept_counters',
+      'DELETE FROM kept_jobs',
+      'INSERT INTO kept_accounts SELECT * FROM accounts',
+      'INSERT INTO kept_auth_links SELECT * FROM auth_links',
+      'INSERT INTO kept_invites SELECT * FROM invites',
+      'INSERT INTO kept_recovery_codes SELECT * FROM recovery_codes',
+      'INSERT INTO kept_devices SELECT * FROM devices',
+      'INSERT INTO kept_groups SELECT * FROM groups',
+      'INSERT INTO kept_seats SELECT * FROM seats',
+      'INSERT INTO kept_ops SELECT * FROM ops',
+      'INSERT INTO kept_entities SELECT * FROM entities',
+      'INSERT INTO kept_guest_grants SELECT * FROM guest_grants',
+      'INSERT INTO kept_account_events SELECT * FROM account_events',
+      'INSERT INTO kept_counters SELECT * FROM counters',
+      'INSERT INTO kept_jobs SELECT * FROM jobs',
+    ],
+    bringBack: [
+      'INSERT INTO accounts SELECT * FROM kept_accounts',
+      'INSERT INTO auth_links SELECT * FROM kept_auth_links',
+      'INSERT INTO invites SELECT * FROM kept_invites',
+      'INSERT INTO recovery_codes SELECT * FROM kept_recovery_codes',
+      'INSERT INTO devices SELECT * FROM kept_devices',
+      'INSERT INTO groups SELECT * FROM kept_groups',
+      'INSERT INTO seats SELECT * FROM kept_seats',
+      'INSERT INTO ops SELECT * FROM kept_ops',
+      'INSERT INTO entities SELECT * FROM kept_entities',
+      'INSERT INTO guest_grants SELECT * FROM kept_guest_grants',
+      'INSERT INTO account_events SELECT * FROM kept_account_events',
+      'INSERT INTO counters SELECT * FROM kept_counters',
+      'INSERT INTO jobs SELECT * FROM kept_jobs',
+    ],
+  },
+  {
+    make: [
+      'CREATE TABLE IF NOT EXISTS spare_accounts AS SELECT * FROM accounts WHERE 0',
+      'CREATE TABLE IF NOT EXISTS spare_auth_links AS SELECT * FROM auth_links WHERE 0',
+      'CREATE TABLE IF NOT EXISTS spare_invites AS SELECT * FROM invites WHERE 0',
+      'CREATE TABLE IF NOT EXISTS spare_recovery_codes AS SELECT * FROM recovery_codes WHERE 0',
+      'CREATE TABLE IF NOT EXISTS spare_devices AS SELECT * FROM devices WHERE 0',
+      'CREATE TABLE IF NOT EXISTS spare_groups AS SELECT * FROM groups WHERE 0',
+      'CREATE TABLE IF NOT EXISTS spare_seats AS SELECT * FROM seats WHERE 0',
+      'CREATE TABLE IF NOT EXISTS spare_ops AS SELECT * FROM ops WHERE 0',
+      'CREATE TABLE IF NOT EXISTS spare_entities AS SELECT * FROM entities WHERE 0',
+      'CREATE TABLE IF NOT EXISTS spare_guest_grants AS SELECT * FROM guest_grants WHERE 0',
+      'CREATE TABLE IF NOT EXISTS spare_account_events AS SELECT * FROM account_events WHERE 0',
+      'CREATE TABLE IF NOT EXISTS spare_counters AS SELECT * FROM counters WHERE 0',
+      'CREATE TABLE IF NOT EXISTS spare_jobs AS SELECT * FROM jobs WHERE 0',
+    ],
+    fill: [
+      'DELETE FROM spare_accounts',
+      'DELETE FROM spare_auth_links',
+      'DELETE FROM spare_invites',
+      'DELETE FROM spare_recovery_codes',
+      'DELETE FROM spare_devices',
+      'DELETE FROM spare_groups',
+      'DELETE FROM spare_seats',
+      'DELETE FROM spare_ops',
+      'DELETE FROM spare_entities',
+      'DELETE FROM spare_guest_grants',
+      'DELETE FROM spare_account_events',
+      'DELETE FROM spare_counters',
+      'DELETE FROM spare_jobs',
+      'INSERT INTO spare_accounts SELECT * FROM accounts',
+      'INSERT INTO spare_auth_links SELECT * FROM auth_links',
+      'INSERT INTO spare_invites SELECT * FROM invites',
+      'INSERT INTO spare_recovery_codes SELECT * FROM recovery_codes',
+      'INSERT INTO spare_devices SELECT * FROM devices',
+      'INSERT INTO spare_groups SELECT * FROM groups',
+      'INSERT INTO spare_seats SELECT * FROM seats',
+      'INSERT INTO spare_ops SELECT * FROM ops',
+      'INSERT INTO spare_entities SELECT * FROM entities',
+      'INSERT INTO spare_guest_grants SELECT * FROM guest_grants',
+      'INSERT INTO spare_account_events SELECT * FROM account_events',
+      'INSERT INTO spare_counters SELECT * FROM counters',
+      'INSERT INTO spare_jobs SELECT * FROM jobs',
+    ],
+    bringBack: [
+      'INSERT INTO accounts SELECT * FROM spare_accounts',
+      'INSERT INTO auth_links SELECT * FROM spare_auth_links',
+      'INSERT INTO invites SELECT * FROM spare_invites',
+      'INSERT INTO recovery_codes SELECT * FROM spare_recovery_codes',
+      'INSERT INTO devices SELECT * FROM spare_devices',
+      'INSERT INTO groups SELECT * FROM spare_groups',
+      'INSERT INTO seats SELECT * FROM spare_seats',
+      'INSERT INTO ops SELECT * FROM spare_ops',
+      'INSERT INTO entities SELECT * FROM spare_entities',
+      'INSERT INTO guest_grants SELECT * FROM spare_guest_grants',
+      'INSERT INTO account_events SELECT * FROM spare_account_events',
+      'INSERT INTO counters SELECT * FROM spare_counters',
+      'INSERT INTO jobs SELECT * FROM spare_jobs',
+    ],
+  },
+];
 
 /** Statements without values, as one batch. */
 const all = (list: readonly string[]): { sql: string; params: [] }[] =>
@@ -212,12 +280,12 @@ const all = (list: readonly string[]): { sql: string; params: [] }[] =>
 /** Makes the ledger empty for a new story, but for the rows that say which environment it is. */
 export const emptyAll = async (db: Db): Promise<void> => void (await db.batch(all(EMPTY)));
 
-/** Makes a backup of the whole ledger; the one before it is gone. */
-export async function keep(db: Db): Promise<void> {
-  await db.batch(all(SHELVES));
-  await db.batch(all(KEEP));
+/** Puts a backup of the whole ledger on a shelf; the one that was there is gone. */
+export async function keep(db: Db, shelf: 0 | 1): Promise<void> {
+  await db.batch(all(SHELVES[shelf].make));
+  await db.batch(all(SHELVES[shelf].fill));
 }
 
-/** Puts the last backup in the place of the ledger, as a restore of the database does. */
-export const bringBack = async (db: Db): Promise<void> =>
-  void (await db.batch(all([...EMPTY, ...BRING_BACK])));
+/** Puts the backup of a shelf in the place of the ledger, as a restore of the database does. */
+export const bringBack = async (db: Db, shelf: 0 | 1): Promise<void> =>
+  void (await db.batch(all([...EMPTY, ...SHELVES[shelf].bringBack])));

@@ -1,4 +1,5 @@
 import { deriveId, redactOp, type OpRecord, type RedactState } from '@pitchkin/engine';
+import type { Db } from '../../../apps/worker/src/ports/db';
 import { epochBump } from '../../db/src/epoch';
 import { newDevice } from '../../../apps/worker/src/auth/mint';
 import { runDispatcher } from '../../../apps/worker/src/jobs/dispatcher';
@@ -26,6 +27,13 @@ const MARKED = 'SELECT id, head_seq FROM groups WHERE purging_at IS NOT NULL';
 const STATE = 'SELECT state FROM ops WHERE group_id = ?1 AND seq = ?2';
 const OPS_OF = `SELECT seq, state, patch FROM ops
   WHERE group_id = ?1 AND entity_kind = 'seat' AND entity_id = ?2 ORDER BY seq`;
+
+/** What a ledger holds of its groups beside their own rows, always in the same order. */
+const ROWS_OF_GROUPS = [
+  'SELECT * FROM ops ORDER BY group_id, seq',
+  'SELECT * FROM seats ORDER BY group_id, id',
+  'SELECT * FROM entities ORDER BY group_id, id',
+] as const;
 
 /** What happens to a name by the server's hand, until the phones have an op of their own for it. */
 type SeatChange = {
@@ -374,18 +382,36 @@ export async function purgeGroup(w: World, g: string, times: number): Promise<vo
   await runJobs(w, times);
 }
 
+/** Each group with its epoch and everything else that the ledger holds of it, as text. */
+async function copies(db: Db): Promise<Map<string, { epoch: number; rest: string }>> {
+  const groups = await db.all<GroupRow>('SELECT * FROM groups');
+  const rest = new Map(groups.map((row) => [row.id, [JSON.stringify({ ...row, epoch: 0 })]]));
+  for (const sql of ROWS_OF_GROUPS)
+    for (const row of await db.all<{ group_id: string }>(sql))
+      rest.get(row.group_id)?.push(JSON.stringify(row));
+  return new Map(
+    groups.map(({ id, epoch }) => [id, { epoch, rest: (rest.get(id) ?? []).join('\n') }]),
+  );
+}
+
 /**
- * Puts an older ledger in the place of this one and moves the epochs on, as the owner does by hand. From
- * then on the model knows only what that ledger knows.
+ * Puts another ledger in the place of this one and moves the epochs on, as the owner does by hand. From
+ * then on the model knows only what that ledger knows. The groups that are the same row by row in both
+ * keep their epoch, unless nobody compared them.
  */
-export async function travel(w: World, bringBack: () => Promise<void>): Promise<void> {
+export async function travel(
+  w: World,
+  bringBack: () => Promise<void>,
+  isCompared: boolean,
+): Promise<void> {
   const { ledger, clock } = w.server;
-  const before = await ledger.all<GroupRow>('SELECT * FROM groups');
-  const heads = before.map(({ id, head_seq, epoch }) => ({ g: id, h: head_seq, ep: epoch }));
+  const before = await copies(ledger);
   await bringBack();
-  // Nobody does this twice in a moment, and the time is the new epoch.
-  clock.advance(MINUTE);
-  await ledger.run(epochBump, JSON.stringify(heads), clock.now());
+  const after = isCompared ? await copies(ledger) : null;
+  const list = [...before].map(([g, { epoch, rest }]) => ({
+    ...{ g, ep: epoch, same: after?.get(g)?.rest === rest ? 1 : 0 },
+  }));
+  await ledger.run(epochBump, JSON.stringify(list), clock.now());
   for (const phone of w.phones) {
     const places = await ledger.all<{ g: string; seat: string }>(PLACES, phone.device);
     const shown = new Map((await phone.memory.groups()).map(({ id, member }) => [id, member.seat]));

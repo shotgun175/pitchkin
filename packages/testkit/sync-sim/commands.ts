@@ -533,17 +533,23 @@ const wait: Act = (w, s) => {
   return Promise.resolve(true);
 };
 
-/** Makes a backup of the ledger. */
-const backup: Act = async (w) => {
-  await keep(w.server.ledger);
-  w.hasBackup = true;
+/** Puts a backup of the ledger on one of two shelves. */
+const backup: Act = async (w, { b }) => {
+  const shelf = b % 2 === 0 ? 0 : 1;
+  await keep(w.server.ledger, shelf);
+  w.backups.add(shelf);
   return true;
 };
 
-/** Puts the last backup in the ledger's place, as after an accident. */
-const travel: Act = async (w) => {
-  if (!w.hasBackup) return false;
-  await staff.travel(w, () => bringBack(w.server.ledger));
+/**
+ * Puts the backup of a shelf in the ledger's place, as after an accident. The one of the other shelf may
+ * be younger, so this can undo the restore before it.
+ */
+const travel: Act = async (w, { a, b }) => {
+  const [first, second] = b % 2 === 0 ? ([0, 1] as const) : ([1, 0] as const);
+  const shelf = w.backups.has(first) ? first : second;
+  if (!w.backups.has(shelf)) return false;
+  await staff.travel(w, () => bringBack(w.server.ledger, shelf), a % 2 === 0);
   return true;
 };
 

@@ -250,7 +250,8 @@ export class World {
   readonly cursors = new Map<string, { who: Identity | null; at: Map<string, [number, number]> }>();
   ledger: Snapshot;
   since = nothingYet();
-  hasBackup = false;
+  /** The shelves that have a backup. */
+  readonly backups = new Set<0 | 1>();
   /** Says that an older ledger came back since the model last looked. */
   isForgotten = false;
   private count = 0;
