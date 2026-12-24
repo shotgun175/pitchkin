@@ -365,15 +365,14 @@ const faulty: Act = async (w, s) => {
   const g = w.newId();
   const state = { name: w.text(g, 'Group'), t: 'trip', cur: 'USD', simp: 0 } as const;
   const seat = { id: w.newSeat(), name: w.text(g, 'First') };
+  const op: PhoneOp = {
+    ...{ ...base(w, s, g), k: 'group.create', s: state },
+    create: { kind: 'group', seat, link: w.newLink() },
+  };
+  w.sentByHand(phone, op);
   await phone.ask({
     ...{ tag: identity.tag, account: null, account_seq: null, account_rev: null },
-    ...{ client_version: '1.0.0', diag: null, cursors: { [g]: 0 } },
-    ops: [
-      {
-        ...{ ...base(w, s, g), k: 'group.create', s: state },
-        create: { kind: 'group', seat, link: w.newLink() },
-      },
-    ],
+    ...{ client_version: '1.0.0', diag: null, cursors: { [g]: 0 }, ops: [op] },
   });
   return true;
 };

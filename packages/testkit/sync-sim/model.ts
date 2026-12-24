@@ -468,6 +468,15 @@ export class World {
     }
   }
 
+  /** Takes note of a change that a guest's app sends past its client, so that it cannot land unseen. */
+  sentByHand(phone: SimPhone, op: PhoneOp): void {
+    this.typed.set(op.id, {
+      ...{ op, login: null, seat: null, saw: null, how: 'now', isUnsure: phone.isUnsure },
+      ...{ isNobodys: false, mayBeNobodys: false },
+      ...{ phone: phone.name, device: phone.toldDevice, travels: this.travels },
+    });
+  }
+
   /** Has a phone send a change at once, for the first time or once more. */
   async send(phone: SimPhone, op: PhoneOp, seat: string | null): Promise<SendAnswer> {
     const login = await this.shownLogin(phone);
