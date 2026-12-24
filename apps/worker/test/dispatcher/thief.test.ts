@@ -191,6 +191,44 @@ describe('somebody who knows the password and wants the alert about a new one to
     expect(sent.map(({ to }) => to).sort()).toEqual(names);
   }, 120_000);
 
+  /** Devices of the account that came one after the other, with addresses of these names. */
+  async function came(name: string, n: number, since: number): Promise<{ cookie: string }[]> {
+    const made: { cookie: string }[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const endpoint = `${APPLE}${name}${String(i).padStart(2, '0')}`;
+      made.push(await makeDevice({ account, endpoint, authAt: START, lastSeenAt: since + i }));
+    }
+    return made;
+  }
+
+  it('gains nothing by 20 devices that were there before a new phone of the person', async () => {
+    const [first] = await came('thief', 20, TEST_EPOCH);
+    await came('victim', 1, TEST_EPOCH + HOUR / 2);
+    // The new phone hears of one more device, and then of the new password.
+    await signIn();
+    const heard = await runs(6, 'victim');
+    expect(heard.map(({ e }) => e)).toEqual(['device.signin']);
+    newPassword();
+    const body = { idToken: await token() };
+    expect((await post('/api/auth/password-changed', body, first?.cookie)).status).toBe(200);
+    const sent = await runs(12, 'victim', 6);
+    expect(sent.map(({ e }) => e)).toEqual(['password.changed']);
+  }, 120_000);
+
+  it('gains nothing by 20 devices that came after 20 phones of the person', async () => {
+    await came('victim', 20, TEST_EPOCH);
+    const theirs = await came('thief', 20, TEST_EPOCH + HOUR / 2);
+    newPassword();
+    const body = { idToken: await token() };
+    const last = theirs.at(-1)?.cookie;
+    expect((await post('/api/auth/password-changed', body, last)).status).toBe(200);
+    const sent = await runs(6, 'victim');
+    expect(sent.map(({ to }) => to)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `victim${String(i).padStart(2, '0')}`),
+    );
+    expect(Math.max(...minutesOf(sent))).toBe(1);
+  }, 120_000);
+
   it('gains nothing by addresses that fail whenever they are tried', async () => {
     const names = await phones(7);
     newPassword();
