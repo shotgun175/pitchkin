@@ -772,9 +772,12 @@ export async function checkInvariants(w: World): Promise<void> {
         isIn ? [[group, newSeat?.id ?? seat ?? ''] as const] : [],
       ),
     ];
-    for (const [g, name] of names) {
+    // What a phone does not hold it asks nothing of, so its reason may still be that of an earlier name.
+    const held = new Set((await phone.memory.groups()).map(({ id }) => id));
+    for (const g of new Set(names.map(([id]) => id))) {
       const key = `${phone.name}/${g}`;
-      w.everAs.set(key, (w.everAs.get(key) ?? new Set()).add(name));
+      const now = names.filter(([id]) => id === g).map(([, name]) => name);
+      w.lastAs.set(key, new Set([...(held.has(g) ? [] : (w.lastAs.get(key) ?? [])), ...now]));
     }
     const ever = w.everIn.get(phone.name) ?? new Set<string>();
     for (const g of [...(open.get(phone.name) ?? []), ...joined]) ever.add(g);
@@ -837,7 +840,7 @@ function isRightReason(
   const isOut = wasIn && places?.has(g) !== true;
   // The reason is that of the phone, which may have had another name since the change was typed. A log that
   // was erased says nothing.
-  const names = [...(w.everAs.get(`${phone.name}/${g}`) ?? [])];
+  const names = [...(w.lastAs.get(`${phone.name}/${g}`) ?? [])];
   const was = (isSo: (op: LogOp) => boolean): boolean =>
     book === undefined || names.some((name) => book.things.get(name)?.some(isSo) === true);
   switch (reason) {
@@ -854,8 +857,12 @@ function isRightReason(
     case 'unknown':
     case 'link_reset':
     case 'signed_out':
-    case 'purged':
       return isOut;
+    // The group is being erased, or is gone.
+    case 'purged':
+      return (
+        isOut && !w.ledger.groups.some(({ id, purging_at }) => id === g && purging_at === null)
+      );
     // Of these two the log has to know.
     case 'claimed':
       return isOut && was(({ kind }) => kind === 'seat.claim');
