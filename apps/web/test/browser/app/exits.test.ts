@@ -163,6 +163,17 @@ describe('a sign-out', () => {
     expect(opened.link).toBeNull();
   });
 
+  it('shows nothing of the person again when a look at the store ends late', async () => {
+    const app = await world.started();
+    await typed(app, 1);
+    // What was read before the page ended.
+    const late = await app['read']();
+    await app.signOut(SURE);
+    app['take'](late);
+    expect(app).toMatchObject({ phase: 'ended', identity: null });
+    expect(app['seen']).toBeNull();
+  });
+
   it('is repeated once when the server is busy with another request of the phone', async () => {
     const app = await world.started();
     let busy = 1;
