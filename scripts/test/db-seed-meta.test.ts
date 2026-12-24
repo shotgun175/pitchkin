@@ -156,6 +156,25 @@ describe('marking databases as those of an environment', () => {
     expect(rows('pitchkin-ledger', SLOTS)).toEqual([]);
   });
 
+  it('says so when a slot of the ledger is another one', async () => {
+    db('pitchkin-ledger').exec(
+      "INSERT INTO receipt_slots (slot, binding, status, created_at) VALUES (2, 'RECEIPTS_9', 'active', 1)",
+    );
+    expect(await start('--slots', '1,2')).toBe(1);
+    expect(lines).toEqual(['The ledger has another database for slot 2.']);
+  });
+
+  it.each(['firebase_issuer', 'app_origin'])(
+    'writes nothing into a ledger without an environment that has another %s',
+    async (key) => {
+      db('pitchkin-ledger').prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run(key, 'x');
+      const before = rows('pitchkin-ledger', 'SELECT * FROM meta ORDER BY key');
+      expect(await start()).toBe(1);
+      expect(lines).toEqual(['This database belongs to another environment.']);
+      expect(rows('pitchkin-ledger', 'SELECT * FROM meta ORDER BY key')).toEqual(before);
+    },
+  );
+
   it('says so when the environment has no such slot, before it touches a database', async () => {
     expect(await start('--env', 'staging', '--slots', '1,2')).toBe(1);
     expect(lines).toEqual(['wrangler.jsonc has no RECEIPTS_2 for staging.']);
@@ -202,12 +221,15 @@ const { join } = require('node:path');
 const args = process.argv.slice(2);
 appendFileSync(join(__dirname, 'calls.txt'), JSON.stringify(args) + '\\n');
 if (args[2] === 'apply') {
-  console.log('about the migration');
+  // It tells the reason on the other output.
+  console.log('a list of migrations');
+  console.error('near "TABL": syntax error');
   process.exit(args.includes('--env=e2e') && process.env.FAIL_APPLY ? 1 : 0);
 }
 const meta = { environment: 'dev', firebase_issuer: 'https://securetoken.google.com/demo-pitchkin', app_origin: 'http://localhost:5173' };
 const slot = Number(/receipts-(\\d)/.exec(args[2])?.[1] ?? 0);
-const results = slot ? [{ environment: 'dev', slot }] : Object.entries(meta).map(([key, value]) => ({ key, value }));
+const sql = readFileSync(args.find((arg) => arg.startsWith('--file=')).slice(7), 'utf8');
+const results = sql.includes('receipt_slots') ? [1, 2].map((n) => ({ slot: n, binding: 'RECEIPTS_' + n })) : slot ? [{ environment: 'dev', slot }] : Object.entries(meta).map(([key, value]) => ({ key, value }));
 console.log(JSON.stringify([{ results }]));
 `;
   let folder = '';
@@ -287,6 +309,7 @@ console.log(JSON.stringify([{ results }]));
       delete process.env['FAIL_APPLY'];
     }
     expect(calls()).toHaveLength(1);
-    expect(lines.join('\n')).toContain('about the migration');
+    expect(lines.join('\n')).toContain('near "TABL": syntax error');
+    expect(lines.join('\n')).toContain('a list of migrations');
   });
 });

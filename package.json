@@ -10,7 +10,7 @@
     "apps/*"
   ],
   "engines": {
-    "node": ">=22.17"
+    "node": ">=22.19"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",

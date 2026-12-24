@@ -6,10 +6,14 @@ import { connect } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { isMain } from './lib/cli.mjs';
-import { repoRoot } from './lib/git.mjs';
+import { ownRoot } from './lib/git.mjs';
 import { wranglerEntry } from './lib/wrangler.mjs';
 
-/** @typedef {{ name: string, args: string[], cwd: string }} Part One server: a Node script and its arguments. */
+/**
+ * One server: a Node script, its arguments, its folder and the variables it gets beyond the usual ones.
+ *
+ * @typedef {{ name: string, args: string[], cwd: string, env: Record<string, string> }} Part
+ */
 
 const EMULATOR_PORT = 9099;
 const WORKER_PORT = 8787;
@@ -19,6 +23,17 @@ const EMULATOR = ['tools', 'firebase-emulator'];
 const FIREBASE = [...EMULATOR, 'node_modules', 'firebase-tools', 'lib', 'bin', 'firebase.js'];
 /** How long a server may take to end by itself, in milliseconds. */
 const GRACE_MS = 5_000;
+/** How long to wait between two looks at whether a group of processes is gone, in milliseconds. */
+const LOOK_MS = 50;
+/**
+ * The variables of the terminal that a server gets: what a program needs to run at all. Whatever else the
+ * terminal holds, tokens among it, is no business of the hundreds of packages behind the servers.
+ */
+const PASSED_ON = new Set([
+  ...['PATH', 'PATHEXT', 'HOME', 'TMPDIR', 'TEMP', 'TMP'],
+  ...['SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PROGRAMDATA'],
+  ...['USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA'],
+]);
 /** How long the last lines of a server that ended may take, in milliseconds. */
 const LAST_LINES_MS = 1_000;
 
@@ -34,6 +49,8 @@ export function parts(root) {
       name: 'emulator',
       args: [join(root, ...FIREBASE), 'emulators:start', '--only=auth', '--project=demo-pitchkin'],
       cwd: join(root, ...EMULATOR),
+      // Without these it asks for messages and updates, and a message may tell it to stop.
+      env: { CI: '1', NO_UPDATE_NOTIFIER: '1' },
     },
     {
       name: 'worker',
@@ -49,6 +66,12 @@ export function parts(root) {
         '--upstream-protocol=http',
       ],
       cwd: root,
+      env: {
+        WRANGLER_HIDE_BANNER: 'true',
+        WRANGLER_SEND_METRICS: 'false',
+        // It would ask Cloudflare where this computer is.
+        CLOUDFLARE_CF_FETCH_ENABLED: 'false',
+      },
     },
   ];
 }
@@ -92,31 +115,45 @@ export async function missing(root, exists = existsSync, ports = [EMULATOR_PORT,
 }
 
 /**
+ * Ends a group of processes: it asks them, and kills whoever is left after a while. The first process of
+ * the group may be gone long before the rest.
+ *
+ * @param {number} pid The process the group is named after.
+ * @param {{ kill?: (pid: number, signal: NodeJS.Signals | 0) => boolean, graceMs?: number }} [parts] What
+ *   sends a signal and how long they may take, for a test.
+ * @returns {Promise<void>} When none is left, or all were killed.
+ */
+export async function endGroup(pid, { kill = process.kill, graceMs = GRACE_MS } = {}) {
+  /** @param {NodeJS.Signals | 0} signal */
+  const reaches = (signal) => {
+    try {
+      return kill(-pid, signal);
+    } catch {
+      return false;
+    }
+  };
+  if (!reaches('SIGINT')) return;
+  for (let waited = 0; waited < graceMs; waited += LOOK_MS) {
+    if (!reaches(0)) return;
+    await new Promise((done) => setTimeout(done, LOOK_MS));
+  }
+  reaches('SIGKILL');
+}
+
+/**
  * Ends a server and everything it started.
  *
  * @param {import('node:child_process').ChildProcess} child The server.
- * @returns {void}
+ * @returns {Promise<void>} When that is done.
  */
-function end(child) {
+async function end(child) {
   const { pid } = child;
   if (pid === undefined) return;
-  if (process.platform === 'win32') {
-    // The number of a process that ended may be that of another one by now.
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    // Windows has no signal that a program could answer, and no group of processes.
-    spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
-    return;
-  }
-  /** @param {NodeJS.Signals} signal */
-  const send = (signal) => {
-    try {
-      process.kill(-pid, signal);
-    } catch {
-      // The whole group is gone.
-    }
-  };
-  send('SIGINT');
-  setTimeout(() => send('SIGKILL'), GRACE_MS).unref();
+  if (process.platform !== 'win32') return endGroup(pid);
+  // The number of a process that ended may be that of another one by now.
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  // Windows has no signal that a program could answer, and no group of processes.
+  spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
 }
 
 /**
@@ -130,7 +167,10 @@ function end(child) {
 export function startAll(list, print) {
   let stopping = false;
   let code = 0;
-  const children = list.map(({ name, args, cwd }) => {
+  /** @type {Promise<void>[]} */
+  let endings = [];
+  const terminal = Object.entries(process.env).filter(([key]) => PASSED_ON.has(key.toUpperCase()));
+  const children = list.map(({ name, args, cwd, env }) => {
     const child = spawn(process.execPath, args, {
       cwd,
       shell: false,
@@ -138,15 +178,16 @@ export function startAll(list, print) {
       windowsHide: true,
       // A group of its own, so that what it started can be ended with it.
       detached: process.platform !== 'win32',
-      env: { ...process.env, WRANGLER_HIDE_BANNER: 'true', WRANGLER_SEND_METRICS: 'false' },
+      env: { ...Object.fromEntries(terminal), ...env },
     });
     for (const stream of [child.stdout, child.stderr])
       createInterface({ input: stream }).on('line', (line) => print(`[${name}] ${line}`));
     return { name, child };
   });
   const stop = () => {
+    if (stopping) return;
     stopping = true;
-    for (const { child } of children) end(child);
+    endings = children.map(({ child }) => end(child));
   };
   const ends = children.map(
     ({ name, child }) =>
@@ -174,7 +215,24 @@ export function startAll(list, print) {
         });
       }),
   );
-  return { stop, done: Promise.all(ends).then(() => code) };
+  const done = Promise.all(ends)
+    .then(() => Promise.all(endings))
+    .then(() => code);
+  return { stop, done };
+}
+
+/**
+ * Runs servers until the terminal asks for the end, or one ends by itself.
+ *
+ * @param {Part[]} list The servers.
+ * @param {(line: string) => void} print Writes a line.
+ * @param {import('node:events').EventEmitter} [terminal] Where the signals of the terminal come in.
+ * @returns {Promise<number>} The exit code.
+ */
+export function runParts(list, print, terminal = process) {
+  const all = startAll(list, print);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) terminal.on(signal, all.stop);
+  return all.done;
 }
 
 /**
@@ -183,18 +241,16 @@ export function startAll(list, print) {
  * @returns {Promise<number>} The exit code.
  */
 async function main() {
-  const root = repoRoot();
+  const root = ownRoot();
   const first = await missing(root);
   if (first !== null) {
     console.error(first);
     return 1;
   }
-  const all = startAll(parts(root), (line) => console.log(line));
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, all.stop);
   console.log(`The Worker will answer at http://localhost:${WORKER_PORT}/api/health.`);
   console.log(`The sign-in emulator will answer at http://127.0.0.1:${EMULATOR_PORT}.`);
   console.log('Ctrl+C stops both.');
-  return all.done;
+  return runParts(parts(root), (line) => console.log(line));
 }
 
 if (isMain(import.meta.url)) process.exitCode = await main();

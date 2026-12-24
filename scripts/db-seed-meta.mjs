@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import ts from 'typescript';
 import { isMain } from './lib/cli.mjs';
-import { repoRoot } from './lib/git.mjs';
+import { ownRoot } from './lib/git.mjs';
 import { d1Execute, runSql } from './lib/wrangler.mjs';
 
 /** @typedef {import('./lib/wrangler.mjs').D1Target} D1Target */
@@ -38,11 +38,12 @@ const PATTERNS = {
   app_origin: /^(?:https:\/\/[a-z0-9.-]+|http:\/\/localhost:\d{1,5})$/,
 };
 
-/** Writes the marks that are missing, but nothing into a ledger of another environment; then reads them. */
+/** Writes the marks that are missing, but none when one that is there says something else; then reads them. */
 const MARK_LEDGER = `INSERT OR IGNORE INTO meta (key, value)
 SELECT c.column1, c.column2 FROM (VALUES ('environment', '<environment>'),
   ('firebase_issuer', '<firebase_issuer>'), ('app_origin', '<app_origin>')) AS c
-WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = 'environment' AND value <> '<environment>');
+WHERE NOT EXISTS (SELECT 1 FROM meta WHERE (key = 'environment' AND value <> '<environment>')
+  OR (key = 'firebase_issuer' AND value <> '<firebase_issuer>') OR (key = 'app_origin' AND value <> '<app_origin>'));
 SELECT key, value FROM meta WHERE key IN ('environment', 'firebase_issuer', 'app_origin');
 `;
 /** Marks a receipt database that has no mark yet; then reads its marks. There may be one only. */
@@ -54,6 +55,8 @@ SELECT environment, slot FROM slot_meta;
 const ADD_SLOT = `INSERT OR IGNORE INTO receipt_slots (slot, binding, status, created_at)
 VALUES (<slot>, 'RECEIPTS_<slot>', '<status>', 1000 * unixepoch());
 `;
+/** Reads which database each slot of the ledger is in. */
+const READ_SLOTS = 'SELECT slot, binding FROM receipt_slots;\n';
 
 /**
  * Puts values into SQL.
@@ -108,7 +111,7 @@ const belongs = (/** @type {unknown} */ environment) =>
  * @returns {Promise<void>}
  * @throws {Error} When a database is of another environment or slot, or wrangler fails.
  */
-export async function seedMeta({ env, slots, persistTo, root = repoRoot() }, execute = d1Execute) {
+export async function seedMeta({ env, slots, persistTo, root = ownRoot() }, execute = d1Execute) {
   const target = TARGETS.get(env);
   if (target === undefined) throw new Error('unknown environment');
   const { marks, databases } = readEnvironment(root, env);
@@ -148,7 +151,12 @@ export async function seedMeta({ env, slots, persistTo, root = repoRoot() }, exe
   const add = slots.map((slot) =>
     fill(ADD_SLOT, { slot, status: slot === 1 ? 'active' : 'standby' }),
   );
-  await run(ledger, add.join(''));
+  const bindings = new Map(
+    (await run(ledger, `${add.join('')}${READ_SLOTS}`)).map((row) => [row['slot'], row['binding']]),
+  );
+  for (const slot of slots)
+    if (bindings.get(slot) !== `RECEIPTS_${slot}`)
+      throw new Error(`The ledger has another database for slot ${slot}.`);
 }
 
 /**

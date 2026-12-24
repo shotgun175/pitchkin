@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { repoRoot } from './git.mjs';
+import { ownRoot } from './git.mjs';
 
 /** @typedef {'local' | 'e2e' | 'staging' | 'production'} D1Target */
 /** @typedef {{ persistTo?: string, entry?: string }} D1Options */
@@ -38,21 +38,22 @@ export function wranglerEntry() {
  * Runs a Node script without a shell, so no argument is ever read as a command.
  *
  * @param {string[]} args The script and its arguments.
- * @returns {Promise<{ code: number | null, out: string }>} How it ended and what it printed.
+ * @returns {Promise<{ code: number | null, out: string, errors: string }>} How it ended, what it printed,
+ *   and its errors. Those can quote the SQL, so they are shown only where nothing in it is private.
  */
 function runNode(args) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, {
-      cwd: repoRoot(),
+      cwd: ownRoot(),
       shell: false,
-      // Nothing is asked, and its errors are dropped: they can quote the SQL.
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, WRANGLER_HIDE_BANNER: 'true', WRANGLER_SEND_METRICS: 'false' },
     });
-    let out = '';
+    let [out, errors] = ['', ''];
     child.stdout.setEncoding('utf8').on('data', (/** @type {string} */ text) => (out += text));
+    child.stderr.setEncoding('utf8').on('data', (/** @type {string} */ text) => (errors += text));
     child.once('error', () => reject(new Error('wrangler did not start')));
-    child.once('close', (code) => resolve({ code, out }));
+    child.once('close', (code) => resolve({ code, out, errors }));
   });
 }
 
@@ -139,7 +140,7 @@ export async function runSql(sql, execute) {
 export async function d1Migrate(target, database, { persistTo, entry = wranglerEntry() } = {}) {
   const { env, remote } = TARGETS[target];
   if (remote) throw new Error('this applies migrations on this computer only');
-  const { code, out } = await runNode([
+  const { code, out, errors } = await runNode([
     entry,
     'd1',
     'migrations',
@@ -149,5 +150,6 @@ export async function d1Migrate(target, database, { persistTo, entry = wranglerE
     '--local',
     ...(persistTo === undefined ? [] : [`--persist-to=${persistTo}`]),
   ]);
-  if (code !== 0) throw new Error(`The migrations of ${database} failed.\n${out.trim()}`);
+  if (code !== 0)
+    throw new Error(`The migrations of ${database} failed.\n${out.trim()}\n${errors.trim()}`);
 }

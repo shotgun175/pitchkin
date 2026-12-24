@@ -1,9 +1,9 @@
 // npm run dev:keys: makes the keys the Worker needs on this computer and writes them to .dev.vars, which
 // git ignores and only wrangler reads. They are good for nothing else.
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isMain } from './lib/cli.mjs';
-import { repoRoot } from './lib/git.mjs';
+import { ownRoot } from './lib/git.mjs';
 import { serverKey, vapidPair } from './lib/secret-pipe.mjs';
 
 const FILE = '.dev.vars';
@@ -16,7 +16,7 @@ const FILE = '.dev.vars';
  *   the repository and the terminal.
  * @returns {number} The exit code.
  */
-export function main(args, { folder = repoRoot(), print = (line) => console.log(line) } = {}) {
+export function main(args, { folder = ownRoot(), print = (line) => console.log(line) } = {}) {
   const force = args.length === 1 && args[0] === '--force';
   if (args.length > 0 && !force) {
     print('Usage: npm run dev:keys [-- --force]');
@@ -39,7 +39,9 @@ export function main(args, { folder = repoRoot(), print = (line) => console.log(
   const text = ['# Keys for this computer only, made by npm run dev:keys.', ...lines, ''].join(
     '\n',
   );
-  writeFileSync(file, text, { mode: 0o600, flag: force ? 'w' : 'wx' });
+  // Written over, it would keep the rights it had.
+  if (force) rmSync(file, { force: true });
+  writeFileSync(file, text, { mode: 0o600, flag: 'wx' });
   print(`${FILE} holds new values for ${Object.keys(vars).join(', ')}.`);
   return 0;
 }

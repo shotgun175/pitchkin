@@ -5,7 +5,7 @@
 //
 // They are in .wrangler/state unless another folder is given.
 import { isMain } from './lib/cli.mjs';
-import { repoRoot } from './lib/git.mjs';
+import { ownRoot } from './lib/git.mjs';
 import { migrationFiles } from './lib/sql.mjs';
 import { d1Execute, d1Migrate } from './lib/wrangler.mjs';
 import { readArgs, readEnvironment, seedMeta } from './db-seed-meta.mjs';
@@ -21,7 +21,7 @@ const USAGE = 'Usage: npm run db:local [-- --env <dev|e2e> --persist-to <folder>
  * @returns {Promise<number>} The exit code.
  */
 export async function main(args, parts = {}) {
-  const { entry, root = repoRoot(), print = (line) => console.log(line) } = parts;
+  const { entry, root = ownRoot(), print = (line) => console.log(line) } = parts;
   const read = readArgs(args);
   if (read === null || read.slots !== undefined || !['dev', 'e2e'].includes(read.env)) {
     print(USAGE);

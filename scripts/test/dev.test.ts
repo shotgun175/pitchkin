@@ -1,10 +1,11 @@
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readEnvironment } from '../db-seed-meta.mjs';
-import { missing, parts, startAll } from '../dev.mjs';
+import { endGroup, missing, parts, runParts, startAll } from '../dev.mjs';
 
 /** A server that says which process it is, and starts one more, as wrangler does. */
 const SERVER = `
@@ -26,14 +27,19 @@ beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'pitchkin dev '));
   lines = [];
 });
-afterEach(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  // Whatever a test that failed did not end.
+  for (const pid of pids()) if (alive(pid)) process.kill(pid, 'SIGKILL');
+  rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+});
 
 /** Writes a script and gives what starts it. */
 function part(name: string, text: string, ...args: string[]) {
   const file = join(folder, `${name}.cjs`);
   writeFileSync(file, text);
   // Not in the folder itself: Windows deletes none that a process has just worked in.
-  return { name, args: [file, ...args], cwd: tmpdir() };
+  return { name, args: [file, ...args], cwd: tmpdir(), env: {} };
 }
 /** Waits until something holds. */
 async function until(holds: () => boolean): Promise<void> {
@@ -83,9 +89,6 @@ describe('running the servers side by side', () => {
     const all = startAll([part('one', text, 'parent'), part('two', SERVER, 'child')], print);
     expect(await all.done).toBe(1);
     expect(lines).toContain('one stopped (exit code 5), so everything stops.');
-    // Windows cannot say what a process started once it is gone.
-    for (const pid of pids()) if (alive(pid)) process.kill(pid);
-    await until(() => !pids().some(alive));
   });
 
   it('puts the name of the server before each line it writes', async () => {
@@ -99,7 +102,72 @@ describe('running the servers side by side', () => {
   });
 });
 
+describe('ending a group of processes', () => {
+  /** A group that ends when it gets one of some signals; without one it stays. */
+  function group(...ends: NodeJS.Signals[]) {
+    const sent: [number, NodeJS.Signals | 0][] = [];
+    let there = true;
+    const kill = (pid: number, signal: NodeJS.Signals | 0): true => {
+      if (!there) throw new Error('ESRCH');
+      sent.push([pid, signal]);
+      if (signal !== 0 && ends.includes(signal)) there = false;
+      return true;
+    };
+    const signals = (): unknown[] => sent.filter(([, signal]) => signal !== 0);
+    return { kill, signals };
+  }
+
+  it('asks once, and is done as soon as nobody is left', async () => {
+    const { kill, signals } = group('SIGINT');
+    await endGroup(7, { kill, graceMs: 60_000 });
+    expect(signals()).toEqual([[-7, 'SIGINT']]);
+  });
+
+  it('kills what does not listen, whoever of the group that is', async () => {
+    const { kill, signals } = group('SIGKILL');
+    await endGroup(7, { kill, graceMs: 120 });
+    expect(signals()).toEqual([
+      [-7, 'SIGINT'],
+      [-7, 'SIGKILL'],
+    ]);
+  });
+});
+
 describe('npm run dev', () => {
+  it.each(['SIGINT', 'SIGTERM', 'SIGHUP'])('ends both servers on %s', async (signal) => {
+    const terminal = new EventEmitter();
+    const list = [part('one', SERVER, 'child'), part('two', SERVER, 'child')];
+    const done = runParts(list, print, terminal);
+    await until(() => pids().length === 2);
+    terminal.emit(signal);
+    expect(await done).toBe(0);
+    await until(() => !pids().some(alive));
+  });
+
+  it('gives the servers no more of the terminal than they need', async () => {
+    vi.stubEnv('SOME_API_TOKEN', 'not-for-them');
+    vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', 'not-for-them');
+    const text = "console.log('env ' + JSON.stringify(process.env));";
+    await startAll([{ ...part('one', text), env: { OWN: '1' } }], print).done;
+    const line = lines.find((each) => each.startsWith('[one] env ')) ?? '';
+    const env = JSON.parse(line.slice('[one] env '.length)) as Record<string, string>;
+    expect(line).not.toContain('not-for-them');
+    expect(env['OWN']).toBe('1');
+    const names = Object.keys(env).map((name) => name.toUpperCase());
+    expect(names).toContain('PATH');
+    expect(names).toContain(process.platform === 'win32' ? 'SYSTEMROOT' : 'HOME');
+  });
+
+  it('keeps the servers from asking the internet for news', () => {
+    const [emulator, worker] = parts('/repo');
+    expect(emulator?.env).toEqual({ CI: '1', NO_UPDATE_NOTIFIER: '1' });
+    expect(worker?.env).toEqual({
+      WRANGLER_HIDE_BANNER: 'true',
+      WRANGLER_SEND_METRICS: 'false',
+      CLOUDFLARE_CF_FETCH_ENABLED: 'false',
+    });
+  });
+
   it('starts the sign-in emulator and the Worker, on this computer only', () => {
     const [emulator, worker] = parts('/repo');
     expect(emulator?.args.slice(1)).toEqual([
@@ -130,9 +198,9 @@ describe('npm run dev', () => {
     expect(await missing('/repo', () => true, [])).toBeNull();
   });
 
-  it('says which port is taken', async () => {
+  it.each(['127.0.0.1', '::1'])('says which port is taken at %s', async (host) => {
     const server = createServer();
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    await new Promise<void>((done) => server.listen({ port: 0, host, ipv6Only: true }, done));
     const { port } = server.address() as { port: number };
     expect(await missing('/repo', () => true, [port])).toContain(`Port ${port} is taken`);
     await new Promise((done) => server.close(done));

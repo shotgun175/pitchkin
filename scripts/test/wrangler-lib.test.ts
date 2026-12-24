@@ -123,6 +123,10 @@ describe('running SQL through wrangler', () => {
 });
 
 describe('applying migrations', () => {
+  it('gives the reason of a failure, which wrangler writes as an error', async () => {
+    await expect(d1Migrate('local', 'any-fail', { entry })).rejects.toThrow('SQL: SENTINEL');
+  });
+
   it('never does it to a database that is not on this computer', async () => {
     for (const target of ['staging', 'production'] as unknown as 'local'[])
       await expect(d1Migrate(target, 'any', { entry: 'no-such-file' })).rejects.toThrow(
