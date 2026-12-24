@@ -990,6 +990,30 @@ describe('a group that left', () => {
     },
   );
 
+  // The answer comes while they are let in again: it says neither that they are in the group nor why not.
+  it.each(Object.entries(people))(
+    'sends what was not found when %s was let in again before the group left the phone',
+    async (_who, me) => {
+      const { server, phone, holder } = await typed(me);
+      server.leave(G, holder, 'unknown');
+      server.odd.isSilent = () => true;
+      const heard: unknown[] = [];
+      phone.after = (r, reply) => {
+        if (!hasOps(r)) return reply;
+        phone.after = (_r2, later) => later;
+        if (reply.kind === 'ok') heard.push((reply.body as SyncReply).results);
+        server.enter(G, holder, seat(1));
+        server.odd.isSilent = () => false;
+        return reply;
+      };
+      await phone.client.sync();
+      await phone.client.sync();
+      expect(heard).toMatchObject([[{ status: 404 }]]);
+      expect(await left(phone)).toEqual([]);
+      expect(server.landed.size).toBe(1);
+    },
+  );
+
   it('keeps an old refusal of an item', async () => {
     const { server, phone } = world();
     await phone.client.sync();
@@ -997,6 +1021,11 @@ describe('a group that left', () => {
     server.leave(G, `a:${ANA.account}`, 'signed_out');
     await phone.client.sync();
     expect(await left(phone)).toEqual([[1, 'seat_cap']]);
+    server.enter(G, `a:${ANA.account}`, seat(1));
+    await phone.client.sync();
+    await phone.client.sync();
+    expect(await left(phone)).toEqual([[1, 'seat_cap']]);
+    expect(server.landed.size).toBe(0);
   });
 });
 

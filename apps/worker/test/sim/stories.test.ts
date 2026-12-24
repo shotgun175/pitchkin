@@ -8,8 +8,10 @@ import {
   makeWorld,
   opening,
   type SimRequest,
+  type SimResponse,
   type Step,
   type Story,
+  type World,
 } from '@pitchkin/testkit/sync-sim';
 import fc from 'fast-check';
 import { describe, expect, inject, it } from 'vitest';
@@ -185,6 +187,16 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       },
     ],
   ],
+  'two names of a group that are claimed for one account at the same moment': [
+    5,
+    [
+      {
+        do: 'together',
+        steps: steps(['claim', 2, 210, 904], ['claim', 8, 163, 329], ['uncomment', 4, 852, 768]),
+        order: [1, 2],
+      },
+    ],
+  ],
   // The first number means a sign-out and then a join, the second that the answer is lost after its cookie.
   'an account that signs out and a guest who joins on its phone, and neither answer is heard': [
     3,
@@ -289,6 +301,88 @@ describe('phones against the real server', () => {
     await checkQuiescent(w);
     expect(await w.phone(5).memory.outbox()).toEqual([]);
     expect(w.landed.has(item?.id ?? '')).toBe(true);
+  });
+
+  /** Plays steps in a world, with the checks after each of them. */
+  const go = async (w: World, story: Story): Promise<void> => {
+    for (const step of story) {
+      await doStep(w, step);
+      await checkInvariants(w);
+    }
+  };
+  /** A phone of a guest who typed a bill, and who is out of its group since the link was reset. */
+  async function isOut(w: World, change?: (answer: SimResponse) => SimResponse): Promise<string> {
+    await go(w, steps(['bill', 5]));
+    const g = (await w.phone(5).memory.outbox())[0]?.g ?? '';
+    const at = w.ledger.groups.findIndex(({ id }) => id === g);
+    await go(w, steps(['linkReset', 0, at]));
+    if (change !== undefined) w.net.fault('p5', { after: (_r, answer) => change(answer) });
+    await go(w, steps(['sync', 5]));
+    return g;
+  }
+  /** Joins a group on that phone by the link that it has now. */
+  async function joins(
+    w: World,
+    g: string,
+    as: { seat: string } | { newSeat: { id: string; name: string } },
+  ): Promise<void> {
+    const secret = w.ledger.groups.find(({ id }) => id === g)?.link_secret ?? '';
+    expect(await w.phone(5).join({ group: g, secret, ...as })).toMatchObject({ kind: 'ok' });
+    await checkInvariants(w);
+  }
+
+  it('a guest who types a bill, is signed out by a new link, and comes back as somebody else', async () => {
+    const w = await hear([], 6);
+    const g = await isOut(w);
+    const [item] = await w.phone(5).memory.outbox();
+    expect(item?.reason).toBe('link_reset');
+    await joins(w, g, { newSeat: { id: w.newSeat(), name: w.text(g, 'Joined') } });
+    await comeToRest(w);
+    await checkQuiescent(w);
+    expect(await w.phone(5).memory.outbox()).toEqual([]);
+    expect(w.landed.has(item?.id ?? '')).toBe(false);
+  });
+
+  // One of the names of the phone was removed, but not the one it had last.
+  it.each(['removed', 'purged', 'claimed'])(
+    'a server that says "%s" to a phone after a new link',
+    async (why) => {
+      const w = await hear(
+        steps(['bill', 5], ['joinNew', 5], ['removeSeat', 0, 3], ['sync', 5]),
+        6,
+      );
+      const [item] = await w.phone(5).memory.outbox();
+      expect(item?.reason).toBe('removed');
+      await joins(w, item?.g ?? '', { seat: item?.by.seat ?? '' });
+      await go(w, steps(['sync', 5]));
+      expect(await w.phone(5).memory.outbox()).toEqual([]);
+
+      await isOut(w, (answer) => ({
+        ...answer,
+        text: answer.text.replace('"why":"link_reset"', `"why":"${why}"`),
+      }));
+      expect((await w.phone(5).memory.outbox()).map(({ reason }) => reason)).toEqual([why]);
+      await comeToRest(w);
+      await expect(checkQuiescent(w)).rejects.toThrow('what was refused was refused rightly');
+    },
+  );
+
+  // It never hears that it was in the group again, so it asks nothing of it and keeps the older reason.
+  it('a phone that is told of a removed name, and is in and out again without hearing of it', async () => {
+    const w = await hear(steps(['bill', 5], ['joinNew', 5], ['removeSeat', 0, 3], ['sync', 5]), 6);
+    const [item] = await w.phone(5).memory.outbox();
+    const g = item?.g ?? '';
+    const secret = w.ledger.groups.find(({ id }) => id === g)?.link_secret ?? '';
+    w.net.loseNext('p5');
+    await w.phone(5).join({ group: g, secret, seat: item?.by.seat ?? '' });
+    w.since.hasMishap = true;
+    await checkInvariants(w);
+    expect(w.places.get('p5')).toContain(g);
+    const at = w.ledger.groups.findIndex(({ id }) => id === g);
+    await go(w, steps(['linkReset', 0, at]));
+    await comeToRest(w);
+    await checkQuiescent(w);
+    expect((await w.phone(5).memory.outbox()).map(({ reason }) => reason)).toEqual(['removed']);
   });
 
   // They are slow on purpose, so that the second one is under way before the first one ends.
