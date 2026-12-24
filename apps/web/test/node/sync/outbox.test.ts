@@ -107,6 +107,30 @@ describe('putting a change in the queue', () => {
     ]);
   });
 
+  // The screen may still show a group that a round just took off the phone, with whoever was on it.
+  it.each<[string, Identity | null, PhoneOp]>([
+    ['a bill when nobody is on the phone anymore', null, addBill(1)],
+    ['a group when nobody is on the phone anymore', null, createGroup(1, G, seat(4))],
+    ['a bill of a guest in a group that the phone is not in', GUEST, addBill(1)],
+  ])('has no maker for %s, and gives it to nobody who comes', async (_what, identity, op) => {
+    const store = new MemoryStore();
+    await store.commit({ groups: [local(G2)], meta: { identity, wiped: identity === null } });
+    const item = await enqueue(store, op, TEST_EPOCH);
+    expect([item.by.tag, item.by.account, item.reason]).toEqual([null, null, 'identity']);
+    for (const me of [GUEST, ANA]) {
+      await store.commit({ groups: [local(G)], meta: { identity: me } });
+      const { mine, nobodys } = await reviewList(store);
+      expect([mine, nobodys.ids]).toEqual([[], [op.id]]);
+    }
+  });
+
+  it('knows an account as the maker, also in a group that the phone is not in', async () => {
+    const store = new MemoryStore();
+    await store.commit({ meta: { identity: ANA } });
+    const { by, reason } = await enqueue(store, addBill(1), TEST_EPOCH);
+    expect([by, reason]).toEqual([{ ...ANA, seat: null }, null]);
+  });
+
   it('takes one op once, however often it is given', async () => {
     const store = new MemoryStore();
     const item = await enqueue(store, addBill(1), TEST_EPOCH);

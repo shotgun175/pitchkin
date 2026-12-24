@@ -21,7 +21,12 @@ import {
 } from './helpers/phone';
 import { LedgerServer, problem, type Session } from './helpers/server';
 
-const EMPTY = new MemoryStore().dump();
+/** What a store that was emptied holds: that it was, and nothing else. */
+const emptied = async (): Promise<string> => {
+  const store = new MemoryStore();
+  await store.commit({ meta: { wiped: true } });
+  return store.dump();
+};
 
 /** Everything a phone keeps but its settings. */
 const without = (dump: string): unknown => ({ ...(JSON.parse(dump) as object), meta: null });
@@ -659,7 +664,7 @@ describe('a session that ended', () => {
     await type(phone, addBill(1));
     phone.before = answers(problem(401, 'device_revoked'));
     expect((await phone.client.sync()).status).toBe('device_revoked');
-    expect(JSON.parse(phone.memory.dump())).toEqual(JSON.parse(EMPTY));
+    expect(JSON.parse(phone.memory.dump())).toEqual(JSON.parse(await emptied()));
   });
 
   it('leaves the queue alone when it was signed out', async () => {
@@ -670,7 +675,7 @@ describe('a session that ended', () => {
     phone.session = null;
     expect((await phone.client.sync()).status).toBe('signed_out');
     expect(await phone.memory.outbox()).toEqual(outbox);
-    const empty = JSON.parse(EMPTY) as object;
+    const empty = JSON.parse(await emptied()) as object;
     const kept = JSON.parse(phone.memory.dump()) as { outbox: object };
     expect(kept).toEqual({ ...empty, outbox: kept.outbox });
   });

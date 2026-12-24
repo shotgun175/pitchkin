@@ -41,7 +41,7 @@ export type OutboxItem = {
   op: PhoneOp;
   /** What the op counts toward the weight of a request. */
   weight: number;
-  /** Who made it. A null tag means that the phone had not synced yet. */
+  /** Who made it. A null tag means that the phone had not synced yet, or that nobody can say. */
   by: { tag: string | null; account: string | null; seat: string | null };
   queuedAt: number;
   /** How often it was sent; it counts before the request goes, so above 0 it may have landed. */
@@ -106,6 +106,8 @@ export type SyncMeta = {
    * commit that gives them up and outlasts every wipe, so that the warning is not lost with the app.
    */
   discarded: number;
+  /** Says that the store was emptied before: whoever typed without a name on the phone may be gone. */
+  wiped: boolean;
 };
 
 /** The settings of a phone that has not synced yet, and of one that was wiped. */
@@ -119,6 +121,7 @@ export const EMPTY_META: Readonly<SyncMeta> = Object.freeze({
   backoff: 0,
   refresh: null,
   discarded: 0,
+  wiped: false,
 });
 
 /**

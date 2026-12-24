@@ -475,7 +475,7 @@ export class SyncClient {
     await this.withQueue(async (items) => {
       const { discarded } = await this.p.store.meta();
       const outboxPut = wipe === 'all' ? [] : unowned(items);
-      return { wipe, outboxPut, meta: { discarded } };
+      return { wipe, outboxPut, meta: { discarded, wiped: true } };
     });
     this.forget();
   }

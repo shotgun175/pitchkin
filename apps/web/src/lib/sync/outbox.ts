@@ -145,6 +145,9 @@ export async function readSeen(store: LocalStore): Promise<Seen> {
  * Puts a change made on this phone in the queue. It works without a connection, so only new things may
  * be queued. The local copy stays as it is: views lay the queue over it. Whoever calls this holds the
  * lock of the outbox, so that two tabs never take one place.
+ *
+ * A round may take a group off the phone while somebody types in it, and who was here with it. Then
+ * nobody can say whose the change is: it stays, but is never sent as that of the next one who comes.
  */
 export async function enqueue(store: LocalStore, op: PhoneOp, now: number): Promise<OutboxItem> {
   if (!isCreate(op)) throw new QueueError('not_a_create');
@@ -154,22 +157,28 @@ export async function enqueue(store: LocalStore, op: PhoneOp, now: number): Prom
   const there = items.find(({ id }) => id === op.id);
   if (there !== undefined) return there;
 
-  const { identity } = await store.meta();
+  const { identity, wiped } = await store.meta();
   const group = await store.group(op.g);
   const making = [...items.map((item) => item.op), op].find(
     (other) => other.k === 'group.create' && other.g === op.g,
   );
   const seat = group?.member.seat ?? (making?.k === 'group.create' ? making.create.seat.id : null);
+  const isNameless = identity === null ? wiped : identity.account === null && making === undefined;
+  const isNobodys = group === null && isNameless;
   const item: OutboxItem = {
     id: op.id,
     n: items.reduce((last, { n }) => Math.max(last, n), 0) + 1,
     g: op.g,
     op,
     weight: syncWeight(stateOf(op)),
-    by: { tag: identity?.tag ?? null, account: identity?.account ?? null, seat },
+    by: {
+      tag: isNobodys ? null : (identity?.tag ?? null),
+      account: identity?.account ?? null,
+      seat,
+    },
     queuedAt: now,
     tries: 0,
-    reason: null,
+    reason: isNobodys ? 'identity' : null,
   };
   await store.commit({ outboxPut: [item] });
   return item;

@@ -78,6 +78,26 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
     3,
     steps(['break', 0, 1], ['claim', 1, 0, 1], ['sync'], ['handOver']),
   ],
+  'a bill that is typed while its phone hears that it is signed out, and then somebody else': [
+    3,
+    [
+      ...steps(['claim', 1, 0, 1], ['expire']),
+      { do: 'together', steps: steps(['sync'], ['bill']), order: [0, 1, 1, 0, 0, 0, 0, 0, 0] },
+      ...steps(['signIn', 0, 4, 1], ['sync'], ['sync']),
+    ],
+  ],
+  'a bill that is typed while its phone hears that it left the group, and then another name': [
+    3,
+    [
+      ...steps(['removeSeat', 0, 2]),
+      {
+        do: 'together',
+        steps: steps(['sync', 1], ['bill', 1]),
+        order: [0, 1, 1, 0, 0, 0, 0, 0, 0],
+      },
+      ...steps(['join', 1, 0, 1], ['sync', 1], ['sync', 1]),
+    ],
+  ],
 };
 
 describe('phones against the real server', () => {

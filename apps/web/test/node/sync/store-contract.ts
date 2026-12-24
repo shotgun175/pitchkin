@@ -52,6 +52,7 @@ const META: SyncMeta = {
   backoff: 3,
   refresh: { version: '1.0.0', at: TEST_EPOCH },
   discarded: 2,
+  wiped: true,
 };
 
 /** The seqs of ops. */
