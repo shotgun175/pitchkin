@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import {
   appendFileSync,
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -26,7 +25,6 @@ import {
   announcerProblems,
   announcerSource,
   buildProblems,
-  NOT_YET,
   PROVEN,
   startScript,
 } from '../check-build.mjs';
@@ -231,10 +229,6 @@ describe('check-build', () => {
         inApp.map((mark) => `${mark} is there now; add it to PROVEN in scripts/check-build.mjs`),
       );
     }
-  });
-
-  it('excuses an address of the page only as long as its file does not exist', () => {
-    for (const path of NOT_YET) expect(existsSync(join(STATIC, path)), path).toBe(false);
   });
 
   it.each<[string, () => void, string]>([

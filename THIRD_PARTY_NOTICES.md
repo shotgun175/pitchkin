@@ -4,7 +4,7 @@ Pitchkin's own code is under the MIT license in [LICENSE](LICENSE). This file na
 
 ## The Pitchkin name and icon
 
-The name Pitchkin and the files under [assets/icon/](assets/icon/) are not covered by the MIT license. All rights are reserved: you may use them only to build and run Pitchkin as published, not for other projects or forks. The terms are in [assets/icon/LICENSE](assets/icon/LICENSE), and [REUSE.toml](REUSE.toml) records the exception for license tools.
+The name Pitchkin, the files under [assets/icon/](assets/icon/) and the pictures made from them under [apps/web/static/icons/](apps/web/static/icons/) are not covered by the MIT license. All rights are reserved: you may use them only to build and run Pitchkin as published, not for other projects or forks. The terms are in [assets/icon/LICENSE](assets/icon/LICENSE), and [REUSE.toml](REUSE.toml) records the exception for license tools.
 
 ## Font
 

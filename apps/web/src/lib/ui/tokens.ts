@@ -40,6 +40,13 @@ const COLORS = {
   onDanger: ['#FFFFFF', '#1D2033'],
   /** The borders of inputs and toggles. */
   control: ['#7A8099', '#767C98'],
+  /** The mark: the P and its edge, white on a dark page and in the blues of the app icon on a light one. */
+  mark: ['#145386', '#FFFFFF'],
+  markEdge: ['#0B3B6C', '#EDF2F7'],
+  /** The slices of the mark, with their light and their dark edge. */
+  slice: ['#F4A81D', '#F4A81D'],
+  sliceLight: ['#F4BE26', '#F4BE26'],
+  sliceDark: ['#D77D15', '#D77D15'],
   /** Lines that only decorate; nothing may depend on seeing them. */
   line: ['#DDE2F3', '#2F3348'],
 } as const satisfies Record<string, readonly [light: `#${string}`, dark: `#${string}`]>;
@@ -71,6 +78,7 @@ export const EDGE_PAIRS: readonly Pair[] = [
   ...on('sparkEdge', 'bg', 'card'),
   ...on('accent', 'bg', 'card'),
   ...on('button', 'bg', 'card'),
+  ...on('mark', 'bg', 'card'),
 ];
 
 /** The relative luminance of a color, as WCAG 2.2 defines it. */

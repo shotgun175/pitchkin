@@ -36,12 +36,6 @@ const COPIED = [
   /^icons\/[a-z0-9-]+\.(?:png|svg)$/,
   /^fonts\/(?:OFL\.txt|[\w-]+\.woff2)$/,
 ];
-/** What app.html names before the app has icons. A test fails once one of them exists. */
-export const NOT_YET = [
-  '/manifest.webmanifest',
-  '/icons/favicon.svg',
-  '/icons/apple-touch-icon.png',
-];
 
 /** What tells the emulator and a server on the developer's computer. */
 const LOCAL = [
@@ -528,7 +522,7 @@ export function buildProblems(folder, name, { root = ownRoot(), proven = PROVEN 
 
   const named = [...template.matchAll(/\b(?:href|src)="([^"]*)"/g)].map(([, path = '']) => path);
   for (const path of new Set([...page.files, ...named]))
-    if (!files.includes(path.slice(1)) && !NOT_YET.includes(path))
+    if (!files.includes(path.slice(1)))
       problems.push(`index.html: names ${path}, which is not in the build`);
   problems.push(...fileProblems(folder, files, root));
   if (readFileSync(join(root, 'apps', 'web', 'static', '_headers'), 'utf8') !== HEADERS)

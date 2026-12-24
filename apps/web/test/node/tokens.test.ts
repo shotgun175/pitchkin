@@ -54,7 +54,7 @@ describe('the contrast of the colors', () => {
         ...on('onDanger', 'dangerButton', 'dangerPress'),
       ].sort(),
     );
-    const edges: TokenName[] = ['control', 'sparkEdge', 'accent', 'button'];
+    const edges: TokenName[] = ['control', 'sparkEdge', 'accent', 'button', 'mark'];
     expect([...EDGE_PAIRS].sort()).toEqual(edges.flatMap((edge) => on(edge, 'bg', 'card')).sort());
   });
 

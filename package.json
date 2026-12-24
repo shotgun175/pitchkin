@@ -21,6 +21,7 @@
     "sync:app": "npm run sync --workspace apps/web",
     "build": "node scripts/app-build.mjs --env production",
     "build:e2e": "node scripts/app-build.mjs --env e2e",
+    "icons": "node scripts/icons.mjs",
     "preview:app": "node scripts/app-preview.mjs",
     "test": "vitest run",
     "test:scripts": "vitest run --project scripts",
