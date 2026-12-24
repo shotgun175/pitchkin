@@ -75,6 +75,9 @@ describe.each([
       ...{ id: honest.id, status: 409, code: 'conflict' },
       since: [{ op_id: honest.id }, { op_id: later.id }],
     });
+    // Not once an older copy of the ledger came back: its revisions are not those of then.
+    await run('UPDATE groups SET epoch = 2 WHERE id = ?1', g);
+    expect(await send(phone, [honest])).toEqual([{ id: honest.id, ...FORBIDDEN }]);
     expect(await nameOf(g, ANA)).toEqual(before);
   });
 });

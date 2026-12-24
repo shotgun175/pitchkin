@@ -909,8 +909,11 @@ export class SyncClient {
       if ((await this.load(round, group)) !== null) break;
       if (round.loaded.length > 0) round.asks = [round.loaded.splice(0)];
     }
-    if (result.status !== 409 || result.code !== 'conflict' || result.more !== 1) return { result };
-    // The list was cut, so its silence proves nothing; the copy may know.
+    // Neither proves that the change did not land: a list that was cut, nor an id that somebody used once
+    // more since. The copy may know.
+    const isCut = result.status === 409 && result.code === 'conflict' && result.more === 1;
+    const isTaken = result.status === 422 && result.reason === 'id_taken';
+    if (!isCut && !isTaken) return { result };
     const entity = 'e' in op ? op.e : op.g;
     const cached = await this.p.store.opsOf(op.g, entity);
     const own = cached.find(({ op_id }) => op_id === op.id);

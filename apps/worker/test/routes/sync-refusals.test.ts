@@ -448,6 +448,14 @@ const CASES: Record<string, Case> = {
     op: (_w, g) => op('group.set', { g, b: 2, p: { del: 1 } }),
     want: 'invalid',
   },
+  'settings: nothing to change, on an old revision': {
+    op: (_w, g) => op('group.set', { g, b: 1, p: {} }),
+    want: 'invalid',
+  },
+  "settings: a key that is not a phone's, on an old revision": {
+    op: (_w, g) => op('group.set', { g, b: 1, p: { del: 1 } }),
+    want: 'invalid',
+  },
   'settings: a revision that is not yet': {
     op: (_w, g) => op('group.set', { g, b: 7, p: { name: 'Ours' } }),
     want: 'conflict',

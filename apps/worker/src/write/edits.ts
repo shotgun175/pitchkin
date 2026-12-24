@@ -91,6 +91,16 @@ function currentOp(work: Working, group: GroupWork, kind: OpRecord['entity_kind'
   return head;
 }
 
+/** The refusal of a change of a group or a name that names nothing, or what no phone may change; or null. */
+export function refusedKeys(op: Op<'group.set' | 'seat.set'>): Answer | null {
+  const keys = Object.keys(op.p);
+  if (keys.length === 0) return invalid([{ path: 'p', code: 'empty' }]);
+  const allowed = keysOf(op.k === 'group.set' ? 'group' : 'seat');
+  return keys.every((key) => allowed.includes(key))
+    ? null
+    : invalid([{ path: 'p', code: 'unknown_key' }]);
+}
+
 /** Changes some settings of a group or some fields of a name, also beside changes of others. */
 export function planPatch(
   work: Working,
@@ -100,11 +110,6 @@ export function planPatch(
   const kind = op.k === 'group.set' ? 'group' : 'seat';
   const e = op.k === 'group.set' ? op.g : op.e;
   const keys = Object.keys(op.p);
-  if (keys.length === 0) return invalid([{ path: 'p', code: 'empty' }]);
-  const allowed = keysOf(kind);
-  if (!keys.every((key) => allowed.includes(key)))
-    return invalid([{ path: 'p', code: 'unknown_key' }]);
-
   const head = currentOp(work, group, kind, e);
   if (op.b > head.rev) return conflictAt(work, head);
   if (op.b < head.rev) {

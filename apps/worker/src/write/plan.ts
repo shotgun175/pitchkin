@@ -20,7 +20,7 @@ import {
 } from './answers';
 import { changeThing, moveGroup } from './changes';
 import { createGroup, createThing } from './creates';
-import { isClaimed, isSamePatch, planPatch, planRestore, planUndo } from './edits';
+import { isClaimed, isSamePatch, planPatch, planRestore, planUndo, refusedKeys } from './edits';
 import { Missing, type PlanInput, type Want } from './input';
 import { linkedBefore, planLink } from './links';
 import { capAnswer, limitOf } from './quota';
@@ -191,6 +191,9 @@ function decide(work: Working, op: PhoneOp): Answer {
   // The copy the phone read was replaced by a restored one, so its revisions mean nothing here.
   if (base !== null && op.ep !== group.row.epoch)
     return conflictAt(work, work.headOf(group, kind, e));
+  // Before the next check, which may read all that happened to the thing since.
+  const wrong = op.k === 'group.set' || op.k === 'seat.set' ? refusedKeys(op) : null;
+  if (wrong !== null) return wrong;
   if (isTaken(work, group, subject, op)) return rejected('id_taken');
   return planOne(work, group, op);
 }

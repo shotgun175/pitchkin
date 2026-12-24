@@ -980,6 +980,34 @@ describe('a change that needs the server at once', () => {
   });
 
   it.each([
+    ['is told that it landed', true, { status: 200, seq: 5, rev: 2, replay: 1 }],
+    [
+      'hears so when it never landed',
+      false,
+      { ...{ status: 422, code: 'rejected' }, reason: 'id_taken' },
+    ],
+  ])('%s when its id is taken', async (_name, hasLanded, answer) => {
+    const { server, phone } = world();
+    server.putBill(G, uuid('thing', 1), bill(uuid('thing', 1), [seat(1), seat(2)], 500));
+    await phone.client.sync();
+    if (hasLanded) {
+      phone.after = () => ({ kind: 'offline' });
+      expect(await phone.client.sendNow(edit(1, 1))).toEqual({ offline: true });
+    }
+    server.putBill(G, uuid('thing', 1), bill(uuid('thing', 1), [seat(1), seat(2)], 700));
+    // Somebody used the id once more, so the server knows it for another change.
+    phone.after = (_r, reply) =>
+      edited(reply, (body) => {
+        body.results = body.results.map(({ id }) => ({
+          ...{ id, status: 422, code: 'rejected', reason: 'id_taken' },
+        }));
+      });
+    expect(await phone.client.sendNow(edit(1, 1))).toEqual({
+      result: { id: uuid('op', 51), ...answer },
+    });
+  });
+
+  it.each([
     [{ kind: 'offline' } as const, { offline: true }],
     [problem(503, 'maintenance'), { problem: 'maintenance' }],
     [problem(500, 'internal'), { problem: 'internal' }],
