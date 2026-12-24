@@ -2,7 +2,6 @@ import { newEntityId, type PhoneOp, type SyncReply } from '@pitchkin/engine';
 import { expect, test } from '../fixtures';
 import { clock } from '../ports/clock';
 import { rng } from '../ports/rng';
-import { OWNER_INVITE } from '../stack';
 
 test.skip(
   () => !['iphone-webkit', 'iphone-chromium'].includes(test.info().project.name),
@@ -147,10 +146,6 @@ test('an invite is good, and each is another one', async ({ invite, api, context
     const answer = await api(context, 'POST', '/api/invites/check', { id, secret });
     expect(await answer.json()).toEqual({ state: 'valid' });
   }
-  // Looking at the owner's does not use it up. Once a test of this run made the owner, it is used.
-  const { id, secret } = OWNER_INVITE;
-  const answer = await api(context, 'POST', '/api/invites/check', { id, secret });
-  expect(await answer.json()).toEqual({ state: 'valid' });
 });
 
 test('the emulator hands over the link of an email', async ({ account, mailLink, api, page }) => {

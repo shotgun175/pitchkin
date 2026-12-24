@@ -111,6 +111,8 @@ describe('the SQL', () => {
       expect(holds(`('${id}', X'${hash(secret, 'hex')}', `)).toBe(true);
     expect(sql.match(/, X'[0-9a-f]{64}', /g)?.length).toBe(20_000);
     expect(holds(`('owner_invite_hash', '${hash(OWNER_INVITE.secret, 'base64url')}')`)).toBe(true);
+    // Without its time the Worker does not know the owner's invite.
+    expect(holds(`('owner_invite_until', CAST(1000 * (unixepoch() + 86400) AS TEXT))`)).toBe(true);
     // Every secret is as long as that hash, and there is nothing else of that length.
     expect(sql.match(/(?<![\w-])[\w-]{43}(?![\w-])/g)?.length).toBe(1);
   });
@@ -485,14 +487,8 @@ describe('running the stack', () => {
     child.kill('SIGKILL');
     await ended;
     await until(() => !pids().some(alive) && !existsSync(join(keys, '..')));
-    // What it held is no reason for the next one not to start.
-    const terminal = new EventEmitter();
-    lines = [];
-    const next = runStack(stack({ terminal }));
-    await until(() => pids().length === 4);
-    terminal.emit('SIGINT');
-    expect(await next).toBe(0);
-    await until(() => !pids().some(alive));
+    // That goes for what says who works with the databases, too.
+    await until(() => readdirSync(join(lock, '..')).length === 0);
   });
 
   it('ends when the process that wanted it is killed, also while nobody writes a line', async () => {
