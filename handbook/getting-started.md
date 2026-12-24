@@ -4,7 +4,7 @@ This page takes you from a fresh clone to green checks, and to the server runnin
 
 ## What you need
 
-- Node.js 24, the version in `.nvmrc` (it brings npm 11). `npm ci` refuses Node older than 22.17.
+- Node.js 24, the version in `.nvmrc` (it brings npm 11). `npm ci` refuses Node older than 22.19, which wrangler needs; everything here is tested with Node 24.
 - Git 2.30 or later. On Windows, Git for Windows. A folder path with spaces is fine.
 
 ## Get the code
@@ -65,7 +65,7 @@ Code comments, messages and test names cite "spec 12.8", "T14", "S5", "Review Fo
 
 ## Run it on your computer
 
-The server side runs whole on your computer: the Worker with a local copy of its database, and an emulator that stands in for Firebase, which signs people in. No account anywhere is needed, and nothing reaches the internet. The app has no screens yet, so for now you talk to the Worker with `curl`.
+The server side runs whole on your computer: the Worker with a local copy of its database, and an emulator that stands in for Firebase, which signs people in. No account anywhere is needed. Installing asks npm for the packages. After that both servers run without the internet: `npm run dev` turns off the messages, statistics and update checks that wrangler and the emulator would ask for. The Worker itself still asks other services for two things, and only when you use them: `POST /api/auth/pwned-range` sends the first five characters of a password's hash to `api.pwnedpasswords.com`, and a push message goes to the push service of the browser that asked for it. The app has no screens yet, so for now you talk to the Worker with `curl`.
 
 **Once**, install the emulator, make keys and make the database:
 
@@ -182,7 +182,7 @@ End-to-end tests reach `localhost` only. A proxy setting that leads nowhere bloc
 - `check:migrations` says the clone has no `origin/main`: run `git fetch origin main:refs/remotes/origin/main`, then run it again.
 - `check:append-only` names a golden case: read "Adding a golden case" in CONTRIBUTING.md. When it names a file under `apps/worker/test/authz/rows`, read "The authorization matrix" in `handbook/testing.md`.
 - `npm run dev` says that a port is taken: another `npm run dev` may still run, or another program uses 8787 or 9099. Stop it first.
-- The Worker answers 503 `misconfigured`: `.dev.vars` or the database is missing or does not fit. Run `npm run dev:keys`, then `npm run db:local`, and start `npm run dev` again.
+- The Worker answers 503 `misconfigured`: `.dev.vars` or the database is missing, damaged or does not fit. Run `npm run dev:keys -- --force`, then `npm run db:local`, and start `npm run dev` again.
 - The Worker answers 403 `bad_origin`: add the header `Origin: http://localhost:5173`.
 - `engine-webkit` cannot start a browser: run `npx --no-install playwright install webkit`.
 

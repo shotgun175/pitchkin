@@ -1,6 +1,8 @@
 # The sign-in emulator
 
-Pitchkin signs people in with Firebase Authentication. On a developer's computer this emulator stands in for it: no Firebase account, no network, no real person. It runs for the project `demo-pitchkin`; Firebase treats every name that starts with `demo-` as local only, so nothing here can reach a real project.
+Pitchkin signs people in with Firebase Authentication. On a developer's computer this emulator stands in for it: no Firebase account and no real person. It runs for the project `demo-pitchkin`; Firebase treats every name that starts with `demo-` as local only, so nothing here can reach a real project.
+
+`npm run dev` starts it with `CI=1` and `NO_UPDATE_NOTIFIER=1`. Without them it would ask Google for a message and npm for a newer version once a day, and the message can make an old version stop. If you start it yourself, set both.
 
 It has its own `package.json` and lockfile because firebase-tools brings more than 600 packages that nothing else in the repository needs. They are never part of the app or the Worker. No Java is needed: only the other emulators of Firebase use it.
 

@@ -4,15 +4,15 @@ How the server side of Pitchkin works, and how to add to it. [Getting started](g
 
 ## The parts
 
-| Part              | Folder                  | What it is                                                                                                                                     |
-| ----------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Engine            | `packages/engine`       | The rules of money and of changes: what a bill makes each person owe, what a change may hold, how changes fold into balances. No I/O, no clock |
-| Database          | `packages/db`           | The schema of the ledger (migrations), its row types, and every statement that runs often (`src/statements.ts`)                                |
-| Worker            | `apps/worker`           | One Cloudflare Worker. It answers every request under `/api` and does background jobs once a minute                                            |
-| App               | `apps/web`              | The web app. So far only its sync client, in `src/lib/sync`                                                                                    |
-| The ledger        | D1, `LEDGER`            | The one database with groups, changes, accounts, devices and jobs                                                                              |
-| Receipt databases | D1, `RECEIPTS_1` and up | Photos, as base64 text in parts, apart from the ledger so that they never fill it. The storage is there; nothing uses it yet                   |
-| Firebase          | outside                 | Knows passwords and emails, and nothing else. The Worker checks its token once, at sign-in, and then works with a session of its own           |
+| Part              | Folder                  | What it is                                                                                                                                                            |
+| ----------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine            | `packages/engine`       | The rules of money and of changes: what a bill makes each person owe, what a change may hold, how changes fold into balances. No I/O, no clock                        |
+| Database          | `packages/db`           | The schema of the ledger (migrations), its row types, and every statement that runs often (`src/statements.ts`)                                                       |
+| Worker            | `apps/worker`           | One Cloudflare Worker. It answers every request under `/api` and does background jobs once a minute                                                                   |
+| App               | `apps/web`              | The web app. So far only its sync client, in `src/lib/sync`                                                                                                           |
+| The ledger        | D1, `LEDGER`            | The one database with groups, changes, accounts, devices and jobs                                                                                                     |
+| Receipt databases | D1, `RECEIPTS_1` and up | Photos, as base64 text in parts, apart from the ledger so that they never fill it. A file is known by its owner and its id. The storage is there; nothing uses it yet |
+| Firebase          | outside                 | Knows passwords and emails, and nothing else. The Worker checks its token once, at sign-in, and then works with a session of its own                                  |
 
 Phones keep a full copy of their groups and work without a network. The ledger decides what counts: a phone sends what its person did, and the Worker accepts or refuses each change.
 
@@ -55,7 +55,7 @@ sequenceDiagram
   participant P as Phone
   participant W as Worker
   participant L as Ledger
-  P->>W: ops, a cursor for each group
+  P->>W: account, tag, ops, a cursor for each group
   W->>L: session, memberships
   W->>L: read what the ops are about
   Note over W: plan: decide each op, without any I/O
@@ -69,7 +69,7 @@ sequenceDiagram
   W->>P: a result for each op, groups, ops, account, settings
 ```
 
-1. **The phone sends** its queued ops, a cursor for each group it holds, and the tag of its session. The tag shows that the ops belong to the person who is signed in; ops with another tag are told to come back (409 `busy`), and the rest of the sync goes on. Every answer that can change who a phone is (a join, a sign-in, a sign-up, a recovery code, a passkey) carries `me`, the account and the tag, in the same shape as the answer to a sync. The phone stores it before anybody can type.
+1. **The phone sends** its queued ops, a cursor for each group it holds, and two things about itself: the `account` it believes to be signed in (null for a guest) and the `tag` of its device. The tag alone does not tell whose the ops are, because a guest who signs in keeps the device and its tag. So both must be those of the session; otherwise the ops are told to come back (409 `busy`), and the rest of the sync goes on. Every answer that can change who a phone is (a join, a sign-in, a sign-up, a recovery code, a passkey) carries `me`, the account and the tag, in the same shape as the answer to a sync. The phone stores it before anybody can type.
 2. **The handler** (`src/handlers/sync.ts`) weighs the body before it checks it, since checking a huge one is itself too much work.
 3. **Read.** `readInput` (`src/write/read.ts`) loads in few queries what the ops are about: heads, seats, entities, what was changed since. How many queries it takes does not depend on how many ops there are.
 4. **Plan.** `planOps` (`src/write/plan.ts`) decides each op in order and gives two things: a result for each op and one `WriteSet`, the list of rows to write. It does no I/O, so tests run it on plain objects. An op that was applied before gets its old answer again, so a phone that never heard the answer can simply send it again.
@@ -84,15 +84,18 @@ A result is 200 for an op that is saved, or the reason why not: 404 `not_found` 
 
 D1 has no transaction that reads, decides and then writes. So each batch starts with statements that check whether what the plan was made on is still true. They insert a 0 into the table `batch_guard`, whose `CHECK` refuses it, exactly when something changed. That error rolls the whole batch back. No guard ever leaves a row.
 
-| Guard                                     | Refuses when                                                              |
-| ----------------------------------------- | ------------------------------------------------------------------------- |
-| `guardHeads`                              | A group got another op since it was read, is being erased, or was deleted |
-| `guardRevs`                               | An entity has another revision                                            |
-| `guardSeatRevs`                           | A seat has another revision                                               |
-| `guardNewGroups`                          | The id of a new group is that of an account                               |
-| `guardOnce`                               | Something that happens only once has happened                             |
-| `guardInvite`, `guardCode`, `guardDevice` | An invite or recovery code was used, or a device changed, in the meantime |
-| `guardLease`                              | A job is no longer this run's (see below)                                 |
+| Guard                                     | Refuses when                                                                                           |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `guardHeads`                              | A group got another op since it was read, is being erased, or was deleted                              |
+| `guardRevs`                               | An entity has another revision                                                                         |
+| `guardSeatRevs`                           | A seat has another revision                                                                            |
+| `guardNewGroups`                          | The id of a new group is that of an account                                                            |
+| `guardOnce`                               | Something that happens only once has happened                                                          |
+| `guardInvite`, `guardCode`, `guardDevice` | An invite or recovery code was used, or a device changed, in the meantime                              |
+| `guardEventSeq`                           | An account got another event since it was read                                                         |
+| `guardPurgeStart`                         | A group is not as the purge read it: changed, brought back, not over its days, or being erased already |
+| `guardPurging`                            | A group is not marked for erasing                                                                      |
+| `guardLease`                              | A job is no longer this run's (see below)                                                              |
 
 `commitWrites` throws `unguarded_write` when a write set touches a group without a guard for its head. A unique key that exists already counts like a refused guard: read again, plan again.
 
@@ -138,16 +141,16 @@ Jobs of the clock start 5 minutes past the hour, in UTC. A job stores its writes
 1. Write a `JobDef` (`src/jobs/types.ts`) in `src/jobs/`. `run` returns its result (`done`, `again` at a time, `retry`, or `final`) and its writes; it does not store them itself. `worst` is the most that one run costs; the dispatcher starts a job only while its budget covers that. `apps/worker/test/dispatcher/budget.test.ts` fails when not even a fresh run covers it.
 2. Split long work into steps: do some, store where you are in `payload`, and return `again`. A step that runs twice must do no harm.
 3. Add it to `JOBS` in `src/jobs/registry.ts`. One that the clock starts also goes into a list of `src/jobs/seed.ts`; any other is inserted by the write that causes it, in the same batch.
-4. If it can wait on a day with many writes, set `pausable`. A heavy kind also goes into the lists of heavy kinds in `src/jobs/lease.ts` and in `leaseJobs` of `packages/db/src/statements.ts`.
+4. If it can wait on a day with many writes, set `pausable`. A heavy kind also goes into the lists of heavy kinds in `src/jobs/lease.ts`, and in `leaseJobs` and `oldestDue` of `packages/db/src/statements.ts`. Left out of the last, a heavy job that waits its turn raises a false alert about late jobs.
 5. Test it in `apps/worker/test/dispatcher/`, also with a second run that takes over in the middle.
 
 ## How to add a row to the authorization matrix
 
 The matrix sends every route as every kind of person, from nobody at all to a removed member and the owner, and compares the answers with a table. It lives in `apps/worker/test/authz/`.
 
-1. The level of the route (`auth`) gives the expected answers for all actors. A route whose answers are exactly those needs no row of its own, only the request to send.
-2. Anything else is a row in a `.json` file under `apps/worker/test/authz/rows/`: the route, a `case` in words, and who gets which answer, about their own group (`own`) and about one of others (`other`). An answer is `ok`, a status with a code such as `404 not_found`, or `result 404 not_found` for an op inside a sync that itself answers 200.
+1. The level of the route (`auth`) gives the expected answers for all actors. A route whose answers are exactly those needs no row of its own, only the request to send, in `requests.ts`.
+2. Anything else is a row in a `.json` file under `apps/worker/test/authz/rows/`: the route, a `case` in words, and who gets which answer, about their own group (`own`) and about one of others (`other`). `as` names the level it starts from. An answer is `ok`, a status with a code such as `404 not_found`, or `result 404 not_found` for an op inside a sync that itself answers 200.
 3. A new op kind needs a row for `POST /api/sync`.
-4. The completeness test fails for a route or an op kind that is missing, and for a row whose route is gone.
+4. `completeness.test.ts` fails for a route, an op kind or a daily limit that is missing, and for a row whose route is gone. [Testing](testing.md#the-authorization-matrix) says what is checked for each row.
 
 A row that was released changes only with a dated entry in the amendments file, as a golden case does.
