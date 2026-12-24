@@ -7,6 +7,7 @@ import {
 } from '@pitchkin/engine';
 import type { App } from '../app/app.svelte';
 import { httpTransport } from '../sync';
+import type { CodesSettings } from './codes';
 
 /** The one way in, as the app gives it; a screen may bind the changes to it that the person gives up. */
 export type Enter = App['enter'];
@@ -15,6 +16,8 @@ export type Way = {
   enter: Enter;
   /** Finishes a sign-out that waits for the network; false when that cannot be done now. */
   finishSignOut: App['finishSignOut'];
+  /** Gives the settings of now: after a sign-out the app has others. */
+  settings: () => CodesSettings;
 };
 /**
  * Says whether somebody new can come in. It is asked before anything else, because until then the server
@@ -96,14 +99,18 @@ export async function askInside<T extends SessionReply>(
   ask: () => Promise<Api<T>>,
 ): Promise<Api<T>> {
   const heard: { answer?: Api<T> } = {};
+  let isAsked = false;
+  // `busy` says that nothing was sent, which nobody knows any more once the question was asked.
+  const unheard = (code: Trouble): Refusal => refusal(isAsked ? 'offline' : code);
   try {
     const answer = await enter(async () => {
+      isAsked = true;
       heard.answer = await ask().catch(() => refusal('busy'));
       return heard.answer;
     });
     // Without a question the app has refused by itself.
-    return heard.answer ?? refusal(answer.ok ? 'busy' : answer.code);
+    return heard.answer ?? unheard(answer.ok ? 'busy' : answer.code);
   } catch {
-    return heard.answer ?? refusal('busy');
+    return heard.answer ?? unheard('busy');
   }
 }

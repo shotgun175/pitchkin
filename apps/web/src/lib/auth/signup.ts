@@ -3,7 +3,7 @@ import { webLock } from '../app/lock';
 import type { SignupState, SignupStore } from '../db/settings';
 import type { Lock } from '../sync';
 import { askInside, call, isFree, refusal, type Api, type Trouble, type Way } from './api';
-import { earlierBy, whileUnseen, type CodesSettings } from './codes';
+import { earlierBy, whileUnseen } from './codes';
 import { problemIn, problemOf, type Problem } from './errors';
 import { emailVerified, type Fb, type FirebaseClient, type Login } from './firebase';
 import { isName } from './names';
@@ -14,8 +14,6 @@ export type SignupPorts = Way & {
   firebase: FirebaseClient;
   /** Gives the store of now, where the sign-up is kept while the person is away in their mail. */
   state: () => Pick<SignupStore, 'get' | 'put' | 'clear'>;
-  /** Gives the settings of now: after a sign-out the app has others. */
-  settings: () => CodesSettings;
   clock: Clock;
   /** The language of the emails and of the account. */
   locale: () => string;
@@ -95,7 +93,9 @@ export class PasswordSignup {
   }
 
   /** Finds the sign-up that was begun, as after a restart; null when there is none. It sends nothing. */
-  resume(): Promise<SignupStep | null> {
+  async resume(): Promise<SignupStep | null> {
+    // One that is there goes with the sign-out that waits, and whoever opened the page has tried nothing.
+    if (!(await isFree(this.p))) return null;
     return this.told(async () => {
       const state = await this.read();
       return state && this.waits(state);
@@ -289,9 +289,10 @@ export class PasswordSignup {
   /** Has the account made. */
   private async submit(state: SignupState, login: Login, mayRepeat: boolean): Promise<SignupStep> {
     const { invite } = state;
+    const note = { by: 'password', invite: invite.id, key: login.uid, account: null } as const;
     const earlier = await earlierBy(this.p.settings, invite.id);
     const answer = await askInside(this.p.enter, () =>
-      whileUnseen(this.p.settings(), { by: 'password', invite: invite.id }, () => this.post(login)),
+      whileUnseen(this.p.settings(), { ...note, at: this.p.clock.now() }, () => this.post(login)),
     );
     if (answer.ok) {
       this.login = null;

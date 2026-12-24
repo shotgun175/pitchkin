@@ -521,7 +521,10 @@ describe('a sign-out that was not finished', () => {
       world.isOnline = true;
       world.before = signsOut;
       const { length } = world.requests;
+      const opens = vi.spyOn(indexedDB, 'open');
       expect(await Promise.all([app.finishSignOut(), app.finishSignOut()])).toEqual([true, true]);
+      // One connection is made anew, not one for each, of which nobody would close the first.
+      expect(opens.mock.calls.filter(([name]) => name === world.name)).toHaveLength(1);
       expect(world.requests.slice(length).filter(({ path }) => path === SIGN_OUT)).toHaveLength(1);
       expect(hasMarker()).toBe(false);
       expect(app.pending).toBe(false);

@@ -5,8 +5,9 @@ import type { Enter } from '../../../src/lib/auth/api';
 import { errorKey, type AuthCode } from '../../../src/lib/auth/errors';
 import { firebaseClient } from '../../../src/lib/auth/firebase';
 import { PasswordSignIn, recoverySignIn } from '../../../src/lib/auth/signin';
+import type { UnseenCodes } from '../../../src/lib/db/settings';
 import type { Lock } from '../../../src/lib/sync';
-import { FakeSignups } from './fakes';
+import { FakeSettings, FakeSignups } from './fakes';
 import { CONFIG, FakeGoogle, refuse, subjectOf } from './google';
 import { FakeWeb, type Answer } from './web';
 
@@ -24,6 +25,7 @@ let says: Answer[];
 let enter: Enter;
 let signin: PasswordSignIn;
 let signups: FakeSignups;
+let settings: FakeSettings;
 let isFree: boolean;
 /** The lock between the tabs. */
 let lock: Lock['run'];
@@ -35,6 +37,7 @@ beforeEach(() => {
   says = [{ json: HERE }];
   enter = (ask) => ask();
   signups = new FakeSignups();
+  settings = new FakeSettings();
   isFree = true;
   lock = (_, fn) => fn();
   web = new FakeWeb().install();
@@ -44,6 +47,7 @@ beforeEach(() => {
     enter: (ask, ids) => enter(ask, ids),
     finishSignOut: () => Promise.resolve(isFree),
     state: () => signups,
+    settings: () => settings,
     lock: { run: (name, fn) => lock(name, fn) },
     firebase: firebaseClient(CONFIG, web.fetch),
     clock,
@@ -77,6 +81,23 @@ describe('a sign-in with a password', () => {
     expect(body).toEqual({ idToken: body['idToken'], locale: 'en-XA' });
     expect(subjectOf(body['idToken'] ?? '')).toBe('uid-1');
     expect(JSON.stringify(signin)).not.toContain('refresh:');
+  });
+
+  it('says whose the sign-up was that gave the person this login', async () => {
+    const lost: UnseenCodes = {
+      by: 'password',
+      invite: 'invite-1',
+      key: 'uid-1',
+      account: null,
+      at: TEST_EPOCH,
+    };
+    const other = { ...lost, key: 'uid-2' };
+    settings.now.codesUnseen = [lost, other];
+    says = [no('busy'), { json: HERE }];
+    await signin.signIn(EMAIL, PASSWORD);
+    expect(settings.now.codesUnseen).toEqual([lost, other]);
+    expect(await signin.again()).toEqual(DONE);
+    expect(settings.now.codesUnseen).toEqual([{ ...lost, account: 'a' }, other]);
   });
 
   it.each([

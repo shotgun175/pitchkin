@@ -15,7 +15,7 @@ import signIn1 from '../fixtures/webauthn/signin-1.json';
 import signIn2 from '../fixtures/webauthn/signin-2.json';
 import { Authenticator, storePasskey, type AnswerOptions } from '../helpers/authenticator';
 import { dumpAll } from '../helpers/db';
-import { memoryLogger } from '../helpers/fakes';
+import { fakeRateLimit, memoryLogger } from '../helpers/fakes';
 import { call, problemOf } from '../helpers/request';
 import {
   beforeBatch,
@@ -701,6 +701,32 @@ describe('adding a passkey', () => {
     expect(response.headers.getSetCookie()).toEqual([CLEARED]);
     expect(await problemOf(response)).toEqual([403, 'fresh_signin_required']);
     expect(await rowsOf('passkeys')).toHaveLength(1);
+  });
+
+  it('that a network brings twice is never told of a bad name the second time', async () => {
+    // Only after that the app has the phone forget the new passkey, which must open no account then.
+    const device = await makeDevice({ account, authAt: TEST_EPOCH });
+    const challenge = newChallenge();
+    const cookie = await ceremony(challenge, 'add', { d: device.id, a: account });
+    const answer = await (await Authenticator.create()).register({ challenge });
+    const cookies = { challenge: cookie, session: device.cookie };
+    const once = (): Promise<Response> => send('add', answer, cookies, { label: 'My phone' });
+    const code = async (): Promise<unknown> => (await problemOf(await once()))[1];
+    expect((await once()).status).toBe(200);
+    expect(await code()).toBe('challenge_invalid');
+    given({ rate: fakeRateLimit(false) });
+    expect(await code()).toBe('rate_limited');
+    // These two are why a new passkey stays on the phone after them.
+    const change = (): Promise<unknown> =>
+      env.LEDGER.prepare('UPDATE accounts SET event_seq = event_seq + 1').run();
+    given(withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, change, 2)));
+    expect(await code()).toBe('busy');
+    await env.LEDGER.prepare('UPDATE devices SET auth_at = ?1')
+      .bind(TEST_EPOCH - 600_001)
+      .run();
+    given();
+    expect(await code()).toBe('fresh_signin_required');
+    expect(await rowsOf('passkeys')).toHaveLength(2);
   });
 
   it('takes one answer once, and no passkey that is there already', async () => {

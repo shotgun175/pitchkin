@@ -1,4 +1,5 @@
-import type { ErrorCode } from '@pitchkin/engine';
+import { ERROR_STATUS, type ErrorCode } from '@pitchkin/engine';
+import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Enter } from '../../src/lib/auth/api';
 import { errorKey, type AuthCode } from '../../src/lib/auth/errors';
@@ -9,18 +10,28 @@ import {
   passkeySignIn,
   passkeySignUp,
 } from '../../src/lib/auth/passkey';
+import type { UnseenCodes } from '../../src/lib/db/settings';
 import { SYNC_LOCK } from '../../src/lib/sync';
 import { FakeSettings } from '../node/auth/fakes';
 import { FakeWeb, type Answer } from '../node/auth/web';
 import type { App } from '../../src/lib/app/app.svelte';
-import { hasMarker, PENDING, setMarker } from '../../src/lib/app/wipe';
+import { clearMarker, hasMarker, PENDING, setMarker } from '../../src/lib/app/wipe';
 import { World } from './app/tab';
 import { until } from './db/names';
 
 const HERE = { account: { id: 'a', name: 'Ana' }, fresh: true, me: { account: 'a', tag: 't' } };
 const INVITE = { id: 'invite-1', secret: 'the-secret-of-the-link' };
 /** What the phone notes of this sign-up while its codes were not seen. */
-const NOTED = [{ by: 'passkey', invite: INVITE.id }];
+const NOTE: UnseenCodes = {
+  by: 'passkey',
+  invite: INVITE.id,
+  key: 'cGFzc2tleQ',
+  account: null,
+  at: TEST_EPOCH,
+};
+const NOTED = [NOTE];
+/** The same once the server has said whose it is. */
+const OWNED = [{ ...NOTE, account: 'a' }];
 /** One letter to the eye, of 25 bytes. */
 const FAMILY = '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}\u200d\u{1f466}';
 const LOST = new TypeError('failed');
@@ -116,6 +127,7 @@ const way = {
   enter: ((ask, ids) => enter(ask, ids)) as Enter,
   finishSignOut: () => Promise.resolve(isFree),
   settings: () => settings,
+  clock: testClock(TEST_EPOCH),
 };
 const signIn = (autofill = false): ReturnType<typeof passkeySignIn> =>
   passkeySignIn({ autofill }, way);
@@ -160,7 +172,7 @@ describe('two requests and one prompt', () => {
       ],
     ]);
     // Until the person has seen the codes.
-    expect(settings.now.codesUnseen).toEqual(NOTED);
+    expect(settings.now.codesUnseen).toEqual(OWNED);
   });
 
   it('add a passkey', async () => {
@@ -247,8 +259,40 @@ describe('the answer of the server', () => {
     says = [no('invite_invalid')];
     expect(await signUp()).toMatchObject(failed('invite_invalid', 'signup_unsure', true));
     expect(settings.now.codesUnseen).toEqual(NOTED);
+  });
+
+  it('that the invite was used since the options leads to the new passkey', async () => {
+    // Most likely it was this very request, which a network brought twice.
+    says = [no('invite_invalid')];
+    expect(await signUp()).toMatchObject(failed('invite_invalid', 'signup_unsure', true));
+    expect(settings.now.codesUnseen).toEqual(NOTED);
+    // Before a passkey was made there is nothing that could open an account.
     settings.now.codesUnseen = [];
+    options = no('invite_invalid');
     expect(await signUp()).toMatchObject(failed('invite_invalid', 'invite_invalid'));
+  });
+
+  it('keeps the note of a sign-up as long as it keeps the passkey', async () => {
+    for (const code of Object.keys(ERROR_STATUS) as ErrorCode[]) {
+      settings.now.codesUnseen = [];
+      forgotten = [];
+      says = [no(code)];
+      await signUp();
+      expect(settings.now.codesUnseen, code).toEqual(forgotten.length === 0 ? NOTED : []);
+    }
+  });
+
+  it('is lost when the app fails while the request is on its way', async () => {
+    enter = async (ask) => {
+      void ask();
+      await until(() => verifies() === 1);
+      throw new Error('the lock is gone');
+    };
+    web.answer = ({ url }) =>
+      url.endsWith('/options') ? options : new Promise<Answer>(() => undefined);
+    expect(await signUp()).toMatchObject(failed('offline', 'signup_unsure', true));
+    expect(forgotten).toEqual([]);
+    expect(settings.now.codesUnseen).toEqual(NOTED);
   });
 
   it('is not asked for when the phone cannot note that codes are on their way', async () => {
@@ -272,13 +316,13 @@ describe('the answer of the server', () => {
   });
 
   it('leads to the password when an earlier sign-up by it may have used the invite', async () => {
-    settings.now.codesUnseen = [{ by: 'password', invite: INVITE.id }];
+    settings.now.codesUnseen = [{ ...NOTE, by: 'password', key: 'uid-1' }];
     options = no('invite_invalid');
     expect(await signUp()).toMatchObject({
       ...{ ok: false, code: 'invite_invalid', unsure: 'password' },
       problem: { key: errorKey('password_unsure') },
     });
-    settings.now.codesUnseen = [{ by: 'passkey', invite: 'invite-2' }];
+    settings.now.codesUnseen = [{ ...NOTE, invite: 'invite-2' }];
     expect(await signUp()).toMatchObject(failed('invite_invalid', 'invite_invalid'));
   });
 
@@ -340,19 +384,33 @@ describe('a name that the server would refuse', () => {
 describe('a passkey that was made for nothing', () => {
   const GONE = { rpId: 'localhost', credentialId: PASSKEY.id };
 
-  it.each<ErrorCode>([
-    ...(['busy', 'rate_limited', 'upstream_unavailable', 'name_invalid'] as const),
-    'fresh_signin_required',
-  ])('is forgotten after %s', async (code) => {
-    says = [no(code)];
-    await signUp();
-    expect(forgotten).toEqual([GONE]);
+  // The tests of the server show that it gives none of these to a request that it has done already.
+  it('is forgotten when the server cannot know it', async () => {
+    for (const code of ['name_invalid', 'busy'] as const) {
+      forgotten = [];
+      says = [no(code)];
+      await signUp();
+      expect(forgotten).toEqual([GONE]);
+    }
+    forgotten = [];
+    says = [no('name_invalid')];
     await add();
-    expect(forgotten).toEqual([GONE, GONE]);
+    expect(forgotten).toEqual([GONE]);
   });
 
-  // A network may bring a request twice, and then the answer to the second one is one of the last three.
+  it.each<ErrorCode>(['busy', 'fresh_signin_required'])(
+    'stays after %s when it was for an account that is there',
+    async (code) => {
+      says = [no(code)];
+      await add();
+      expect(forgotten).toEqual([]);
+    },
+  );
+
+  // A network may bring a request twice, and then these are answers to the second one.
   it.each<[string, Answer]>([
+    ['too many requests', no('rate_limited')],
+    ['a service that does not answer', no('upstream_unavailable')],
     ['a lost answer', LOST],
     ['an internal error', no('internal')],
     ['an invite that was used, perhaps by this very passkey', no('invite_invalid')],
@@ -380,6 +438,17 @@ describe('a passkey that was made for nothing', () => {
     expect(forgotten).toEqual([GONE]);
   });
 
+  it('holds the answer up for two seconds at most', async () => {
+    says = [no('busy')];
+    const never = { signalUnknownCredential: () => new Promise(() => undefined) };
+    vi.stubGlobal(
+      'PublicKeyCredential',
+      Object.assign(() => undefined, never),
+    );
+    const late = new Promise((done) => setTimeout(() => done('late'), 3_500));
+    expect(await Promise.race([signUp(), late])).toMatchObject(failed('busy', 'busy'));
+  });
+
   it('changes nothing where the browser cannot forget one', async () => {
     says = [no('busy')];
     const fails = { signalUnknownCredential: () => Promise.reject(new Error('no')) };
@@ -401,6 +470,65 @@ describe('while a sign-out waits', () => {
     expect(await signIn(true)).toEqual(failed('signing_out', null));
     expect(web.sent).toEqual([]);
     expect(prompt).not.toHaveBeenCalled();
+  });
+});
+
+describe('a sign-out that is finished by the tap', () => {
+  beforeEach(setMarker);
+  afterEach(clearMarker);
+  const here = {
+    ...way,
+    finishSignOut: () => {
+      clearMarker();
+      return Promise.resolve(true);
+    },
+  };
+  const now = failed('cancelled', 'signed_out_now');
+
+  it('is told of when the browser does not count the tap any more', async () => {
+    prompts = [failsWith('NotAllowedError')];
+    expect(await passkeySignIn({ autofill: false }, here)).toMatchObject(now);
+    // The next tap has nothing to wait for, and a prompt that is closed then needs no word.
+    expect(await passkeySignIn({ autofill: false }, here)).toEqual(failed('cancelled', null));
+    setMarker();
+    expect(await passkeySignUp(INVITE, 'Ana', here)).toMatchObject(now);
+    expect(await passkeySignUp(INVITE, 'Ana', here)).toEqual(failed('cancelled', null));
+  });
+
+  it('is not told of below a field, or to a page that was left', async () => {
+    prompts = [failsWith('NotAllowedError'), open];
+    expect(await passkeySignIn({ autofill: true }, here)).toEqual(failed('cancelled', null));
+    setMarker();
+    const waiting = passkeySignIn({ autofill: false }, here);
+    await until(() => prompt.mock.calls.length === 2);
+    endPasskeys();
+    expect(await waiting).toEqual(failed('cancelled', null));
+  });
+});
+
+describe('the tap', () => {
+  it('has nothing to wait for before the options are asked for', async () => {
+    // A database that never answers, as the slowest of all.
+    settings.all = () => new Promise(() => undefined);
+    settings.update = () => new Promise(() => undefined);
+    for (const [n, ceremony] of ALL.entries()) {
+      void ceremony();
+      // Only what is ready goes on here; a browser gives nobody else a turn.
+      for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      expect(web.sent.filter(({ url }) => url.endsWith('/options'))).toHaveLength(n + 1);
+    }
+  });
+});
+
+describe('a passkey of a sign-up whose answer was lost', () => {
+  it('says whose it was when it signs in', async () => {
+    says = [LOST, { json: HERE }];
+    await signUp();
+    const other = { ...NOTE, key: 'another' };
+    settings.now.codesUnseen.push(other);
+    expect(settings.now.codesUnseen).toEqual([NOTE, other]);
+    await signIn();
+    expect(settings.now.codesUnseen).toEqual([...OWNED, other]);
   });
 });
 
@@ -485,6 +613,7 @@ describe('in the running app', () => {
     enter: ((ask, ids) => app.enter(ask, ids)) as Enter,
     finishSignOut: () => app.finishSignOut(),
     settings: () => app.settings,
+    clock: world.timers.clock,
   });
 
   it('a sign-out that waits is finished before the options are asked for', async () => {
@@ -502,7 +631,9 @@ describe('in the running app', () => {
     web.answer = (r) => (hasMarker() ? no('already_signed_in') : answer(r));
     says = [{ json: { ...HERE, codes: ['one'] } }];
     expect(await signUpHere()).toMatchObject({ ok: true });
-    expect((await app.settings.all()).codesUnseen).toEqual(NOTED);
+    expect((await app.settings.all()).codesUnseen).toMatchObject([
+      { key: PASSKEY.id, account: 'a' },
+    ]);
     await world.quiet();
   });
 

@@ -12,8 +12,17 @@ export type GoneGroup = {
   at: number;
 };
 
-/** A sign-up by what it gave the person to sign in with, and by the id of its invite. */
-export type UnseenCodes = { by: 'passkey' | 'password'; invite: string };
+/** A sign-up that was sent and whose recovery codes were not shown to the end. */
+export type UnseenCodes = {
+  by: 'passkey' | 'password';
+  /** The id of its invite. */
+  invite: string;
+  /** What it gave the person to sign in with: the id of the passkey, or that of the login. */
+  key: string;
+  /** Whose it is; null while nobody can tell. */
+  account: string | null;
+  at: number;
+};
 
 /** What the app remembers of itself on this phone. It outlasts every wipe but a full sign-out. */
 export type Settings = {
@@ -27,7 +36,6 @@ export type Settings = {
   goneOf: Identity | null;
   /** The account the notices were switched on for. */
   pushFor: string | null;
-  /** The sign-ups that were sent and whose recovery codes were not shown to the end. */
   codesUnseen: UnseenCodes[];
 };
 

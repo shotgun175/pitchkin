@@ -3,7 +3,7 @@ import type { App } from '../../../src/lib/app/app.svelte';
 import { GaveUp } from '../../../src/lib/app/gave-up';
 import { leftovers } from '../../../src/lib/app/wipe';
 import { DexieStore } from '../../../src/lib/db/store';
-import { addBill, addSeat, bill, G, seat, uuid } from '../../node/sync/helpers/make';
+import { addBill, addComment, addSeat, bill, G, seat, uuid } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
 import type { Session } from '../../node/sync/helpers/server';
 import { until } from '../db/names';
@@ -249,6 +249,20 @@ describe('what was given up for a sign-in whose answer was lost', { timeout: 30_
     expect((await store.outbox()).map(({ id }) => id)).toEqual([second, KEPT]);
   });
 
+  it('that is certain by now stays so when somebody comes in elsewhere, also without room', () => {
+    const [first, second] = GIVEN as [string, string];
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const gaveUp = new GaveUp();
+    gaveUp.ask([first], null);
+    gaveUp.settle();
+    gaveUp.ask([second], null);
+    expect(gaveUp.all).toEqual([first, second]);
+    gaveUp.yield();
+    expect(gaveUp.all).toEqual([first]);
+  });
+
   it('is still given up when she tries again and is refused', async () => {
     const app = await typed(ANA, true);
     await loses(app, ANA);
@@ -398,19 +412,21 @@ describe('what was given up for a sign-in whose answer was lost', { timeout: 30_
     expect(await queue(app)).toEqual([]);
     await world.network(false);
     await app.create(addSeat(5, seat(8), { name: 'Zoe' }));
-    const loss = loses(app, { ...ANA, tag: MOM.tag }, [uuid('op', 5)]);
-    await loss;
+    await loses(app, { ...ANA, tag: MOM.tag }, [uuid('op', 5)]);
     app.askWho();
     const made = addBill(6);
     await app.create({ ...made, s: bill(uuid('thing', 6), [seat(1), seat(8)]) } as typeof made);
-    await app.create(addBill(7));
-    expect(await queue(app)).toHaveLength(3);
+    await app.create(addComment(7, uuid('thing', 6)));
+    await app.create(addBill(8));
+    expect(await queue(app)).toHaveLength(4);
     world.requests.length = 0;
     await world.network(true);
     await world.pass(5 * SECOND);
     expect(await queue(app)).toEqual([]);
-    expect(world.sent).not.toContain(uuid('op', 6));
-    expect(app).toMatchObject({ discarded: 1, undropped: 0 });
+    // The name goes, the bill needs it, and the comment needs the bill.
+    expect(world.server.landed.has(uuid('op', 8))).toBe(true);
+    for (const n of [5, 6, 7]) expect(world.sent).not.toContain(uuid('op', n));
+    expect(app).toMatchObject({ discarded: 2, undropped: 0 });
     // It is stored together with the deletion, and told once.
     await app.dismissDiscarded();
     await world.pass(35 * SECOND);

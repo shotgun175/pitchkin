@@ -37,7 +37,9 @@ export class SettingsStore {
   private async read(): Promise<Settings> {
     const rows = await this.db.settings.toArray();
     const set = Object.fromEntries(rows.map(({ key, value }) => [key, value]));
-    return { ...structuredClone(DEFAULTS), ...set };
+    const all: Settings = { ...structuredClone(DEFAULTS), ...set };
+    // Something else than a list there would end every sign-up of this phone with an error.
+    return Array.isArray(all.codesUnseen) ? all : { ...all, codesUnseen: [] };
   }
 }
 
@@ -54,7 +56,7 @@ export type SignupState = {
 };
 
 /** How long an invite is good for. */
-const LIFE = 14 * 86_400_000;
+export const INVITE_LIFE = 14 * 86_400_000;
 /** The key of the one sign-up there can be. */
 const KEY = 'state';
 
@@ -71,7 +73,7 @@ export class SignupStore {
   async get(now: number): Promise<SignupState | null> {
     const row = await askTwice(this.db, () => this.db.signup.get(KEY));
     const state = row?.value ?? null;
-    if (state === null || now - state.startedAt < LIFE) return state;
+    if (state === null || now - state.startedAt < INVITE_LIFE) return state;
     await this.clear();
     return null;
   }

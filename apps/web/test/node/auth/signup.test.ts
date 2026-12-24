@@ -6,6 +6,7 @@ import type { Enter } from '../../../src/lib/auth/api';
 import { errorKey, problemOf, type AuthCode } from '../../../src/lib/auth/errors';
 import { firebaseClient } from '../../../src/lib/auth/firebase';
 import { PasswordSignup } from '../../../src/lib/auth/signup';
+import type { UnseenCodes } from '../../../src/lib/db/settings';
 import type { Lock } from '../../../src/lib/sync';
 import { FakeSettings, FakeSignups } from './fakes';
 import { CONFIG, FakeGoogle, refuse, subjectOf } from './google';
@@ -17,7 +18,14 @@ const INVITE = { id: 'invite-1', secret: 'the-secret-of-the-link' };
 const INPUT = { invite: INVITE, name: 'Ana', email: EMAIL, password: PASSWORD };
 const CODES = Array.from({ length: 10 }, (_, i) => `CODE-${i}`);
 /** What the phone notes of this sign-up while its codes were not seen. */
-const NOTED = [{ by: 'password', invite: INVITE.id }];
+const NOTE: UnseenCodes = {
+  by: 'password',
+  invite: INVITE.id,
+  key: 'uid-1',
+  account: null,
+  at: TEST_EPOCH,
+};
+const NOTED = [NOTE];
 const DONE = {
   account: { id: 'a', name: 'Ana' },
   fresh: true,
@@ -341,7 +349,7 @@ describe('the end of a sign-up', () => {
     expect(subjectOf(sent.idToken)).toBe('uid-1');
     expect(signups.kept).toBeNull();
     // Until the person has seen them.
-    expect(settings.now.codesUnseen).toEqual(NOTED);
+    expect(settings.now.codesUnseen).toEqual([{ ...NOTE, account: 'a' }]);
     expect(JSON.stringify(signup)).not.toContain('refresh:');
   });
 
@@ -552,17 +560,18 @@ describe('the end of a sign-up', () => {
     ['passkey', 'signup_unsure'],
     ['password', 'password_unsure'],
   ])('leads to the sign-in when one by %s may have used the invite', async (by, code) => {
-    settings.now.codesUnseen = [{ by, invite: INVITE.id }];
+    const lost = { ...NOTE, by, key: 'another' };
+    settings.now.codesUnseen = [lost];
     const signup = await confirmed();
     says = [no('invite_invalid')];
     expect(await signup.tapped()).toMatchObject(stopped(code, 'signin'));
     // The new login has no account all the same.
     expect(google.deleted).toEqual(['uid-1']);
-    expect(settings.now.codesUnseen).toEqual([{ by, invite: INVITE.id }]);
+    expect(settings.now.codesUnseen).toEqual([lost]);
   });
 
   it('does not take a sign-up with another invite for that', async () => {
-    settings.now.codesUnseen = [{ by: 'passkey', invite: 'invite-2' }];
+    settings.now.codesUnseen = [{ ...NOTE, by: 'passkey', invite: 'invite-2' }];
     const signup = await confirmed();
     says = [no('invite_invalid')];
     expect(await signup.tapped()).toMatchObject(stopped('invite_invalid'));
@@ -695,6 +704,19 @@ describe('while a sign-out waits', () => {
   it('that cannot be asked about counts as one that waits', async () => {
     const signup = openWith({ finishSignOut: () => Promise.reject(new Error('gone')) });
     expect(await signup.start(INPUT)).toMatchObject(stopped('signing_out'));
+  });
+});
+
+describe('a page that opens while a sign-out waits', () => {
+  it('finds no sign-up, and says nothing of an error', async () => {
+    await open().start(INPUT);
+    isFree = false;
+    const gone = (): never => {
+      throw new Error('not_ready');
+    };
+    expect(await openWith({ state: gone }).resume()).toBeNull();
+    isFree = true;
+    expect(await open().resume()).toEqual(verify({ needsPassword: true }));
   });
 });
 
