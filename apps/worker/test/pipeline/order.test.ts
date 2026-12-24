@@ -226,6 +226,7 @@ describe('step 5, the pre-filter', () => {
     expect(kinds).toEqual({
       '/api/join/peek': 'join',
       '/api/join': 'join',
+      '/api/auth/signin': 'signin',
       '/api/auth/reset': 'reset',
       '/api/auth/pwned-range': 'pwned',
       '/api/auth/passkey/options': 'passkey',

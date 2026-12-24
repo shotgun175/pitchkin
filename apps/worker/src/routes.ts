@@ -107,6 +107,7 @@ export const ROUTES: readonly RouteDef[] = [
     path: '/api/auth/signin',
     auth: 'none',
     body: SMALL,
+    prefilter: 'signin',
     limits: ['signin'],
     schema: () => SigninSchema,
     handler: signIn,
