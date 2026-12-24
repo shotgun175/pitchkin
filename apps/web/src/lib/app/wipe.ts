@@ -3,7 +3,10 @@ import { log } from '../ports/logger';
 import { CHANNEL, type Told, type WhyWiped } from './channel';
 import { realLimit, type Limit } from './lock';
 
-/** The one key in localStorage: a sign-out was begun, and is not finished before this is gone. */
+/**
+ * A sign-out was begun, and is not finished before this is gone. localStorage has one other key, the note
+ * of what was given up to come in (`gave-up.ts`), which every wipe deletes.
+ */
 export const PENDING = 'pending_signout';
 
 /** What a wipe empties, in this order. */

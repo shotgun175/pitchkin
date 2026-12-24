@@ -332,8 +332,7 @@ export class App {
 
   /** Makes a change that only the server can take, and says what came of it. */
   async change(op: PhoneOp): Promise<ChangeAnswer> {
-    if (this.shownPhase !== 'ready' || (await this.question.isOpen()))
-      return { ok: false, why: 'later' };
+    if (this.shownPhase !== 'ready' || (await this.isAsked())) return { ok: false, why: 'later' };
     if (!this.p.isOnline()) return { ok: false, why: 'offline' };
     const me = this.identity;
     const plain = $state.snapshot(op) as PhoneOp;
@@ -348,9 +347,14 @@ export class App {
     }).catch((): ChangeAnswer => ({ ok: false, why: 'later' }));
   }
 
+  /** Says whether a tab asks who is here, also when the store cannot say it. */
+  private isAsked(): Promise<boolean> {
+    return this.question.isOpen().catch(() => true);
+  }
+
   /** Brings older changes of a group; `more` says whether there are still older ones. */
   async history(g: string): Promise<{ more: boolean } | { problem: string }> {
-    if (this.shownPhase !== 'ready' || (await this.question.isOpen())) return { problem: 'busy' };
+    if (this.shownPhase !== 'ready' || (await this.isAsked())) return { problem: 'busy' };
     return this.work(async (before) => {
       const answer = await this.tryTo(() => this.now.client.history(g));
       const problem = answer !== null && 'problem' in answer ? answer.problem : null;
@@ -425,7 +429,11 @@ export class App {
       () => this.countLoss(),
       () => this.stopFor('ending'),
       this.p.limit,
-    );
+    ).catch((error: unknown) => {
+      // Another tab signed the phone out while this one looked, and its page has ended by that.
+      if (this.isOver()) return null;
+      throw error;
+    });
     if (begun === null) throw new AppError('signing_out');
     if ('ask' in begun) return begun;
     try {

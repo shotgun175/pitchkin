@@ -232,6 +232,43 @@ describe('a sign-out', () => {
     return go;
   };
 
+  it('takes no more bills in the other tab either when the phone cannot store the marker', async () => {
+    const [one, two] = [await world.started(), await world.started()];
+    await world.pass(5 * SECOND);
+    let answer = (): void => undefined;
+    world.before = (r) =>
+      r.path === SIGN_OUT
+        ? new Promise((done) => (answer = () => done({ kind: 'ok', body: {} })))
+        : null;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const out = one.signOut(null);
+    await until(() => outs() === 1);
+    await expect(two.create(addBill(1))).rejects.toThrow('signing_out');
+    answer();
+    expect(await out).toEqual({ ended: 'online' });
+    await until(() => two.phase === 'ended');
+    expect(two.lost).toBe(0);
+  });
+
+  it('ends in order in two tabs at the same moment, each with an error that the app knows', async () => {
+    world.before = signsOut;
+    const [one, two] = [await world.started(), await world.started()];
+    await typed(one, 1);
+    await until(() => two.unsent.waiting === 1);
+    world.isOnline = true;
+    const ends = await Promise.allSettled([one.signOut(SURE), two.signOut(SURE)]);
+    const isDone = ({ status }: { status: string }): boolean => status === 'fulfilled';
+    expect(ends.filter(isDone)).toMatchObject([{ value: { ended: 'online' } }]);
+    expect(ends.filter((end) => !isDone(end))).toMatchObject([
+      { reason: { name: 'AppError', message: 'signing_out' } },
+    ]);
+    await until(() => one.phase !== 'ready' && two.phase !== 'ready');
+    expect(outs()).toBe(1);
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
   it('asks again when more would be lost than the person knows, and does nothing', async () => {
     const [one, two] = [await world.started(), await world.started()];
     await typed(one, 1);
