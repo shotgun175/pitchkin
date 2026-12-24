@@ -128,17 +128,15 @@ describe('phones against the real server', () => {
     await hear(story, count);
   });
 
-  // The known gaps. Each fails until it is closed, and then its name can go from the list of them.
+  // The known gap. It fails until it is closed.
   it.fails('a guest who joins anew, types and signs in before the next round', async () => {
     const story = steps(['revoke', 1], ['join', 1], ['bill', 1], ['signIn', 1, 1]);
     const server = (stage: Stage): SimServer => new SimServer(stage, WIDE);
     await tell(server, { phones: 3, gaps: ['join'] }, story);
   });
 
-  it.fails('a guest who types a group and signs in before the next round', async () => {
-    const story = steps(['group', 1], ['signIn', 1, 1]);
-    const server = (stage: Stage): SimServer => new SimServer(stage, WIDE);
-    await tell(server, { phones: 3, gaps: ['nobodys'] }, story);
+  it('a guest who types a group and signs in before the next round', async () => {
+    await hear(steps(['group', 1], ['signIn', 1, 1]), 3);
   });
 
   it.each(SEEDS)('the stories of seed %i', { timeout: 600_000 + share * PER_STORY }, (seed) =>

@@ -571,8 +571,6 @@ async function reasonToStay(w: World, phone: SimPhone, id: string): Promise<stri
     // on the list of such things, which tells how many there are and nothing of what they hold.
     const { nobodys } = await reviewList(phone.memory);
     if (nobodys.ids.includes(id)) return "nobody's";
-    const isGuests = w.typed.get(id)?.login === null && w.gaps.includes('nobodys');
-    if (!isGuests && item.op.k !== 'group.create') return 'not in the group';
   }
   const text = JSON.stringify(item.op);
   const needed = items.find(

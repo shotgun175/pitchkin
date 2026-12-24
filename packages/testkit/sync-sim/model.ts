@@ -198,10 +198,8 @@ const nothingYet = (): Since => ({
  * - join: a join on a phone whose session is over makes a new device, and its answer does not say so.
  *   What is typed before the next round counts as the old device's, and a sign-in before that round
  *   gives it up.
- * - nobodys: a guest's change stays in the queue without a reason, and on no list, when the phone is no
- *   longer in its group and nobody can say whether the one who is here now made it.
  */
-export type Gap = 'join' | 'nobodys';
+export type Gap = 'join';
 
 /** How a story starts. */
 export type WorldOptions = {

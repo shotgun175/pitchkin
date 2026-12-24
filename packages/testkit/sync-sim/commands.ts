@@ -114,8 +114,7 @@ const group: Act = async (w, s) => {
   // A guest may not, which only the server can say; now and then one tries.
   const mayStart = (await w.shownLogin(phone)) !== null;
   const isGuest = (await phone.memory.groups()).length > 0;
-  if (w.words.size > 4 || (!mayStart && (!isGuest || s.b % 3 > 0 || !w.gaps.includes('nobodys'))))
-    return false;
+  if (w.words.size > 4 || (!mayStart && (!isGuest || s.b % 3 > 0))) return false;
   const g = w.newId();
   w.nameGroup(g);
   const op: PhoneOp = {
