@@ -2,6 +2,7 @@
 export { seededRng, TEST_EPOCH, testClock, type TestClock } from './rng';
 export { checkProperty, projectRuntime } from './property';
 export { GROUP_NAMES, NAMES } from './names';
+export { HOSTILE_TEXT, type HostileText } from './hostile-text';
 export { parity } from './parity';
 export {
   currencyArb,
