@@ -155,6 +155,11 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       ...steps(['comment', 0, 798, 182]),
     ],
   ],
+  // The first number means a sign-out and then a join, the second that the answer is lost after its cookie.
+  'an account that signs out and a guest who joins on its phone, and neither answer is heard': [
+    3,
+    steps(['unheard', 0, 9, 1], ['unheard', 0, 1, 1], ['sync']),
+  ],
   'a guest whom an older ledger gives an earlier name back': [
     6,
     steps(['join', 3], ['bill', 3], ['travel', 2], ['sync', 3]),
