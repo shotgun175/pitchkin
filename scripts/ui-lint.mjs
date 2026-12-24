@@ -37,7 +37,7 @@ export const BY_HAND = {
   },
   'apps/web/src/lib/app/page.ts': {
     uses: ['location', 'document.visibilityState', 'document.addEventListener'],
-    why: 'loads the page again for a new version of the app, and hears when it is hidden or seen',
+    why: 'loads the page again or goes to the start of the app, and hears when it is hidden or seen',
   },
   'apps/web/src/lib/i18n/catalog-plugin.ts': {
     uses: ['node:'],

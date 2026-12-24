@@ -3,6 +3,9 @@
 /** Loads the page again as it is. */
 export const reloadPage = (): void => location.reload();
 
+/** Leaves this page for the start of the app, which loads everything anew. */
+export const goHome = (): void => location.replace('/');
+
 /** Says whether somebody can see the page now. */
 export const isPageSeen = (): boolean => document.visibilityState === 'visible';
 

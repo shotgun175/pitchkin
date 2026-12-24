@@ -21,6 +21,8 @@ export class World {
   isVisible = true;
   /** Answers in place of the server, or lets a request through with null. */
   before: (r: Request) => Reply | null | Promise<Reply | null> = () => null;
+  /** Goes to the start of the app. */
+  home: () => void = () => undefined;
   private readonly tabs = new Set<App>();
 
   constructor() {
@@ -52,6 +54,7 @@ export class World {
       isOnline: () => this.isOnline,
       isVisible: () => this.isVisible,
       reload: () => undefined,
+      home: () => this.home(),
       ...more,
     });
     this.tabs.add(app);

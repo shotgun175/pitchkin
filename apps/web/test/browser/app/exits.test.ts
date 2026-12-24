@@ -1,0 +1,380 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { App } from '../../../src/lib/app/app.svelte';
+import { webLock } from '../../../src/lib/app/lock';
+import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
+import { DexieStore } from '../../../src/lib/db/store';
+import { systemClock } from '../../../src/lib/ports/clock';
+import { SYNC_LOCK, type Reply } from '../../../src/lib/sync';
+import { addBill, G, queued } from '../../node/sync/helpers/make';
+import { ANA, BRUNO } from '../../node/sync/helpers/phone';
+import { until } from '../db/names';
+import { asks, problem, World } from './tab';
+
+const SECOND = 1_000;
+const MARK = `storage:${PENDING}`;
+const SIGN_OUT = '/api/auth/signout';
+
+let world: World;
+/** How often a page went to the start. */
+let went = 0;
+beforeEach(() => {
+  localStorage.clear();
+  went = 0;
+  world = new World();
+  world.home = () => (went += 1);
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+});
+afterEach(async () => {
+  await world.end();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  for (const key of await caches.keys()) await caches.delete(key);
+});
+
+/** The requests to sign out. */
+const outs = (): number => world.requests.filter(({ path }) => path === SIGN_OUT).length;
+/** The server ends the session, as a sign-out does. */
+const signsOut = ({ path }: { path: string }): Reply | null => {
+  if (path !== SIGN_OUT) return null;
+  if (world.session === null) return problem(401, 'signed_out');
+  world.session = null;
+  return { kind: 'ok', body: {} };
+};
+/** Bills typed without a network. */
+async function typed(app: App, count: number): Promise<void> {
+  await world.network(false);
+  for (let n = 1; n <= count; n += 1) await app.create(addBill(n));
+}
+
+describe('a sign-out', () => {
+  it('asks first when something was not sent, and does nothing', async () => {
+    const app = await world.started();
+    await typed(app, 3);
+    const { length } = world.requests;
+    expect(await app.signOut(false)).toEqual({ ask: { waiting: 3, blocked: 0 } });
+    expect(app.phase).toBe('ready');
+    expect(world.requests).toHaveLength(length);
+    expect(hasMarker()).toBe(false);
+  });
+
+  it('counts all that would be lost, also what is on no screen', async () => {
+    const app = await world.started();
+    await world.network(false);
+    await app.store.commit({
+      outboxPut: [
+        queued(addBill(1), 1, { reason: 'seat_cap' }),
+        queued(addBill(2), 2, { reason: 'invalid' }),
+      ],
+    });
+    expect(await app.signOut(false)).toEqual({ ask: { waiting: 0, blocked: 2 } });
+    const by = { tag: null, account: null, seat: null };
+    await app.store.commit({ outboxPut: [queued(addBill(3), 3, { by, reason: 'identity' })] });
+    expect(await app.signOut(false)).toEqual({ ask: { waiting: 0, blocked: 3 } });
+  });
+
+  it('with the server leaves nothing, and goes to the start', async () => {
+    world.before = signsOut;
+    const app = await world.started();
+    localStorage.setItem('other', '1');
+    await caches.open('receipts');
+    expect(await app.signOut(false)).toEqual({ ended: 'online' });
+    expect(outs()).toBe(1);
+    expect(went).toBe(1);
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
+  it('sets the marker before the request, and holds the lock of the sync', async () => {
+    const seen: unknown[] = [];
+    const app = await world.started();
+    world.before = async (r) => {
+      if (r.path === SIGN_OUT)
+        seen.push(
+          hasMarker(),
+          (await app.store.groups()).length,
+          app.phase,
+          await webLock.run(SYNC_LOCK, () => Promise.resolve(1), { ifFree: true }),
+        );
+      return signsOut(r);
+    };
+    await app.signOut(true);
+    expect(seen).toEqual([true, 1, 'ending', 'taken']);
+  });
+
+  it('without a network empties the phone, keeps the marker and stays on the page', async () => {
+    const app = await world.started();
+    await typed(app, 1);
+    expect(await app.signOut(true)).toEqual({ ended: 'offline' });
+    expect(app).toMatchObject({ phase: 'ended', reason: 'offline' });
+    expect(went).toBe(0);
+    expect(await leftovers(world.name)).toEqual([MARK]);
+  });
+
+  it('is repeated once when the server is busy with another request of the phone', async () => {
+    const app = await world.started();
+    let busy = 1;
+    world.before = (r) => (r.path === SIGN_OUT && busy-- > 0 ? problem(409, 'busy') : signsOut(r));
+    expect(await app.signOut(true)).toEqual({ ended: 'online' });
+    expect(outs()).toBe(2);
+  });
+
+  it('counts as made without a network when the server stays busy', async () => {
+    const app = await world.started();
+    world.before = (r) => (r.path === SIGN_OUT ? problem(409, 'busy') : null);
+    expect(await app.signOut(true)).toEqual({ ended: 'offline' });
+    expect(outs()).toBe(2);
+    expect(hasMarker()).toBe(true);
+  });
+
+  it('keeps the marker when the database could not be deleted', async () => {
+    world.before = signsOut;
+    const app = await world.started();
+    vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation(() => {
+      throw new Error('no');
+    });
+    await app.signOut(true);
+    expect(hasMarker()).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it('is seen in the other tab, which ends and sends nothing more', async () => {
+    const [one, two] = [await world.started(), await world.started()];
+    await typed(one, 1);
+    await one.signOut(true);
+    await until(() => two.phase === 'ended');
+    const { length } = world.requests;
+    world.isOnline = true;
+    window.dispatchEvent(new Event('online'));
+    await two.syncNow('open');
+    await expect(two.create(addBill(9))).rejects.toThrow('not_ready');
+    await world.pass(60 * SECOND);
+    expect(world.requests).toHaveLength(length);
+    expect(await leftovers(world.name)).toEqual([MARK]);
+    // Somebody who comes in a third tab does not wake it.
+    const channel = new BroadcastChannel('pitchkin');
+    channel.postMessage({ t: 'who' });
+    channel.close();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(two.phase).toBe('ended');
+    expect(await leftovers(world.name)).toEqual([MARK]);
+  });
+
+  it('is over in the other tab as soon as that is told, before the database goes', async () => {
+    const app = await world.started();
+    const channel = new BroadcastChannel('pitchkin');
+    channel.postMessage({ t: 'wipe' });
+    await until(() => app.phase === 'ended');
+    channel.close();
+    await expect(app.store.groups()).rejects.toThrow();
+  });
+
+  it('goes on after five seconds when a round hangs, whose late answer writes nothing', async () => {
+    const app = await world.started();
+    let answer = (): void => undefined;
+    world.before = (r) =>
+      r.path === SIGN_OUT ? signsOut(r) : new Promise((done) => (answer = () => done(null)));
+    void world.pass(31 * SECOND).catch(() => undefined);
+    await until(
+      async () =>
+        (await navigator.locks.query()).held?.some(({ name }) => name === SYNC_LOCK) === true,
+    );
+    const from = systemClock.now();
+    expect(await app.signOut(true)).toEqual({ ended: 'online' });
+    expect(systemClock.now() - from).toBeGreaterThan(4_900);
+    world.session = ANA;
+    answer();
+    await new Promise((done) => setTimeout(done, 200));
+    expect(await leftovers(world.name)).toEqual([]);
+    expect(app.phase).toBe('ending');
+  });
+});
+
+describe('a sign-out that was not finished', () => {
+  /** A phone whose app was stopped at a point of a sign-out that somebody was sure of. */
+  const stops: [string, () => Promise<void>][] = [
+    ['before the request', () => Promise.resolve()],
+    ['after the request', () => Promise.resolve(void (world.session = null))],
+    [
+      'after the wipe',
+      async () => {
+        world.session = null;
+        await new Promise<void>((done) => {
+          indexedDB.deleteDatabase(world.name).onsuccess = () => done();
+        });
+      },
+    ],
+  ];
+
+  it.each(stops)('is finished at the next start when the app was stopped %s', async (_what, go) => {
+    await world.stop(await world.started());
+    setMarker();
+    await go();
+    world.before = signsOut;
+    const app = await world.started();
+    expect(outs()).toBe(1);
+    expect(hasMarker()).toBe(false);
+    expect(app).toMatchObject({ phase: 'signed_out', pending: false });
+    expect(await app.store.groups()).toEqual([]);
+    expect(await app.store.outbox()).toEqual([]);
+  });
+
+  it('waits for the network, and until then nothing is stored or synced and nobody comes in', async () => {
+    await world.stop(await world.started());
+    setMarker();
+    world.isOnline = false;
+    const { length } = world.syncs;
+    const app = await world.started();
+    expect(app).toMatchObject({ phase: 'signed_out', pending: true });
+    const ask = vi.fn(asks(world, BRUNO));
+    expect(await app.enter(ask)).toEqual({ ok: false, code: 'signing_out' });
+    expect(ask).not.toHaveBeenCalled();
+    await world.pass(120 * SECOND);
+    expect(world.syncs).toHaveLength(length);
+    expect(await leftovers(world.name)).toEqual([MARK]);
+
+    world.before = signsOut;
+    await world.network(true);
+    await until(() => !app.pending);
+    expect(hasMarker()).toBe(false);
+    await app.enter(asks(world, BRUNO));
+    expect(app).toMatchObject({ phase: 'ready', identity: BRUNO });
+    await world.quiet();
+    await until(async () => (await app.store.groups()).length === 1);
+    // It is a new connection, which lets go when the phone is signed out in another tab.
+    await new Promise<void>((done) => {
+      indexedDB.deleteDatabase(world.name).onsuccess = () => done();
+    });
+    expect(app.phase).toBe('ended');
+  });
+
+  it('is finished by the next sign-in when the server can be reached by then', async () => {
+    setMarker();
+    world.isOnline = false;
+    const app = await world.started();
+    expect(app.pending).toBe(true);
+    world.requests.length = 0;
+    world.isOnline = true;
+    world.before = signsOut;
+    expect(await app.enter(asks(world, BRUNO))).toMatchObject({ ok: true });
+    expect(app).toMatchObject({ phase: 'ready', identity: BRUNO, pending: false });
+    expect(outs()).toBe(1);
+  });
+
+  it('is tried again every minute, and says so when the phone cannot store anything after it', async () => {
+    setMarker();
+    world.before = (r) => (r.path === SIGN_OUT ? problem(503, 'maintenance') : null);
+    const app = await world.started();
+    expect(app.pending).toBe(true);
+    world.before = signsOut;
+    vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new DOMException('no', 'SecurityError');
+    });
+    await world.pass(61 * SECOND);
+    await until(() => app.phase === 'broken');
+    expect(hasMarker()).toBe(false);
+  });
+
+  it('is finished once by two tabs, and never ends the session of whoever came after it', async () => {
+    setMarker();
+    world.before = signsOut;
+    const tabs = await Promise.all([world.started(), world.started()]);
+    expect(outs()).toBe(1);
+    // The first one's word to the others is not for a tab that has nothing open yet.
+    await world.pass(3 * SECOND);
+    expect(tabs.map(({ phase }) => phase)).toEqual(['signed_out', 'signed_out']);
+  });
+
+  it('ends a tab that comes to its next round', async () => {
+    const app = await world.started();
+    await world.pass(5 * SECOND);
+    setMarker();
+    const { length } = world.requests;
+    await world.pass(31 * SECOND);
+    expect(app.phase).toBe('ended');
+    expect(world.requests).toHaveLength(length);
+  });
+});
+
+describe('a phone that was signed out from elsewhere', () => {
+  it('is emptied without a request, and says how much was lost', async () => {
+    const app = await world.started();
+    await caches.open('receipts');
+    await typed(app, 2);
+    world.before = () => problem(401, 'device_revoked');
+    await world.network(true);
+    await world.pass(3 * SECOND);
+    await until(() => app.phase === 'ended');
+    expect(app).toMatchObject({ reason: 'revoked', lost: 2 });
+    expect(outs()).toBe(0);
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
+  it('is emptied the same when the browser cleared everything with the answer', async () => {
+    const app = await world.started();
+    await typed(app, 2);
+    world.before = async () => {
+      await new Promise<void>((done) => {
+        indexedDB.deleteDatabase(world.name).onsuccess = () => done();
+      });
+      return problem(401, 'device_revoked');
+    };
+    await world.network(true);
+    await world.pass(3 * SECOND);
+    await until(() => app.phase === 'ended' && app.reason === 'revoked');
+    expect(app.lost).toBe(2);
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
+  it('is not emptied by a late answer once somebody has signed in again', async () => {
+    const app = await world.started();
+    await world.pass(5 * SECOND);
+    let answer = (): void => undefined;
+    world.before = () =>
+      new Promise((done) => (answer = () => done(problem(401, 'device_revoked'))));
+    await app.create(addBill(1));
+    await until(() => world.sent.length === 1);
+    const channel = new BroadcastChannel('pitchkin');
+    channel.postMessage({ t: 'who' });
+    await until(() => app['signIns'] === 1);
+    channel.close();
+    world.before = () => null;
+    answer();
+    await world.pass(3 * SECOND);
+    expect(app).toMatchObject({ phase: 'ready', identity: ANA });
+    expect(world.server.landed.has(addBill(1).id)).toBe(true);
+  });
+
+  it('hears it from a change too', async () => {
+    const app = await world.started();
+    await world.pass(5 * SECOND);
+    world.before = () => problem(401, 'device_revoked');
+    const op = { ...addBill(1), b: 1 } as ReturnType<typeof addBill>;
+    expect(await app.change(op)).toEqual({ ok: false, why: 'later' });
+    expect(app).toMatchObject({ phase: 'ended', reason: 'revoked', lost: 0 });
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
+  it('ends the other tab as well', async () => {
+    const [one, two] = [await world.started(), await world.started()];
+    await world.pass(5 * SECOND);
+    world.before = () => problem(401, 'device_revoked');
+    await world.pass(31 * SECOND);
+    await until(() => one.phase === 'ended' && two.phase === 'ended');
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+});
+
+describe('a session that ran out', () => {
+  it('takes the pictures of receipts with it, and nothing else that is not of the groups', async () => {
+    const app = await world.started();
+    await caches.open('receipts');
+    await caches.open('app-1');
+    await app.settings.set({ theme: 'dark' });
+    world.session = null;
+    await world.pass(31 * SECOND);
+    expect(app.phase).toBe('signed_out');
+    await until(async () => (await caches.keys()).length === 1);
+    expect(await caches.keys()).toEqual(['app-1']);
+    expect((await app.settings.all()).theme).toBe('dark');
+    expect(await new DexieStore(app.store['db']).group(G)).toBeNull();
+  });
+});

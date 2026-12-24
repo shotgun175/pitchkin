@@ -1,0 +1,119 @@
+import { DB_NAME } from '../db/peek';
+import { CHANNEL, type Told } from './channel';
+
+/** The one key in localStorage: a sign-out was begun, and is not finished before this is gone. */
+export const PENDING = 'pending_signout';
+
+/** What a wipe empties, in this order. */
+export type WipeStep =
+  'push' | 'notices' | 'badge' | 'tabs' | 'database' | 'caches' | 'worker' | 'storage';
+
+/** How long one step may take: a browser that hangs must not keep the others from being done. */
+const PATIENCE = 3_000;
+
+/** Says that a sign-out was begun on this phone. */
+export const hasMarker = (): boolean => localStorage.getItem(PENDING) !== null;
+/** Takes note that a sign-out has begun. A phone that has no room for that is emptied all the same. */
+export function setMarker(): void {
+  try {
+    localStorage.setItem(PENDING, '1');
+  } catch {
+    // Only an app that is stopped in the middle would miss it.
+  }
+}
+/** Takes note that the sign-out is finished. */
+export const clearMarker = (): void => localStorage.removeItem(PENDING);
+
+/** Waits for something, but not for longer than a time; it rejects when that is over. */
+export function within<T>(ms: number, work: Promise<T>): Promise<T> {
+  return new Promise((done, fail) => {
+    const timer = setTimeout(() => fail(new Error('too_slow')), ms);
+    work.then(done, fail).finally(() => clearTimeout(timer));
+  });
+}
+
+/** The workers of the app; some browsers have none in a private window. */
+const workers = async (): Promise<readonly ServiceWorkerRegistration[]> =>
+  (await (navigator.serviceWorker as ServiceWorkerContainer | undefined)?.getRegistrations()) ?? [];
+
+/** Deletes a database. When something still holds it, it goes as soon as that lets go. */
+const deleteDatabase = (name: string): Promise<void> =>
+  new Promise((done, fail) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onsuccess = () => done();
+    request.onerror = () => fail(new Error('not_deleted'));
+  });
+
+/** What each step does. One whose target is gone already has nothing to do. */
+const stepsFor = (
+  name: string,
+  own: BroadcastChannel | null,
+): Record<WipeStep, () => Promise<unknown>> => ({
+  push: async () => {
+    for (const { pushManager } of await workers())
+      await (await (pushManager as PushManager | undefined)?.getSubscription())?.unsubscribe();
+  },
+  notices: async () => {
+    for (const worker of await workers())
+      for (const notice of await worker.getNotifications()) notice.close();
+  },
+  badge: async () => {
+    await (navigator as { clearAppBadge?: () => Promise<void> }).clearAppBadge?.();
+  },
+  tabs: async () => {
+    const channel = own ?? new BroadcastChannel(CHANNEL);
+    channel.postMessage({ t: 'wipe' } satisfies Told);
+    if (own === null) channel.close();
+    await Promise.resolve();
+  },
+  database: () => deleteDatabase(name),
+  caches: async () => {
+    for (const key of await caches.keys()) await caches.delete(key);
+  },
+  worker: async () => {
+    for (const worker of await workers()) await worker.unregister();
+  },
+  storage: async () => {
+    for (const key of Object.keys(localStorage)) if (key !== PENDING) localStorage.removeItem(key);
+    await Promise.resolve();
+  },
+});
+
+/**
+ * Deletes all that the app keeps on this phone, but for the marker of a sign-out. Every step is tried,
+ * whatever becomes of the others.
+ *
+ * @param name The database.
+ * @param own The channel of this tab, which does not hear what it says itself.
+ * @returns The steps that failed; none when the phone is clean.
+ */
+export async function wipePhone(
+  name: string = DB_NAME,
+  own: BroadcastChannel | null = null,
+): Promise<WipeStep[]> {
+  const failed: WipeStep[] = [];
+  for (const [step, run] of Object.entries(stepsFor(name, own)) as [
+    WipeStep,
+    () => Promise<unknown>,
+  ][])
+    try {
+      await within(PATIENCE, run());
+    } catch {
+      failed.push(step);
+    }
+  return failed;
+}
+
+/** Lists what the app has on this phone still, for the tests and the diagnostics. */
+export async function leftovers(name: string = DB_NAME): Promise<string[]> {
+  const databases = await indexedDB.databases();
+  return [
+    ...databases.filter((each) => each.name === name).map(() => `database:${name}`),
+    ...(await caches.keys()).map((key) => `cache:${key}`),
+    ...(await workers()).map(({ scope }) => `worker:${scope}`),
+    ...Object.keys(localStorage).map((key) => `storage:${key}`),
+  ];
+}
+
+/** Deletes the pictures of receipts that were kept to be sent. */
+export const dropReceipts = async (): Promise<void> => void (await caches.delete('receipts'));
