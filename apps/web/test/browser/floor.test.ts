@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import floor from '../../static/floor.js?url';
 import { closeFrames, openFrame, runScript } from './frame';
 
@@ -30,6 +30,18 @@ describe('floor.js', () => {
     expect(frame.location.href).toBe(`${location.origin}//evil.example/x`);
   });
 
+  it('lets no worker be registered, which the page asks for by itself later', async () => {
+    const frame = await openFrame();
+    const { serviceWorker } = frame.navigator;
+    const ask = vi
+      .spyOn(frame.ServiceWorkerContainer.prototype, 'register')
+      .mockRejectedValue(new Error('it was asked'));
+    Reflect.deleteProperty(frame, 'CompressionStream');
+    await runScript(frame, floor);
+    void serviceWorker.register('/service-worker.js');
+    expect(ask).not.toHaveBeenCalled();
+  });
+
   it('changes nothing on a phone of today, whose app still reads the secret', async () => {
     const frame = await openFrame('?a=1#secret');
     const before = frame.document.body.innerHTML;
@@ -37,5 +49,6 @@ describe('floor.js', () => {
     expect('__pkFloor' in frame).toBe(false);
     expect(frame.document.body.innerHTML).toBe(before);
     expect(frame.location.hash).toBe('#secret');
+    expect(Object.hasOwn(frame.navigator.serviceWorker, 'register')).toBe(false);
   });
 });

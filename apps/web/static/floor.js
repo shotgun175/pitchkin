@@ -55,6 +55,8 @@
   var first = problem();
   if (first < 0) return;
   window.__pkFloor = false;
+  /* The page asks for the app's worker by itself once it is loaded. It would keep an app that never starts. */
+  if (navigator.serviceWorker) navigator.serviceWorker.register = function () {};
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
   else show();
   /* The app that would take the secret of a link out of the address never starts. The whole address is used,
