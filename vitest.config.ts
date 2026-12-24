@@ -7,6 +7,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 import { compileTime, flavorFrom } from './apps/web/config/flavor.ts';
+import { tokensPlugin } from './apps/web/config/tokens-plugin.ts';
 import { catalogPlugin } from './apps/web/src/lib/i18n/catalog-plugin.ts';
 import { ensureAppConfig } from './scripts/lib/app-config.mjs';
 
@@ -247,7 +248,7 @@ export default defineConfig({
       {
         extends: true,
         // Components run without SvelteKit, so nothing they import may need it; ESLint sees to that.
-        plugins: [svelte({ configFile: false }), catalogPlugin({ pseudo: true })],
+        plugins: [svelte({ configFile: false }), catalogPlugin({ pseudo: true }), tokensPlugin()],
         define: compileTime(flavorFrom({})),
         test: {
           name: 'app-browser',
