@@ -24,6 +24,7 @@ const print = (line: string): void => void lines.push(line);
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'pitchkin stack '));
   lines = [];
+  gone.clear();
 });
 afterEach(async () => {
   const survivors = pids().filter(alive);
@@ -42,10 +43,14 @@ const pids = (): number[] =>
   lines.flatMap((line) => Number(/pid (\d+)$/.exec(line)?.[1] ?? 0) || []);
 const keyFiles = (): string[] =>
   lines.flatMap((line) => /\[worker\] keys (.+)$/.exec(line)?.[1] ?? []);
+/** Those that were seen to be gone. Their numbers may be those of somebody else's processes by now. */
+const gone = new Set<number>();
 const alive = (pid: number): boolean => {
+  if (gone.has(pid)) return false;
   try {
     return process.kill(pid, 0);
   } catch {
+    gone.add(pid);
     return false;
   }
 };
