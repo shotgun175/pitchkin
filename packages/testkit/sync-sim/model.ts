@@ -299,8 +299,9 @@ export class World {
   readonly cursors = new Map<string, { who: Identity | null; at: Map<string, [number, number]> }>();
   ledger: Snapshot;
   since = nothingYet();
-  /** The shelves that have a backup. */
+  /** The shelves that have a backup, and the one that the ledger was last brought back from. */
   readonly backups = new Set<0 | 1>();
+  lastShelf: 0 | 1 | null = null;
   /** Says that an older ledger came back since the model last looked. */
   isForgotten = false;
   private count = 0;
