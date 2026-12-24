@@ -959,8 +959,11 @@ WHERE id IN (SELECT value FROM json_each(?1)) AND (min(expires_at, coalesce(revo
   /** Deletes events of accounts by their keys, [{a, s}]. */
   dropEvents: `DELETE FROM account_events WHERE (account_id, seq) IN (
   SELECT c.value->>'a', c.value->>'s' FROM json_each(?1) AS c)`,
-  /** Deletes up to ?2 counts of the days before ?1. */
-  dropUsage: `DELETE FROM usage_daily WHERE (day, metric) IN (
+  /**
+   * Deletes up to ?2 counts of the days before ?1, the oldest first. The day stands outside the list as
+   * well: without it, D1 on Cloudflare reads the whole table, though local D1 goes by the key.
+   */
+  dropUsage: `DELETE FROM usage_daily WHERE day < ?1 AND (day, metric) IN (
   SELECT day, metric FROM usage_daily WHERE day < ?1 ORDER BY day, metric LIMIT ?2)`,
 
   // Looking whether the balances of a group are what its log says.
