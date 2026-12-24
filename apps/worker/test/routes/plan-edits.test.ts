@@ -15,6 +15,7 @@ import {
   seatNo,
   startedGroup,
   type Tables,
+  undoes,
   uuid,
 } from '../helpers/plan';
 
@@ -228,6 +229,54 @@ describe('an edit of the wrong kind', () => {
     expect(refused(tables, again)).toMatchObject({ status: 200, replay: 1 });
     for (const p of [{ name: 'Zed', hh: 'x' }, { name: 'Zoe' }, { name: 'Zoe', hh: null }, {}])
       expect(refused(tables, { ...rename, p } as PhoneOp)).toMatchObject(taken);
+  });
+});
+
+describe('an edit under the id of an older op of the same thing', () => {
+  const taken = { status: 422, code: 'rejected', reason: 'id_taken' };
+
+  it('is refused, and never lands beside the changes of others', () => {
+    const tables = billed();
+    const [x, y] = [renames(S1, 1, { hh: 'a' }), renames(S1, 2, { hh: 'b' })];
+    tables.send(ana, [x]);
+    tables.send(ana, [y]);
+    // With an id of its own it lands beside them, for it changes something else.
+    const other = renames(S1, 1, { name: 'Zoe' });
+    expect(refused(tables, { ...other, id: x.id } as PhoneOp)).toMatchObject(taken);
+    // The very same one is told what happened since.
+    expect(conflictOf(refused(tables, x))).toMatchObject({ since: [8, 9] });
+    expect(tables.one(ana, other)).toMatchObject({ status: 200, rev: 4 });
+  });
+
+  it('is refused for every kind of change, and shown the ops since when it is that very op', () => {
+    const tables = billed();
+    const edit = puts(E, 1, costing(600));
+    tables.one(ana, edit);
+    const back = undoes('expense', E, 2, 8);
+    tables.one(ana, back);
+    tables.one(ana, puts(E, 3, costing(700)));
+    expect(conflictOf(refused(tables, edit))).toMatchObject({ since: [8, 9, 10] });
+    expect(conflictOf(refused(tables, back))).toMatchObject({ since: [9, 10] });
+    for (const phoneOp of [
+      op('expense.delete', { e: E, b: 1, id: edit.id }),
+      op('undo', { ek: 'expense', e: E, b: 1, u: 6, id: edit.id }),
+      op('version.restore', { ek: 'expense', e: E, b: 2, u: 6, id: back.id }),
+      { ...edit, id: back.id } as PhoneOp,
+      { ...back, u: 6 } as PhoneOp,
+    ])
+      expect(refused(tables, phoneOp)).toMatchObject(taken);
+  });
+
+  it('of the group is refused too', () => {
+    const tables = billed();
+    const set = op('group.set', { b: 1, p: { name: 'Cabin' } });
+    tables.one(ana, set);
+    tables.one(ana, op('group.set', { b: 2, p: { cur: 'EUR' } }));
+    const other = op('group.set', { b: 1, p: { simp: 1 }, id: set.id });
+    expect(refused(tables, other)).toMatchObject(taken);
+    expect(conflictOf(refused(tables, set))).toMatchObject({ since: [8, 9] });
+    const gone = op('group.delete', { b: 1, id: set.id });
+    expect(refused(tables, gone)).toMatchObject(taken);
   });
 });
 

@@ -662,6 +662,9 @@ function checkAnswers(w: World, since: Since): void {
       const epoch = w.ledger.groups.find(({ id }) => id === op.g)?.epoch;
       must(last?.rev !== op.b || epoch !== op.ep, 'a conflict is a real one', () => op.k);
     }
+    // No phone changes something under the id of another op, so none is ever told that it did.
+    const isTaken = result.status === 422 && result.reason === 'id_taken';
+    must(!isTaken || !('b' in op) || op.b === 0, 'an id is taken by nobody else', () => op.k);
     if (result.status === 409 && result.code === 'busy')
       must(since.isShared, 'nobody is told to come back when nobody was in the way', () => op.k);
   }
