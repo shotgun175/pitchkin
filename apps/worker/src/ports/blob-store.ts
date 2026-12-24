@@ -10,42 +10,51 @@ export const PART_CHARS = 90_000;
 /** The most parts one call writes or reads. */
 export const CHUNK_PARTS = 8;
 
-/** One receipt database, which keeps the bytes of files in parts. */
+/**
+ * One receipt database, which keeps the bytes of files in parts. A file is known by its owner and its id,
+ * as in the ledger: phones choose the ids, so another owner may have a file of the same id, and neither
+ * learns of the other's.
+ */
 export interface BlobStore {
   /** Stores bytes of a file from a part on, and gives how many parts it wrote. */
   put(
-    fileId: string,
     ownerId: string,
+    fileId: string,
     firstPart: number,
     bytes: Uint8Array,
     now: number,
   ): Promise<number>;
   /** The bytes of some parts of a file, or null when they are not there. */
-  get(fileId: string, firstPart: number, parts: number): Promise<Uint8Array | null>;
-  /** Deletes every part of some files, and gives how many there were. Files without parts are no error. */
-  remove(fileIds: readonly string[]): Promise<number>;
+  get(
+    ownerId: string,
+    fileId: string,
+    firstPart: number,
+    parts: number,
+  ): Promise<Uint8Array | null>;
+  /** Deletes every part of some files of an owner, and gives how many there were. Files without parts are no error. */
+  remove(ownerId: string, fileIds: readonly string[]): Promise<number>;
 }
 
 /** The receipt database of a slot, or null when this Worker has none for it. */
 export type BlobStores = (slot: number) => BlobStore | null;
 
 /** Writes up to eight parts; a part that is null is not there. */
-const INSERT_PARTS = `INSERT INTO blobs (file_id, part, owner_id, data, created_at)
-SELECT ?1, ?2 + p.column1, ?3, p.column2, ?4
+const INSERT_PARTS = `INSERT INTO blobs (owner_id, file_id, part, data, created_at)
+SELECT ?1, ?2, ?3 + p.column1, p.column2, ?4
   FROM (VALUES (0, ?5), (1, ?6), (2, ?7), (3, ?8), (4, ?9), (5, ?10), (6, ?11), (7, ?12)) AS p WHERE p.column2 IS NOT NULL`;
 const READ_PARTS =
-  'SELECT owner_id, data FROM blobs WHERE file_id = ?1 AND part >= ?2 AND part < ?3 ORDER BY part';
-const REMOVE_FILES = 'DELETE FROM blobs WHERE file_id IN (SELECT value FROM json_each(?1))';
+  'SELECT data FROM blobs WHERE owner_id = ?1 AND file_id = ?2 AND part >= ?3 AND part < ?4 ORDER BY part';
+const REMOVE_FILES =
+  'DELETE FROM blobs WHERE owner_id = ?1 AND file_id IN (SELECT value FROM json_each(?2))';
 /** Two rows are enough to see that there is more than one. */
 const READ_SLOT_META = 'SELECT environment, slot FROM slot_meta LIMIT 2';
 
-/** A stored part. */
-type PartRow = { owner_id: string; data: string };
-
-/** Throws for a number of bytes or parts that one call does not move. */
-function checkSize(n: number, max: number): void {
-  if (n < 1 || n > max) throw new DbError('limit', 'value');
+/** Throws for a number that is not whole or out of its bounds: of a part, or of what one call moves. */
+function checkNumber(n: number, min: number, max: number): void {
+  if (!Number.isSafeInteger(n) || n < min || n > max) throw new DbError('limit', 'value');
 }
+/** Throws for what is not the number of a part. */
+const checkPart = (n: number): void => checkNumber(n, 0, Number.MAX_SAFE_INTEGER);
 
 /** The receipt database behind a D1 binding. It keeps the parts as base64 text. */
 export class D1BlobStore implements BlobStore {
@@ -60,47 +69,58 @@ export class D1BlobStore implements BlobStore {
    * Stores at most eight parts, all or none. The same bytes at the same place again are a request that
    * was sent twice, and count as written.
    *
-   * @throws {DbError} Of kind unique when other bytes, or bytes of another owner, are there already.
+   * @throws {DbError} Of kind unique when other bytes are there already.
    */
   async put(
-    fileId: string,
     ownerId: string,
+    fileId: string,
     firstPart: number,
     bytes: Uint8Array,
     now: number,
   ): Promise<number> {
-    checkSize(bytes.byteLength, CHUNK_PARTS * PART_BYTES);
+    checkPart(firstPart);
+    checkNumber(bytes.byteLength, 1, CHUNK_PARTS * PART_BYTES);
     const texts: string[] = [];
     for (let at = 0; at < bytes.byteLength; at += PART_BYTES)
       texts.push(encodeBase64(bytes.subarray(at, at + PART_BYTES)));
     const params = Array.from({ length: CHUNK_PARTS }, (_, index) => texts[index] ?? null);
     try {
-      await this.#db.run(INSERT_PARTS, fileId, firstPart, ownerId, now, ...params);
+      await this.#db.run(INSERT_PARTS, ownerId, fileId, firstPart, now, ...params);
     } catch (error) {
       if (!(error instanceof DbError) || error.kind !== 'unique') throw error;
-      const there = await this.#read(fileId, firstPart, texts.length);
-      const same = texts.every(
-        (text, index) => there[index]?.data === text && there[index]?.owner_id === ownerId,
-      );
-      if (!same) throw error;
+      const there = await this.#read(ownerId, fileId, firstPart, texts.length);
+      if (!texts.every((text, index) => there[index] === text)) throw error;
     }
     return texts.length;
   }
 
-  async get(fileId: string, firstPart: number, parts: number): Promise<Uint8Array | null> {
-    checkSize(parts, CHUNK_PARTS);
-    const rows = await this.#read(fileId, firstPart, parts);
-    return rows.length === parts ? decodeBase64(rows.map(({ data }) => data).join('')) : null;
+  async get(
+    ownerId: string,
+    fileId: string,
+    firstPart: number,
+    parts: number,
+  ): Promise<Uint8Array | null> {
+    checkPart(firstPart);
+    checkNumber(parts, 1, CHUNK_PARTS);
+    const texts = await this.#read(ownerId, fileId, firstPart, parts);
+    return texts.length === parts ? decodeBase64(texts.join('')) : null;
   }
 
-  async remove(fileIds: readonly string[]): Promise<number> {
+  async remove(ownerId: string, fileIds: readonly string[]): Promise<number> {
     if (fileIds.length === 0) return 0;
-    return (await this.#db.run(REMOVE_FILES, JSON.stringify(fileIds))).changes;
+    return (await this.#db.run(REMOVE_FILES, ownerId, JSON.stringify(fileIds))).changes;
   }
 
-  /** The parts that are there, in order. */
-  #read(fileId: string, firstPart: number, parts: number): Promise<PartRow[]> {
-    return this.#db.all<PartRow>(READ_PARTS, fileId, firstPart, firstPart + parts);
+  /** The texts of the parts that are there, in order. */
+  async #read(
+    ownerId: string,
+    fileId: string,
+    firstPart: number,
+    parts: number,
+  ): Promise<string[]> {
+    const end = firstPart + parts;
+    const rows = await this.#db.all<{ data: string }>(READ_PARTS, ownerId, fileId, firstPart, end);
+    return rows.map(({ data }) => data);
   }
 }
 

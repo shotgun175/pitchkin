@@ -14,28 +14,33 @@ import { makeInvite } from './world';
 /** A minute at which a group that was deleted at the start of the tests is over its 90 days. */
 export const OVER = QUIET + 90 * DAY;
 
-/** Receipt stores that hold the parts of files in memory; a slot that was not given has none. */
+/**
+ * Receipt stores that hold how many parts each file of each owner has; a slot that was not given has
+ * none. Two owners may have files of one id.
+ */
 export function fakeBlobs(...slots: number[]) {
-  const held = new Map(slots.map((slot) => [slot, new Map<string, number>()]));
+  type Held = { owner: string; id: string; parts: number };
+  const held = new Map(slots.map((slot): [number, Held[]] => [slot, []]));
   const removed: string[][] = [];
   const blobs: BlobStores = (slot) => {
-    const parts = held.get(slot);
-    if (parts === undefined) return null;
+    const files = held.get(slot);
+    if (files === undefined) return null;
     return {
-      put: (id) => Promise.resolve(parts.set(id, 1).size),
+      put: (owner, id) => Promise.resolve(files.push({ owner, id, parts: 1 })),
       get: () => Promise.resolve(null),
-      remove: (ids) => {
+      remove: (owner, ids) => {
         removed.push([...ids]);
-        const gone = ids.reduce((sum, id) => sum + (parts.get(id) ?? 0), 0);
-        for (const id of ids) parts.delete(id);
-        return Promise.resolve(gone);
+        const gone = files.filter((file) => file.owner === owner && ids.includes(file.id));
+        for (const file of gone) files.splice(files.indexOf(file), 1);
+        return Promise.resolve(gone.reduce((sum, { parts }) => sum + parts, 0));
       },
     };
   };
   /** The files that still have parts. */
-  const left = (): string[] => [...held.values()].flatMap((parts) => [...parts.keys()]).sort();
-  const hold = (slot: number, id: string, parts: number): void => {
-    held.get(slot)?.set(id, parts);
+  const left = (): string[] =>
+    [...held.values()].flatMap((files) => files.map(({ id }) => id)).sort();
+  const hold = (slot: number, owner: string, id: string, parts: number): void => {
+    held.get(slot)?.push({ owner, id, parts });
   };
   return { blobs, removed, left, hold };
 }
@@ -110,7 +115,7 @@ export async function small(hold?: ReturnType<typeof fakeBlobs>): Promise<{ g: s
   await guest(g);
   await mentions(g, ana.account ?? '');
   await addFile(g);
-  if (hold !== undefined) hold.hold(0, await addFile(g, 0), 2);
+  if (hold !== undefined) hold.hold(0, g, await addFile(g, 0), 2);
   return { g, ana };
 }
 

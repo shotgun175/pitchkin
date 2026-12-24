@@ -108,7 +108,7 @@ async function dropParts(
   let parts = 0;
   for (const { store, ids } of stores) {
     run.budget.takeFetch();
-    parts += await store.remove(ids);
+    parts += await store.remove(g, ids);
   }
   const gone = stores.flatMap(({ ids }) => ids);
   run.count('purge_rows', parts + gone.length);

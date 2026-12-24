@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { InternalError } from '../../src/write/internal';
 import { decodeBase64, encodeBase64 } from '../../src/ports/base64';
 import { photo, sameBytes } from '../helpers/receipts';
 
@@ -16,5 +17,5 @@ it.each([1, 2, 3, 67_499, 67_500])('gives back %i bytes as they were', (length) 
 });
 
 it('refuses a text that is not base64', () => {
-  expect(() => decodeBase64('a*b=')).toThrow(SyntaxError);
+  expect(() => decodeBase64('a*b=')).toThrow(new InternalError('base64'));
 });

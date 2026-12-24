@@ -5,12 +5,12 @@ import { d1Db, type Db, type Param } from '../../src/ports/db';
 /** The two tables of a receipt database, until there is a migration that makes them. */
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS blobs (
+    owner_id TEXT NOT NULL,
     file_id TEXT NOT NULL,
     part INTEGER NOT NULL DEFAULT 0,
-    owner_id TEXT NOT NULL,
     data TEXT NOT NULL,
     created_at INTEGER NOT NULL,
-    PRIMARY KEY (file_id, part)
+    PRIMARY KEY (owner_id, file_id, part)
   )`,
   `CREATE TABLE IF NOT EXISTS slot_meta (
     environment TEXT NOT NULL,
@@ -42,10 +42,10 @@ export async function addSlotMeta(
     .run();
 }
 
-/** Every row of a receipt database, in the order of the parts. */
+/** Every row of a receipt database, by owner and file, in the order of the parts. */
 export async function blobRows(database: D1Database): Promise<Record<string, unknown>[]> {
   const { results } = await database
-    .prepare('SELECT * FROM blobs ORDER BY file_id, part')
+    .prepare('SELECT * FROM blobs ORDER BY owner_id, file_id, part')
     .all<Record<string, unknown>>();
   return results;
 }

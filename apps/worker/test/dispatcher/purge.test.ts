@@ -61,7 +61,7 @@ describe('the purge of a deleted group', () => {
     for (const seat of [BO, CY, DI]) await guest(g, seat);
     await mentions(g, ana.account ?? '');
     await addFile(g);
-    for (const slot of [0, 1]) store.hold(slot, await addFile(g, slot), 3);
+    for (const slot of [0, 1]) store.hold(slot, g, await addFile(g, slot), 3);
     await move(ana, 'group.delete', g, 1);
     const before = await stored(other.g);
     const [files, mentioned] = [store.left(), await tablesWith(other.g)];
@@ -100,7 +100,8 @@ describe('the purge of a deleted group', () => {
       twin,
       next,
     );
-    store.hold(0, next, 2);
+    // The twin's copy of the file has the same id, and parts of its own.
+    for (const id of [file, next]) store.hold(0, twin, id, 2);
     await move(ana, 'group.delete', g, 1);
 
     const before = await rowsOfGroup(twin);
@@ -123,10 +124,11 @@ describe('the purge of a deleted group', () => {
       const line = await runAt(OVER + i * MINUTE, JOBS, { blobs: store.blobs });
       outcomes.push(...line.outcomes);
       expect(await rowsOfGroup(twin), String(i)).toEqual(before);
-      expect(store.left()).toContain(next);
+      expect(store.left()).toEqual(expect.arrayContaining([file, next].sort()));
       expect(await tablesWith(marked)).toEqual(['groups']);
     }
     expect(outcomes.at(-1)).toBe('done');
+    expect(store.left()).toEqual([file, next].sort());
     expect(await tablesWith(g)).toEqual([]);
   });
 
@@ -480,7 +482,7 @@ describe('a purge at its later steps', () => {
   it('takes the parts of 20 files in at most four databases at a time', async () => {
     const store = fakeBlobs(0, 1, 2, 3, 4);
     const { g, ana } = await small();
-    for (let i = 0; i < 26; i += 1) store.hold(i % 5, await addFile(g, i % 5), 1);
+    for (let i = 0; i < 26; i += 1) store.hold(i % 5, g, await addFile(g, i % 5), 1);
     await move(ana, 'group.delete', g, 1);
     await runAt(OVER);
     const left: number[] = [];
@@ -548,7 +550,7 @@ describe('a purge that fails', () => {
     expect(await tablesWith(g)).toContain('files');
 
     const found = fakeBlobs(0);
-    found.hold(0, file, 2);
+    found.hold(0, g, file, 2);
     await run("DELETE FROM jobs WHERE kind = 'owner_alert'");
     await runOut(now + DAY, { blobs: found.blobs });
     expect(await tablesWith(g)).toEqual([]);
