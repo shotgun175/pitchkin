@@ -1,4 +1,168 @@
 {
+  "auth.codes.unseen_passkey": {
+    "message": "Your recovery codes were never shown. Making new ones comes in a later version. Keep this passkey safe.",
+    "note": "Shown once after somebody signed in with a passkey, when the answer to their sign-up was lost and the ten recovery codes with it. A passkey is what the phone signs in with by face, finger or PIN: use the word your phone uses."
+  },
+  "auth.codes.unseen_password": {
+    "message": "Your recovery codes were never shown. Making new ones comes in a later version. Add a passkey as your second way in.",
+    "note": "Shown once after somebody signed in with an email and a password, when the answer to their sign-up was lost and the ten recovery codes with it."
+  },
+  "auth.error.again": {
+    "message": "That didn't go through. Try again in a moment.",
+    "note": "Shown on the screens for signing in and signing up, beside a button to try again. Nothing was changed, and nothing the person typed was wrong."
+  },
+  "auth.error.broken": {
+    "message": "Something went wrong. Try again, and tell the person who runs Pitchkin if it happens again.",
+    "note": "Shown on the screens for signing in and signing up, for a fault of the app or the server that the person can do nothing about."
+  },
+  "auth.error.challenge_invalid": {
+    "message": "That took too long. Try again.",
+    "note": "Shown when a passkey was used or made more than five minutes after the phone asked for it."
+  },
+  "auth.error.closed": {
+    "message": "Pitchkin can't answer right now. Try again later.",
+    "note": "Shown on the screens for signing in and signing up, when the server is down, is being worked on, or has used up what it may do in a day."
+  },
+  "auth.error.code_invalid": {
+    "message": "That code didn't work. Codes work once each.",
+    "note": "Shown when somebody tried to sign in with a recovery code that is wrong or was used before."
+  },
+  "auth.error.deactivated": {
+    "message": "This account is turned off. Ask the person who runs Pitchkin.",
+    "note": "Shown when somebody signs in to an account that the owner of this Pitchkin has turned off."
+  },
+  "auth.error.forbidden": {
+    "message": "This account can't do that.",
+    "note": "Shown on the screens for signing in and signing up, when the account that is signed in is not the right one for what the person wants to do."
+  },
+  "auth.error.fresh_signin": {
+    "message": "Sign in once more to do this.",
+    "note": "Shown when something sensitive, such as adding a passkey, needs a sign-in of the last ten minutes."
+  },
+  "auth.error.invite_invalid": {
+    "message": "This invite link isn't valid anymore. Ask for a new one.",
+    "note": "Shown to somebody who signs up with an invite link that was used, taken back or is too old."
+  },
+  "auth.error.login_gone": {
+    "message": "Type your password again to go on.",
+    "note": "Shown above the field for the password, when what the phone knew of the login has run out."
+  },
+  "auth.error.name_invalid": {
+    "message": "That name can't be used. Type a shorter one, with letters.",
+    "note": "Shown when the name that somebody typed for their account is empty or too long."
+  },
+  "auth.error.no_account": {
+    "message": "This login has no Pitchkin account.",
+    "note": "Shown when an email and its password are right, but nobody finished signing up with them. Two buttons stand below: one removes the login, the other is for an invite link."
+  },
+  "auth.error.no_passwords": {
+    "message": "Email and password don't work here. Use a passkey.",
+    "note": "Shown when this Pitchkin was set up without the service that keeps passwords."
+  },
+  "auth.error.offline": {
+    "message": "Pitchkin can't be reached. Check your connection, then try again.",
+    "note": "Shown on the screens for signing in and signing up, when a request got no answer, most often because there is no network."
+  },
+  "auth.error.passkey_invalid": {
+    "message": "That passkey didn't work. Try again, or sign in another way.",
+    "note": "Shown when a passkey was refused, or the phone could not use it."
+  },
+  "auth.error.rejected": {
+    "message": "Pitchkin didn't take that. Check what you typed, then try again.",
+    "note": "Shown on the screens for signing in and signing up, when the server refused what it was sent."
+  },
+  "auth.error.reset_busy": {
+    "message": "Reset emails are used up for today. Use a passkey or a recovery code, or try again tomorrow.",
+    "note": "Shown when somebody forgot their password and no more emails can be sent today."
+  },
+  "auth.error.signed_in": {
+    "message": "Somebody is signed in on this phone. Sign out first to use another account.",
+    "note": "Shown when somebody signs in or signs up on a phone that is signed in to an account."
+  },
+  "auth.error.signed_out": {
+    "message": "You're signed out. Sign in, then try again.",
+    "note": "Shown on the screens for signing in and signing up, when something needs an account and the sign-in is over."
+  },
+  "auth.error.signing_out": {
+    "message": "This phone hasn't finished signing out. Connect to the internet, then try again.",
+    "note": "Shown when somebody wants to sign in while the last sign-out still waits for the network."
+  },
+  "auth.error.token_invalid": {
+    "message": "That sign-in didn't work. Type your password again, or use a passkey.",
+    "note": "Shown when the server did not take a sign-in with an email and a password. The password may well be right."
+  },
+  "auth.error.too_many": {
+    "message": "{unit, select, minutes {Too many tries. Try again in {n, plural, one {# minute} other {# minutes}}.} hours {Too many tries. Try again in {n, plural, one {# hour} other {# hours}}.} other {Too many tries. Try again later.}}",
+    "note": "Shown on the screens for signing in and signing up. n is how long to wait, in minutes or hours as unit says; other is for when nobody knows."
+  },
+  "auth.error.wrong_login": {
+    "message": "That email and password don't match.",
+    "note": "Shown when a sign-in failed. It must not say which of the two is wrong, nor whether the email is known."
+  },
+  "auth.passkey.already": {
+    "message": "This phone has a passkey for your account. You can sign in with it.",
+    "note": "Shown when somebody adds a passkey and the phone has one for the same account."
+  },
+  "auth.passkey.unsupported": {
+    "message": "This phone or browser can't use a passkey here. Use an email and password instead.",
+    "note": "Shown when somebody chose a passkey and the browser has none."
+  },
+  "auth.passkey.unsure": {
+    "message": "The passkey may have been added. Try again to be sure.",
+    "note": "Shown when the answer to adding a passkey was lost. A second try says so if the phone has one."
+  },
+  "auth.password.breached": {
+    "message": "This password has shown up in a data breach. Pick another.",
+    "note": "Shown below the field for a new password, when it is in a public list of leaked passwords."
+  },
+  "auth.password.long": {
+    "message": "That password is too long. Use fewer than 4,000 characters.",
+    "note": "Shown below the field for a new password. The exact limit is 4,096 characters, which nobody needs to know."
+  },
+  "auth.password.short": {
+    "message": "That password is too short. Use at least 15 characters: three or four random words work well.",
+    "note": "Shown below the field for a new password."
+  },
+  "auth.signin.unsure": {
+    "message": "Your sign-in may have gone through. Try again.",
+    "note": "Shown when the answer to a sign-in was lost, beside a button to try again, which does no harm if it had worked."
+  },
+  "auth.signup.bad_email": {
+    "message": "That doesn't look like an email address. Check it, then try again.",
+    "note": "Shown below the field for the email of somebody who signs up."
+  },
+  "auth.signup.bound": {
+    "message": "This invite is for a name in a group, which isn't ready yet.",
+    "note": "Shown when somebody opens an invite of a kind that this version cannot use."
+  },
+  "auth.signup.email_exists": {
+    "message": "That email already has a login. Use its password, or another email.",
+    "note": "Shown to somebody who signs up with an email that is known, and whose password is not the one of it."
+  },
+  "auth.signup.mail_paused": {
+    "message": "Sign-up emails are paused for today. Try again tomorrow, or use a passkey.",
+    "note": "Shown when the email that confirms an address cannot be sent, because too many were sent today."
+  },
+  "auth.signup.may_exist": {
+    "message": "You may already have an account. Sign in with this email and password.",
+    "note": "Shown when a sign-up cannot be finished, most often because it had worked before and its answer was lost. A button to the sign-in stands below."
+  },
+  "auth.signup.over": {
+    "message": "This sign-up is over. Open your invite link again, or sign in.",
+    "note": "Shown when somebody goes on with a sign-up that was finished or canceled in another tab."
+  },
+  "auth.signup.passkey_only": {
+    "message": "This link only works with a passkey.",
+    "note": "Shown to the owner of a new Pitchkin, whose link cannot make an account with a password."
+  },
+  "auth.signup.unconfirmed": {
+    "message": "Not confirmed yet. Tap the link in the email, then come back.",
+    "note": "Shown while somebody who signs up has not opened the link in the email that confirms their address."
+  },
+  "auth.signup.unsure": {
+    "message": "Your account may be ready. Sign in with the passkey you just made.",
+    "note": "Shown when the answer to a sign-up with a passkey was lost, beside a button that signs in with a passkey."
+  },
   "floor.blocked.body": {
     "message": "This phone or browser blocks the storage Pitchkin needs. If Lockdown Mode is on, turn it off for this website, then open Pitchkin again.",
     "note": "The text of the page that a phone shows when it blocks the app's storage. Below floor.blocked.title. Lockdown Mode is a setting of the iPhone: use Apple's name for it in your language."
