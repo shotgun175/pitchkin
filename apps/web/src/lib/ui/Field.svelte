@@ -1,0 +1,182 @@
+<script lang="ts">
+  import Icon from './Icon.svelte';
+
+  type Shared = {
+    label: string;
+    value: string;
+    hint?: string;
+    error?: string;
+    autocomplete?: string;
+  };
+  // maxlength counts in another way than the engine, so a field for a name cannot have one.
+  type Props = Shared &
+    (
+      | { kind?: 'text'; maxlength?: undefined; showLabel?: undefined; hideLabel?: undefined }
+      | {
+          kind: 'email' | 'code';
+          maxlength?: number;
+          showLabel?: undefined;
+          hideLabel?: undefined;
+        }
+      | {
+          kind: 'password' | 'new-password';
+          maxlength?: number;
+          showLabel: string;
+          hideLabel: string;
+        }
+    );
+  let {
+    label,
+    value = $bindable(),
+    kind = 'text',
+    hint,
+    error,
+    autocomplete,
+    maxlength,
+    showLabel,
+    hideLabel,
+  }: Props = $props();
+
+  const id = $props.id();
+  const hintId = `${id}-hint`;
+  const errorId = `${id}-error`;
+  let shown = $state(false);
+  const secret = $derived(kind === 'password' || kind === 'new-password');
+  const described = $derived(
+    [hint === undefined ? '' : hintId, error === undefined ? '' : errorId].join(' ').trim(),
+  );
+  const type = $derived(secret && !shown ? 'password' : kind === 'email' ? 'email' : 'text');
+  /** What a phone and a password manager fill in, unless the caller knows better. */
+  const FILL = {
+    text: 'off',
+    email: 'email',
+    password: 'current-password',
+    'new-password': 'new-password',
+    code: 'off',
+  } as const;
+</script>
+
+<div class="field">
+  <label for={id}>{label}</label>
+  <!-- ui-lint id: made by Svelte -->
+  {#if hint !== undefined}<small id={hintId}>{hint}</small>{/if}
+  <div class="box" class:wrong={error !== undefined}>
+    <input
+      {id}
+      {type}
+      {value}
+      {maxlength}
+      autocomplete={(autocomplete ?? FILL[kind]) as 'off'}
+      autocapitalize={kind === 'text' ? undefined : kind === 'code' ? 'characters' : 'none'}
+      autocorrect={kind === 'text' ? undefined : 'off'}
+      spellcheck={kind === 'text' ? undefined : false}
+      aria-describedby={described || undefined}
+      aria-invalid={error === undefined ? undefined : true}
+      oninput={(event) => (value = event.currentTarget.value)}
+    />
+    {#if secret}
+      <!-- Pressing it leaves the focus in the field, so the keyboard of the phone stays. -->
+      <button
+        type="button"
+        aria-pressed={shown}
+        onmousedown={(event) => event.preventDefault()}
+        onclick={() => (shown = !shown)}>{shown ? hideLabel : showLabel}</button
+      >
+    {/if}
+  </div>
+  <!-- Always there, so that a screen reader tells an error that comes later. -->
+  <div aria-live="polite">
+    {#if error !== undefined}
+      <!-- ui-lint id: made by Svelte -->
+      <p id={errorId}><Icon name="error" /><span>{error}</span></p>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  label {
+    font-weight: 600;
+  }
+
+  small {
+    color: var(--text2);
+  }
+
+  .box {
+    display: flex;
+    margin-block-start: 2px;
+    border: 1.5px solid var(--control);
+    border-radius: var(--radius-control);
+    background: var(--card);
+  }
+
+  .wrong {
+    border-color: var(--owe);
+    box-shadow: inset 0 0 0 1px var(--owe);
+  }
+
+  .box:has(input:focus-visible) {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  input {
+    flex: 1 1 0;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 48px;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: var(--text);
+    /* Under 16 px an iPhone zooms into the field, also when a person chose small text. */
+    font-size: max(16px, var(--size-body));
+    appearance: none;
+  }
+
+  /* The box around it shows the focus. */
+  input:focus-visible {
+    outline: none;
+  }
+
+  button {
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: var(--accent);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  p {
+    display: flex;
+    gap: 6px;
+    margin: 2px 0 0;
+    color: var(--owe);
+    font-size: var(--size-small);
+  }
+
+  p > :global(svg) {
+    width: clamp(20px, 1.4em, 36px);
+    height: clamp(20px, 1.4em, 36px);
+  }
+
+  p > span {
+    min-width: 0;
+  }
+</style>

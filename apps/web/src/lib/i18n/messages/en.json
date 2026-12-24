@@ -18,5 +18,13 @@
   "time.now": {
     "message": "just now",
     "note": "Stands where a time stands, for something that happened less than a minute ago, such as a change in the activity list."
+  },
+  "ui.back": {
+    "message": "Back",
+    "note": "The label of the arrow before the title of a screen, which leads to the screen before it. Only a screen reader says it."
+  },
+  "ui.close": {
+    "message": "Close",
+    "note": "The label of the cross that closes a sheet at the bottom of the screen. Only a screen reader says it."
   }
 }

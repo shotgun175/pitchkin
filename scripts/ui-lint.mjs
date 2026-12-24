@@ -8,16 +8,12 @@
 //   <!-- ui-lint href: a path made of a group id -->
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse } from 'svelte/compiler';
 import { isMain, report } from './lib/cli.mjs';
 import { ownRoot } from './lib/git.mjs';
+import { below, everything, isNode, readTree } from './lib/svelte-tree.mjs';
 
-/**
- * A node of the tree. Svelte's nodes, those of JavaScript and those of TypeScript differ in what else
- * they have, so that is read with care.
- *
- * @typedef {{ type: string, start: number, end: number, [key: string]: unknown }} Node
- */
+/** @typedef {import('./lib/svelte-tree.mjs').Node} Node */
+
 /**
  * Takes a problem. The name is what a file in BY_HAND would have to be allowed.
  *
@@ -38,6 +34,10 @@ export const BY_HAND = {
   'apps/web/src/lib/i18n/index.svelte.ts': {
     uses: ['document'],
     why: 'sets the language of the page, which is one of LOCALES',
+  },
+  'apps/web/src/lib/ui/Sheet.svelte': {
+    uses: ['bind:this'],
+    why: 'opens and closes its own <dialog>, for which Svelte has no attribute',
   },
 };
 
@@ -117,48 +117,6 @@ const HEAD_PARTS = words('Fragment RegularElement TitleElement Text Comment Attr
 const WHY =
   'write it out, or name it on the line above the element with why no text of a person gets in: <!-- ui-lint href: reason -->';
 const REASON = /^\s*ui-lint ([\w:-]+(?: [\w:-]+)*):\s*\S/;
-/** Types are not there when the app runs. */
-const TYPES =
-  /^TS(?:TypeAnnotation|TypeParameter\w*|InterfaceDeclaration|TypeAliasDeclaration|DeclareFunction|TypeReference|UnionType|IntersectionType|LiteralType|ArrayType|TupleType|TypeLiteral|TypeOperator|TypeQuery|FunctionType|IndexedAccessType|ConditionalType|MappedType|ImportType|\w+Keyword)$/;
-
-/**
- * Says whether a value is a node of the tree.
- *
- * @param {unknown} value Any value.
- * @returns {value is Node} True for a node.
- */
-const isNode = (value) =>
-  typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string';
-
-/**
- * Lists the nodes right below a node, without types.
- *
- * @param {Node} node The node.
- * @returns {Node[]} Them.
- */
-const below = (node) =>
-  Object.values(node)
-    .flat()
-    .filter(isNode)
-    .filter((child) => !TYPES.test(child.type));
-
-/**
- * Lists a node and everything below it.
- *
- * @param {Node} root The node.
- * @returns {Node[]} Them, a node before what is below it.
- */
-function everything(root) {
-  /** @type {Node[]} */
-  const all = [];
-  const open = [root];
-  for (let node = open.pop(); node !== undefined; node = open.pop()) {
-    all.push(node);
-    open.push(...below(node).reverse());
-  }
-  return all;
-}
-
 /**
  * Gives the name of an identifier, or of the property of an object, whether written as a.b or a['b'].
  *
@@ -656,27 +614,13 @@ function checkElement(element, reasons, safe, refuse) {
  * @returns {string[]} Problems, by line.
  */
 export function uiProblems(path, source, byHand = BY_HAND) {
-  // Svelte reads the TypeScript of a component, so a file of TypeScript is read as one. The first line
-  // stays the first, and "<\/" means the same as "</" wherever code may hold it.
-  const text = path.endsWith('.svelte')
-    ? source
-    : `<script lang="ts">${source.replaceAll('</script', '<\\/script')}</script>`;
-  /** @type {Node[]} */
-  let nodes;
-  try {
-    nodes = everything(
-      /** @type {Node} */ (/** @type {unknown} */ (parse(text, { modern: true }))),
-    );
-  } catch (error) {
-    const at = /** @type {{ start?: { line?: number }, message?: string }} */ (error);
-    const [why] = String(at.message).split('\n');
-    return [`${path}:${at.start?.line ?? 1}: cannot be read: ${why}`];
-  }
+  const tree = readTree(path, source);
+  if ('problem' in tree) return [tree.problem];
+  const { root, lineOf } = tree;
+  const nodes = everything(root);
   /** @type {Map<Node, Node>} */
   const parents = new Map();
   for (const node of nodes) for (const child of below(node)) parents.set(child, node);
-  /** @param {number} offset @returns {number} */
-  const lineOf = (offset) => text.slice(0, offset).split('\n').length;
   /** @type {Set<string>} */
   const problems = new Set();
   const allowed = byHand[path]?.uses ?? [];

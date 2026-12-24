@@ -159,6 +159,30 @@ describe('the colors', () => {
   });
 });
 
+describe('the sizes', () => {
+  /** Reads the sizes of a part of the style sheet in px, where the root has a given size. */
+  const sizes = (css: string, root: number): [string, number][] =>
+    [...css.matchAll(/--size-([a-z]+): (?:min\()?([\d.]+)rem/g)].map(([, name = '', rem = '']) => [
+      name,
+      Math.round(Number.parseFloat(rem) * root * 100) / 100,
+    ]);
+
+  it('are the same where the phone gives the root 17 px', () => {
+    const css = readFileSync(`${SOURCES}/app.css`, 'utf8');
+    const [plain = '', apple = ''] = css.split('@supports (font: -apple-system-body)');
+    expect(sizes(plain, 16)).toEqual([
+      ['small', 14],
+      ['body', 17],
+      ['heading', 24],
+      ['title', 32],
+      ['tab', 12],
+    ]);
+    expect(sizes(apple, 17)).toEqual(sizes(plain, 16));
+    // A Mac knows the font too, and gives it 13 px.
+    expect(apple).toMatch(/^ and \(-webkit-touch-callout: none\) \{/);
+  });
+});
+
 describe('the font', () => {
   const css = readFileSync(`${SOURCES}/app.css`, 'utf8');
   const files = [...css.matchAll(/url\('([^']+)'\)/g)].map(([, path = '']) => path);

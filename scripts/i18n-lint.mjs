@@ -3,12 +3,12 @@
 // is not written by intl.ts, and one that goes by the language of the words. The texts themselves are held to the rules of catalog-plugin.ts.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse } from 'svelte/compiler';
 import { buildCatalogs, readMessages } from '../apps/web/src/lib/i18n/catalog-plugin.ts';
 import { isMain, report } from './lib/cli.mjs';
 import { ownRoot } from './lib/git.mjs';
+import { everything, isNode, readTree } from './lib/svelte-tree.mjs';
 
-/** @typedef {{ type: string, start: number, end: number, [key: string]: unknown }} Node */
+/** @typedef {import('./lib/svelte-tree.mjs').Node} Node */
 
 /** The app, and the one file in it that writes numbers. */
 const APP = 'apps/web';
@@ -21,27 +21,6 @@ const LABELS = new Set(['aria-label', 'title', 'placeholder', 'alt']);
 /** The one word that is the same in every language. */
 const NAME = 'Pitchkin';
 const LETTER = /\p{L}/u;
-
-/** @param {unknown} value @returns {value is Node} */
-const isNode = (value) =>
-  typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string';
-
-/**
- * Lists a node and everything below it, in no order.
- *
- * @param {unknown} root The node.
- * @returns {Node[]} Them.
- */
-function everything(root) {
-  /** @type {Node[]} */
-  const all = [];
-  const open = [root].filter(isNode);
-  for (let node = open.pop(); node !== undefined; node = open.pop()) {
-    all.push(node);
-    open.push(...Object.values(node).flat().filter(isNode));
-  }
-  return all;
-}
 
 /**
  * Lists the texts that a value may be, or be put together from: both sides of a choice, for example.
@@ -116,21 +95,10 @@ const isFormatter = (callee) =>
  * @returns {{ problems: string[], used: Set<string> }} Problems by line, and the keys that it holds.
  */
 export function sourceProblems(path, source, keys) {
-  // Svelte reads the TypeScript of a component, so a file of TypeScript is read as one.
-  const text = path.endsWith('.svelte')
-    ? source
-    : `<script lang="ts">${source.replaceAll('</script', '<\\/script')}</script>`;
   /** @type {Set<string>} */
   const used = new Set();
-  /** @type {Node} */
-  let root;
-  try {
-    root = /** @type {Node} */ (/** @type {unknown} */ (parse(text, { modern: true })));
-  } catch (error) {
-    const at = /** @type {{ start?: { line?: number }, message?: string }} */ (error);
-    const [why] = String(at.message).split('\n');
-    return { problems: [`${path}:${at.start?.line ?? 1}: cannot be read: ${why}`], used };
-  }
+  const tree = readTree(path, source);
+  if ('problem' in tree) return { problems: [tree.problem], used };
 
   /** @type {{ at: number, message: string }[]} */
   const found = [];
@@ -148,7 +116,7 @@ export function sourceProblems(path, source, keys) {
       if (!keys.has(key)) refuse(node, `there is no text with the key ${key}`);
   };
 
-  for (const node of everything(root)) {
+  for (const node of everything(tree.root)) {
     // A text that is the whole key counts as a use, whatever it stands in; the words of a page do not.
     const isText = ['Attribute', 'Literal', 'TemplateLiteral'].includes(node.type);
     const texts = isText ? textsOf(node.type === 'Attribute' ? node['value'] : node) : [];
@@ -161,7 +129,7 @@ export function sourceProblems(path, source, keys) {
       needKeys(/** @type {unknown[]} */ (node['arguments'])[0]);
     if (node.type === 'CallExpression' && isFormatter(node['callee']))
       for (const argument of /** @type {unknown[]} */ (node['arguments']))
-        for (const part of everything(argument))
+        for (const part of isNode(argument) ? everything(argument) : [])
           if (isProperty(part, 'i18n', 'locale'))
             refuse(part, 'numbers and dates go by i18n.region; i18n.locale is for the words');
     if (node.type === 'Component' && node['name'] === 'Msg')
@@ -175,7 +143,7 @@ export function sourceProblems(path, source, keys) {
   }
   const problems = found
     .sort((one, other) => one.at - other.at)
-    .map(({ at, message }) => `${path}:${text.slice(0, at).split('\n').length}: ${message}`);
+    .map(({ at, message }) => `${path}:${tree.lineOf(at)}: ${message}`);
   return { problems: [...new Set(problems)], used };
 }
 
