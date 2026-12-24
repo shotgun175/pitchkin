@@ -70,13 +70,13 @@ describe('money', () => {
   });
 
   it.each([
-    ['XXQ', 'XXQ 1,234,567'],
-    ['usd', 'usd 1,234,567'],
-    ['XTS', 'XTS 1,234,567'],
-    ['', '1,234,567'],
-    ['constructor', 'constructor 1,234,567'],
-  ])('shows the code %j that no table has, and the plain number', (code, shown) => {
-    expect(formatMoney(1_234_567n, code, 'en-US')).toBe(shown);
+    ['XXQ', 'XXQ \u{2026}'],
+    ['usd', 'usd \u{2026}'],
+    ['XTS', 'XTS \u{2026}'],
+    ['', '\u{2026}'],
+    ['constructor', 'constructor \u{2026}'],
+  ])('shows no number for the code %j, whose decimals nobody knows', (code, shown) => {
+    expect(formatMoney(1234n, code, 'en-US')).toBe(shown);
   });
 });
 
@@ -89,9 +89,9 @@ describe('a day', () => {
   });
 
   it.each(['', '2026-02-30', '2026-13-01', '2026-3-8', 'today', '2026-03-08T00:00'])(
-    'is a dash for %j, which is none',
+    'is three dots for %j, which is none',
     (day) => {
-      expect(formatDay(day, 'en-US')).toBe('-');
+      expect(formatDay(day, 'en-US')).toBe('\u{2026}');
     },
   );
 });
@@ -112,8 +112,8 @@ describe('when something was', () => {
     expect(ago(3600).replaceAll('\u{202F}', ' ')).toBe('Mar 8, 2026, 4:04 PM');
   });
 
-  it.each([Number.NaN, Infinity, 9e15])('is a dash for %j, which is no time', (at) => {
-    expect(formatWhen(at, NOW, 'en')).toBe('-');
+  it.each([Number.NaN, Infinity, 9e15])('is three dots for %j, which is no time', (at) => {
+    expect(formatWhen(at, NOW, 'en')).toBe('\u{2026}');
   });
 
   it('is not in the future because a clock runs a little ahead', () => {

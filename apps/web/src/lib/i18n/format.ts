@@ -49,6 +49,11 @@ function choose(
   let count = MISSING;
   if (part.k === 'select') {
     if (typeof value === 'string') branch = own(part.o, value);
+    // Taking "other" here could tell a person that nothing is owed. It stands for the value "other" alone.
+    if (branch === undefined) {
+      if (value !== undefined) mistake(`the argument ${part.a} is none of the choices`);
+      return { branch: [MISSING], count };
+    }
   } else if (typeof value === 'number') {
     count = formatCount(value, region);
     branch =

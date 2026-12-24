@@ -134,8 +134,8 @@
     overflow-wrap: anywhere;
   }
 
-  /* An icon and its words, such as "Not sent yet". */
-  .trailing > :global(small) {
+  /* An icon and its words, such as "Not sent yet"; a sentence stays one text. */
+  .trailing > :global(small:has(> svg)) {
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);

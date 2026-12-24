@@ -40,8 +40,8 @@ export const BY_HAND = {
     why: 'sets the language of the page, which is one of LOCALES, and its direction',
   },
   'apps/web/src/lib/ui/Sheet.svelte': {
-    uses: ['bind:this'],
-    why: 'opens and closes its own <dialog>, for which Svelte has no attribute',
+    uses: ['bind:this', 'document.activeElement', 'activeElement'],
+    why: 'opens and closes its own <dialog>, for which Svelte has no attribute, and gives the focus back',
   },
 };
 

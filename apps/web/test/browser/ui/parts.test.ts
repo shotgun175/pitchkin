@@ -135,6 +135,19 @@ describe('Row', () => {
     ]);
   });
 
+  it('keeps a sentence at the end in one text, also with a name in it', async () => {
+    const { container } = await render(NameRow, { name: 'Maximiliana Rosalind Octavia', by: true });
+    const text = find(container, '.trailing small').lastChild;
+    if (text === null) throw new Error('there is no text');
+    const day = document.createRange();
+    day.setStart(text, ' on '.length);
+    day.setEnd(text, ' on Monday'.length);
+    expect(day.toString()).toBe('Monday');
+    expect(day.getClientRects()).toHaveLength(1);
+    // Side by side its pieces would be columns.
+    expect(getComputedStyle(find(container, '.trailing small')).display).toBe('inline');
+  });
+
   it('keeps an icon and its words at the end on one line', async () => {
     const { container } = await render(NameRow, { name: 'Ana', mark: true });
     const [icon, text] = ['.trailing svg', '.trailing small span'].map((one) =>
