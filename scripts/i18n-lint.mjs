@@ -67,6 +67,8 @@ const FIRST_IS_NAME = names(`
   closest matches matchMedia getPropertyValue goto resolve pushState replaceState preloadData preloadCode
   fetch Request URL URLSearchParams digest request open startsWith endsWith includes indexOf split
 `);
+/** Those of them whose text has spaces and is still for the browser alone. */
+const READS_SELECTOR = names('querySelector querySelectorAll closest matches matchMedia');
 /** What takes only names. */
 const ALL_ARE_NAMES = names('setItem Headers');
 /** The one word that is the same in every language. */
@@ -445,7 +447,10 @@ function knownTexts(nodes) {
         isNode(callee) && callee.type === 'MemberExpression' ? callee['property'] : callee,
       );
       const given = /** @type {unknown[]} */ (node['arguments']);
-      if (FIRST_IS_NAME.has(name)) know(given[0]);
+      // Other things have a set() or an open() too, and may show what they are given.
+      if (FIRST_IS_NAME.has(name))
+        for (const { node: text, text: first } of textsOf(given[0]))
+          if (READS_SELECTOR.has(name) || !WORDS.test(first)) known.add(text);
       // The language of what Intl reads, too.
       const isIntl = isNode(callee) && isNamed(callee['object'], 'Intl');
       if (ALL_ARE_NAMES.has(name) || isIntl)

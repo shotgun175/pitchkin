@@ -464,6 +464,19 @@ describe('ordinary code', () => {
     ['a table that satisfies one', script("const T = { a: 'warn' } satisfies Record<Why, Tone>;")],
     ['a function that gives one', script("const f = (a: A): Tone => (a ? 'warn' : 'info');")],
     ['classes by a condition', '<Card class={{ wide: a, narrow: b }}>{x}</Card>'],
+    [
+      'a selector with spaces',
+      script("el.querySelector('nav a[href]');\nel.closest('dialog form');"),
+    ],
+    [
+      'a selector that is tried',
+      script("el.matches('nav button');\nel.querySelectorAll('ul li');"),
+    ],
+    ['a question about the screen', script("matchMedia('(min-width: 40em) and (hover: hover)');")],
+    [
+      'a name for other code',
+      script("seen.set('pk-seen', now);\nhub.on('sync-done', run);\ndb.open('pitchkin');"),
+    ],
     ['a stored choice', script("localStorage.setItem('pk-theme', 'dark');")],
     [
       'a list of kinds',
@@ -492,6 +505,12 @@ describe('ordinary code', () => {
     ['a notice', script("navigator.share({ title: 'Trip', url });")],
     ['what a field complains about', script("input.setCustomValidity('Too short');")],
     ['a sentence as a kind', '<Banner tone="Not sent" />'],
+    ['a sentence that a store is given', script("error.set('That did not work');")],
+    ['a sentence behind a choice', script("error.set(a ? 'Not sent' : 'gone');")],
+    ['a word beside a value', script('note.set(`${n} people`);')],
+    ['a word with a capital', script("sheet.open('Settings');")],
+    ['a question', script("dialog.request('Delete this group?');")],
+    ['a notice by its call', script("toast.on('It is saved');\nlist.append('Nobody yet');")],
     ['the second argument of a listener', script("on('open', 'people');")],
   ])('may not be %s', (_, source) => {
     expect(check(source).problems).not.toEqual([]);
