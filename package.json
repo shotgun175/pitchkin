@@ -50,6 +50,7 @@
     "check:append-only": "node scripts/append-only.mjs",
     "check:owner-sql": "node scripts/owner-sql-check.mjs",
     "check:bundle": "node scripts/bundle-check.mjs",
+    "check:ui": "node scripts/ui-lint.mjs",
     "check:build": "node scripts/check-build.mjs apps/web/build --env production",
     "test:compat": "node scripts/compat.mjs"
   },
@@ -63,6 +64,7 @@
     "@vitest/browser": "4.1.12",
     "@vitest/browser-playwright": "4.1.12",
     "@vitest/coverage-v8": "4.1.12",
+    "acorn": "8.19.2",
     "browserslist": "4.29.6",
     "eslint": "10.12.0",
     "eslint-plugin-compat": "7.0.2",

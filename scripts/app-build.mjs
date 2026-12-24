@@ -76,6 +76,40 @@ function readArgs(argv) {
   }
 }
 
+/** The texts of floor.js, as JSON between its two marks. */
+const FLOOR_TEXTS = /(\/\* texts \*\/[^{]*?\bvar texts = )(\{.*\})(;\n\s*\/\* end of texts \*\/)/;
+
+/**
+ * Reads the texts that a floor.js holds.
+ *
+ * @param {string} source The script.
+ * @returns {Record<string, readonly [title: string, text: string]>} The title and the text by language.
+ * @throws {Error} When the marks are gone.
+ */
+export function floorTexts(source) {
+  const found = FLOOR_TEXTS.exec(source)?.[2];
+  if (found === undefined) throw new Error('floor.js has no texts between its marks');
+  return JSON.parse(found);
+}
+
+/**
+ * Writes the texts of every language into floor.js, which loads no other file.
+ *
+ * @param {string} source The script.
+ * @param {ReturnType<typeof floorTexts>} texts The title and the text by language, English among them.
+ * @returns {string} The script with these texts.
+ */
+export function withFloorTexts(source, texts) {
+  if (texts['en'] === undefined) throw new Error('floor.js needs the English texts');
+  floorTexts(source);
+  // Browsers of that age end a line at these two, even inside a string.
+  const json = JSON.stringify(texts).replace(
+    /[\u2028\u2029]/g,
+    (sign) => `\\u${sign.charCodeAt(0).toString(16)}`,
+  );
+  return source.replace(FLOOR_TEXTS, (_, before, __, after) => `${before}${json}${after}`);
+}
+
 /**
  * Runs Vite's own entry file, without a shell, so a path with a space stays one path.
  *

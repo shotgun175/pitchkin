@@ -1,0 +1,51 @@
+/* The page before the app's own styles are there, and the page for phones that are too old for the app. */
+html {
+  color-scheme: light dark;
+  background: #f5f7ff;
+  color: #1d2033;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  html {
+    background: #14151d;
+    color: #e8eaf6;
+  }
+}
+
+body {
+  margin: 0;
+}
+
+.pk-floor {
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  text-align: center;
+}
+
+.pk-floor h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.pk-floor p {
+  margin: 0;
+  max-width: 24em;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}

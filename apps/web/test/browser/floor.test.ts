@@ -1,0 +1,30 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import floor from '../../static/floor.js?url';
+import { closeFrames, openFrame, runScript } from './frame';
+
+afterEach(closeFrames);
+
+describe('floor.js', () => {
+  it('tells an old phone to update, and takes the secret out of the address', async () => {
+    const frame = await openFrame('?a=1#secret');
+    expect(Reflect.deleteProperty(frame, 'CompressionStream')).toBe(true);
+    const entries = frame.history.length;
+    await runScript(frame, floor);
+    expect(frame.__pkFloor).toBe(false);
+    expect(frame.document.querySelector('h1')?.textContent).toBe('Please update your phone');
+    expect(frame.document.body.children).toHaveLength(1);
+    expect(frame.document.body.textContent).not.toContain('The page');
+    expect(frame.location.href).not.toContain('secret');
+    expect(frame.location.search).toBe('?a=1');
+    expect(frame.history.length).toBe(entries);
+  });
+
+  it('changes nothing on a phone of today, whose app still reads the secret', async () => {
+    const frame = await openFrame('?a=1#secret');
+    const before = frame.document.body.innerHTML;
+    await runScript(frame, floor);
+    expect('__pkFloor' in frame).toBe(false);
+    expect(frame.document.body.innerHTML).toBe(before);
+    expect(frame.location.hash).toBe('#secret');
+  });
+});

@@ -68,6 +68,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm run check:ui
       - run: npm run format:check
       - run: npm run test:scripts
       - run: npm run check:dashes

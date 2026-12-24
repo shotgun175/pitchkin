@@ -7,6 +7,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 import { compileTime, flavorFrom } from './apps/web/config/flavor.ts';
+import { ensureAppConfig } from './scripts/lib/app-config.mjs';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -25,6 +26,8 @@ const COMPATIBILITY_DATE = '2026-10-01';
 
 /** The repository root: the folder of this file, which Vite keeps when it bundles the config. */
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
+
+ensureAppConfig(ROOT);
 
 /**
  * Reads a whole number from the environment, or the fallback. The nightly sets these (spec 12.2, L8).
