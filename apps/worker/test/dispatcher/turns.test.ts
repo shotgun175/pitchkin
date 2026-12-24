@@ -57,12 +57,16 @@ async function signIn(to: Person, now: number): Promise<void> {
 type Told = Record<string, number>;
 
 /** Lets a run happen each minute, after what happens in it, and gives when everybody was told. */
-async function play(minutes: number, happens: (minute: number) => Promise<unknown>): Promise<Told> {
+async function play(
+  minutes: number,
+  happens: (minute: number) => Promise<unknown>,
+  answers?: Parameters<typeof fakeSender>[0],
+): Promise<Told> {
   const told: Told = {};
   for (let minute = 0; minute < minutes; minute += 1) {
     const now = START + minute * MINUTE;
     await happens(minute);
-    const push = fakeSender();
+    const push = fakeSender(answers);
     await runAt(now, undefined, { push });
     for (const { to, body } of push.sent) {
       const label = String((body as { l?: string; m?: string }).l ?? 'owner');
@@ -183,6 +187,85 @@ describe('whoever is attacked', () => {
       const later = Math.floor(attackers / 5);
       expect(told['victim#1']).toBeLessThanOrEqual(attackers > 5 ? 5 : 4);
       expect(told['victim#2']).toBeLessThanOrEqual(5 + 2 * later);
+    },
+    120_000,
+  );
+});
+
+/** What a push service answers when it takes messages for the victims alone. */
+const failing = ({ endpoint }: { endpoint: string }): number =>
+  endpoint.startsWith(`${APPLE}victim`) ? 201 : 503;
+
+describe('accounts whose alerts always fail', () => {
+  it('hide nobody, also 1,000 of them', async () => {
+    // Each was tried once, and all of them are due again.
+    await env.LEDGER.batch(
+      [
+        `WITH RECURSIVE i (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 1000)
+INSERT INTO accounts (id, display_name, created_at, updated_at) SELECT printf('0000%04d', n), 'x', 1, 1 FROM i`,
+        `INSERT INTO devices (id, secret_hash, kind, account_id, session_epoch, label, locale, created_at, last_seen_at,
+  expires_at, push_endpoint, push_p256dh, push_auth)
+SELECT 'd' || id, x'01', 'account', id, 1, 'x', 'en', 1, 1, 9e15, 'https://web.push.apple.com/' || id, 'key', 'auth'
+FROM accounts WHERE id LIKE '0000%'`,
+        `INSERT INTO jobs (id, kind, due_at, ref_id, payload, rank, created_at)
+SELECT 'alert:' || id || ':1', 'alert', 1, id,
+  json_object('e', 'device.signin', 'l', 'x', 'left', json_array(json_object('d', 'd' || id, 'runs', 1))), 3, 1
+FROM accounts WHERE id LIKE '0000%'`,
+      ].map((sql) => env.LEDGER.prepare(sql)),
+    );
+    const late: number[] = [];
+    for (const at of [0, 3]) {
+      const victim = await person(`victim${at}`, 1);
+      const told = await play(
+        11,
+        async (minute) => {
+          if (minute === at) await signIn(victim, START + minute * MINUTE - 5);
+        },
+        failing,
+      );
+      late.push((told[`victim${at}#1`] ?? 999) - at);
+    }
+    // The walk comes to each account in 11 runs, the one in which the alert was made among them.
+    expect(Math.max(...late)).toBeLessThanOrEqual(10);
+  }, 170_000);
+
+  it('hold up an alert for two runs when there are 101 with one each', async () => {
+    const others: Person[] = [];
+    for (let i = 0; i < 101; i += 1) others.push(await person(`a${i}`, 1));
+    const victim = await person('victim', 1);
+    const told = await play(
+      40,
+      async (minute) => {
+        if (minute === 0) for (const other of others) await signIn(other, START - HOUR);
+        if (minute === 30) await signIn(victim, START + minute * MINUTE - 5);
+      },
+      failing,
+    );
+    expect(told['victim#1']).toBeLessThanOrEqual(31);
+  }, 170_000);
+});
+
+describe('how long jobs wait', () => {
+  const lag = async (now: number): Promise<number> => {
+    const [row] = await ledger().all<{ due_at: number }>(HOT_STATEMENTS.oldestDue, now);
+    return row === undefined ? 0 : (now - row.due_at) / MINUTE;
+  };
+
+  it.each([
+    ['takes messages', undefined],
+    ['is dead', failing],
+  ])(
+    'is not raised by one account with many alerts, whose address %s',
+    async (_name, answers) => {
+      const one = await person('a', 20);
+      for (let i = 0; i < 40; i += 1) await signIn(one, START - HOUR);
+      const lags: number[] = [];
+      await play(45, async (minute) => lags.push(await lag(START + minute * MINUTE - 1)), answers);
+      // Before the first run nothing was served for an hour. From then on it is a minute at most.
+      expect(lags[0]).toBeGreaterThan(59);
+      expect(Math.max(...lags.slice(1))).toBeLessThanOrEqual(1);
+      // When runs stop, it shows.
+      expect(await lag(START + 65 * MINUTE)).toBeGreaterThan(15);
     },
     120_000,
   );

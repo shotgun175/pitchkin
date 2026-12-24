@@ -499,28 +499,60 @@ FROM invites WHERE created_by = ?1`,
   slide: `UPDATE devices SET last_seen_at = ?2, expires_at = ?3
 WHERE id = ?1 AND secret_hash = ?4 AND revoked_at IS NULL`,
   /**
+   * Picks the accounts whose alerts the next lease looks at: up to 100 that have one, due or not, from
+   * behind the last of the lease before it and then around. So none is hidden, however many there are.
+   * The list is a row of meta, which changes only when the accounts do.
+   */
+  alertWalk: `WITH RECURSIVE place (ref) AS MATERIALIZED (
+  SELECT coalesce((SELECT value->>'$[#-1]' FROM meta WHERE key = 'alert_walk'), '')),
+behind (ref) AS (
+  SELECT min(b.ref_id) FROM jobs b WHERE b.kind = 'alert' AND b.ref_id > (SELECT ref FROM place)
+  UNION ALL
+  SELECT (SELECT min(j.ref_id) FROM jobs j WHERE j.kind = 'alert' AND j.ref_id > behind.ref) FROM behind
+  WHERE behind.ref IS NOT NULL LIMIT 101),
+around (ref) AS (
+  SELECT min(a.ref_id) FROM jobs a WHERE a.kind = 'alert' AND a.ref_id <= (SELECT ref FROM place)
+  UNION ALL
+  SELECT (SELECT min(j.ref_id) FROM jobs j WHERE j.kind = 'alert' AND j.ref_id > around.ref
+    AND j.ref_id <= (SELECT ref FROM place)) FROM around
+  WHERE around.ref IS NOT NULL LIMIT 101)
+INSERT INTO meta (key, value)
+SELECT 'alert_walk', json_group_array(ref) FROM (
+  SELECT ref FROM behind WHERE ref IS NOT NULL UNION ALL SELECT ref FROM around WHERE ref IS NOT NULL LIMIT 100)
+WHERE true HAVING count(*) > 0
+ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE meta.value <> excluded.value`,
+  /**
    * Leases due jobs for 2 minutes at ?1: at most 7 light ones by priority and 1 heavy one. A lease
    * never touches attempts. The rows come back in no order, each with the locked_until that names its
    * lease.
    *
-   * Up to 5 of the light ones are alerts, by turns: the oldest due alert of an account, and first the
-   * account that was not served for the longest time. So an account neither holds up others by having many
-   * alerts nor falls behind by it. An alert always names its account, by which it is found, however many
-   * wait: 100 accounts are looked at. Of the other light kinds the 100 oldest are. Each part repeats the words of its
-   * index, which SQLite only uses for a condition that is the same, so that a thousand heavy jobs that
-   * wait cost a run nothing.
+   * Up to 5 of the light ones are alerts, by turns: one due alert of an account, and first the account
+   * that was not served for the longest time. So an account neither holds up others by having many alerts
+   * nor falls behind by it. The accounts are those of alertWalk. Of an account the alert of the lowest rank
+   * comes first: 0 with copied addresses, for phones that lost their session, and 2 without; a rank is
+   * odd once nobody is left to reach but who was tried. Those come after the others, but for the one that
+   * waits longest, so that accounts which nothing reaches hold up nobody. Each rank is looked up by
+   * itself, since a list of them costs three rows more for each account.
+   *
+   * Of the other light kinds the 100 oldest are looked at. Each part repeats the words of its index,
+   * which SQLite only uses for a condition that is the same, so that a thousand heavy jobs that wait cost
+   * a run nothing.
    */
-  leaseJobs: `WITH RECURSIVE who (ref) AS (
-  SELECT min(ref_id) FROM jobs WHERE kind = 'alert'
-  UNION ALL
-  SELECT (SELECT min(j.ref_id) FROM jobs j WHERE j.kind = 'alert' AND j.ref_id > who.ref) FROM who
-  WHERE who.ref IS NOT NULL LIMIT 100),
-firsts AS MATERIALIZED (
-  SELECT ref, (SELECT f.id FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = who.ref AND f.due_at <= ?1
-    AND (f.locked_until IS NULL OR f.locked_until < ?1) ORDER BY f.due_at LIMIT 1) AS id FROM who),
+  leaseJobs: `WITH waits AS MATERIALIZED (
+  SELECT t.id, t.rank & 1 AS tried, max(t.due_at, coalesce(a.alerted_at, 0)) AS since
+  FROM meta m CROSS JOIN json_each(m.value) AS c CROSS JOIN jobs t ON t.rowid = coalesce(
+    (SELECT f.rowid FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = c.value AND f.rank = 0 AND f.due_at <= ?1
+      AND (f.locked_until IS NULL OR f.locked_until < ?1) ORDER BY f.due_at LIMIT 1),
+    (SELECT f.rowid FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = c.value AND f.rank = 1 AND f.due_at <= ?1
+      AND (f.locked_until IS NULL OR f.locked_until < ?1) ORDER BY f.due_at LIMIT 1),
+    (SELECT f.rowid FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = c.value AND f.rank = 2 AND f.due_at <= ?1
+      AND (f.locked_until IS NULL OR f.locked_until < ?1) ORDER BY f.due_at LIMIT 1),
+    (SELECT f.rowid FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = c.value AND f.rank = 3 AND f.due_at <= ?1
+      AND (f.locked_until IS NULL OR f.locked_until < ?1) ORDER BY f.due_at LIMIT 1))
+  LEFT JOIN accounts a ON a.id = c.value
+  WHERE m.key = 'alert_walk'),
 turns AS MATERIALIZED (
-  SELECT t.id FROM firsts CROSS JOIN jobs t ON t.id = firsts.id LEFT JOIN accounts a ON a.id = firsts.ref
-  ORDER BY max(t.due_at, coalesce(a.alerted_at, 0)), t.id LIMIT 5),
+  SELECT id FROM waits ORDER BY id <> (SELECT id FROM waits ORDER BY since, id LIMIT 1), tried, since, id LIMIT 5),
 others AS MATERIALIZED (
   SELECT id, kind, due_at FROM jobs WHERE due_at <= ?1 AND (locked_until IS NULL OR locked_until < ?1)
     AND kind NOT IN ('alert', 'purge_group', 'purge_account', 'bulk', 'filepurge')
@@ -535,7 +567,7 @@ heavy AS MATERIALIZED (
   ORDER BY due_at LIMIT 1)
 UPDATE jobs SET locked_until = ?1 + 120000
 WHERE id IN (SELECT id FROM turns UNION ALL SELECT id FROM light UNION ALL SELECT id FROM heavy)
-RETURNING id, kind, due_at, group_id, ref_id, payload, attempts, locked_until,
+RETURNING id, kind, due_at, group_id, ref_id, payload, attempts, locked_until, rank,
   CASE kind WHEN 'alert' THEN (SELECT a.alerted_at FROM accounts a WHERE a.id = jobs.ref_id) END AS turn_at`,
   /**
    * Gives back leases that a run did not start, [{id, l}] with l the lease's locked_until. A job that
@@ -549,8 +581,12 @@ FROM json_each(?1) AS c WHERE jobs.id = c.value->>'id' AND jobs.locked_until = c
   /** Refuses the writes of a run whose lease of job ?1 until ?2 is over, for whatever reason. */
   guardLease: `INSERT INTO batch_guard (ok) SELECT 0 WHERE NOT EXISTS (
   SELECT 1 FROM jobs WHERE id = ?1 AND locked_until = ?2)`,
-  /** Has job ?1, leased until ?2, run again at ?3 with payload ?4, from its first try. */
-  repeatJob: `UPDATE jobs SET locked_until = NULL, due_at = ?3, payload = ?4, attempts = 0, last_error = NULL
+  /**
+   * Has job ?1, leased until ?2, run again at ?3 with payload ?4, from its first try. With ?5 = 1 its
+   * rank says from then on that nobody is left but who was tried.
+   */
+  repeatJob: `UPDATE jobs SET locked_until = NULL, due_at = ?3, payload = ?4, attempts = 0, last_error = NULL,
+  rank = rank | ?5
 WHERE id = ?1 AND locked_until = ?2`,
   /** Has job ?1, leased until ?2, try again at ?3 after a failure with code ?4. */
   retryJob: `UPDATE jobs SET locked_until = NULL, due_at = ?3, attempts = attempts + 1, last_error = ?4
@@ -560,20 +596,36 @@ WHERE id = ?1 AND locked_until = ?2`,
   (SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1_rows_read') AS read,
   (SELECT value FROM meta WHERE key = 'write_budget_paused') AS paused`,
   /**
-   * When the light job that has been due longest at ?1 was due, whether a run has it or not. Heavy ones
-   * are done one after the other, so one that waits for hours is no sign of a fault.
+   * Since when the light job waits at ?1 that waits longest, whether a run has it or not. Heavy ones are
+   * done one after the other, so one that waits for hours is no sign of a fault. Neither is an alert that
+   * was tried, nor one of an account that has its turns: it waits since the last of them. The accounts
+   * are those that the next lease looks at.
    */
-  oldestDue: `WITH RECURSIVE who (ref) AS (
-  SELECT min(ref_id) FROM jobs WHERE kind = 'alert'
+  oldestDue: `WITH RECURSIVE place (ref) AS MATERIALIZED (
+  SELECT coalesce((SELECT value->>'$[#-1]' FROM meta WHERE key = 'alert_walk'), '')),
+behind (ref) AS (
+  SELECT min(b.ref_id) FROM jobs b WHERE b.kind = 'alert' AND b.ref_id > (SELECT ref FROM place)
   UNION ALL
-  SELECT (SELECT min(j.ref_id) FROM jobs j WHERE j.kind = 'alert' AND j.ref_id > who.ref) FROM who
-  WHERE who.ref IS NOT NULL LIMIT 100),
-firsts AS MATERIALIZED (
-  SELECT (SELECT min(f.due_at) FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = who.ref) AS due_at FROM who
+  SELECT (SELECT min(j.ref_id) FROM jobs j WHERE j.kind = 'alert' AND j.ref_id > behind.ref) FROM behind
+  WHERE behind.ref IS NOT NULL LIMIT 101),
+around (ref) AS (
+  SELECT min(a.ref_id) FROM jobs a WHERE a.kind = 'alert' AND a.ref_id <= (SELECT ref FROM place)
+  UNION ALL
+  SELECT (SELECT min(j.ref_id) FROM jobs j WHERE j.kind = 'alert' AND j.ref_id > around.ref
+    AND j.ref_id <= (SELECT ref FROM place)) FROM around
+  WHERE around.ref IS NOT NULL LIMIT 101),
+walk AS MATERIALIZED (
+  SELECT ref FROM behind WHERE ref IS NOT NULL UNION ALL SELECT ref FROM around WHERE ref IS NOT NULL LIMIT 100),
+waits AS MATERIALIZED (
+  SELECT max(min(
+      coalesce((SELECT min(f.due_at) FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = walk.ref AND f.rank = 0), 9e15),
+      coalesce((SELECT min(f.due_at) FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = walk.ref AND f.rank = 2), 9e15)),
+    coalesce((SELECT t.alerted_at FROM accounts t WHERE t.id = walk.ref), 0)) AS since
+  FROM walk
   UNION ALL
   SELECT (SELECT min(l.due_at) FROM jobs l
     WHERE l.kind NOT IN ('alert', 'purge_group', 'purge_account', 'bulk', 'filepurge')))
-SELECT min(due_at) AS due_at FROM firsts WHERE due_at <= ?1 HAVING count(*) > 0`,
+SELECT min(since) AS due_at FROM waits WHERE since <= ?1 HAVING count(*) > 0`,
   /** Notes that some accounts had their turn: whoever waits since before ?2 goes before them. */
   alertTurns: 'UPDATE accounts SET alerted_at = ?2 WHERE id IN (SELECT value FROM json_each(?1))',
   /** A row when an alert to the owner is open: ';' is the character after ':'. */
@@ -614,12 +666,12 @@ ON CONFLICT (day, metric) DO UPDATE SET value = max(value, excluded.value)`,
   WHERE o.id = ?1 AND s.id <> ?4 AND s.kind = 'account' AND s.revoked_at IS NULL AND s.expires_at > ?5
     AND s.session_epoch = o.session_epoch AND s.push_endpoint IS NOT NULL
   ORDER BY s.created_at, s.id LIMIT 20)
-INSERT INTO jobs (id, kind, due_at, ref_id, payload, created_at)
-SELECT ?2, 'alert', ?5 + 60000 * (SELECT count(*) FROM (
-    SELECT 1 FROM jobs w WHERE w.id >= 'alert:' || ?1 || ':' AND w.id < 'alert:' || ?1 || ';' LIMIT 30)),
+INSERT INTO jobs (id, kind, due_at, ref_id, payload, rank, created_at)
+SELECT ?2, 'alert', CASE WHEN ?6 = 1 THEN ?5 ELSE ?5 + 60000 * (SELECT count(*) FROM (
+    SELECT 1 FROM jobs w WHERE w.id >= 'alert:' || ?1 || ':' AND w.id < 'alert:' || ?1 || ';' LIMIT 30)) END,
   ?1, CASE WHEN ?6 = 1 THEN json_set(?3, '$.subs', json((SELECT json_group_array(json_object(
       'endpoint', push_endpoint, 'keys', json_object('p256dh', push_p256dh, 'auth', push_auth)))
-    FROM firsts))) ELSE ?3 END, ?5
+    FROM firsts))) ELSE ?3 END, CASE WHEN ?6 = 1 THEN 0 ELSE 2 END, ?5
 FROM accounts a
 WHERE a.id = ?1 AND EXISTS (SELECT 1 FROM devices d
   WHERE d.account_id = ?1 AND d.id <> ?4 AND d.kind = 'account' AND d.revoked_at IS NULL AND d.expires_at > ?5

@@ -227,6 +227,7 @@ CREATE TABLE jobs (
   attempts INTEGER NOT NULL DEFAULT 0,
   locked_until INTEGER NULL,
   last_error TEXT NULL,
+  rank INTEGER NOT NULL DEFAULT 2,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (id)
 );
@@ -324,7 +325,7 @@ CREATE INDEX guest_grants_group ON guest_grants (group_id, link_epoch);
 
 CREATE INDEX invites_creator ON invites (created_by);
 
-CREATE INDEX jobs_alert ON jobs (ref_id, due_at) WHERE kind = 'alert';
+CREATE INDEX jobs_alert ON jobs (ref_id, rank, due_at) WHERE kind = 'alert';
 
 CREATE INDEX jobs_group ON jobs (group_id) WHERE group_id IS NOT NULL;
 

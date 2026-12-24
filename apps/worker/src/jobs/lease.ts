@@ -14,11 +14,14 @@ const PRIORITY = ['alert', 'owner_alert', 'notify', 'remind', 'recur', 'fx'];
 const HEAVY: ReadonlySet<string> = new Set(['purge_group', 'purge_account', 'bulk', 'filepurge']);
 
 /** The place of a job among those of one run. */
-function rank({ kind }: LeasedJob): number {
+function place({ kind }: LeasedJob): number {
   if (HEAVY.has(kind)) return PRIORITY.length + 1;
   const at = PRIORITY.indexOf(kind);
   return at === -1 ? PRIORITY.length : at;
 }
+
+/** Whether an alert is left only for who was tried already: 1 or 0, and 0 for any other job. */
+const tried = ({ rank }: LeasedJob): number => rank & 1;
 
 /** Since when a job waits for its turn, which for an alert is not before its account's last turn ended. */
 const since = ({ due_at, turn_at }: LeasedJob): number => Math.max(due_at, turn_at ?? 0);
@@ -27,13 +30,21 @@ const since = ({ due_at, turn_at }: LeasedJob): number => Math.max(due_at, turn_
 const OTHERS_EVERY = 5;
 
 /**
- * Takes the jobs of this run, the first to do first: by kind, then the one that waits longest. Some
- * accounts can have an alert due in each minute for days, and what is left then is too little for a purge.
+ * Takes the jobs of this run, the first to do first: by kind, then the one that waits longest, but
+ * alerts that failed after the others. Both statements are one batch: when it fails, the next run looks
+ * at the same accounts. Some accounts can have an alert due in each minute for days, and what is left then is too little for a purge.
  * So in every fifth minute the other jobs come right after the first alert.
  */
 export async function leaseJobs(db: Db, now: number): Promise<LeasedJob[]> {
-  const jobs = await db.all<LeasedJob>(HOT_STATEMENTS.leaseJobs, now);
-  jobs.sort((a, b) => rank(a) - rank(b) || since(a) - since(b) || (a.id < b.id ? -1 : 1));
+  const [, leased] = await db.batch([
+    { sql: HOT_STATEMENTS.alertWalk, params: [] },
+    { sql: HOT_STATEMENTS.leaseJobs, params: [now] },
+  ]);
+  const jobs = (leased?.rows ?? []) as LeasedJob[];
+  jobs.sort(
+    (a, b) =>
+      place(a) - place(b) || tried(a) - tried(b) || since(a) - since(b) || (a.id < b.id ? -1 : 1),
+  );
   if (Math.floor(now / 60_000) % OTHERS_EVERY !== 0) return jobs;
   const alerts = jobs.filter(({ kind }) => kind === 'alert');
   const others = jobs.filter(({ kind }) => kind !== 'alert');
@@ -74,8 +85,11 @@ export const finish = (job: LeasedJob): Stmt => ({
 /** Has a job go on at a time. */
 export const repeat = (
   { id, locked_until: l }: LeasedJob,
-  { dueAt, payload }: Omit<Extract<JobResult, { r: 'again' }>, 'r'>,
-): Stmt => ({ sql: HOT_STATEMENTS.repeatJob, params: [id, l, dueAt, payload] });
+  { dueAt, payload, tried: all }: Omit<Extract<JobResult, { r: 'again' }>, 'r'>,
+): Stmt => ({
+  sql: HOT_STATEMENTS.repeatJob,
+  params: [id, l, dueAt, payload, all === true ? 1 : 0],
+});
 
 /** Has a job try again after a failure, the later the more there were. */
 export function retry(job: LeasedJob, code: InternalCode, now: number): Stmt {

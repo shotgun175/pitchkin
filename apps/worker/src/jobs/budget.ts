@@ -13,8 +13,8 @@ const MAX_WRITTEN = 2_000;
  */
 export const JOB_END = { queries: 6, written: 12 };
 export const RUN_END = { queries: 5, written: 60 };
-/** What a run did at least before its first job: the pin, the seeding and the lease of 8 jobs. */
-const RUN_START = { queries: 3, written: 8 };
+/** What a run did at least before its first job: the pin, the seeding, the walk and the lease of 8 jobs. */
+const RUN_START = { queries: 4, written: 9 };
 /** The look at the rows of today, and the note that heavy work waits. */
 const PAUSE_CHECK = 2;
 

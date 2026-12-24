@@ -295,13 +295,14 @@ CREATE TABLE IF NOT EXISTS jobs (
   attempts INTEGER NOT NULL DEFAULT 0,
   locked_until INTEGER NULL,
   last_error TEXT NULL,
+  rank INTEGER NOT NULL DEFAULT 2,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (id)
 );
 
 CREATE INDEX IF NOT EXISTS jobs_group ON jobs (group_id) WHERE group_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS jobs_heavy ON jobs (due_at) WHERE kind IN ('purge_group', 'purge_account', 'bulk', 'filepurge');
-CREATE INDEX IF NOT EXISTS jobs_alert ON jobs (ref_id, due_at) WHERE kind = 'alert';
+CREATE INDEX IF NOT EXISTS jobs_alert ON jobs (ref_id, rank, due_at) WHERE kind = 'alert';
 CREATE INDEX IF NOT EXISTS jobs_light ON jobs (due_at) WHERE kind NOT IN ('alert', 'purge_group', 'purge_account', 'bulk', 'filepurge');
 
 CREATE TABLE IF NOT EXISTS fx_rates (

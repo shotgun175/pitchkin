@@ -12,7 +12,7 @@ export type Budget = { queries: number; read: number; written: number };
  * that is not built yet come from the design; building it makes them exact.
  */
 export const BUDGETS: Record<string, Budget> = {
-  'GET /api/health#ok': { queries: 3, read: 11, written: 0 },
+  'GET /api/health#ok': { queries: 3, read: 14, written: 0 },
   'POST /api/sync#nothing-new': { queries: 3, read: 33, written: 0 },
   'POST /api/sync#one-op': { queries: 12, read: 35, written: 5 },
   'POST /api/sync#fifty-ops': { queries: 11, read: 333, written: 203 },
@@ -28,7 +28,7 @@ export const BUDGETS: Record<string, Budget> = {
   'POST /api/auth/signin#known': { queries: 10, read: 38, written: 7 },
   'POST /api/auth/signup#invited': { queries: 14, read: 57, written: 34 },
   'POST /api/auth/fresh#password': { queries: 10, read: 38, written: 7 },
-  'POST /api/auth/password-changed#changed': { queries: 13, read: 60, written: 14 },
+  'POST /api/auth/password-changed#changed': { queries: 13, read: 59, written: 14 },
   'POST /api/auth/reset#sent': { queries: 3, read: 19, written: 3 },
   'POST /api/auth/recovery#good': { queries: 9, read: 43, written: 12 },
   'POST /api/auth/signout#signed-in': { queries: 6, read: 30, written: 4 },
@@ -37,9 +37,9 @@ export const BUDGETS: Record<string, Budget> = {
   'POST /api/auth/passkey/verify#signin': { queries: 10, read: 39, written: 13 },
   'PUT /api/push/subscription#new': { queries: 4, read: 7, written: 3 },
   'DELETE /api/push/subscription#known': { queries: 2, read: 3, written: 1 },
-  'POST /api/auth/signin#unanswered': { queries: 12, read: 52, written: 10 },
+  'POST /api/auth/signin#unanswered': { queries: 12, read: 50, written: 10 },
   'POST /api/auth/signin#new': { queries: 9, read: 39, written: 11 },
-  'POST /api/auth/signin#reset': { queries: 11, read: 60, written: 16 },
+  'POST /api/auth/signin#reset': { queries: 11, read: 58, written: 16 },
   'POST /api/auth/passkey/options#fresh': { queries: 2, read: 18, written: 0 },
   'POST /api/auth/passkey/options#add': { queries: 4, read: 20, written: 0 },
   'POST /api/auth/passkey/verify#add': { queries: 10, read: 40, written: 11 },

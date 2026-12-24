@@ -8,7 +8,9 @@ import { JOBS } from '../../src/jobs/registry';
 import type { JobDef } from '../../src/jobs/types';
 import { d1Db } from '../../src/ports/db';
 import { fakeJob, HOUR, jobsOf, queue, QUIET, runAt, waiting } from '../helpers/jobs';
+import { fakeSender } from '../helpers/push';
 import { emptyLedger, rowsOf } from '../helpers/signin';
+import { makeAccount, makeDevice } from '../helpers/world';
 
 beforeEach(async () => {
   await emptyLedger();
@@ -64,6 +66,45 @@ describe('the budget of a run', () => {
     // Nothing is locked, and the run's costs are stored.
     expect(await rowsOf('jobs')).toMatchObject([{ locked_until: null }]);
     expect(await rowsOf('usage_daily')).not.toEqual([]);
+  });
+
+  it('leaves enough for all that ends a run, however much its jobs took', async () => {
+    const account = await makeAccount();
+    await makeDevice({ account, endpoint: 'https://web.push.apple.com/1' });
+    await queue(
+      {
+        id: `alert:${account}:1`,
+        kind: 'alert',
+        ref_id: account,
+        payload: { e: 'device.signin', l: 'x' },
+      },
+      { id: 'a:1', kind: 'a', due_at: 1 },
+      { id: 'b:1', kind: 'b', due_at: 2 },
+    );
+    await env.LEDGER.prepare(
+      "INSERT INTO usage_daily (day, metric, value) VALUES ('2026-10-15', 'd1_rows_read', 2500000)",
+    ).run();
+    // It asks until it may no more, and ends with as many statements as the end of a job may have.
+    const greedy = fakeJob('a', async (_job, { deps }) => {
+      while (deps.db.left > 0) await deps.db.first('SELECT 1 AS one');
+      const one = { sql: 'SELECT 1 AS one', params: [] };
+      return { result: { r: 'done' }, writes: [one, one, one, one] };
+    });
+    const push = fakeSender();
+    const line = await runAt(
+      QUIET,
+      new Map([
+        ...JOBS,
+        ...jobsOf(greedy, fakeJob('b', { r: 'done' }, { worst: { queries: 40, written: 0 } })),
+      ]),
+      { push },
+    );
+    expect(line).toMatchObject({ jobs: ['alert', 'a', 'b'], q: 44, ext: 1 });
+    // It gave back the last one, noted the turn, stored its costs and told the owner of them.
+    expect(line.outcomes).toEqual(['done', 'done', 'released']);
+    expect(await rowsOf('accounts')).toMatchObject([{ alerted_at: QUIET + 60_000 }]);
+    expect(Object.keys(await waiting())).toContain('owner_alert:d1_rows_read:2026-10-15');
+    expect(line.log.errors).toEqual([]);
   });
 
   it('counts a call to another service like a query', () => {

@@ -61,7 +61,7 @@ describe('what is seeded', () => {
 
   it('asks the database for nothing more outside those minutes', async () => {
     await runAt(TEST_EPOCH + 30 * MINUTE);
-    expect((await runAt(TEST_EPOCH + 30 * MINUTE)).q).toBe(1);
+    expect((await runAt(TEST_EPOCH + 30 * MINUTE)).q).toBe(2);
   });
 });
 

@@ -16,17 +16,19 @@ export type LeasedJob = {
   attempts: number;
   /** When the lease ends, which also tells it from any other lease of the job. */
   locked_until: number;
+  /** For an alert, how soon it comes among those of its account; odd once all that are left were tried. */
+  rank: number;
   /** For an alert, when the last turn of its account counts as over. */
   turn_at: number | null;
 };
 
 /**
- * What became of a job: it is over; it goes on at a time, with what it needs to know by then; it failed
- * and is tried again; or it failed for good.
+ * What became of a job: it is over; it goes on at a time, with what it needs to know by then, and for an
+ * alert whether all that are left were tried; it failed and is tried again; or it failed for good.
  */
 export type JobResult =
   | { r: 'done' }
-  | { r: 'again'; dueAt: number; payload: string | null }
+  | { r: 'again'; dueAt: number; payload: string | null; tried?: boolean }
   | { r: 'retry'; code: InternalCode }
   | { r: 'final'; code: InternalCode };
 

@@ -75,6 +75,17 @@ describe('a run of the dispatcher', () => {
     expect(ran).toEqual(['alert:new', 'alert:old']);
   });
 
+  it('serves an alert that was tried after the others, however long it waits', async () => {
+    const { defs, ran } = noted('alert');
+    await queue(
+      { id: 'alert:old', kind: 'alert', due_at: 1 },
+      { id: 'alert:new', kind: 'alert', due_at: 2 },
+    );
+    await env.LEDGER.prepare("UPDATE jobs SET rank = 3 WHERE id = 'alert:old'").run();
+    await runAt(QUIET, defs);
+    expect(ran).toEqual(['alert:new', 'alert:old']);
+  });
+
   it('shares no job with another run at the same time', async () => {
     const { defs, ran } = noted('alert');
     await queue(...Array.from({ length: 9 }, (_, i) => ({ id: `alert:${i}`, kind: 'alert' })));
@@ -98,13 +109,13 @@ describe('a run of the dispatcher', () => {
     const db = recordingDb(d1Db(env.LEDGER));
     const { log, usage, ...line } = await runAt(QUIET, undefined, withDb(db));
     expect(db.calls.map((call) => call.map(({ sql }) => sql))).toEqual([
-      [HOT_STATEMENTS.leaseJobs],
+      [HOT_STATEMENTS.alertWalk, HOT_STATEMENTS.leaseJobs],
     ]);
     expect(await dumpAll()).toEqual(before);
-    expect(line).toMatchObject({ jobs: [], outcomes: [], pushes: 0, q: 1, rw: 0, ext: 0 });
+    expect(line).toMatchObject({ jobs: [], outcomes: [], pushes: 0, q: 2, rw: 0, ext: 0 });
     expect(log.runs).toEqual([line]);
     // The next flush of the isolate stores what it cost.
-    expect(usage.take()).toMatchObject({ requests: 1, d1_queries: 1 });
+    expect(usage.take()).toMatchObject({ requests: 1, d1_queries: 2 });
   });
 
   it('stores what it cost when it did something', async () => {

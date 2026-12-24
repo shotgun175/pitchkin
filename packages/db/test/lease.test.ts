@@ -15,19 +15,34 @@ const jobs = (kind: string, n: number): object[] =>
     created_at: NOW,
   }));
 
+/** What a run leases: it picks the accounts with alerts first. */
+async function leased<T = Leased>(at: number): Promise<T[]> {
+  await run('alertWalk');
+  return read<T>('leaseJobs', at);
+}
+
 /** The ids a lease takes, sorted. */
 const lease = async (at: number): Promise<string[]> =>
-  (await read<Leased>('leaseJobs', at)).map((job) => job.id).sort();
+  (await leased(at)).map((job) => job.id).sort();
+
+/** The accounts that the last lease looked at. */
+async function walked(): Promise<string[]> {
+  const { results } = await sql<{ value: string }>(
+    "SELECT value FROM meta WHERE key = 'alert_walk'",
+  );
+  return JSON.parse(results[0]?.value ?? '[]') as string[];
+}
 
 describe('the lease of due jobs', () => {
   beforeEach(async () => {
     await sql('DELETE FROM jobs');
+    await sql("DELETE FROM meta WHERE key = 'alert_walk'");
   });
 
   it('takes 7 light jobs and 1 heavy one, then the rest, and leaves attempts alone', async () => {
     await run('upsertJobs', [...jobs('sweep', 10), ...jobs('bulk', 3)]);
     await sql('UPDATE jobs SET attempts = 2');
-    const first = await read<Leased>('leaseJobs', NOW);
+    const first = await leased(NOW);
     expect(first.map((job) => job.id).sort()).toEqual(
       ['bulk:0', 0, 1, 2, 3, 4, 5, 6].map((n) => (typeof n === 'number' ? `sweep:${n}` : n)),
     );
@@ -58,9 +73,9 @@ describe('the lease of due jobs', () => {
       created_at: NOW - 5,
     };
     await run('upsertJobs', [job]);
-    const stored = { ...job, attempts: 0, locked_until: null, last_error: null };
+    const stored = { ...job, attempts: 0, locked_until: null, last_error: null, rank: 2 };
     expect((await sql('SELECT * FROM jobs')).results).toEqual([stored]);
-    expect(await read('leaseJobs', NOW)).toEqual([
+    expect(await leased(NOW)).toEqual([
       {
         id: 'notify:g',
         kind: 'notify',
@@ -70,6 +85,7 @@ describe('the lease of due jobs', () => {
         due_at: NOW,
         attempts: 0,
         locked_until: NOW + 120_000,
+        rank: 2,
         turn_at: null,
       },
     ]);
@@ -123,11 +139,84 @@ SELECT value, 'x', 1, 1 FROM json_each('["a","b","c","d","e","f"]')`,
     for (const ref of refs) await run('upsertJobs', alertsOf(ref, 9, ref === 'f' ? 5 : 900));
     expect(await lease(NOW)).toEqual(refs.slice(0, 5).map((ref) => `alert:${ref}:0`));
     await run('alertTurns', refs.slice(0, 5), NOW + 1);
-    const next = await read<Leased & { turn_at: number | null }>('leaseJobs', NOW + 5);
+    const next = await leased<Leased & { turn_at: number | null }>(NOW + 5);
     expect(next.find(({ id }) => id === 'alert:f:0')).toMatchObject({ turn_at: null });
     expect(next).toHaveLength(5);
     expect(next.filter(({ turn_at }) => turn_at === NOW + 1)).toHaveLength(4);
     await sql("DELETE FROM accounts WHERE id IN ('a', 'b', 'c', 'd', 'e', 'f')");
+  });
+
+  it('looks at 100 accounts, and the next time at those behind them and around', async () => {
+    const refs = Array.from({ length: 250 }, (_, i) => `x${1_000 + i}`);
+    await run(
+      'upsertJobs',
+      refs.flatMap((ref) => alertsOf(ref, 2, 900)),
+    );
+    // One without a due alert is looked at too, so that it costs no more than one that has some.
+    await sql("UPDATE jobs SET due_at = ?1 WHERE ref_id = 'x1003'", NOW + 1);
+    for (const [from, to] of [
+      [0, 100],
+      [100, 200],
+      [200, 300],
+      [50, 150],
+    ] as const) {
+      await run('alertWalk');
+      expect(await walked()).toEqual([...refs, ...refs].slice(from, to));
+    }
+    // It goes on behind an account that has no alert any more.
+    await sql("DELETE FROM jobs WHERE ref_id IN ('x1149', 'x1150')");
+    await run('alertWalk');
+    expect((await walked()).slice(0, 2)).toEqual(['x1151', 'x1152']);
+  });
+
+  it('writes the accounts only when they change', async () => {
+    const written = async (): Promise<number> => (await run('alertWalk')).meta.rows_written;
+    await run('upsertJobs', jobs('sweep', 3));
+    expect(await written()).toBe(0);
+    await run('upsertJobs', [...alertsOf('a', 3, 9), ...alertsOf('b', 1, 9)]);
+    expect(await written()).toBeGreaterThan(0);
+    expect(await written()).toBe(0);
+    await run('upsertJobs', alertsOf('0', 1, 9));
+    expect(await written()).toBeGreaterThan(0);
+    expect(await walked()).toEqual(['0', 'a', 'b']);
+  });
+
+  it('takes the alert of an account with copied addresses first, then those not tried yet', async () => {
+    await run('upsertJobs', alertsOf('a', 5, 900));
+    for (const [i, rank] of [3, 2, 0, 1, 0].entries())
+      await sql('UPDATE jobs SET rank = ?2 WHERE id = ?1', `alert:a:${i}`, rank);
+    // One that waits for later holds up nothing, whatever its rank.
+    await sql("UPDATE jobs SET due_at = ?1 WHERE id = 'alert:a:4'", NOW + 1);
+    const taken: string[] = [];
+    for (let i = 0; i < 4; i += 1) taken.push(...(await lease(NOW)));
+    expect(taken).toEqual([2, 3, 1, 0].map((n) => `alert:a:${n}`));
+  });
+
+  it('takes alerts that were tried last, but for the one that waits longest', async () => {
+    const tried = Array.from({ length: 9 }, (_, i) => `t${i}`);
+    for (const [i, ref] of tried.entries()) await run('upsertJobs', alertsOf(ref, 1, 9_000 - i));
+    await sql('UPDATE jobs SET rank = 3');
+    for (const ref of ['a', 'b', 'c', 'd', 'e']) await run('upsertJobs', alertsOf(ref, 1, 5));
+    expect(await lease(NOW)).toEqual(['a', 'b', 'c', 'd', 't0'].map((ref) => `alert:${ref}:0`));
+    expect(await lease(NOW)).toEqual(['e', 't1', 't2', 't3', 't4'].map((ref) => `alert:${ref}:0`));
+  });
+
+  it('takes the oldest of the other kinds, however many are due', async () => {
+    await run('upsertJobs', jobs('sweep', 150).reverse());
+    expect(await lease(NOW)).toEqual([0, 1, 2, 3, 4, 5, 6].map((n) => `sweep:${n}`));
+  });
+
+  it('counts an alert as waiting since the last turn of its account, and none that was tried', async () => {
+    await sql(
+      `INSERT INTO accounts (id, display_name, alerted_at, created_at, updated_at) VALUES ('a', 'x', ?1, 1, 1)`,
+      NOW - 40,
+    );
+    await run('upsertJobs', [...alertsOf('a', 3, 900), ...alertsOf('b', 1, 700)]);
+    await sql("UPDATE jobs SET rank = 3 WHERE ref_id = 'b'");
+    expect(await read('oldestDue', NOW)).toEqual([{ due_at: NOW - 40 }]);
+    await sql("UPDATE jobs SET rank = 0 WHERE ref_id = 'b'");
+    expect(await read('oldestDue', NOW)).toEqual([{ due_at: NOW - 700 }]);
+    await sql("DELETE FROM accounts WHERE id = 'a'");
   });
 
   it('reads a few rows for each account with alerts, however many each has', async () => {
@@ -135,13 +224,16 @@ SELECT value, 'x', 1, 1 FROM json_each('["a","b","c","d","e","f"]')`,
       await sql('DELETE FROM jobs');
       for (let i = 0; i < accounts; i += 1)
         await run('upsertJobs', alertsOf(`x${1_000 + i}`, each, 9_000));
+      const { meta: walk } = await run('alertWalk');
       const { meta } = await run('leaseJobs', NOW);
-      return meta.rows_read;
+      return walk.rows_read + meta.rows_read;
     };
+    // The first time also makes the row that lists the accounts.
+    await cost(1, 1);
     const one = await cost(1, 1);
     expect(await cost(1, 1_000)).toBe(one);
-    expect(await cost(150, 1)).toBe(await cost(150, 4));
-    expect(await cost(150, 1)).toBeLessThan(1_000);
+    // More than 100 differ by a few rows, by where the walk begins.
+    for (const each of [1, 4]) expect(await cost(150, each)).toBeLessThan(1_300);
     expect(await read('oldestDue', NOW)).toEqual([{ due_at: NOW - 9_000 }]);
   });
 
@@ -187,7 +279,7 @@ SELECT value, 'x', 1, 1 FROM json_each('["a","b","c","d","e","f"]')`,
 
   it('leaves a job alone that another run leased since, or that a write put back', async () => {
     await run('upsertJobs', jobs('notify', 4));
-    const mine = (await read<Leased>('leaseJobs', NOW)).map(({ id, locked_until: l }) => ({
+    const mine = (await leased(NOW)).map(({ id, locked_until: l }) => ({
       id,
       l,
     }));
@@ -221,7 +313,7 @@ SELECT value, 'x', 1, 1 FROM json_each('["a","b","c","d","e","f"]')`,
     const mine = { id: 'purge_group:0', l: NOW + 120_000 };
     await run('finishJobs', [mine]);
     await run('releaseJobs', [mine]);
-    await run('repeatJob', mine.id, mine.l, NOW + 9, null);
+    await run('repeatJob', mine.id, mine.l, NOW + 9, null, 0);
     await run('retryJob', mine.id, mine.l, NOW + 9, 'db_other');
     const { results } = await sql('SELECT * FROM jobs');
     expect(results).toEqual([
@@ -235,11 +327,25 @@ SELECT value, 'x', 1, 1 FROM json_each('["a","b","c","d","e","f"]')`,
     await run('upsertJobs', jobs('sweep', 2));
     await sql("UPDATE jobs SET attempts = 3, last_error = 'db_other', payload = '{}'");
     await lease(NOW);
-    await run('repeatJob', 'sweep:0', NOW + 120_000, NOW + 7, '{"at":1}');
+    await run('repeatJob', 'sweep:0', NOW + 120_000, NOW + 7, '{"at":1}', 1);
     await run('retryJob', 'sweep:1', NOW + 120_000, NOW + 8, 'job_threw');
     expect((await sql('SELECT * FROM jobs ORDER BY id')).results).toMatchObject([
-      { due_at: NOW + 7, payload: '{"at":1}', attempts: 0, last_error: null, locked_until: null },
-      { due_at: NOW + 8, payload: '{}', attempts: 4, last_error: 'job_threw', locked_until: null },
+      {
+        due_at: NOW + 7,
+        payload: '{"at":1}',
+        attempts: 0,
+        last_error: null,
+        locked_until: null,
+        rank: 3,
+      },
+      {
+        due_at: NOW + 8,
+        payload: '{}',
+        attempts: 4,
+        last_error: 'job_threw',
+        locked_until: null,
+        rank: 2,
+      },
     ]);
   });
 

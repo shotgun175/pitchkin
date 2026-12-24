@@ -309,6 +309,7 @@ export const LEDGER_TABLES = {
     attempts: req('INTEGER', { default: '0' }),
     locked_until: opt('INTEGER'),
     last_error: opt('TEXT'),
+    rank: req('INTEGER', { default: '2' }),
     created_at: req('INTEGER'),
   },
   fx_rates: {
@@ -344,7 +345,7 @@ export const LEDGER_INDEXES = {
   invites_creator: { table: 'invites', columns: ['created_by'], partial: false },
   seats_account: { table: 'seats', columns: ['account_id', 'group_id'], partial: true },
   jobs_group: { table: 'jobs', columns: ['group_id'], partial: true },
-  jobs_alert: { table: 'jobs', columns: ['ref_id', 'due_at'], partial: true },
+  jobs_alert: { table: 'jobs', columns: ['ref_id', 'rank', 'due_at'], partial: true },
   jobs_heavy: { table: 'jobs', columns: ['due_at'], partial: true },
   jobs_light: { table: 'jobs', columns: ['due_at'], partial: true },
 } as const;

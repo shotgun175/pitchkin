@@ -116,6 +116,7 @@ export const alert: JobDef = {
       l,
       left: left.map(keep),
     } satisfies Alert);
-    return { result: { r: 'again', dueAt, payload }, writes };
+    const tried = left.every(({ target: { runs } }) => runs !== undefined);
+    return { result: { r: 'again', dueAt, payload, tried }, writes };
   },
 };

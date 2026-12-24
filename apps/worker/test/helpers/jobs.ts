@@ -1,8 +1,8 @@
 import { env } from 'cloudflare:workers';
-import { HOT_STATEMENTS } from '@pitchkin/db';
 import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { makeDeps, overrideDeps, type Deps } from '../../src/deps';
 import { runDispatcher } from '../../src/jobs/dispatcher';
+import { leaseJobs } from '../../src/jobs/lease';
 import { JOBS } from '../../src/jobs/registry';
 import type { JobDef, JobResult } from '../../src/jobs/types';
 import { Usage } from '../../src/mw/usage';
@@ -95,5 +95,4 @@ export async function waiting(): Promise<Record<string, unknown>> {
 }
 
 /** Leases what is due, as another run does. */
-export const leaseAt = (now: number): Promise<unknown[]> =>
-  ledger().all(HOT_STATEMENTS.leaseJobs, now);
+export const leaseAt = (now: number): Promise<unknown[]> => leaseJobs(ledger(), now);

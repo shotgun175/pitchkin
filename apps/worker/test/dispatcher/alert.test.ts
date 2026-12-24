@@ -226,6 +226,18 @@ describe('the alert about an account', () => {
     60_000,
   );
 
+  it('counts as tried once each phone that is left was, and not before', async () => {
+    await signedIn(null);
+    for (let i = 0; i < 7; i += 1) await phone('', { endpoint: `${GOOGLE}${i}` });
+    const ranks: unknown[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      await runAt(QUIET + i * MINUTE, undefined, { push: fakeSender(() => 503) });
+      ranks.push((await rowsOf('jobs'))[0]?.['rank']);
+    }
+    // 5 of the 7 have two tries in a row, and then the others get theirs.
+    expect(ranks).toEqual([2, 2, 3]);
+  });
+
   it('stops for a service in the whole run, but only who was told to wait does so later', async () => {
     const push = fakeSender(({ endpoint }) =>
       endpoint.endsWith('a') ? { status: 429, retryAfter: 86_400 } : 201,
