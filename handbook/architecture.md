@@ -143,6 +143,8 @@ The cron trigger calls the Worker once a minute. `src/jobs/dispatcher.ts` adds t
 
 Jobs of the clock start 5 minutes past the hour, in UTC. A job stores its writes and its own end in one batch behind `guardLease`, so a run that took too long changes nothing. After a failure it waits 1 minute, then 5, 30 and 120; the fifth failure in a row ends it and tells the owner.
 
+The owner is told when a count of the day passes its limit (`src/jobs/thresholds.ts`), such as `d1_rows_read` at 2,500,000, half of the rows that the free plan lets the database read in a day. One group link that got into the wrong hands is worth up to 1,500,000 rows read a day, 50,000 for each of the 30 places that can be taken through it: find out [which group it is, and have its link reset](operations/deploy.md#too-many-rows-read).
+
 ## How to add a route
 
 1. Describe its body in `packages/engine/src/api/` with a schema, and export it from `packages/engine/src/index.ts`. The app will use the same schema.

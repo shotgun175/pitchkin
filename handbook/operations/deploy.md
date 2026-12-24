@@ -34,3 +34,13 @@ The answer to the sign-up holds the ten recovery codes, and nothing else ever do
 
 2. Run `node scripts/owner-invite.mjs --env staging` (or `production`, or `local`), open the link within the hour, and add a new passkey. Write the codes down before you leave the page.
 3. Delete the first passkey from your phone or password manager. It still opens the old account, which has no rights of the owner any more.
+
+## Too many rows read
+
+The alert `d1_rows_read` says that half of the 5,000,000 rows of a day are gone. When one group is behind it, this names it, with the rows that phones have read today, in UTC, which came in by its link:
+
+```bash
+npx wrangler d1 execute pitchkin-ledger --env=staging --remote --command "SELECT g.group_id, count(*) AS phones, sum(d.rows_n) AS row_reads FROM devices d JOIN guest_grants g ON g.device_id = d.id WHERE d.rows_day = date('now') GROUP BY g.group_id ORDER BY row_reads DESC LIMIT 5"
+```
+
+If one group stands out with many phones, its link has leaked. Ask somebody in the group to reset the link: every phone without an account that came in by the old one is out at once, and the people who belong there join again with the new one. The counts start again at midnight UTC.
