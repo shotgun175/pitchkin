@@ -4,7 +4,7 @@ import { App, type AppPorts } from '../../../src/lib/app/app.svelte';
 import { realLimit } from '../../../src/lib/app/lock';
 import { OUTBOX_LOCK, SYNC_LOCK, type Identity, type Reply } from '../../../src/lib/sync';
 import { FakeTimers } from '../../node/app/fake-timers';
-import { G, seat, TAG, uuid } from '../../node/sync/helpers/make';
+import { addBill, bill, G, seat, TAG, uuid } from '../../node/sync/helpers/make';
 import { addShared, ANA, type Request } from '../../node/sync/helpers/phone';
 import { LedgerServer, type Session } from '../../node/sync/helpers/server';
 import { deleteDatabase, newName, until } from '../db/names';
@@ -85,7 +85,7 @@ export class World {
     let calm = 0;
     await until(async () => {
       // What a tab asked its store before this is answered by now.
-      for (const { store } of this.tabs) await store.meta().catch(() => undefined);
+      if (calm === 0) for (const { store } of this.tabs) await store.meta().catch(() => undefined);
       const { held = [], pending = [] } = await navigator.locks.query();
       const isBusy = [...held, ...pending].some(
         ({ name }) => name === SYNC_LOCK || name === OUTBOX_LOCK,
@@ -165,3 +165,15 @@ export const joined = (me: Identity, g = G, as = seat(3)): JoinReply => ({
 
 /** An op with a new op id, for a second one of a kind. */
 export const again = (op: PhoneOp, n: number): PhoneOp => ({ ...op, id: uuid('op', n) });
+
+/** A change to a bill, made on its first state. */
+export const edit = (n: number, op: number, b = 1, d = 'Dinner'): ReturnType<typeof addBill> => {
+  const e = uuid('thing', n);
+  const made = addBill(op);
+  return { ...made, e, b, ep: 1, s: bill(e, [seat(1), seat(2)], 1_000, d) } as typeof made;
+};
+/** Answers a sync in place of the server. */
+export const syncsGet =
+  (reply: Reply) =>
+  ({ path }: { path: string }): Reply | null =>
+    path === '/api/sync' ? reply : null;
