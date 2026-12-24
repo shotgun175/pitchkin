@@ -84,16 +84,25 @@ Once a release contains them, both are append-only, and so are the rows of the a
 
 ## The authorization matrix
 
-`apps/worker/test/authz` is the proof that nobody sees or changes a group that is not theirs. It sends every request of the API as each of 18 kinds of people (nobody, guests in five states, accounts in ten, and the owner with an old and a new sign-in), about their own group and about a group of others, on a small world that `world.ts` builds.
+`apps/worker/test/authz` holds who may do what. It sends every request of the API as each of 22 kinds of people (nobody, guests in eight states, accounts in eleven, and the owner with an old and a new sign-in), about their own group and about a group of others, on a small world that `world.ts` builds.
 
-For each of them it checks the exact answer, the cookies, that the answer holds no name, text or id of a group or person the caller may not see, that a refusal writes nothing but counts, that a granted write touches only what the request is about and carries the caller's own name, and that everything out of reach gets one and the same refusal.
+For each of them it checks:
 
-- Every route has a plain row, made from its level in `apps/worker/src/routes.ts` by the table in `matrix.ts`. Where a route answers otherwise, and for every further case, `rows/` holds a JSON file that says which level to start from (`as`), who gets something else (`own`, `other`), and in words (`writes`) what the request changes beyond the usual.
+- the exact answer and its cookies, and that the answer holds no name, text or id of a group or person the caller may not see;
+- that everything out of reach gets the answer of what never was: all of a sync is compared, not only the result of the op. Only why a group is gone may differ, and the row says it (`gone`);
+- that a refusal writes nothing but counts, and only the counts of the caller;
+- that what is granted writes what its row says it must (`lands`), touches only what the request is about, and carries the caller's own name.
+
+That is a table of answers to one request at a time. It proves nothing about what changes between the read and the write of a request, about how far a limit goes, about the address a request comes from, or about jobs and what a push message says. Those have tests of their own: `routes/` holds the races and the limits of a sync, `pipeline/` the origin, the body and the order of the checks, `auth/` two sign-ins in one moment, `dispatcher/` and `push/` the jobs and the messages. `together.test.ts` holds a sync about several groups.
+
+- The level that each route must have is in `rows/levels/`, written from the rules and never copied from `apps/worker/src/routes.ts`. A route that is missing there, that is gone, or whose level differs fails. The plain row of a route follows from it by the table in `matrix.ts`.
+- Where a route answers otherwise, and for every further case, `rows/` holds a JSON file that says which level to start from (`as`) and who gets something else (`own`, `other`). `writes` names what the request changes beyond the usual, whose row that is (`caller`, `group`, `invite` for the invite in the request and who made it, `owner` for an alert), and why.
 - Write a row from the rule it stands for, before running it. When a row and the Worker disagree, find out which of them breaks the rule, and never copy the Worker's answer into the row.
-- A new route or kind of op needs a request in `requests.ts` and rows in a new file under `rows/`. `completeness.test.ts` fails until every route, every kind of op a phone sends and every daily limit is covered.
-- A released file of rows changes only with an entry in the amendments file, as a golden case does.
+- A new route or kind of op needs a request in `requests.ts`, rows in a new file under `rows/`, and a route also its level in a new file under `rows/levels/`. `completeness.test.ts` fails until every route, every kind of op a phone sends and every daily limit is covered.
+- A new kind of thing, such as a file somebody can open, brings its own things to `world.ts`, with the rows that say who may see and change them.
+- A released file of rows or levels changes only with an entry in the amendments file, as a golden case does.
 
-Run it alone with `npm run test:worker -- apps/worker/test/authz`; it takes about a minute.
+Run it alone with `npm run test:worker -- apps/worker/test/authz`; it takes one to three minutes.
 
 ## Hostile text
 

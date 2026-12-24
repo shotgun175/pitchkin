@@ -54,6 +54,16 @@ describe('a cookie that opens nothing, at a route that needs a session', () => {
     expect(await takeChanges()).toEqual([]);
   });
 
+  it.each(closed)('is told nothing of what became of a device: %s', async (route) => {
+    const sent = await plain(route);
+    const { deviceRevoked, deviceExpired, accountDeactivated } = world.people;
+    const wrong = await send(sent, `${device()}.${WRONG_SECRET}`);
+    // Only the cookie of the device itself hears that it was signed out.
+    for (const { device: id } of [deviceRevoked, deviceExpired, accountDeactivated])
+      expect(whole(await send(sent, `${id}.${WRONG_SECRET}`))).toEqual(whole(wrong));
+    expect(await takeChanges()).toEqual([]);
+  });
+
   it.each(closed)('is taken away when it holds no session at all: %s', async (route) => {
     const answer = await send(await plain(route), 'no.session');
     expect(outcomeOf(answer)).toBe('401 signed_out');

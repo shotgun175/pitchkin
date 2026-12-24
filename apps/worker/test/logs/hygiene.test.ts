@@ -58,6 +58,7 @@ function secretsOf({ groups, people, host, claimer }: World): string[] {
   const ofPeople = [...Object.values(people), host, claimer].flatMap((person) => [
     ...[person.device, person.account, person.cookie, person.cookie?.split('.')[1], person.code],
     ...[person.email, person.subject, person.name, person.passkey?.id],
+    ...[person.phone, person.contact],
   ]);
   return [...ofGroups, ...ofPeople].flatMap((text) => (text ? [text] : []));
 }
@@ -178,6 +179,8 @@ describe('the line of a request', () => {
       const printed = await sendTo(request);
       expect(printed.status).toBeLessThan(500);
       expectClean(printed, request.sent, routeOf(key));
+      // Some requests change the world first, and find it as it was only once it is put back.
+      await takeChanges();
     }
   });
 

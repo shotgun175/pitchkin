@@ -16,7 +16,7 @@ import {
   type DeviceOptions,
   type Invite,
 } from '../helpers/world';
-import { ACTORS, GUESTS, isGuest, type Actor } from './actors';
+import { ACTORS, isGuest, isPlaced, PLACED, type Actor } from './actors';
 
 /** When the password of everybody last changed, as Google and the ledger know it. */
 export const PASSWORD_AT = TEST_EPOCH - 30 * DAY;
@@ -61,6 +61,10 @@ const OWN_SIDE = [
   'deviceExpired',
   'deviceOldEpoch',
   'accountDeactivated',
+  'guestRemoved',
+  'guestExpired',
+  'guestSignedOut',
+  'accountGuest',
 ] as const satisfies readonly Actor[];
 const OTHER_SIDE = [
   'guestOther',
@@ -85,6 +89,7 @@ const OWN_MEMBERS = [
   'accountFresh',
   'accountResetFresh',
   'accountCodeFresh',
+  'accountGuest',
 ] as const satisfies readonly Actor[];
 export const MEMBERS: Record<Place, readonly Actor[]> = {
   own: OWN_MEMBERS,
@@ -112,6 +117,9 @@ export type Person<A extends Actor | Bystander = Actor> = {
   email: string;
   passkey: Authenticator | null;
   code: string;
+  /** What the events of the account call its phone, and whom it has in its list of people. */
+  phone: string;
+  contact: string;
 };
 
 /** A group with the ids and the texts a request needs of it. */
@@ -125,6 +133,8 @@ export type Group = {
   /** The revision of its settings, and the epoch that a change on a copy of it carries. */
   rev: number;
   ep: number;
+  /** The id of the op that started it. */
+  first: string;
   /** Who started it, a name that is free, and the name of each person. */
   host: string;
   free: { id: string; name: string };
@@ -133,6 +143,8 @@ export type Group = {
   changed: { e: string; first: number; last: number };
   plain: { e: string; seq: number };
   comment: { e: string; seq: number };
+  /** A picture that is there and is used for nothing. */
+  file: string;
   /** An invite that is bound to the free name. */
   invite: Invite;
 };
@@ -171,12 +183,14 @@ function groupOf(place: Place): Group {
     oldLink: `${word}_old`.padEnd(22, '-'),
     rev: 1,
     ep: 1,
+    first: idIn(place, 0x101),
     host: seat(0),
     free: { id: seat(1), name: `${word} free` },
     seats,
     changed: { e: idIn(place, 1), first: 0, last: 0 },
     plain: { e: idIn(place, 2), seq: 0 },
     comment: { e: idIn(place, 3), seq: 0 },
+    file: idIn(place, 4),
     invite: { id: `${word}-`.padEnd(22, 'i'), secret: `${word}-`.padEnd(43, 's') },
   };
 }
@@ -196,6 +210,9 @@ const DEVICES: Partial<Record<Actor, DeviceOptions>> = {
   accountDeactivated: { authAt: TEST_EPOCH - 60_000 },
   ownerStale: { authAt: TEST_EPOCH - 600_001 },
   ownerFresh: { authAt: TEST_EPOCH - 600_000 },
+  guestExpired: { expiresAt: TEST_EPOCH },
+  guestSignedOut: { revokedAt: TEST_EPOCH - 5 },
+  accountGuest: { authAt: TEST_EPOCH - DAY },
 };
 
 /** The epoch of an account whose sessions were ended once. */
@@ -228,17 +245,28 @@ async function addAccount<A extends Actor | Bystander>(
   await run('UPDATE auth_links SET email = ?2 WHERE account_id = ?1', account, email);
   await storePasskey(account, passkey, 7);
   await makeCode(account, code);
-  return { actor, account, name, subject, email, passkey, code };
+  const [phone, contact] = [`Phone ${actor}.`, `Contact ${actor}.`];
+  await addContact(account, uuid(n + 1, 0x9), contact);
+  return { actor, account, name, subject, email, passkey, code, phone, contact };
 }
 
-/** Gives a device a push address of its own. */
-const subscribe = (device: string): Promise<unknown> =>
+/** Puts somebody into the list of people of an account, and has the account block them. */
+async function addContact(account: string, contact: string, name: string): Promise<void> {
+  await run(
+    'INSERT INTO contacts (account_id, id, name, created_at, updated_at) VALUES (?1, ?2, ?3, 1, 1)',
+    ...[account, contact, name],
+  );
+  await run(
+    'INSERT INTO blocks (account_id, blocked_id, created_at) VALUES (?1, ?2, 1)',
+    ...[account, contact],
+  );
+}
+
+/** Gives every device a push address of its own. */
+const subscribeAll = (): Promise<unknown> =>
   run(
-    'UPDATE devices SET push_endpoint = ?2, push_p256dh = ?3, push_auth = ?4 WHERE id = ?1',
-    device,
-    addressOf(device),
-    RFC.p256dh,
-    RFC.auth,
+    'UPDATE devices SET push_endpoint = ?1 || id, push_p256dh = ?2, push_auth = ?3',
+    ...[addressOf(''), RFC.p256dh, RFC.auth],
   );
 
 /** The push address of a device. */
@@ -248,13 +276,12 @@ export const addressOf = (device: string): string => `https://web.push.apple.com
 async function addPerson(actor: Actor, n: number, owner?: Person): Promise<Person> {
   const guest = {
     ...{ actor, account: null, name: '', subject: 'login-account', email: 'account@example.com' },
-    ...{ passkey: null, code: codeOf(ACTORS.indexOf('account')) },
+    ...{ passkey: null, code: codeOf(ACTORS.indexOf('account')), phone: '', contact: '' },
   };
   if (actor === 'anonymous') return { ...guest, device: null, cookie: undefined };
   const known = isGuest(actor) ? guest : (owner ?? (await addAccount(actor, n)));
   const options = { ...DEVICES[actor], ...(known.account ? { account: known.account } : {}) };
   const { id, cookie } = await makeDevice(options);
-  await subscribe(id);
   return { ...known, actor, device: id, cookie };
 }
 
@@ -281,8 +308,11 @@ const hostOp = (place: Place, n: number, k: string, fields: object): PhoneOp =>
     ...fields,
   }) as unknown as PhoneOp;
 
-/** Claims names of a group for accounts, as an op of each, and removes one of them. */
-async function claim(group: Group, claims: { seat: string; account: string; out: boolean }[]) {
+/** What becomes of a name: the account that claims it, if one does, and whether it is removed. */
+type Claim = { seat: string; account: string | null; out: boolean };
+
+/** Claims names of a group for accounts and removes some names, claimed or not, as an op of each. */
+async function claim(group: Group, claims: Claim[]): Promise<void> {
   const { g, place } = group;
   const list = JSON.stringify(claims.map((each, i) => ({ ...each, id: idIn(place, 0x200 + i) })));
   await env.LEDGER.batch([
@@ -290,8 +320,8 @@ async function claim(group: Group, claims: { seat: string; account: string; out:
       `INSERT INTO ops (group_id, seq, op_id, kind, entity_kind, entity_id, rev, prev_seq, actor_kind, state, created_at)
       SELECT s.group_id, g.head_seq + c.key + 1, c.value->>'id',
         CASE WHEN c.value->>'out' THEN 'seat.remove' ELSE 'seat.claim' END, 'seat', s.id, 2, s.last_seq, 'account',
-        json_set(o.state, '$.acct', c.value->>'account', '$.st',
-          CASE WHEN c.value->>'out' THEN 'removed' ELSE 'active' END), ?3
+        json_patch(o.state, json_object('acct', c.value->>'account', 'st',
+          CASE WHEN c.value->>'out' THEN 'removed' ELSE 'active' END)), ?3
       FROM json_each(?2) c JOIN seats s ON s.group_id = ?1 AND s.id = c.value->>'seat'
       JOIN groups g ON g.id = s.group_id JOIN ops o ON o.group_id = s.group_id AND o.seq = s.last_seq`,
     ).bind(g, list, TEST_EPOCH - DAY),
@@ -307,13 +337,13 @@ async function claim(group: Group, claims: { seat: string; account: string; out:
   ]);
 }
 
-/** Gives the guests of a group their places: one of them ended, one by the link before the reset. */
+/** Gives everybody who came by the link their places: one ended, one by the link before the reset. */
 async function letIn(group: Group, people: Record<Actor, Person>): Promise<void> {
   const put = env.LEDGER.prepare(
     `INSERT INTO guest_grants (device_id, group_id, seat_id, link_epoch, notify, created_at, revoked_at)
     VALUES (?1, ?2, ?3, ?4, '{}', ?5, ?6)`,
   );
-  const grants = GUESTS.flatMap((actor) => {
+  const grants = PLACED.flatMap((actor) => {
     const [{ device }, seat] = [people[actor], group.seats[actor]];
     if (seat === undefined) return [];
     const epoch = actor === 'guestOldLink' ? 1 : 2;
@@ -363,11 +393,12 @@ async function addGroup(
     s: { on: plain.e, text: text('words') },
   });
 
-  const claims = Object.entries(seats).flatMap(([actor, seat]) => {
+  const claims = Object.entries(seats).flatMap(([actor, seat]): Claim[] => {
     const { account } = people[actor as Actor];
+    if (actor === 'guestRemoved') return [{ seat, account: null, out: true }];
     if (actor === 'guestClaimed') return [{ seat, account: claimer, out: false }];
     const out = actor === 'accountRemoved' && place !== 'other' && place !== 'otherDeleted';
-    return account === null ? [] : [{ seat, account, out }];
+    return account === null || isPlaced(actor as Actor) ? [] : [{ seat, account, out }];
   });
   await claim(group, claims);
   await letIn(group, people);
@@ -377,6 +408,11 @@ async function addGroup(
   if (place === 'purging')
     await run('UPDATE groups SET deleted_at = 4, purging_at = 5 WHERE id = ?1', g);
   await run('UPDATE groups SET last_activity_at = ?2 WHERE id = ?1', g, TEST_EPOCH - DAY);
+  await run(
+    "INSERT INTO files (owner_id, id, status, created_at) VALUES (?1, ?2, 'ready', 1)",
+    g,
+    group.file,
+  );
   group.invite = await makeInvite(host.account as string, { group: g, seat: free.id });
   const { results } = await run('SELECT rev, epoch FROM groups WHERE id = ?1', g);
   const [row] = results as { rev: number; epoch: number }[];
@@ -387,11 +423,16 @@ async function addGroup(
 async function addBystander(actor: Bystander, n: number): Promise<Person<Bystander>> {
   const known = await addAccount(actor, n);
   const { id, cookie } = await makeDevice({ account: known.account as string });
-  await subscribe(id);
   return { ...known, device: id, cookie };
 }
 
-/** Builds the world in an empty ledger: every actor, every group, and what tells one from the other. */
+/**
+ * Builds the world in an empty ledger: every actor, every group, and what tells one from the other.
+ *
+ * Everybody's list of people, whom they block, and the one file of each group are bare rows, there so that
+ * no answer of today holds those of others. What the app does with them has no request yet, so the part
+ * that builds it brings its own things to this world, with the rows that say who may see and change them.
+ */
 export async function buildWorld(): Promise<World> {
   const people = {} as Record<Actor, Person>;
   for (const [n, actor] of ACTORS.entries())
@@ -403,11 +444,11 @@ export async function buildWorld(): Promise<World> {
   const [host, claimer] = [await addBystander('host', 98), await addBystander('claimer', 99)];
   await addEvents(people.accountResetFresh, [
     ['password.changed', { how: 'reset' }],
-    ['device.signin', { m: 'password', f: 1, l: 'Safari on iPhone' }],
+    ['device.signin', { m: 'password', f: 1, l: people.accountResetFresh.phone }],
   ]);
   await addEvents(people.accountCodeFresh, [
-    ['code.used', { l: 'Safari on iPhone' }],
-    ['device.signin', { m: 'code', f: 1, l: 'Safari on iPhone' }],
+    ['code.used', { l: people.accountCodeFresh.phone }],
+    ['device.signin', { m: 'code', f: 1, l: people.accountCodeFresh.phone }],
   ]);
 
   const groups = { nowhere: groupOf('nowhere') } as World['groups'];
@@ -419,6 +460,9 @@ export async function buildWorld(): Promise<World> {
       maker,
       claimer.account as string,
     );
+
+  // Only now, since the reset of a link takes some away.
+  await subscribeAll();
 
   const { device, cookie } = people.accountFresh;
   const replaced = 'R'.repeat(43);

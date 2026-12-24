@@ -7,7 +7,8 @@
       "why": "Only accounts start groups.",
       "own": {
         "guests": "result 403 forbidden"
-      }
+      },
+      "lands": ["groups", "seats"]
     },
     {
       "case": "group.create with the id of a group",
@@ -40,6 +41,20 @@
       "as": "device",
       "why": "The answer does not say whose id it is.",
       "own": {
+        "accounts": "result 422 rejected",
+        "guests": "result 403 forbidden"
+      },
+      "reason": "id_taken"
+    },
+    {
+      "case": "group.create of another account, sent again",
+      "as": "device",
+      "why": "Only who started the group hears that it is there already.",
+      "own": {
+        "accounts": "result 422 rejected",
+        "guests": "result 403 forbidden"
+      },
+      "other": {
         "accounts": "result 422 rejected",
         "guests": "result 403 forbidden"
       },
