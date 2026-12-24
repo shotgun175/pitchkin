@@ -44,7 +44,8 @@
     "check:migrations": "node scripts/migration-lint.mjs && node scripts/db-snapshot.mjs --check && node scripts/migration-check.mjs",
     "check:append-only": "node scripts/append-only.mjs",
     "check:owner-sql": "node scripts/owner-sql-check.mjs",
-    "check:bundle": "node scripts/bundle-check.mjs"
+    "check:bundle": "node scripts/bundle-check.mjs",
+    "test:compat": "node scripts/compat.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",

@@ -10,7 +10,7 @@ import { errorLine } from '../../src/ports/logger';
 import type { Ctx } from '../../src/route';
 import { applyOps } from '../../src/write/apply';
 import { toOpRecord } from '../../src/write/read';
-import { ledger } from './db';
+import { known, ledger, type TableName } from './db';
 import { memoryLogger } from './fakes';
 import { makeAccount, makeDevice, makeGrant } from './world';
 
@@ -129,11 +129,13 @@ export async function stored(g: string): Promise<{
     env.LEDGER.prepare('SELECT * FROM entities WHERE group_id = ?1 ORDER BY id').bind(g),
     env.LEDGER.prepare('SELECT * FROM ops WHERE group_id = ?1 ORDER BY seq').bind(g),
   ]);
+  const rows = <T>(table: TableName, result: D1Result | undefined): T[] =>
+    (result?.results ?? []).map((row) => known(table, row as Record<string, unknown>) as T);
   return {
-    group: (group?.results[0] as Record<string, unknown> | undefined) ?? null,
-    seats: (seats?.results ?? []) as SeatRow[],
-    entities: (entities?.results ?? []) as EntityRow[],
-    ops: ((ops?.results ?? []) as OpRow[]).map(toOpRecord),
+    group: rows<Record<string, unknown>>('groups', group)[0] ?? null,
+    seats: rows<SeatRow>('seats', seats),
+    entities: rows<EntityRow>('entities', entities),
+    ops: rows<OpRow>('ops', ops).map(toOpRecord),
   };
 }
 

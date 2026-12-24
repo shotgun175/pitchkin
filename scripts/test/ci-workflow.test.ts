@@ -129,6 +129,16 @@ describe('ci.yml (spec 12.8)', () => {
     expect(install).toBeLessThan(block.indexOf('      - run: npm run test:engine'));
   });
 
+  it('runs the last release on the migrations of today in compat, with its packages in place', () => {
+    const scripts = (
+      JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> }
+    ).scripts;
+    expect(scripts['test:compat']).toBe('node scripts/compat.mjs');
+    const block = jobs.get('compat') ?? [];
+    const run = block.indexOf('          npm run test:compat -- "$TAG"');
+    expect(block[run - 1]).toBe('          npm ci --ignore-scripts');
+  });
+
   it('runs the database tests in worker, after the Worker tests', () => {
     const block = jobs.get('worker') ?? [];
     const worker = block.indexOf('      - run: npm run test:worker');
