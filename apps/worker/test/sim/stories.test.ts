@@ -7,6 +7,7 @@ import {
   doStep,
   makeWorld,
   opening,
+  type SimRequest,
   type Step,
   type Story,
 } from '@pitchkin/testkit/sync-sim';
@@ -242,6 +243,16 @@ describe('phones against the real server', () => {
     expect(await w.phone(1).memory.outbox()).toEqual([]);
     const typed = [...w.typed.values()].filter(({ phone }) => phone === 'p1');
     expect(typed.map(({ op }) => [op.k, w.landed.has(op.id)])).toEqual([['expense.put', true]]);
+  });
+
+  // They are slow on purpose, so that the second one is under way before the first one ends.
+  it('two requests that are still under way when everybody comes to rest', async () => {
+    const arrives = async ({ ray }: SimRequest): Promise<void> => {
+      if (ray.endsWith('-late')) await new Promise((done) => setTimeout(done, 500));
+    };
+    const story = steps(['bill', 1], ['bill', 3], ['late', 1, 1], ['late', 3, 1]);
+    const w = await hear(story, 4, { ...WIDE, arrives });
+    expect([...w.typed.keys()].filter((id) => !w.landed.has(id))).toEqual([]);
   });
 
   it(`new stories, of seed ${fresh}`, { timeout: 600_000 + share * PER_STORY }, () =>
