@@ -1,11 +1,15 @@
 import { env } from 'cloudflare:workers';
 import type { JoinReply, PhoneOp, SyncReply } from '@pitchkin/engine';
-import { seededRng } from '@pitchkin/testkit';
+import { seededRng, TEST_EPOCH } from '@pitchkin/testkit';
 import {
+  checkInvariants,
+  doStep,
   errorPage,
   Killed,
   makeNetwork,
   makePhone,
+  makeWorld,
+  opening,
   Stage,
   StageLock,
   type Network,
@@ -77,6 +81,42 @@ describe('a story that went wrong', () => {
       'SIM_SEED=12 SIM_PHONES=6 SIM_RUNS=40 npm run test:worker -- apps/worker/test/sim/stories.test.ts -t "new stories"',
     );
     expect(replayOf(1, 12, null)).toContain('SIM_SEED=1 SIM_PHONES=12 SIM_RUNS=5 ');
+  });
+});
+
+describe('a new story', () => {
+  const day = new Date(TEST_EPOCH).toISOString().slice(0, 10);
+
+  // More than half of the rows of a day make the jobs wait, and then no group is erased any more.
+  it('starts without the costs and the notes of those before it', async () => {
+    await env.LEDGER.batch([
+      env.LEDGER.prepare(
+        "INSERT INTO usage_daily (day, metric, value) VALUES (?1, 'd1_rows_written', 60000)",
+      ).bind(day),
+      env.LEDGER.prepare("INSERT INTO meta (key, value) VALUES ('write_budget_paused', '1')"),
+    ]);
+    const w = await makeWorld((stage) => new SimServer(stage), { phones: 3 });
+    const kept = await env.LEDGER.prepare('SELECT key FROM meta ORDER BY key').all();
+    expect(kept.results.map(({ key }) => key)).toEqual([
+      'app_origin',
+      'environment',
+      'firebase_issuer',
+      'schema_version',
+    ]);
+    const story = [
+      { do: 'groupDelete', p: 0, a: 0, b: 0 },
+      { do: 'purge', p: 0, a: 0, b: 3 },
+    ];
+    for (const step of [...opening(3), ...story]) {
+      await doStep(w, step);
+      await checkInvariants(w);
+    }
+    expect(w.erased.size).toBe(1);
+  });
+
+  it('starts without the names that the server kept in its memory', () => {
+    const [first, second] = [new SimServer(new Stage()).deps(), new SimServer(new Stage()).deps()];
+    expect(first.names).not.toBe(second.names);
   });
 });
 

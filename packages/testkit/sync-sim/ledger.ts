@@ -277,8 +277,18 @@ const SHELVES: readonly [Shelf, Shelf] = [
 const all = (list: readonly string[]): { sql: string; params: [] }[] =>
   list.map((sql) => ({ sql, params: [] }));
 
-/** Makes the ledger empty for a new story, but for the rows that say which environment it is. */
-export const emptyAll = async (db: Db): Promise<void> => void (await db.batch(all(EMPTY)));
+/**
+ * What the server notes of a day and of itself. The days of all stories are the same ones, so with the rows
+ * of enough stories before it the jobs of a story would wait, and nothing would be erased in it.
+ */
+const NOTES = [
+  'DELETE FROM usage_daily',
+  "DELETE FROM meta WHERE key NOT IN ('environment', 'firebase_issuer', 'app_origin', 'schema_version')",
+] as const;
+
+/** Makes the ledger empty for a new story, but for the rows that say what it is and which environment. */
+export const emptyAll = async (db: Db): Promise<void> =>
+  void (await db.batch(all([...EMPTY, ...NOTES])));
 
 /** Puts a backup of the whole ledger on a shelf; the one that was there is gone. */
 export async function keep(db: Db, shelf: 0 | 1): Promise<void> {

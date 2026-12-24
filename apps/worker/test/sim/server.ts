@@ -14,6 +14,7 @@ import { makeDeps, overrideDeps, type Deps } from '../../src/deps';
 import worker from '../../src/index';
 import { d1Db, type Db } from '../../src/ports/db';
 import type { ErrorLine, RequestLine } from '../../src/ports/logger';
+import { KeptNames } from '../../src/write/names';
 import { fakeRateLimit, keepingUsage } from '../helpers/fakes';
 import { requestTo } from '../helpers/request';
 import { ISSUER } from '../helpers/tokens';
@@ -75,6 +76,8 @@ export class SimServer implements Server {
       limits: { ...made.limits, ...limits },
       rate: fakeRateLimit(true),
       usage: keepingUsage(),
+      // The ids of all stories are the same ones, so the names of one group would be found for another.
+      names: new KeptNames(),
       log: {
         request: (line) => void this.lines.set(line.rid, line),
         run: () => undefined,
