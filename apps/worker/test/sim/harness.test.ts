@@ -192,6 +192,26 @@ describe('the network', () => {
     expect(await billsStored()).toBe(1);
   });
 
+  it('lets a request arrive after a later one', async () => {
+    const { stage, net, ana } = await world();
+    await ana.type(newBill(1_000));
+    net.delayNext('ana');
+    // The phone asks once more, without its bill. Only then the first request arrives and lands it.
+    await stage.play([{ label: 'ana', work: () => ana.sync() }]);
+    const [first, second] = net.exchanges;
+    expect(first).toMatchObject({ answer: null, heard: 'nothing' });
+    expect(second).toMatchObject({ answer: { status: 200 }, heard: 'answer' });
+    const at = net.exchanges.findIndex(({ isLate }) => isLate);
+    expect(at).toBeGreaterThan(1);
+    expect(net.exchanges[at]).toMatchObject({
+      heard: 'nothing',
+      request: { body: first?.request.body },
+    });
+    const late = JSON.parse(net.exchanges[at]?.answer?.text ?? '') as SyncReply;
+    expect(late.results).toMatchObject([{ status: 200, seq: 5 }]);
+    expect(await billsStored()).toBe(1);
+  });
+
   it('fails one request before the server sees it', async () => {
     const { net, ana } = await world();
     await ana.type(newBill(1_000));

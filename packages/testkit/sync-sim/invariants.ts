@@ -729,6 +729,8 @@ function checkWords(w: World): void {
  * cost and showed, and what each phone did with it.
  */
 export async function checkInvariants(w: World): Promise<void> {
+  // What an earlier step sent happens beside whatever this one did.
+  if (w.net.exchanges.some(({ isLate }) => isLate)) w.since.isShared = true;
   const open = new Map<string, Set<string>>();
   const note = async (): Promise<void> => {
     for (const phone of w.phones) {

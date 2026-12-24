@@ -454,7 +454,7 @@ const sync: Act = async (w, s) => w.sync(w.phone(s.p));
 
 /** A round in which something happens to one of the requests. */
 const syncWith =
-  (mishap: 'loseNext' | 'duplicateNext' | 'failNext'): Act =>
+  (mishap: 'loseNext' | 'duplicateNext' | 'failNext' | 'delayNext'): Act =>
   async (w, s) => {
     const phone = w.phone(s.p);
     if (w.net.isOffline(phone.name)) return false;
@@ -805,7 +805,7 @@ export const COMMANDS: Record<string, Command> = {
   group: { weight: 3, run: group, beside: true },
   edit: { weight: 9, run: edit, beside: true },
   delete: { weight: 3, run: remove('expense'), beside: true },
-  uncomment: { weight: 8, run: remove('comment'), beside: true },
+  uncomment: { weight: 10, run: remove('comment'), beside: true },
   undo: { weight: 4, run: goBack('undo'), beside: true },
   version: { weight: 3, run: goBack('version.restore'), beside: true },
   rename: { weight: 3, run: rename, beside: true },
@@ -823,6 +823,7 @@ export const COMMANDS: Record<string, Command> = {
   tabs: { weight: 3, run: tabs },
   lose: { weight: 4, run: syncWith('loseNext'), beside: true },
   double: { weight: 4, run: syncWith('duplicateNext'), beside: true },
+  late: { weight: 4, run: syncWith('delayNext'), beside: true },
   fail: { weight: 2, run: syncWith('failNext'), beside: true },
   stop: { weight: 4, run: stop, beside: true },
   history: { weight: 2, run: history, beside: true },
