@@ -95,6 +95,18 @@ describe('a look at one setting without Dexie', () => {
       indexedDB.open = real;
     }
   });
+
+  it('gives the default when the browser refuses to open anything', async () => {
+    const real = indexedDB.open.bind(indexedDB);
+    indexedDB.open = () => {
+      throw new DOMException('not allowed', 'SecurityError');
+    };
+    try {
+      expect(await peekSetting('theme')).toBe('system');
+    } finally {
+      indexedDB.open = real;
+    }
+  });
 });
 
 describe('a sign-up that is under way', () => {

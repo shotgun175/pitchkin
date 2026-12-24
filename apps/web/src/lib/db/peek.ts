@@ -8,13 +8,20 @@ const PATIENCE = 1_000;
 
 /**
  * Reads one setting with the browser's own calls, for the service worker and for the first moment of a
- * page. It gives the default when there is no database, and never makes one.
+ * page. It gives the default when there is no database or the browser refuses to open one, and never makes
+ * one.
  */
 export function peekSetting<K extends keyof Settings>(key: K): Promise<Settings[K]> {
   const usual = structuredClone(DEFAULTS[key]) as Settings[K];
   return new Promise((done) => {
     setTimeout(() => done(usual), PATIENCE);
-    const request = indexedDB.open(DB_NAME);
+    let request: IDBOpenDBRequest;
+    try {
+      request = indexedDB.open(DB_NAME);
+    } catch {
+      done(usual);
+      return;
+    }
     // It only comes when there is no database yet: taking it back leaves none.
     request.onupgradeneeded = () => request.transaction?.abort();
     request.onerror = () => done(usual);

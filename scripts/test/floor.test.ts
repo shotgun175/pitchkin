@@ -24,6 +24,7 @@ type Phone = {
   CSS?: unknown;
   CompressionStream?: unknown;
   indexedDB?: unknown;
+  localStorage?: unknown;
   structuredClone?: unknown;
   Intl?: unknown;
   navigator: { locks?: unknown; languages?: unknown };
@@ -35,6 +36,7 @@ const phone = (): Phone => ({
   },
   CompressionStream: class {},
   indexedDB: {},
+  localStorage: {},
   structuredClone: () => undefined,
   Intl: { Segmenter: class {} },
   navigator: { locks: {}, languages: ['en-US'] },
@@ -136,6 +138,16 @@ describe('floor.js', () => {
       'an indexedDB that may be looked at',
       (device) =>
         Object.defineProperty(device, 'indexedDB', {
+          get: () => {
+            throw new Error('not allowed');
+          },
+        }),
+    ],
+    ['localStorage', (device) => (device.localStorage = null)],
+    [
+      'a localStorage that may be looked at',
+      (device) =>
+        Object.defineProperty(device, 'localStorage', {
           get: () => {
             throw new Error('not allowed');
           },
