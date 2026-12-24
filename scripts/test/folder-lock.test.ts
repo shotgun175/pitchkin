@@ -1,9 +1,12 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { takeFolder } from '../lib/folder-lock.mjs';
+import * as keeper from '../lib/keeper.mjs';
+
+vi.mock('../lib/keeper.mjs', { spy: true });
 
 let folder = '';
 let lock = '';
@@ -63,6 +66,19 @@ describe('a folder that one process holds', () => {
     expect(readdirSync(join(folder, 'state'))).toEqual([]);
   });
 
+  it('is given back when somebody else took the first folder meanwhile', async () => {
+    leave(4711);
+    // Gone at the first look; at the second one, a process that is going has that folder.
+    vi.mocked(keeper.isAlive).mockReturnValueOnce(false).mockReturnValue(true);
+    try {
+      expect(await takeFolder(lock)).toEqual({ holder: 4711 });
+    } finally {
+      vi.mocked(keeper.isAlive).mockReset();
+    }
+    expect(readdirSync(lock)).toEqual(['4711']);
+    expect(readdirSync(join(folder, 'state'))).toEqual(['lock']);
+  });
+
   it('is not let go by one that no longer has it', async () => {
     const taken = await takeFolder(lock);
     if ('holder' in taken) throw new Error('not taken');
@@ -109,7 +125,8 @@ describe('a folder that one process holds', () => {
       for (const { child } of takers) child.stdin.end();
       await Promise.all(takers.map(({ ended }) => ended));
       expect(takers.filter(({ out }) => out.includes('taken'))).toHaveLength(1);
-      expect(existsSync(lock)).toBe(true);
+      // Those that lost the race left nothing beside it.
+      expect(readdirSync(join(folder, 'state'))).toEqual(['lock']);
     },
   );
 });
