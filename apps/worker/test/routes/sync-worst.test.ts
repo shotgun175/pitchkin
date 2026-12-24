@@ -38,6 +38,7 @@ const READS = [
   'sessionRead',
   'membership',
   'writeSeats',
+  'writeSeatsAt',
   'writeEntities',
   'writeGroups',
   'opsAt',
@@ -187,7 +188,7 @@ describe('the request that needs the most statements', () => {
     expect(unsent).toEqual([]);
     expect(queries).toBeLessThanOrEqual(40);
     // What it takes today. A statement more is no fault, but should be meant.
-    expect(queries).toBe(36);
+    expect(queries).toBe(37);
   });
 
   it('is sent once only when somebody else writes in between, and all of it can be sent again', async () => {
@@ -206,7 +207,7 @@ describe('the request that needs the most statements', () => {
   it('is planned twice only when both plans and the answer fit in', async () => {
     const landed: boolean[] = [];
     // The first ops of the request, up to where a second plan would be too much.
-    for (const n of [9, 10, 11, 12]) {
+    for (const n of [7, 8, 9, 10]) {
       const all = await worst();
       const part = { ...all, ops: all.ops.slice(0, n) };
       const guest = await visitor(all.home, S2);

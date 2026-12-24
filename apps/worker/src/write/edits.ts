@@ -91,7 +91,7 @@ export function planPatch(
   const head = currentOp(work, group, kind, e);
   if (op.b > head.rev) return conflictAt(work, head);
   if (op.b < head.rev) {
-    const { ops, whole } = sinceOf(work, group, e, op.b);
+    const { ops, whole } = sinceOf(work, group, kind, e, op.b);
     // An op without a patch wrote the whole state, so it changed whatever this one changes.
     const touched = ops.some(
       ({ patch }) => patch === null || keys.some((key) => Object.hasOwn(patch, key)),

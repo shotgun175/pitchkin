@@ -6,7 +6,7 @@ import {
   type OpResult,
   type RejectReason,
 } from '@pitchkin/engine';
-import { keyOf, type GroupWork, type Working } from './working';
+import type { GroupWork, Working } from './working';
 
 /** Takes the id off each kind of result, which planOps puts back. */
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
@@ -75,8 +75,14 @@ export type Since = { ops: readonly OpRecord[]; whole: boolean };
  * bytes those before the current op. So only a chain is whole that starts right after the revision and
  * has every op up to its last.
  */
-export function sinceOf(work: Working, { g }: GroupWork, e: string, base: number): Since {
-  const chain = work.input.chains.get(keyOf(g, e)) ?? [];
+export function sinceOf(
+  work: Working,
+  group: GroupWork,
+  kind: EntityKind,
+  e: string,
+  base: number,
+): Since {
+  const chain = work.chainOf(group, kind, e, base);
   const all = chain.filter(({ rev }) => rev > base);
   const start = all[0]?.rev ?? 0;
   const ops = all.filter(({ rev }, i) => rev === start + i);
@@ -93,5 +99,5 @@ export function conflictSince(
 ): Answer {
   const head = work.headOf(group, kind, e);
   if (head === undefined || base >= head.rev) return conflictAt(work, head);
-  return conflict(work, head, sinceOf(work, group, e, base));
+  return conflict(work, head, sinceOf(work, group, kind, e, base));
 }

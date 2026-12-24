@@ -12,14 +12,17 @@ function counts(seat: string, { active, balances }: Moment): boolean {
   return active(seat) || Object.values(balances).some((row) => row[seat] !== undefined);
 }
 
-/** Counts the names and the currencies of a group. */
-export function countsOf(seats: readonly SeatRow[], balances: Effect): GroupCounts {
-  const status = new Map(seats.map(({ id, status: is }) => [id, is]));
-  const moment = { active: (seat: string) => status.get(seat) === 'active', balances };
-  return {
-    seats: seats.filter(({ id }) => counts(id, moment)).length,
-    currencies: Object.keys(balances).length,
-  };
+/**
+ * Counts the names and the currencies of a group. A name that is not active counts while it has a
+ * balance, and the balances name it, so the active names are all of the rows that are needed.
+ */
+export function countsOf(
+  seats: readonly Pick<SeatRow, 'id' | 'status'>[],
+  balances: Effect,
+): GroupCounts {
+  const counted = new Set(seats.filter(({ status }) => status === 'active').map(({ id }) => id));
+  for (const row of Object.values(balances)) for (const seat of Object.keys(row)) counted.add(seat);
+  return { seats: counted.size, currencies: Object.keys(balances).length };
 }
 
 /** The counts after a change, from those before it and the names it touched. */

@@ -344,6 +344,11 @@ export const LEDGER_INDEXES = {
   },
   invites_creator: { table: 'invites', columns: ['created_by'], partial: false },
   seats_account: { table: 'seats', columns: ['account_id', 'group_id'], partial: true },
+  seats_active: {
+    table: 'seats',
+    columns: ['group_id', 'account_id', 'id', 'name'],
+    partial: true,
+  },
   jobs_group: { table: 'jobs', columns: ['group_id'], partial: true },
   jobs_alert: { table: 'jobs', columns: ['ref_id', 'rank', 'due_at'], partial: true },
   jobs_heavy: { table: 'jobs', columns: ['due_at'], partial: true },

@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { HOT_STATEMENTS } from '@pitchkin/db';
 import { newEntityId, type BootstrapReply } from '@pitchkin/engine';
 import { seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -95,6 +96,33 @@ describe('a group loaded from the start', () => {
     expect(log.errors).toEqual([{ rid: '', name: 'InternalError', code: 'pull_order' }]);
     // What it read is counted all the same.
     expect((await counted(ana))[1]).toBeGreaterThan(0);
+  });
+
+  it('is whole also when a bill lands while its last page is read', async () => {
+    const { g, ana } = await started();
+    await fillThings(g, 44);
+    const inner = ledger();
+    const e = newId();
+    let landed = 0;
+    // Somebody else adds a bill between the page and the look for what the page left out.
+    const db: Db = {
+      ...inner,
+      run: async (...args) => {
+        if (args[0] === HOT_STATEMENTS.entityAfter && landed === 0) {
+          landed += 1;
+          const { results } = await apply(ana, [puts(e, 0, bill(e, [S0, S1]), { g })]);
+          expect(results.map(({ status }) => status)).toEqual([200]);
+        }
+        return inner.run(...args);
+      },
+    };
+    given({ db: new CountingDb(db) });
+    const page = await boot(ana, g);
+    expect([landed, page.after, page.ops.length]).toEqual([1, null, 40]);
+    expect(log.errors).toEqual([]);
+    // The bill is above the head that the page says, so the next sync brings it.
+    const { ops } = await sync(ana, { cursors: { [g]: page.head_seq } });
+    expect(ops.map(({ entity_id }) => entity_id)).toEqual([e]);
   });
 
   it('asks once more, for a row, only on its last page', async () => {

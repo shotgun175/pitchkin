@@ -6,6 +6,7 @@ import {
   type PhoneOp,
 } from '@pitchkin/engine';
 import {
+  BUSY,
   conflictAt,
   FORBIDDEN,
   invalid,
@@ -17,7 +18,7 @@ import {
 import { changeThing, moveGroup } from './changes';
 import { createGroup, createThing } from './creates';
 import { isClaimed, planPatch, planRestore, planUndo } from './edits';
-import type { PlanInput } from './input';
+import { Missing, type PlanInput, type Want } from './input';
 import { linkedBefore, planLink } from './links';
 import { capAnswer, limitOf } from './quota';
 import type { WriteSet } from './types';
@@ -154,20 +155,47 @@ function decide(work: Working, op: PhoneOp): Answer {
   return planOne(work, group, op);
 }
 
+/** A part that grows with its group, wanted for an op; null stands for whatever an op of its kind may need. */
+export type WantedPart = { op: PhoneOp; want: Want | null };
+
 /**
  * Decides every op of a request, in its order, on what was read for it, and gives what to write. It
  * looks at nothing else and changes nothing.
+ *
+ * When an op needs a part that was not read, it and the ops after it in its group wait: `wants` lists
+ * them, and the answers and the writes are of no use until all of it was read and planned once more.
  */
-export function planOps(input: PlanInput): { results: OpResult[]; writes: WriteSet } {
+export function planOps(input: PlanInput): {
+  results: OpResult[];
+  writes: WriteSet;
+  wants: WantedPart[];
+} {
   const work = new Working(input);
   /** The groups that are to be made later, with the answer to the op that makes each. */
   const later = new Map<string, Answer>();
+  const wants: WantedPart[] = [];
+  /** The groups in which an op waits, so that nobody knows what the ones after it will find. */
+  const waiting = new Set<string>();
+  const decideOrWait = (op: PhoneOp): Answer => {
+    if (waiting.has(op.g)) {
+      wants.push({ op, want: null });
+      return BUSY;
+    }
+    try {
+      return decide(work, op);
+    } catch (error) {
+      if (!(error instanceof Missing)) throw error;
+      waiting.add(op.g);
+      wants.push({ op, want: error.want });
+      return BUSY;
+    }
+  };
   const results = input.ops.map((op): OpResult => {
     // What is to be in such a group waits with it: to its phone, not found would be the end of it.
-    const answer = later.get(op.g) ?? decide(work, op);
+    const answer = later.get(op.g) ?? decideOrWait(op);
     if (answer.status === 200 && !('replay' in answer)) work.accept();
     if (op.k === 'group.create' && answer.status === 429) later.set(op.g, answer);
     return { id: op.id, ...answer } as OpResult;
   });
-  return { results, writes: work.finish() };
+  return { results, writes: work.finish(), wants };
 }

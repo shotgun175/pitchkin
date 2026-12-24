@@ -177,6 +177,13 @@ CROSS JOIN ops o ON o.group_id = e.group_id AND o.seq = e.last_seq
 CROSS JOIN ops f ON f.group_id = e.group_id AND f.seq = e.created_seq`,
   /** Every seat of some groups. */
   writeSeats: 'SELECT s.* FROM json_each(?1) AS c CROSS JOIN seats s ON s.group_id = c.value',
+  /**
+   * The names of a group that are in use, and of them those that no account claimed: what a join and a
+   * peek need of a group, however many names have left it. Both are read from the index alone.
+   */
+  activeSeats: `SELECT id, name, account_id FROM seats WHERE group_id = ?1 AND status = 'active'`,
+  openSeats: `SELECT id, name FROM seats
+WHERE group_id = ?1 AND status = 'active' AND account_id IS NULL`,
   /** Single seats, [{g, e}], for an op that needs to know of its own name only. */
   writeSeatsAt: `SELECT s.* FROM json_each(?1) AS c
 CROSS JOIN seats s ON s.group_id = c.value->>'g' AND s.id = c.value->>'e'`,
@@ -422,8 +429,12 @@ CROSS JOIN counters n ON n.bucket = c.value->>'b' AND n.window_start = c.value->
 SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
   actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
 FROM page`,
-  /** Whether a group has an entity after an id: what a bootstrap page that ends there has left out. */
-  entityAfter: 'SELECT 1 AS left FROM entities WHERE group_id = ?1 AND id > ?2 LIMIT 1',
+  /**
+   * Whether a group has an entity after an id that was there at head ?3: what a bootstrap page that ends
+   * there has left out. One that was made since is not the page's to bring.
+   */
+  entityAfter:
+    'SELECT 1 AS left FROM entities WHERE group_id = ?1 AND id > ?2 AND created_seq <= ?3 LIMIT 1',
   /**
    * A group's latest ops, at most ?2 and about ?4 bytes, and as the last row its op at seq ?3, the
    * current one of its settings, which comes twice when it is one of the latest.
@@ -721,12 +732,21 @@ WHERE id = ?1->>'id' AND secret_hash = ?3 AND revoked_at IS NULL`,
 WHERE account_id = ?1 AND id <> ?2 AND (push_endpoint IS NOT NULL OR old_secret_hash IS NOT NULL)`,
   /** The keys of a device's push subscription. */
   pushKeys: 'SELECT push_p256dh, push_auth FROM devices WHERE id = ?1',
-  /** Stores a push subscription of device ?1, while its secret has the hash ?2 and its session lives. */
+  /**
+   * Stores a push subscription of device ?1, while its secret has the hash ?2 and its session lives. A
+   * guest's device needs a place that lives, as membership counts it: with its last place what is stored
+   * goes, and without one nothing is stored again.
+   */
   storePush: `UPDATE devices SET push_endpoint = ?3, push_p256dh = ?4, push_auth = ?5, push_failures = 0,
   push_failed_at = NULL
-WHERE id = ?1 AND secret_hash = ?2 AND revoked_at IS NULL AND (account_id IS NULL OR EXISTS (
+WHERE id = ?1 AND secret_hash = ?2 AND revoked_at IS NULL AND CASE WHEN account_id IS NULL THEN EXISTS (
+  SELECT 1 FROM guest_grants live JOIN groups g ON g.id = live.group_id
+  JOIN seats s ON s.group_id = live.group_id AND s.id = live.seat_id
+  WHERE live.device_id = devices.id AND live.revoked_at IS NULL AND live.link_epoch = g.link_epoch
+    AND s.status = 'active' AND s.account_id IS NULL AND g.purging_at IS NULL)
+ELSE EXISTS (
   SELECT 1 FROM accounts a
-  WHERE a.id = devices.account_id AND a.status = 'active' AND a.session_epoch = devices.session_epoch))`,
+  WHERE a.id = devices.account_id AND a.status = 'active' AND a.session_epoch = devices.session_epoch) END`,
   /**
    * Takes the address ?2 from the other devices of the account of device ?1, which has just stored it: a
    * phone whose cookie was lost comes back as a new device, and must not be told everything twice.

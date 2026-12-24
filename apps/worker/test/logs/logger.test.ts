@@ -116,6 +116,7 @@ describe('errorLine', () => {
       'unguarded_write',
       'state_misfit',
       'pull_order',
+      'read_short',
     ] as const;
     for (const code of codes)
       expect(errorLine('', new InternalError(code))).toEqual({

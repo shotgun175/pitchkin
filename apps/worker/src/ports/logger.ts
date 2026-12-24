@@ -24,6 +24,8 @@ const INTERNAL_CODES = [
   'pull_order',
   /** A stored part of a receipt is not base64. */
   'base64',
+  /** Planning asked twice for a part of a group that reading had given it. */
+  'read_short',
   /** A sign-in was refused twice: others changed the account again and again. */
   'stale_account',
   /** What went wrong at Google, by its known error codes or by the kind of its answer. */

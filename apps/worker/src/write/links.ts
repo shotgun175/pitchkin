@@ -29,9 +29,7 @@ export function planLink(work: Working, group: GroupWork, op: LinkOp): Answer {
   }
   const isReset = op.k === 'link.reset';
   const epoch = row.link_epoch + (isReset ? 1 : 0);
-  const state = isReset
-    ? { le: epoch, ended: work.input.grants.get(g) ?? 0 }
-    : { on: to === null ? 0 : 1 };
+  const state = isReset ? { le: epoch, ended: work.guestsOf(g) } : { on: to === null ? 0 : 1 };
   const draft = { kind: op.k, entityKind: 'event', entityId: g, before: null } as const;
   const checked = checkState({ ...draft, state });
   if (!checked.ok) throw new InternalError('state_misfit');
