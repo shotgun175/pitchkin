@@ -755,15 +755,27 @@ export async function checkInvariants(w: World): Promise<void> {
   await note();
   w.places.clear();
   for (const phone of w.phones) {
-    const places = [...((await sessionOf(w, phone))?.places.keys() ?? [])];
-    w.places.set(phone.name, places);
+    const places = (await sessionOf(w, phone))?.places ?? new Map<string, string>();
+    w.places.set(phone.name, [...places.keys()]);
     // Somebody may have been let in and out again within one step.
     const joins = w.net.exchanges.filter(
       ({ phone: name, request }) => name === phone.name && request.path === '/api/join',
     );
-    const joined = joins.map(
-      ({ request }) => (JSON.parse(request.body ?? '') as { group: string }).group,
-    );
+    const asked = joins.map(({ request, answer }) => ({
+      ...(JSON.parse(request.body ?? '') as Join),
+      isIn: answer?.status === 200,
+    }));
+    const joined = asked.map(({ group }) => group);
+    const names = [
+      ...places,
+      ...asked.flatMap(({ group, seat, newSeat, isIn }) =>
+        isIn ? [[group, newSeat?.id ?? seat ?? ''] as const] : [],
+      ),
+    ];
+    for (const [g, name] of names) {
+      const key = `${phone.name}/${g}`;
+      w.everAs.set(key, (w.everAs.get(key) ?? new Set()).add(name));
+    }
     const ever = w.everIn.get(phone.name) ?? new Set<string>();
     for (const g of [...(open.get(phone.name) ?? []), ...joined]) ever.add(g);
     w.everIn.set(phone.name, ever);
@@ -818,13 +830,16 @@ function isRightReason(
   if (isFromBefore(w, typed)) return true;
   const book = w.books.get(g);
   const wasIn = w.everIn.get(phone.name)?.has(g) === true;
-  const names = (): (Json | undefined)[] =>
+  const onBill = (): (Json | undefined)[] =>
     op.k === 'expense.put'
       ? namesOn(op.s as unknown as Json).map((id) => book?.last(id)?.state)
       : [];
-  // The name it was typed by, in every state that it ever had. A log that was erased says nothing.
-  const own = book === undefined ? undefined : book.things.get(typed?.seat ?? '');
-  const was = (isSo: (op: LogOp) => boolean): boolean => own === undefined || own.some(isSo);
+  const isOut = wasIn && places?.has(g) !== true;
+  // The reason is that of the phone, which may have had another name since the change was typed. A log that
+  // was erased says nothing.
+  const names = [...(w.everAs.get(`${phone.name}/${g}`) ?? [])];
+  const was = (isSo: (op: LogOp) => boolean): boolean =>
+    book === undefined || names.some((name) => book.things.get(name)?.some(isSo) === true);
   switch (reason) {
     case 'identity':
       return typed?.isNobodys === true || typed?.mayBeNobodys === true;
@@ -839,18 +854,17 @@ function isRightReason(
     case 'unknown':
     case 'link_reset':
     case 'signed_out':
-      return wasIn && places?.has(g) !== true;
-    // Those two are for good, so the log has to know of it: a new link alone lets everybody come back.
-    case 'claimed':
-      return wasIn && was(({ kind }) => kind === 'seat.claim');
-    case 'removed':
-      return wasIn && was(({ state }) => state['st'] !== 'active');
     case 'purged':
-      return wasIn;
+      return isOut;
+    // Of these two the log has to know.
+    case 'claimed':
+      return isOut && was(({ kind }) => kind === 'seat.claim');
+    case 'removed':
+      return isOut && was(({ state }) => state['st'] !== 'active');
     case 'seat_unknown':
-      return names().includes(undefined);
+      return onBill().includes(undefined);
     case 'seat_inactive':
-      return names().some((state) => state !== undefined && state['st'] !== 'active');
+      return onBill().some((state) => state !== undefined && state['st'] !== 'active');
     case 'target_missing':
       return op.k === 'comment.add' && isOrWasGone(book, String((op.s as { on: unknown }).on));
     case 'group_deleted':

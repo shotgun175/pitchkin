@@ -156,6 +156,23 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       ...steps(['comment', 0, 798, 182]),
     ],
   ],
+  'a bill typed under one name on a phone whose next name is removed': [
+    6,
+    [
+      ...steps(['retry', 0, 7], ['rename', 9, 0, 4], ['purge', 9, 308, 346]),
+      ...steps(['linkChange', 2, 807, 650], ['undo', 5, 196, 546], ['bill', 5, 917, 474]),
+      ...steps(['joinNew', 4, 913, 785]),
+      {
+        do: 'together',
+        steps: [
+          ...steps(['linkReset', 10, 824, 959], ['uncomment', 8, 824, 959]),
+          ...steps(['late', 6, 824, 959], ['joinNew', 11, 824, 959]),
+        ],
+        order: [2, 1, 0, 1, 3, 0, 3, 1, 0, 1, 1, 0, 1, 0, 2],
+      },
+      ...steps(['removeSeat', 8, 830, 310]),
+    ],
+  ],
   // The first number means a sign-out and then a join, the second that the answer is lost after its cookie.
   'an account that signs out and a guest who joins on its phone, and neither answer is heard': [
     3,
@@ -243,6 +260,23 @@ describe('phones against the real server', () => {
     expect(await w.phone(1).memory.outbox()).toEqual([]);
     const typed = [...w.typed.values()].filter(({ phone }) => phone === 'p1');
     expect(typed.map(({ op }) => [op.k, w.landed.has(op.id)])).toEqual([['expense.put', true]]);
+  });
+
+  // The group left because of the second name, and the first one is still theirs to come back as.
+  it('a bill typed under one name, whose phone comes back as that one after its next was removed', async () => {
+    const out = steps(['bill', 5, 1], ['joinNew', 5], ['removeSeat', 0, 3], ['sync', 5]);
+    const w = await hear(out, 6);
+    const [item] = await w.phone(5).memory.outbox();
+    const [g, name] = [item?.g ?? '', item?.by.seat ?? ''];
+    expect([item?.reason, w.typed.get(item?.id ?? '')?.seat]).toEqual(['removed', name]);
+    const group = w.ledger.groups.find(({ id }) => id === g);
+    const place = { group: g, secret: group?.link_secret ?? '', seat: name };
+    expect(await w.phone(5).join(place)).toMatchObject({ kind: 'ok' });
+    await checkInvariants(w);
+    await comeToRest(w);
+    await checkQuiescent(w);
+    expect(await w.phone(5).memory.outbox()).toEqual([]);
+    expect(w.landed.has(item?.id ?? '')).toBe(true);
   });
 
   // They are slow on purpose, so that the second one is under way before the first one ends.
