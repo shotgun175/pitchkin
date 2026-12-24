@@ -13,6 +13,7 @@ const LOADERS: Partial<Record<Locale, () => Promise<{ default: Record<string, Co
 export const LOCALES: readonly Locale[] = ['en', ...(Object.keys(LOADERS) as Locale[])];
 
 let locale = $state<Locale>('en');
+let region = $state('en');
 let catalog = $state.raw(ENGLISH);
 /** Counts the calls of use(), so that an earlier one that loads slowly does not win. */
 let calls = 0;
@@ -36,6 +37,15 @@ export function negotiate(wanted: 'auto' | Locale, browser: readonly string[]): 
   return 'en';
 }
 
+/**
+ * Finds how to write numbers and dates: the way of the phone where it has the language that is shown, so
+ * that a phone set to British English does not get American dates. Any other way would not go with the words.
+ */
+function regionOf(shown: Locale, browser: readonly string[]): string {
+  if (shown === 'en-XA') return 'en';
+  return browser.find((one) => one.toLowerCase().split('-')[0] === shown) ?? shown;
+}
+
 /** Changes the language, and stays with the old one when the new texts do not load. */
 async function use(wanted: 'auto' | Locale): Promise<void> {
   calls += 1;
@@ -50,21 +60,29 @@ async function use(wanted: 'auto' | Locale): Promise<void> {
   }
   if (call !== calls) return;
   locale = next;
+  region = regionOf(next, navigator.languages);
   catalog = texts;
   document.documentElement.lang = next;
 }
 
-/** The language that is shown, and how to change it. */
-export const i18n: { readonly locale: Locale; use(wanted: 'auto' | Locale): Promise<void> } = {
+/** The language that is shown, the region whose numbers and dates go with it, and how to change them. */
+export const i18n: {
+  readonly locale: Locale;
+  readonly region: string;
+  use(wanted: 'auto' | Locale): Promise<void>;
+} = {
   get locale() {
     return locale;
+  },
+  get region() {
+    return region;
   },
   use,
 };
 
 /** Gives a text in pieces, for Msg.svelte. */
 export const parts = (key: MessageKey, args: Args = {}): ReturnType<typeof formatParts> =>
-  formatParts(textFor(key, catalog, ENGLISH), args, locale);
+  formatParts(textFor(key, catalog, ENGLISH), args, locale, region);
 
 /**
  * Gives a text of the app, for a label, a title or a notice. In the page itself use Msg.svelte when a
@@ -75,5 +93,5 @@ export const parts = (key: MessageKey, args: Args = {}): ReturnType<typeof forma
  * @returns The text.
  */
 export function t(key: MessageKey, args: Args = {}): string {
-  return format(textFor(key, catalog, ENGLISH), args, locale);
+  return format(textFor(key, catalog, ENGLISH), args, locale, region);
 }

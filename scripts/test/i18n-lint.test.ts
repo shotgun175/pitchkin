@@ -107,6 +107,32 @@ describe('numbers', () => {
   });
 });
 
+describe('the numbers and the dates', () => {
+  it.each([
+    "formatMoney(1n, 'USD', i18n.locale)",
+    "formatDay('2026-03-08', i18n.locale)",
+    'formatWhen(at, now, i18n.locale)',
+    'formatCount(n, i18n?.locale)',
+    "formatCount(n, i18n['locale'])",
+    "formatCount(n, a ? i18n.locale : 'en')",
+    'intl.formatCount(n, i18n.locale)',
+  ])('go by the region of the phone, not as in %s', (code) => {
+    expect(check(`<p>{${code}}</p>`).problems).toEqual([
+      expect.stringMatching(/^x\.svelte:1: .*i18n\.region/),
+    ]);
+    expect(check(`\nconst a = ${code};`, 'x.ts').problems).toHaveLength(1);
+    expect(check(`<p>{${code.replace(/i18n.*locale'?\]?/, 'i18n.region')}}</p>`).problems).toEqual(
+      [],
+    );
+  });
+
+  it('leave other uses of the language alone', () => {
+    expect(check(script("const a = i18n.locale === 'en'; show(i18n.locale);")).problems).toEqual(
+      [],
+    );
+  });
+});
+
 it('names a file that cannot be read', () => {
   expect(check('<p>', 'x.svelte').problems).toEqual([
     expect.stringMatching(/^x\.svelte:1: cannot be read/),

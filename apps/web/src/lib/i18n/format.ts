@@ -30,13 +30,14 @@ function choose(
   part: Extract<Part, { k: string }>,
   value: string | number | Raw | undefined,
   locale: string,
+  region: string,
 ): { branch: Part[]; count: string } {
   let branch: Part[] | undefined;
   let count = '';
   if (part.k === 'select') {
     if (typeof value === 'string') branch = own(part.o, value);
   } else if (typeof value === 'number') {
-    count = formatCount(value, locale);
+    count = formatCount(value, region);
     branch =
       own(part.o, `=${value}`) ??
       own(part.o, new Intl.PluralRules(locale, { type: part.k }).select(value));
@@ -44,19 +45,19 @@ function choose(
   return { branch: branch ?? part.o['other'] ?? [], count };
 }
 
-function walk(parts: Part[], args: Args, locale: string, count: string): Shown[] {
+function walk(parts: Part[], args: Args, locale: string, region: string, count: string): Shown[] {
   return parts.flatMap((part): Shown[] => {
     if (typeof part === 'string') return [{ text: part, raw: false }];
     if ('n' in part) return [{ text: count, raw: false }];
     const value = own(args, part.a);
     if (value === undefined) mistake(`the argument ${part.a} is missing`);
     if ('k' in part) {
-      const chosen = choose(part, value, locale);
-      return walk(chosen.branch, args, locale, part.k === 'select' ? count : chosen.count);
+      const chosen = choose(part, value, locale, region);
+      return walk(chosen.branch, args, locale, region, part.k === 'select' ? count : chosen.count);
     }
     if (value === undefined) return [];
     if (typeof value === 'object') return [{ text: value.raw, raw: true }];
-    return [{ text: typeof value === 'number' ? formatCount(value, locale) : value, raw: false }];
+    return [{ text: typeof value === 'number' ? formatCount(value, region) : value, raw: false }];
   });
 }
 
@@ -65,19 +66,20 @@ function walk(parts: Part[], args: Args, locale: string, count: string): Shown[]
  *
  * @param m The message.
  * @param args Its arguments. What a person typed goes in as { raw }.
- * @param locale The language, for the plurals and the numbers.
+ * @param locale The language, for the plurals.
+ * @param region The region, for the numbers.
  * @returns The pieces in order; raw ones are what a person typed, and are only ever shown as text.
  */
-export function formatParts(m: Compiled, args: Args, locale: string): Shown[] {
-  return walk(typeof m === 'string' ? [m] : m, args, locale, '');
+export function formatParts(m: Compiled, args: Args, locale: string, region = locale): Shown[] {
+  return walk(typeof m === 'string' ? [m] : m, args, locale, region, '');
 }
 
 /**
  * Puts a message together as one text, for a label or a notice. What a person typed sits between two
  * signs that nobody sees, so a name that runs from right to left does not turn the words around it.
  */
-export function format(m: Compiled, args: Args, locale: string): string {
-  return formatParts(m, args, locale)
+export function format(m: Compiled, args: Args, locale: string, region = locale): string {
+  return formatParts(m, args, locale, region)
     .map(({ text, raw }) => (raw ? `\u2068${text}\u2069` : text))
     .join('');
 }

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatCount, formatDay, formatMoney, formatWhen } from '../../src/lib/i18n/intl.ts';
 import { i18n, LOCALES, negotiate, t } from '../../src/lib/i18n/index.svelte.ts';
 
 const languages = (...wanted: string[]): void =>
@@ -48,5 +49,40 @@ describe('the language', () => {
     await Promise.all([i18n.use('en-XA'), i18n.use('en')]);
     expect(i18n.locale).toBe('en');
     expect(document.documentElement.lang).toBe('en');
+  });
+});
+
+describe('the region', () => {
+  const NOON = Date.UTC(2026, 2, 8, 12);
+
+  it.each<[string[], string, string, string, string]>([
+    [['en-GB', 'en'], 'en-GB', '8 March 2026', '123,456', 'US$1.00'],
+    [['en-IN'], 'en-IN', '8 March 2026', '1,23,456', '$1.00'],
+    [['en-US'], 'en-US', 'March 8, 2026', '123,456', '$1.00'],
+    // No texts in the language of the phone: its numbers would not go with the English words.
+    [['de-DE'], 'en', 'March 8, 2026', '123,456', '$1.00'],
+    [['fr-FR', 'en-GB', 'en-US'], 'en-GB', '8 March 2026', '123,456', 'US$1.00'],
+    [[], 'en', 'March 8, 2026', '123,456', '$1.00'],
+  ])('of a browser that wants %j is %s', async (browser, region, day, count, money) => {
+    languages(...browser);
+    await i18n.use('auto');
+    expect(i18n.locale).toBe('en');
+    expect(i18n.region).toBe(region);
+    expect(formatDay('2026-03-08', i18n.region)).toBe(day);
+    expect(formatCount(123_456, i18n.region)).toBe(count);
+    expect(formatMoney(100n, 'USD', i18n.region)).toBe(money);
+    expect(formatWhen(NOON, NOON, i18n.region)).toBe('just now');
+  });
+
+  it('is the one of the phone when a person chose the language too', async () => {
+    languages('de-DE', 'en-GB');
+    await i18n.use('en');
+    expect(i18n.region).toBe('en-GB');
+  });
+
+  it('of the made-up language is plain English', async () => {
+    languages('en-XA', 'en-GB');
+    await i18n.use('auto');
+    expect([i18n.locale, i18n.region]).toEqual(['en-XA', 'en']);
   });
 });

@@ -38,6 +38,19 @@ describe('format', () => {
     expect(show('{n}', { n: 12345 }, 'de')).toBe('12.345');
   });
 
+  it('writes a number the way of the region, and picks the plural of the language', () => {
+    const message = compileMessage('{n, plural, one {# person} other {# people}} of {m}', 'en');
+    expect(format(message, { n: 123456, m: 123456 }, 'en', 'en-IN')).toBe(
+      '1,23,456 people of 1,23,456',
+    );
+    // Portugal has another plural for 0 than Brazil, whose words these are.
+    const pt = compileMessage(
+      '{n, plural, one {# pessoa} many {# de pessoas} other {# pessoas}}',
+      'pt',
+    );
+    expect(format(pt, { n: 0 }, 'pt', 'pt-PT')).toBe('0 pessoa');
+  });
+
   it('gives a number inside a choice inside a plural', () => {
     const message = '{n, plural, other {{who, select, you {you} other {{who}}} and #}}';
     expect(show(message, { n: 3, who: 'you' })).toBe('you and 3');

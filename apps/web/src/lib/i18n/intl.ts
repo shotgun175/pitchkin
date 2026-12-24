@@ -1,4 +1,5 @@
-// Money, days, times and numbers, written the way of the language. Nothing else uses Intl.NumberFormat.
+// Money, days, times and numbers, written the way of the phone. Nothing else uses Intl.NumberFormat.
+// A screen gives each function i18n.region, not i18n.locale, which is only the language of the words.
 import { currencyExponent, formatMinor } from '@pitchkin/engine';
 import WORDS from 'virtual:catalog/time';
 
@@ -10,7 +11,7 @@ const moneyFormats = new Map<string, Intl.NumberFormat>();
  *
  * @param minor The amount in minor units.
  * @param currency The code of the currency.
- * @param locale The language.
+ * @param locale The region.
  * @returns The amount, such as "$12.50".
  * @throws {RangeError} When the table of currencies has not the code.
  */
@@ -45,14 +46,16 @@ export function formatDay(day: string, locale: string): string {
  *
  * @param at The time, in milliseconds.
  * @param now The time now.
- * @param locale The language.
+ * @param locale The region.
  * @returns The words.
  */
 export function formatWhen(at: number, now: number, locale: string): string {
   const minutes = Math.trunc((now - at) / 60_000);
   if (minutes === 0) {
-    const words = WORDS[locale]?.['time.now'] ?? WORDS['en']?.['time.now'];
-    return typeof words === 'string' ? words : '';
+    const [language = ''] = locale.split('-');
+    const words = WORDS[locale] ?? WORDS[language] ?? WORDS['en'];
+    const text = words?.['time.now'];
+    return typeof text === 'string' ? text : '';
   }
   if (minutes > 0 && minutes < 60)
     return new Intl.RelativeTimeFormat(locale, { style: 'short' }).format(-minutes, 'minute');

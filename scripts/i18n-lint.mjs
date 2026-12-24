@@ -1,6 +1,6 @@
 // The language lint: every word that a person sees goes through the translation. It refuses, in the app's
-// sources, a word that is written out, a key that no text has, a text that nothing uses, and a number
-// that is not written by intl.ts. The texts themselves are held to the rules of catalog-plugin.ts.
+// sources, a word that is written out, a key that no text has, a text that nothing uses, a number that
+// is not written by intl.ts, and one that goes by the language of the words. The texts themselves are held to the rules of catalog-plugin.ts.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'svelte/compiler';
@@ -14,6 +14,8 @@ import { ownRoot } from './lib/git.mjs';
 const APP = 'apps/web';
 const NUMBERS = `${APP}/src/lib/i18n/intl.ts`;
 const MESSAGES = 'src/lib/i18n/messages';
+/** What intl.ts writes, which goes by the region of the phone. */
+const FORMATTERS = new Set(['formatMoney', 'formatDay', 'formatWhen', 'formatCount']);
 /** Attributes whose text a person sees or hears. */
 const LABELS = new Set(['aria-label', 'title', 'placeholder', 'alt']);
 /** The one word that is the same in every language. */
@@ -85,6 +87,27 @@ function textsOf(value) {
 const isNamed = (node, name) => isNode(node) && node.type === 'Identifier' && node['name'] === name;
 
 /**
+ * Says whether a node is a property of an object by these names, as in a.b or a['b'].
+ *
+ * @param {unknown} node The node.
+ * @param {string} object The name of the object.
+ * @param {string} name The name of the property.
+ * @returns {boolean} True when it is.
+ */
+function isProperty(node, object, name) {
+  if (!isNode(node) || node.type !== 'MemberExpression' || !isNamed(node['object'], object))
+    return false;
+  const property = node['property'];
+  return isNamed(property, name) || (isNode(property) && property['value'] === name);
+}
+
+/** @param {unknown} callee @returns {boolean} */
+const isFormatter = (callee) =>
+  [callee, isNode(callee) ? callee['property'] : null].some(
+    (node) => isNode(node) && FORMATTERS.has(String(node['name'])),
+  );
+
+/**
  * Checks one file.
  *
  * @param {string} path Its path, for the messages.
@@ -136,6 +159,11 @@ export function sourceProblems(path, source, keys) {
       refuseWords(node['value'], ` in ${node['name']}`);
     if (node.type === 'CallExpression' && isNamed(node['callee'], 't'))
       needKeys(/** @type {unknown[]} */ (node['arguments'])[0]);
+    if (node.type === 'CallExpression' && isFormatter(node['callee']))
+      for (const argument of /** @type {unknown[]} */ (node['arguments']))
+        for (const part of everything(argument))
+          if (isProperty(part, 'i18n', 'locale'))
+            refuse(part, 'numbers and dates go by i18n.region; i18n.locale is for the words');
     if (node.type === 'Component' && node['name'] === 'Msg')
       for (const attribute of /** @type {Node[]} */ (node['attributes']))
         if (attribute['name'] === 'key') needKeys(attribute['value']);
