@@ -333,7 +333,7 @@ export const LEDGER_TABLES = {
   batch_guard: { ok: req('INTEGER') },
 } as const;
 
-/** The ledger's eight secondary indexes; every other lookup uses a primary key. */
+/** The ledger's secondary indexes; every other lookup uses a primary key. */
 export const LEDGER_INDEXES = {
   passkeys_account: { table: 'passkeys', columns: ['account_id'], partial: false },
   devices_account: { table: 'devices', columns: ['account_id'], partial: true },

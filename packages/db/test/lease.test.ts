@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { HEAVY_KINDS } from '../src/statements';
 import { NOW, read, run, sql } from './ledger';
 
 type Leased = { id: string; kind: string; attempts: number; locked_until: number };
@@ -66,12 +67,11 @@ describe('the lease of due jobs', () => {
   });
 
   it('takes each heavy kind as heavy, one a run, and the oldest first', async () => {
-    const heavy = ['purge_group', 'purge_account', 'bulk', 'filepurge'];
     await run(
       'upsertJobs',
-      heavy.map((kind, i) => ({ ...jobs(kind, 1)[0], due_at: NOW - 10 + i })),
+      HEAVY_KINDS.map((kind, i) => ({ ...jobs(kind, 1)[0], due_at: NOW - 10 + i })),
     );
-    for (const kind of heavy) expect(await lease(NOW)).toEqual([`${kind}:0`]);
+    for (const kind of HEAVY_KINDS) expect(await lease(NOW)).toEqual([`${kind}:0`]);
     expect(await lease(NOW)).toEqual([]);
   });
 

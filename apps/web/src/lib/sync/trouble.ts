@@ -1,5 +1,5 @@
-import { isObject, type Clock, type Rng } from '@pitchkin/engine';
-import { BATCH_LIMITS, utf8Bytes } from './outbox';
+import { isObject, utf8Length, type Clock, type Rng } from '@pitchkin/engine';
+import { BATCH_LIMITS } from './outbox';
 import type { Reply } from './ports';
 import { FAILED, type End, type Round } from './round';
 import { afterMidnight, isTooFar, spreadOut, toldWait, waitAfter } from './schedule';
@@ -287,7 +287,7 @@ export class Trouble {
     const allowed = isObject(details) ? details['allowed'] : null;
     const weight = batch.reduce((sum, item) => sum + item.weight, 0);
     if (typeof allowed === 'number') round.weight = Math.min(allowed, weight - 1);
-    else round.bytes = utf8Bytes(JSON.stringify(batch.map(({ op }) => op))) >> 1;
+    else round.bytes = utf8Length(JSON.stringify(batch.map(({ op }) => op))) >> 1;
     return null;
   }
 

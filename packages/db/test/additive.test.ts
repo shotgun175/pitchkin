@@ -67,6 +67,6 @@ describe('a column that a later migration adds to every table', () => {
 
   it('is there, and most statements do read', async () => {
     expect(await columnsOf('SELECT * FROM ops')).toContain('added');
-    expect([...before.values()].filter((names) => names !== null).length).toBeGreaterThan(60);
+    expect([...before.values()].filter((names) => names !== null).length).toBeGreaterThan(50);
   });
 });

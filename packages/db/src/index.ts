@@ -33,6 +33,7 @@ export {
   type UsageDailyRow,
 } from './rows';
 export {
+  HEAVY_KINDS,
   HOT_STATEMENTS,
   SWEEP_STATEMENTS,
   type AuthLinkAccountRow,

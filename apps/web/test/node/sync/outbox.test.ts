@@ -1,4 +1,4 @@
-import type { PhoneOp } from '@pitchkin/engine';
+import { utf8Length, type PhoneOp } from '@pitchkin/engine';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../../../src/lib/sync/memory-store';
@@ -10,7 +10,6 @@ import {
   outboxStatus,
   ownerOf,
   reviewList,
-  utf8Bytes,
 } from '../../../src/lib/sync/outbox';
 import type { Identity, OutboxItem } from '../../../src/lib/sync/types';
 import {
@@ -195,7 +194,7 @@ describe('the next batch', () => {
     const long = '\u{E9}'.repeat(80_000);
     const items = [1, 2, 3].map((n) => queued(addBill(n, undefined, { d: long }), n));
     expect(batches(items)).toEqual([[1, 2], [3]]);
-    const bytes = utf8Bytes(JSON.stringify(items.slice(0, 2).map(({ op }) => op)));
+    const bytes = utf8Length(JSON.stringify(items.slice(0, 2).map(({ op }) => op)));
     expect(batches(items, { ...BATCH_LIMITS, bytes })).toEqual([[1, 2], [3]]);
     expect(batches(items, { ...BATCH_LIMITS, bytes: bytes - 1 })).toEqual([[1], [2], [3]]);
   });
@@ -431,15 +430,6 @@ describe('what the queue looks like', () => {
     expect(outboxStatus([item(1, 24 * HOUR - 60_000)], now).over24h).toBe(false);
     expect(outboxStatus([item(1, 24 * HOUR)], now).over24h).toBe(true);
   });
-});
-
-describe('the size of a text as it is sent', () => {
-  it.each(['', 'abc', '\u{E9}', '\u{20AC}uro', '\u{1F33B}', 'a\u{D800}b', '\u{DC00}'])(
-    'is right for %j',
-    (text) => {
-      expect(utf8Bytes(text)).toBe(new TextEncoder().encode(text).length);
-    },
-  );
 });
 
 describe('the seat of an account in the queue', () => {

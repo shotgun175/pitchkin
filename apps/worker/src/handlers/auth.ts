@@ -40,13 +40,13 @@ const RESET_MS = 1_000;
 const UPSTREAM_SECONDS = 5;
 
 /** Ends the request because of its token, whatever is wrong with it. */
-export function refuseToken(ctx: Ctx): never {
+function refuseToken(ctx: Ctx): never {
   ctx.count('signin_fail');
   return fail('token_invalid');
 }
 
 /** Says whether a time of a token, in seconds, is at most 5 minutes ago. */
-export const isRecent = (seconds: number, now: number): boolean =>
+const isRecent = (seconds: number, now: number): boolean =>
   Math.floor(now / 1_000) - seconds <= TOKEN_SECONDS;
 
 /** The token of a login whose password was typed in the last 5 minutes. */

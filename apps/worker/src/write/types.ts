@@ -56,10 +56,10 @@ export type EntityRowIn = Omit<EntityRow, 'updated_at'>;
  * A seat; the commit adds the time it was made. A change sets its name, household, rev and last_seq
  * only: its account, status and merge belong to other work, and the op that made it stays the same.
  */
-export type SeatRowIn = Omit<SeatRow, 'created_at'>;
+type SeatRowIn = Omit<SeatRow, 'created_at'>;
 
 /** A revision that must still be the current one: g the group, e the entity or seat, r the revision. */
-export type RevGuard = { g: string; e: string; r: number };
+type RevGuard = { g: string; e: string; r: number };
 
 /** Everything one write does, planned beforehand and committed in one batch. */
 export type WriteSet = {

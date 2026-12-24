@@ -12,6 +12,12 @@ import type {
 } from './rows';
 
 /**
+ * The kinds of jobs that do a lot at once, of which a run takes one. leaseJobs, noteRun and the indexes
+ * jobs_heavy and jobs_light repeat the list, since SQLite uses such an index only for the same words.
+ */
+export const HEAVY_KINDS = ['purge_group', 'purge_account', 'bulk', 'filepurge'] as const;
+
+/**
  * The ledger's hot statements (spec 7.1, 10, 12.4): the reads and counter writes every sync,
  * bootstrap, sign-in and dispatcher run makes. Each binds numbered parameters, a set of ids as one
  * JSON array read through json_each, so neither the statement count nor the parameter count grows
@@ -25,24 +31,6 @@ export const HOT_STATEMENTS = {
   /** A group's seats, for membership and the removal guard. */
   seatsOfGroup:
     'SELECT id, name, account_id, household, status, merged_into, rev, last_seq FROM seats WHERE group_id = ?1',
-  /** The ops at given seqs of one group, for undo and redaction. */
-  opsBySeqs:
-    'SELECT seq, kind, entity_kind, entity_id, rev, prev_seq, state FROM ops WHERE group_id = ?1 AND seq IN (SELECT value FROM json_each(?2))',
-  /** One bill's edit history: its prev_seq chain, one row per version (spec 7.10). */
-  editHistory:
-    'WITH RECURSIVE chain (seq) AS (SELECT ?2 UNION ALL SELECT ops.prev_seq FROM ops JOIN chain ON ops.group_id = ?1 AND ops.seq = chain.seq WHERE ops.prev_seq IS NOT NULL) SELECT ops.seq, ops.kind, ops.state, ops.created_at FROM chain JOIN ops ON ops.group_id = ?1 AND ops.seq = chain.seq',
-  /** The heads of the entities a write touches. */
-  entitiesByIds:
-    'SELECT id, kind, rev, last_seq, last_op_id, deleted, effect, file_ids FROM entities WHERE group_id = ?1 AND id IN (SELECT value FROM json_each(?2))',
-  /** The files a bill names. */
-  filesByIds:
-    'SELECT id, status, entity_id, slot, parts, mime, bytes, detached_at FROM files WHERE owner_id = ?1 AND id IN (SELECT value FROM json_each(?2))',
-  /** An account's devices, through the partial index devices_account. */
-  devicesOfAccount:
-    'SELECT id, kind, label, last_seen_at, revoked_at FROM devices WHERE account_id = ?1',
-  /** A group's guest grants, through guest_grants_group. */
-  grantsOfGroup:
-    'SELECT device_id, seat_id, link_epoch, revoked_at FROM guest_grants WHERE group_id = ?1',
   /** An account by id. */
   accountById:
     'SELECT id, display_name, email, role, status, session_epoch, rev, event_seq FROM accounts WHERE id = ?1',
@@ -66,9 +54,6 @@ FROM recovery_codes c JOIN accounts a ON a.id = c.account_id WHERE c.code_hash =
 FROM invites i JOIN accounts a ON a.id = i.created_by LEFT JOIN groups g ON g.id = i.group_id
   LEFT JOIN seats s ON s.group_id = i.group_id AND s.id = i.seat_id
 WHERE i.id = ?1`,
-  /** An account's invites, through invites_creator. */
-  invitesOfCreator:
-    'SELECT id, group_id, seat_id, expires_at, used_at, revoked_at FROM invites WHERE created_by = ?1',
   /** The meta facts the Worker checks at start. */
   metaRead: 'SELECT key, value FROM meta WHERE key IN (SELECT value FROM json_each(?1))',
   /** The device a cookie names, with what the session check needs of its account. */
@@ -81,6 +66,9 @@ WHERE d.id = ?1`,
   /**
    * Every group of a caller: ?1 the device, ?2 its account or null. An account has the active names it
    * claimed; a guest has the grants of the current link whose name is active and unclaimed.
+   *
+   * What makes the place of a guest a live one is written out once more in membershipOne, clearEndedPush,
+   * clearOrphanPush, storePush and dormantGroups. Whoever changes it changes all six.
    */
   membership: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
   g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
@@ -99,7 +87,8 @@ WHERE gg.device_id = ?1 AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epo
   AND s.status = 'active' AND s.account_id IS NULL AND g.purging_at IS NULL`,
   /**
    * The same for one group, ?3, at the cost of one name: the index on accounts has the group as well,
-   * so neither the names of the group nor the groups of the account are gone through.
+   * so neither the names of the group nor the groups of the account are gone through. It has the rule of a
+   * live place too: see membership.
    */
   membershipOne: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
   g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
@@ -229,7 +218,7 @@ SELECT p.group_id, p.seq, p.op_id, p.bundle_id, p.kind, p.entity_kind, p.entity_
 FROM sized CROSS JOIN ops p ON p.group_id = sized.g AND p.seq = sized.seq
 WHERE sized.own = 1 OR coalesce(sized.before, 0) <= ?2`,
   /**
-   * The four guards insert a 0, which the table's CHECK refuses, only when what the write was planned
+   * The guards insert a 0, which the table's CHECK refuses, only when what the write was planned
    * on is no longer true; the batch then rolls back whole. They never leave a row. Heads are
    * [{g, h, del}]. Without a g or an h the guard refuses; only a del of 1 lets the write land on a
    * deleted group, and on any other group del counts for nothing.
@@ -248,8 +237,6 @@ WHERE e.rev IS NOT c.value->>'r'`,
 SELECT 0 FROM json_each(?1) AS c
 LEFT JOIN seats s ON s.group_id = c.value->>'g' AND s.id = c.value->>'e'
 WHERE s.rev IS NOT c.value->>'r'`,
-  /** A meta key that must not exist yet, for what happens only once. */
-  guardOnce: 'INSERT INTO batch_guard (ok) SELECT 0 FROM meta WHERE key = ?1',
   /** Which of some ids are those of accounts. */
   accountsByIds: 'SELECT id FROM accounts WHERE id IN (SELECT value FROM json_each(?1))',
   /**
@@ -356,8 +343,9 @@ WHERE (group_id, link_epoch) IN (
   AND notify IS NOT NULL`,
   /**
    * Clears the push subscription of the guest devices whose grant a link reset ended in some groups,
-   * and that have no live grant left anywhere: live is what membership counts. Like endGrants it looks
-   * at the grants of the link before the current one only.
+   * and that have no live grant left anywhere: live is what membership counts, whose rule is repeated
+   * here and in the others that membership names. Like endGrants it looks at the grants of the link
+   * before the current one only.
    */
   clearEndedPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
 WHERE id IN (
@@ -371,7 +359,8 @@ WHERE id IN (
       AND s.status = 'active' AND s.account_id IS NULL AND g.purging_at IS NULL)`,
   /**
    * Clears the push subscription of the guest devices with a grant in some groups that have no live
-   * grant left, there or anywhere: live is what membership counts.
+   * grant left, there or anywhere: live is what membership counts, whose rule is repeated here and in
+   * the others that membership names.
    */
   clearOrphanPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
 WHERE id IN (
@@ -752,8 +741,9 @@ WHERE account_id = ?1 AND id <> ?2 AND (push_endpoint IS NOT NULL OR old_secret_
   pushKeys: 'SELECT push_p256dh, push_auth FROM devices WHERE id = ?1',
   /**
    * Stores a push subscription of device ?1, while its secret has the hash ?2 and its session lives. A
-   * guest's device needs a place that lives, as membership counts it: with its last place what is stored
-   * goes, and without one nothing is stored again.
+   * guest's device needs a place that lives, as membership counts it, whose rule is repeated here and in
+   * the others that membership names: with its last place what is stored goes, and without one nothing is
+   * stored again.
    */
   storePush: `UPDATE devices SET push_endpoint = ?3, push_p256dh = ?4, push_auth = ?5, push_failures = 0,
   push_failed_at = NULL
@@ -1048,7 +1038,8 @@ FROM page WHERE (page.purging_at IS NOT NULL OR page.purge_after <= ?2)
   groupsPageEnd: 'SELECT id FROM groups WHERE id > ?1 ORDER BY id LIMIT 1 OFFSET 199',
   /**
    * The first ?4 groups, 50 at most, after ?1 and up to ?2 that nobody used since ?3: no account has a name there,
-   * nothing changed, and no phone with a live grant was seen.
+   * nothing changed, and no phone with a live grant was seen: live is what membership counts, whose rule
+   * is repeated here and in the others that membership names.
    */
   dormantGroups: `SELECT g.id, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
   g.join_epoch, g.last_activity_at, o.state

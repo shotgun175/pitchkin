@@ -39,7 +39,7 @@ export function findOwnOp(
 }
 
 /** Says whether an op row is the one a queued item became: its id, its group and its entity. */
-export const isOwnRow = ({ id, op }: Pick<OutboxItem, 'id' | 'op'>, row: OpRecord): boolean =>
+const isOwnRow = ({ id, op }: Pick<OutboxItem, 'id' | 'op'>, row: OpRecord): boolean =>
   row.op_id === id && row.group_id === op.g && row.entity_id === entityOf(op);
 
 /** What an answer of the server says that matters to the queue. */

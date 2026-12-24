@@ -333,7 +333,6 @@ describe('the guards of a write', () => {
     await run('guardHeads', [good, { g: 'deleted', h: 10, del: 1 }]);
     await run('guardRevs', [{ g: 'ok', e: 'e1', r: 10 }]);
     await run('guardSeatRevs', [{ g: 'ok', e: 's1', r: 10 }]);
-    await run('guardOnce', 'no_such_key');
     for (const bad of [
       { g: 'ok', h: 9, del: 0 },
       { g: 'deleted', h: 10, del: 0 },
@@ -357,7 +356,6 @@ describe('the guards of a write', () => {
       await expect(run(name, [{ g: 'ok', e, r: 9 }])).rejects.toThrow(/CHECK/);
       await expect(run(name, [{ g: 'ok', e: 'x', r: 1 }])).rejects.toThrow(/CHECK/);
     }
-    await expect(run('guardOnce', 'schema_version')).rejects.toThrow(/CHECK/);
     expect((await sql('SELECT * FROM batch_guard')).results).toEqual([]);
   });
 });

@@ -9,15 +9,6 @@ import type { HotStatement, SweepStatement } from '../src/statements';
 export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   groupHead: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id=?)'],
   seatsOfGroup: ['SEARCH seats USING INDEX sqlite_autoindex_seats_1 (group_id=?)'],
-  opsBySeqs: ['SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],
-  editHistory: [
-    'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
-    'SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)',
-  ],
-  entitiesByIds: ['SEARCH entities USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id=?)'],
-  filesByIds: ['SEARCH files USING INDEX sqlite_autoindex_files_1 (owner_id=? AND id=?)'],
-  devicesOfAccount: ['SEARCH devices USING INDEX devices_account (account_id=?)'],
-  grantsOfGroup: ['SEARCH guest_grants USING INDEX guest_grants_group (group_id=?)'],
   accountById: ['SEARCH accounts USING INDEX sqlite_autoindex_accounts_1 (id=?)'],
   authLink: [
     'SEARCH l USING INDEX sqlite_autoindex_auth_links_1 (issuer=? AND subject=?)',
@@ -38,7 +29,6 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?) LEFT-JOIN',
     'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?) LEFT-JOIN',
   ],
-  invitesOfCreator: ['SEARCH invites USING INDEX invites_creator (created_by=?)'],
   metaRead: ['SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)'],
   sessionRead: [
     'SEARCH d USING INDEX sqlite_autoindex_devices_1 (id=?)',
@@ -99,7 +89,6 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   guardHeads: ['SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?) LEFT-JOIN'],
   guardRevs: ['SEARCH e USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id=?) LEFT-JOIN'],
   guardSeatRevs: ['SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?) LEFT-JOIN'],
-  guardOnce: ['SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)'],
   insertGroups: [],
   insertOps: [],
   rewriteOps: ['SEARCH ops USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],

@@ -1,8 +1,8 @@
-import { isObject, SYNC_LIMITS, syncWeight, type PhoneOp } from '@pitchkin/engine';
+import { isObject, SYNC_LIMITS, syncWeight, utf8Length, type PhoneOp } from '@pitchkin/engine';
 import type { Identity, LocalStore, OutboxItem } from './types';
 
 /** What one request may hold: ops, their weight, the names on their bills, and their bytes. */
-export type BatchLimits = { ops: number; weight: number; seats: number; bytes: number };
+type BatchLimits = { ops: number; weight: number; seats: number; bytes: number };
 
 /** The limits of a request, with room beside the ops for the cursors of 500 groups. */
 export const BATCH_LIMITS: Readonly<BatchLimits> = Object.freeze({
@@ -33,16 +33,6 @@ export const entityOf = (op: PhoneOp): string => ('e' in op ? op.e : op.g);
 function isCreate(op: PhoneOp): boolean {
   if (op.k === 'expense.put') return op.b === 0;
   return op.k === 'group.create' || op.k === 'seat.add' || op.k === 'comment.add';
-}
-
-/** The bytes a text takes as UTF-8, a lone half of a pair counting as the sign that replaces it. */
-export function utf8Bytes(text: string): number {
-  let bytes = 0;
-  for (const letter of text) {
-    const code = letter.codePointAt(0) as number;
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x1_0000 ? 3 : 4;
-  }
-  return bytes;
 }
 
 /** How many names an op puts on a bill. */
@@ -212,7 +202,7 @@ export function nextBatch(
     left.ops -= 1;
     left.weight -= weight;
     left.seats -= namesOn(op);
-    left.bytes -= utf8Bytes(JSON.stringify(op)) + 1;
+    left.bytes -= utf8Length(JSON.stringify(op)) + 1;
     if (send.length > 0 && Object.values(left).some((room) => room < 0)) break;
     send.push(item);
     taken.add(id).add(entity);

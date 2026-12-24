@@ -12,7 +12,7 @@ import { isShown, readSeen, type Seen } from './outbox';
 import type { LocalEntity, LocalGroup, LocalStore, OutboxItem, OutboxReason } from './types';
 
 /** What a view says of a row that is only in the queue: that it waits, or why it was refused. */
-export type Mark = {
+type Mark = {
   pending?: true;
   reason?: Exclude<OutboxReason, null>;
   /** The id of its item; no such key when the server holds the row. */

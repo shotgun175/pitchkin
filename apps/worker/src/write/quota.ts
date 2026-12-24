@@ -6,7 +6,7 @@ import type { PlanInput } from './input';
 import type { GroupWork, Working } from './working';
 
 /** Which of a group's limits holds for a change; null when only those of its device do. */
-export type GroupLimit = 'changes' | 'resets' | 'deletes' | null;
+type GroupLimit = 'changes' | 'resets' | 'deletes' | null;
 
 type Caps = PlanInput['caps'];
 
