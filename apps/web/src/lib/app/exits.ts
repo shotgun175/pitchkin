@@ -1,5 +1,5 @@
 import { OUTBOX_LOCK, SYNC_LOCK, type Reply, type Transport } from '../sync';
-import { isHeld, lockWithin } from './lock';
+import { isHeld, lockWithin, type Limit } from './lock';
 import { clearMarker, hasMarker, setMarker, wipePhone, within } from './wipe';
 
 /** How long a sign-out waits for a round that is under way, and for the server. */
@@ -27,9 +27,9 @@ export const isLeaving = async (): Promise<boolean> => hasMarker() || (await isH
  * Says whether a sign-out is meant to be finished. While another tab still counts what would be lost, the
  * person may have to be asked again, so this waits for its turn at the queue before it looks.
  */
-export async function isCertain(): Promise<boolean> {
+export async function isCertain(limit: Limit): Promise<boolean> {
   if (!hasMarker()) return false;
-  const letGo = await lockWithin(OUTBOX_LOCK, QUEUE);
+  const letGo = await lockWithin(OUTBOX_LOCK, QUEUE, limit);
   letGo?.();
   return hasMarker();
 }
@@ -41,6 +41,7 @@ export async function isCertain(): Promise<boolean> {
  * @param known What the person knows would be lost.
  * @param count Counts what would be lost.
  * @param begun Is called once it is certain, before a change or a round can start again.
+ * @param limit Ends the wait for the other tabs.
  * @returns What lets another sign-out begin, or the count that the person does not know of yet; null when
  *   another tab is at it.
  */
@@ -48,19 +49,20 @@ export async function beginLeaving(
   known: Loss,
   count: () => Promise<Loss>,
   begun: () => void,
+  limit: Limit,
 ): Promise<{ letGo: () => void } | { ask: Loss } | null> {
   const isMore = ({ waiting, blocked }: Loss): boolean =>
     waiting + blocked > known.waiting + known.blocked;
   // Most of the time this is enough, and then nothing has to be taken back.
   const first = await count();
   if (isMore(first)) return { ask: first };
-  const letGo = await lockWithin(LEAVING, TURN);
+  const letGo = await lockWithin(LEAVING, TURN, limit);
   if (letGo === null || hasMarker()) {
     letGo?.();
     return null;
   }
   setMarker();
-  const freeQueue = await lockWithin(OUTBOX_LOCK, QUEUE);
+  const freeQueue = await lockWithin(OUTBOX_LOCK, QUEUE, limit);
   let hasBegun = false;
   try {
     const all = await count();
@@ -88,21 +90,23 @@ export type ExitPorts = {
   close: () => void;
   /** Takes note that the session is over, so that an answer still on its way is void. */
   ended: () => void;
+  /** Ends what takes too long. */
+  limit: Limit;
 };
 
 /** Sends the sign-out once. */
-const ask = (transport: Transport): Promise<Reply> =>
-  within(ANSWER, transport.send({ method: 'POST', path: '/api/auth/signout' })).catch(
+const ask = ({ transport, limit }: ExitPorts): Promise<Reply> =>
+  within(ANSWER, transport.send({ method: 'POST', path: '/api/auth/signout' }), limit).catch(
     (): Reply => ({ kind: 'offline' }),
   );
 
 /** Ends the session on the server, and says whether it is over there. */
-async function endSession({ transport, ended }: ExitPorts): Promise<boolean> {
-  let reply = await ask(transport);
+async function endSession(p: ExitPorts): Promise<boolean> {
+  let reply = await ask(p);
   // Another request of this phone was changing the session. It is done by now.
-  if (reply.kind === 'problem' && reply.status === 409) reply = await ask(transport);
+  if (reply.kind === 'problem' && reply.status === 409) reply = await ask(p);
   const isOver = reply.kind === 'ok' || (reply.kind === 'problem' && reply.status === 401);
-  if (isOver) ended();
+  if (isOver) p.ended();
   return isOver;
 }
 
@@ -115,11 +119,11 @@ async function endSession({ transport, ended }: ExitPorts): Promise<boolean> {
  */
 export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline' | 'unfinished'> {
   // A round that hangs is not waited for: nothing it brings can be stored once the database is closed.
-  const letGo = await lockWithin(SYNC_LOCK, ROUND);
+  const letGo = await lockWithin(SYNC_LOCK, ROUND, p.limit);
   try {
     const isOver = await endSession(p);
     p.close();
-    const left = await wipePhone(p.name, p.channel);
+    const left = await wipePhone(p.name, { own: p.channel, limit: p.limit });
     if (isOver && left.length === 0) clearMarker();
     // The wipe has made room for it on a phone that was full.
     else if (!setMarker()) return 'unfinished';
@@ -134,12 +138,12 @@ export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline' | '
  * again whether there is still one to finish: by then somebody else may have signed in.
  */
 export async function finishLeaving(p: ExitPorts): Promise<'none' | 'done' | 'waiting'> {
-  if (!(await isCertain())) return 'none';
-  const letGo = await lockWithin(SYNC_LOCK, OTHER);
+  if (!(await isCertain(p.limit))) return 'none';
+  const letGo = await lockWithin(SYNC_LOCK, OTHER, p.limit);
   if (letGo === null) return 'waiting';
   try {
     if (!hasMarker()) return 'none';
-    const left = await wipePhone(p.name, p.channel);
+    const left = await wipePhone(p.name, { own: p.channel, limit: p.limit });
     if (!(await endSession(p)) || left.length > 0) return 'waiting';
     clearMarker();
     return 'done';

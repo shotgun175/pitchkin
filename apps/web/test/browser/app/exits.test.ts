@@ -3,7 +3,6 @@ import type { App } from '../../../src/lib/app/app.svelte';
 import { webLock } from '../../../src/lib/app/lock';
 import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
 import { DexieStore } from '../../../src/lib/db/store';
-import { systemClock } from '../../../src/lib/ports/clock';
 import { SYNC_LOCK, type Reply } from '../../../src/lib/sync';
 import { addBill, G, queued } from '../../node/sync/helpers/make';
 import { ANA, BRUNO } from '../../node/sync/helpers/phone';
@@ -83,6 +82,40 @@ describe('a sign-out', () => {
     expect(outs()).toBe(1);
     expect(went).toBe(1);
     expect(await leftovers(world.name)).toEqual([]);
+  });
+
+  it('waits for a sign-in that is under way on the same page', async () => {
+    const app = await world.started();
+    let answer: (() => void) | undefined;
+    const entering = app.enter(
+      () => new Promise((done) => (answer = () => done(asks(world, BRUNO)()))),
+    );
+    await until(() => answer !== undefined);
+    await expect(app.signOut(SURE)).rejects.toThrow('not_ready');
+    expect(hasMarker()).toBe(false);
+    answer?.();
+    await entering;
+    expect(app).toMatchObject({ phase: 'ready', identity: BRUNO });
+    expect(outs()).toBe(0);
+  });
+
+  it('holds the lock of the sync until everything is deleted, so that nobody comes in between', async () => {
+    world.before = signsOut;
+    const app = await world.started();
+    const seen: unknown[] = [];
+    const real = Storage.prototype.removeItem;
+    // The storage is the last step, and the marker goes after it.
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key) {
+      seen.push([key, isTaken]);
+      real.call(this, key);
+    });
+    let isTaken: unknown;
+    vi.spyOn(CacheStorage.prototype, 'keys').mockImplementation(async () => {
+      isTaken = await webLock.run(SYNC_LOCK, () => Promise.resolve('free'), { ifFree: true });
+      return [];
+    });
+    await app.signOut(null);
+    expect(seen).toEqual([[PENDING, 'taken']]);
   });
 
   it('sets the marker before the request, and holds the lock of the sync', async () => {
@@ -314,9 +347,13 @@ describe('a sign-out', () => {
       async () =>
         (await navigator.locks.query()).held?.some(({ name }) => name === SYNC_LOCK) === true,
     );
-    const from = systemClock.now();
+    const waits: number[] = [];
+    world.takes = (ms) => {
+      waits.push(ms);
+      return ms === 5_000 ? 50 : ms;
+    };
     expect(await app.signOut(SURE)).toEqual({ ended: 'online' });
-    expect(systemClock.now() - from).toBeGreaterThan(4_900);
+    expect(waits.filter((ms) => ms === 5_000).length).toBeGreaterThan(0);
     world.session = ANA;
     answer();
     await new Promise((done) => setTimeout(done, 200));
@@ -408,6 +445,22 @@ describe('a sign-out that was not finished', () => {
     await world.pass(61 * SECOND);
     await until(() => app.phase === 'broken');
     expect(hasMarker()).toBe(false);
+  });
+
+  it('is left to the tab that is at it, and only waits while that one works', async () => {
+    await world.stop(await world.started());
+    setMarker();
+    let letGo = (): void => undefined;
+    void webLock.run(SYNC_LOCK, () => new Promise<void>((done) => (letGo = done)));
+    world.takes = (ms) => (ms === 40_000 ? 50 : ms);
+    const app = world.tab();
+    world.requests.length = 0;
+    await app.start();
+    expect(app).toMatchObject({ phase: 'signed_out', pending: true });
+    // Somebody may have signed in there meanwhile, whose session and database these are.
+    expect(world.requests).toEqual([]);
+    expect(await leftovers(world.name)).toEqual([`database:${world.name}`, MARK]);
+    letGo();
   });
 
   it('is tried again once a minute, however often the person looks, and not while nobody does', async () => {

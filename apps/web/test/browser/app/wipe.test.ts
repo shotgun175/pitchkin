@@ -8,7 +8,7 @@ import {
   wipePhone,
   type WipeStep,
 } from '../../../src/lib/app/wipe';
-import { systemClock } from '../../../src/lib/ports/clock';
+import { realLimit, type Limit } from '../../../src/lib/app/lock';
 import { openDb, type PitchkinDb } from '../../../src/lib/db/schema';
 import { DexieStore } from '../../../src/lib/db/store';
 import { G, local } from '../../node/sync/helpers/make';
@@ -19,12 +19,19 @@ const MARK = `storage:${PENDING}`;
 let name = '';
 let db: PitchkinDb;
 let told: unknown[] = [];
+/** How long the steps were given; a test that waits for the end of one cuts that short. */
+let waits: number[] = [];
+const limit: Limit = (ms, fn) => {
+  waits.push(ms);
+  return realLimit(ms / 6, fn);
+};
 let channel: BroadcastChannel;
 
 /** Fills the phone with all that a wipe has to find. */
 beforeEach(async () => {
   name = newName();
   told = [];
+  waits = [];
   localStorage.clear();
   channel = new BroadcastChannel(CHANNEL);
   channel.onmessage = ({ data }) => told.push(data);
@@ -126,9 +133,9 @@ describe('the wipe', () => {
 
   it('goes on after three seconds when a step never ends', async () => {
     vi.spyOn(caches, 'keys').mockReturnValue(new Promise(() => undefined));
-    const from = systemClock.now();
-    expect(await wipePhone(name)).toEqual(['caches']);
-    expect(systemClock.now() - from).toBeGreaterThan(2_900);
+    expect(await wipePhone(name, { limit })).toEqual(['caches']);
+    // Each step may take as long, and the look at what is left of the one that hangs.
+    expect(new Set(waits)).toEqual(new Set([3_000]));
     expect(localStorage.getItem('other')).toBeNull();
   });
 
@@ -138,7 +145,7 @@ describe('the wipe', () => {
       const request = indexedDB.open(name);
       request.onsuccess = () => done(request.result);
     });
-    expect(await wipePhone(name)).toEqual(['database']);
+    expect(await wipePhone(name, { limit })).toEqual(['database']);
     held.close();
   });
 

@@ -688,7 +688,7 @@ describe('the way in', () => {
     expect(world.sent).toEqual([uuid('op', 1)]);
   });
 
-  it.each(['offline', 'blocked', 'internal'])(
+  it.each(['offline', 'blocked', 'internal', 'unknown', 'quota_exhausted'])(
     'asks nothing and takes nothing after an answer that was lost (%s), until the person leaves',
     async (code) => {
       const app = await world.started();
@@ -716,6 +716,21 @@ describe('the way in', () => {
       expect(app).toMatchObject({ phase: 'ready', asking: false });
     },
   );
+
+  it('asks who is here at once when the person left before the answer was lost', async () => {
+    const app = await world.started();
+    await world.pass(5 * SECOND);
+    const { length } = world.syncs;
+    await app.enter(() => {
+      app.askWho();
+      return Promise.resolve({ ok: false, code: 'offline' });
+    });
+    expect(app.asking).toBe(false);
+    await world.pass(3 * SECOND);
+    expect(world.syncs.length).toBeGreaterThan(length);
+    expect((await app.store.meta()).asked).toBe(false);
+    await app.create(addBill(1));
+  });
 
   it('waits ten minutes for the person at most', async () => {
     const app = await world.started();
@@ -863,6 +878,33 @@ describe('the way in', () => {
     expect(app.unsent).toMatchObject({ waiting: 0, kept: 0, nobodys: { count: 1 } });
     expect(await app.removeNobodys()).toBe(1);
     expect(app.unsent.nobodys).toEqual({ count: 0, oldest: null });
+  });
+});
+
+describe('a request of the running app', () => {
+  it('ends after half a minute, when a network takes it and never answers', async () => {
+    const asked: number[] = [];
+    const over = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      asked.push(ms);
+      return over.signal;
+    });
+    const fetched = vi.spyOn(window, 'fetch').mockImplementation(
+      (_url, init) =>
+        new Promise((_done, fail) => {
+          init?.signal?.addEventListener('abort', () => fail(init.signal?.reason as Error));
+        }),
+    );
+    // Everything but the network is the test's own.
+    const { transport } = new App({ name: world.name })['p'];
+    const app = world.tab({ transport });
+    await app.start();
+    await until(() => fetched.mock.calls.length === 1);
+    expect(asked).toEqual([30_000]);
+    expect(app.phase).toBe('booting');
+    over.abort(new DOMException('late', 'TimeoutError'));
+    await until(() => app.phase === 'signed_out');
+    expect(app).toMatchObject({ reason: 'offline', last: { status: 'offline' } });
   });
 });
 

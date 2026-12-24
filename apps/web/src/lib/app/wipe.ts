@@ -1,6 +1,7 @@
 import { DB_NAME } from '../db/peek';
 import { log } from '../ports/logger';
 import { CHANNEL, type Told, type WhyWiped } from './channel';
+import { realLimit, type Limit } from './lock';
 
 /** The one key in localStorage: a sign-out was begun, and is not finished before this is gone. */
 export const PENDING = 'pending_signout';
@@ -34,10 +35,10 @@ export function setMarker(): boolean {
 export const clearMarker = (): void => localStorage.removeItem(PENDING);
 
 /** Waits for something, but not for longer than a time; it rejects when that is over. */
-export function within<T>(ms: number, work: Promise<T>): Promise<T> {
+export function within<T>(ms: number, work: Promise<T>, limit: Limit = realLimit): Promise<T> {
   return new Promise((done, fail) => {
-    const timer = setTimeout(() => fail(new Error(TOO_SLOW)), ms);
-    work.then(done, fail).finally(() => clearTimeout(timer));
+    const inTime = limit(ms, () => fail(new Error(TOO_SLOW)));
+    work.then(done, fail).finally(inTime);
   });
 }
 
@@ -94,33 +95,33 @@ const stepsFor = (
  * whatever becomes of the others; one that fails is logged by its name.
  *
  * @param name The database.
- * @param own The channel of this tab, which does not hear what it says itself.
- * @param why What the other tabs are told.
+ * @param o.own The channel of this tab, which does not hear what it says itself.
+ * @param o.why What the other tabs are told.
+ * @param o.limit Ends a step that takes too long.
  * @returns The steps that failed and whose data may still be there; none when the phone is clean.
  */
 export async function wipePhone(
   name: string = DB_NAME,
-  own: BroadcastChannel | null = null,
-  why: WhyWiped = 'other_tab',
+  o: { own?: BroadcastChannel | null; why?: WhyWiped; limit?: Limit } = {},
 ): Promise<WipeStep[]> {
   const failed: WipeStep[] = [];
-  for (const [step, run] of Object.entries(stepsFor(name, own, why)) as [
+  for (const [step, run] of Object.entries(stepsFor(name, o.own ?? null, o.why ?? 'other_tab')) as [
     WipeStep,
     () => Promise<unknown>,
   ][])
     try {
-      await within(PATIENCE, run());
+      await within(PATIENCE, run(), o.limit);
     } catch {
       log(`wipe_failed_${step}`);
       failed.push(step);
     }
   const left: WipeStep[] = [];
-  for (const step of failed) if (await isLeft(step, name)) left.push(step);
+  for (const step of failed) if (await isLeft(step, name, o.limit)) left.push(step);
   return left;
 }
 
 /** Says whether something of the person is still there after a step that failed. */
-async function isLeft(step: WipeStep, name: string): Promise<boolean> {
+async function isLeft(step: WipeStep, name: string, limit?: Limit): Promise<boolean> {
   const look = async (): Promise<boolean> => {
     switch (step) {
       case 'push':
@@ -138,7 +139,7 @@ async function isLeft(step: WipeStep, name: string): Promise<boolean> {
   };
   // Where the browser refuses the look too, the app could keep nothing, and nobody may be locked out for
   // that. A browser that does not answer, or that keeps a database, may have something.
-  return within(PATIENCE, look()).catch(
+  return within(PATIENCE, look(), limit).catch(
     (error: unknown) => step === 'database' || (error as Error).message === TOO_SLOW,
   );
 }

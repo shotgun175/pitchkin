@@ -42,7 +42,7 @@ import {
   type ExitPorts,
   type Loss,
 } from './exits';
-import { hasLocks, isHeld, lockWithin, webLock } from './lock';
+import { hasLocks, isHeld, lockWithin, realLimit, webLock, type Limit } from './lock';
 import { keepGone, readLook, type Look } from './look';
 import { goHome, isPageSeen, reloadPage, watchPage, type PageEvent } from './page';
 import { Triggers, type Ended } from './triggers';
@@ -73,6 +73,8 @@ export type AppPorts = {
   after: (ms: number, fn: () => void) => () => void;
   /** Waits. */
   pause: (ms: number) => Promise<void>;
+  /** Ends what takes too long, by the time that really passes. */
+  limit: Limit;
   rng: Rng;
   version: string;
   transport: Transport;
@@ -131,6 +133,7 @@ function realPorts(): AppPorts {
       return () => clearTimeout(timer);
     },
     pause: (ms) => new Promise((done) => setTimeout(done, ms)),
+    limit: realLimit,
     rng: systemRng,
     version: __PK_CONFIG__.version,
     transport: httpTransport(
@@ -410,7 +413,8 @@ export class App {
     const letGo = this.p.hold('session');
     let hasEntered = false;
     try {
-      this.endQuestion ??= (await lockWithin(ASKING, 1_000)) ?? ((): void => undefined);
+      this.endQuestion ??=
+        (await lockWithin(ASKING, 1_000, this.p.limit)) ?? ((): void => undefined);
       return await this.work(async (before) => {
         const answer = await this.ask(ask);
         if (answer.ok) {
@@ -446,6 +450,7 @@ export class App {
       known ?? { waiting: 0, blocked: 0 },
       () => this.countLoss(),
       () => this.stopFor('ending'),
+      this.p.limit,
     );
     if (begun === null) throw new AppError('signing_out');
     if ('ask' in begun) return begun;
@@ -625,6 +630,7 @@ export class App {
       channel: this.channel,
       close: () => this.now.db.close(),
       ended: () => (this.signIns += 1),
+      limit: this.p.limit,
     };
   }
 
@@ -768,7 +774,7 @@ export class App {
   private async round(): Promise<Ended> {
     if (this.isOver()) return 'done';
     // Another tab has begun to sign the phone out.
-    if (await isCertain()) this.gone();
+    if (await isCertain(this.p.limit)) this.gone();
     if (this.isOver()) return 'done';
     if (await this.isOpenQuestion()) {
       if (this.shownPhase === 'booting') this.showWho(null);
@@ -923,7 +929,11 @@ export class App {
     this.isRevoking = true;
     this.stopFor('ending');
     this.now.db.close();
-    const left = await wipePhone(this.p.name, this.channel, 'revoked');
+    const left = await wipePhone(this.p.name, {
+      own: this.channel,
+      why: 'revoked',
+      limit: this.p.limit,
+    });
     // The next start tries again to delete what is left.
     if (left.length > 0) setMarker();
     this.lostCount = lost;

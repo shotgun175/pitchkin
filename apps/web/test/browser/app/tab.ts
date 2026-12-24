@@ -1,6 +1,7 @@
 import type { JoinReply, PhoneOp, SessionReply, SyncRequest } from '@pitchkin/engine';
 import { seededRng } from '@pitchkin/testkit';
 import { App, type AppPorts } from '../../../src/lib/app/app.svelte';
+import { realLimit } from '../../../src/lib/app/lock';
 import { OUTBOX_LOCK, SYNC_LOCK, type Identity, type Reply } from '../../../src/lib/sync';
 import { FakeTimers } from '../../node/app/fake-timers';
 import { G, seat, TAG, uuid } from '../../node/sync/helpers/make';
@@ -19,6 +20,8 @@ export class World {
   session: Session | null = ANA;
   isOnline = true;
   isVisible = true;
+  /** Says how long a wait of so many milliseconds takes; a test that waits for its end cuts it short. */
+  takes: (ms: number) => number = (ms) => ms;
   /** Answers in place of the server, or lets a request through with null. */
   before: (r: Request) => Reply | null | Promise<Reply | null> = () => null;
   /** Goes to the start of the app. */
@@ -39,6 +42,7 @@ export class World {
         this.timers.clock.advance(ms);
         return Promise.resolve();
       },
+      limit: (ms, fn) => realLimit(this.takes(ms), fn),
       rng: seededRng(this.tabs.size + 1),
       version: '1.0.0',
       transport: {
