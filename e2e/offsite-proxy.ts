@@ -38,11 +38,13 @@ export async function startOffsiteProxy(): Promise<OffsiteProxy> {
     hosts.push(hostOf(request));
     response.writeHead(403, { connection: 'close' }).end();
   };
+  // An Upgrade comes here too, as long as nobody listens for the event of that name.
   server.on('request', answer);
   // An Expect header that Node does not know, which it would answer by itself too.
   server.on('checkExpectation', answer);
-  for (const event of ['connect', 'upgrade'])
-    server.on(event, (request: IncomingMessage, socket: Duplex) => refuse(socket, hostOf(request)));
+  server.on('connect', (request: IncomingMessage, socket: Duplex) =>
+    refuse(socket, hostOf(request)),
+  );
   server.on('clientError', (error: NodeJS.ErrnoException, socket) => {
     // Node's parser gives these codes. Any other error is a client that went away.
     if (error.code?.startsWith('HPE_') && socket.writable) refuse(socket, UNREADABLE);
