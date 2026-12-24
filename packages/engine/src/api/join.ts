@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { checkAt, entityId, seatId, text } from '../schemas/common';
 import { LIMITS } from '../text/normalize';
 import { linkSecret, locale } from './fields';
+import type { Me } from './sync';
 
 /** Looking at a group behind a link before joining. */
 export const JoinPeekSchema = v.strictObject({ group: entityId, secret: linkSecret }, 'type');
@@ -34,5 +35,5 @@ export type JoinPeekReply =
   | { name: string; seats: OpenSeat[] }
   | { deleted: true; restorable_until: number; name: string; seats: OpenSeat[] };
 
-/** The group joined and the name the phone holds there. */
-export type JoinReply = { group: string; seat: string };
+/** The group joined, the name the phone holds there, and who the phone is since then. */
+export type JoinReply = { group: string; seat: string; me: Me };

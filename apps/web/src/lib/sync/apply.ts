@@ -13,6 +13,7 @@ import {
   type GroupFold,
   type GroupState,
   type Head,
+  type MembershipRow,
   type OpRecord,
   type PhoneOp,
   type RedactState,
@@ -27,6 +28,23 @@ export const canRead = (rows: readonly unknown[]): boolean =>
     const read = parseOpRecord(row);
     return read.ok && read.value.schema_v <= SCHEMA_VERSION;
   });
+
+/** A membership of which only the group and the phone's name in it are known. */
+export const bareMember = (g: string, seat: string): MembershipRow => ({
+  g,
+  seat,
+  via: 'guest',
+  kind: 'group',
+  name: '',
+  head_seq: 0,
+  rev: 0,
+  epoch: 0,
+  balances: {},
+  link_secret: null,
+  link_epoch: 0,
+  deleted_at: null,
+  purge_after: null,
+});
 
 /** Adds the lists of one commit to another. */
 export function addTo(commit: Commit, part: Omit<Commit, 'meta' | 'wipe'>): void {

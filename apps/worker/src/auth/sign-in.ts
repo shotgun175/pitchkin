@@ -1,5 +1,5 @@
 import { HOT_STATEMENTS, type DeviceRow } from '@pitchkin/db';
-import type { AccountEventKind, SessionReply } from '@pitchkin/engine';
+import type { AccountEventKind, Me, SessionReply } from '@pitchkin/engine';
 import { checkLevel, loadSession } from '../mw/level';
 import { fail, reply } from '../mw/problem';
 import type { Param, Stmt } from '../ports/db';
@@ -8,6 +8,7 @@ import type { AuthLevel, Ctx } from '../route';
 import { commitWrites } from '../write/commit';
 import { InternalError } from '../write/internal';
 import { emptyWriteSet, type WriteSet } from '../write/types';
+import { meOf } from './alias';
 import { readSessionCookie, SESSION_SECONDS, sessionCookie } from './cookies';
 import { sha256 } from './keys';
 import { newDevice, newSecret } from './mint';
@@ -140,10 +141,10 @@ export function queueAlert(
  * Signs the device of a request in to an account, in one batch, and gives it a new cookie. A phone
  * without a live session becomes a new device, unless it never heard of its last sign-in; a guest's
  * becomes one of the account and keeps its places; one of the same account stays the same device. The old
- * secret opens nothing in any case. 'stale' when the account or the device changed since the caller read
- * them; then nothing was written.
+ * secret opens nothing in any case. It gives who the phone is now. 'stale' when the account or the device
+ * changed since the caller read them; then nothing was written.
  */
-export async function mintAccountSession(ctx: Ctx, m: Mint): Promise<'ok' | 'stale'> {
+export async function mintAccountSession(ctx: Ctx, m: Mint): Promise<Me | 'stale'> {
   const { deps, now, session } = ctx;
   requireNoOther(ctx, m.accountId);
   const H = HOT_STATEMENTS;
@@ -212,13 +213,14 @@ export async function mintAccountSession(ctx: Ctx, m: Mint): Promise<'ok' | 'sta
   });
   if (committed !== 'ok') return 'stale';
   ctx.setCookies.push(sessionCookie(deps.env, made.id, made.secret));
-  return 'ok';
+  return meOf(made.id, accountId);
 }
 
 /** The answer to a sign-in. */
-export const sessionReply = (id: string, name: string): SessionReply => ({
+export const sessionReply = (id: string, name: string, me: Me): SessionReply => ({
   account: { id, name },
   fresh: true,
+  me,
 });
 
 /**
@@ -253,8 +255,8 @@ export async function signInWith(
 ): Promise<Response> {
   const session = await planTwice(ctx, level, async () => {
     const { name, mint } = await plan();
-    const outcome = await mintAccountSession(ctx, mint);
-    return outcome === 'ok' ? { done: sessionReply(mint.accountId, name) } : outcome;
+    const me = await mintAccountSession(ctx, mint);
+    return me === 'stale' ? me : { done: sessionReply(mint.accountId, name, me) };
   });
   return reply(ctx, session);
 }

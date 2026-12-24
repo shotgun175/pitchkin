@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { jsonObject, text } from '../schemas/common';
 import { LIMITS } from '../text/normalize';
 import { locale, opaque, shaped } from './fields';
+import type { Me } from './sync';
 
 /** The longest ID token and recovery code taken, in characters. */
 const MAX_TOKEN = 4_096;
@@ -95,8 +96,8 @@ export const InviteCheckSchema = invite;
 /** An invite check's body. */
 export type InviteCheckBody = v.InferOutput<typeof InviteCheckSchema>;
 
-/** A signed-in session: the account, and that its sign-in counts as fresh. */
-export type SessionReply = { account: { id: string; name: string }; fresh: true };
+/** A signed-in session: the account, that its sign-in counts as fresh, and who the phone is since then. */
+export type SessionReply = { account: { id: string; name: string }; fresh: true; me: Me };
 
 /** A new account's session and its recovery codes, shown once. */
 export type SignupReply = SessionReply & { codes: string[] };

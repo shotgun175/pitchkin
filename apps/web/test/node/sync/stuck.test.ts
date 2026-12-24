@@ -396,6 +396,18 @@ describe('a group whose pull keeps failing', () => {
     await ticking(phone, 1.5 * HOUR);
     expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
   });
+
+  it('is not asked for again because something landed in it', async () => {
+    const { server, phone } = await typed(0);
+    server.broken.group = G;
+    await phone.client.sync();
+    await phone.client.sync();
+    phone.requests.length = 0;
+    await type(phone, addBill(1));
+    await phone.client.sync();
+    expect(server.landed.has(uuid('op', 1))).toBe(true);
+    expect(phone.syncs.filter(({ cursors }) => G in cursors)).toEqual([]);
+  });
 });
 
 describe('what a round writes', () => {

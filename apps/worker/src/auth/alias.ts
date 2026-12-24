@@ -1,3 +1,4 @@
+import type { Me } from '@pitchkin/engine';
 import { toB64url } from '../ports/b64';
 import { sha256 } from './keys';
 
@@ -11,7 +12,13 @@ export function deviceAlias(groupId: string, deviceId: string): Promise<string> 
   return short(`${groupId}:${deviceId}`);
 }
 
-/** What a device's own syncs name it by. */
+/** What the answers to a device name it by. */
 export function deviceTag(deviceId: string): Promise<string> {
   return short(`me:${deviceId}`);
 }
+
+/** Who a device is, as its own answers say it. */
+export const meOf = async (deviceId: string, account: string | null): Promise<Me> => ({
+  account,
+  tag: await deviceTag(deviceId),
+});

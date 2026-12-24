@@ -13,6 +13,7 @@
     { "path": ".." },
     { "path": "../../../packages/engine" },
     { "path": "../../../packages/db" },
-    { "path": "../../../packages/testkit" }
+    { "path": "../../../packages/testkit" },
+    { "path": "../../../packages/testkit/sync-sim" }
   ]
 }

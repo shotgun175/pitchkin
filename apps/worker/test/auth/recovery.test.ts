@@ -20,7 +20,7 @@ import {
   withoutCounters,
 } from '../helpers/signin';
 import { withTokens } from '../helpers/tokens';
-import { makeAccount, makeCode, makeDevice } from '../helpers/world';
+import { makeAccount, makeCode, makeDevice, tagOf } from '../helpers/world';
 
 const CODE = '01AB23CD45EF67GH';
 const OTHER = '99ZZ88YY77XX66WW';
@@ -50,11 +50,12 @@ const recover = (code: string, cookie?: string): Promise<Response> =>
 describe('signing in with a recovery code', () => {
   it('works once for each code and counts as a fresh sign-in', async () => {
     const response = await recover('01AB-23CD-45EF-67GH');
+    const [id = ''] = (cookieOf(response) ?? '').split('.');
     expect(await response.clone().json()).toEqual({
       account: { id: account, name: 'Ana' },
       fresh: true,
+      me: { account, tag: await tagOf(id) },
     });
-    const [id = ''] = (cookieOf(response) ?? '').split('.');
     expect(await deviceRow(id)).toMatchObject({
       account_id: account,
       auth_at: TEST_EPOCH,

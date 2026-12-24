@@ -145,6 +145,7 @@ export {
   type GoneReason,
   type HistoryReply,
   type LinkChange,
+  type Me,
   type MembershipRow,
   type OpResult,
   type PhoneOp,

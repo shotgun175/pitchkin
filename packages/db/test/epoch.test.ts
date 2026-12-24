@@ -26,4 +26,18 @@ describe('epochBump', () => {
       { id: 'e', epoch: 3 },
     ]);
   });
+
+  it('moves a group that was not there before the restore, because it was erased since', async () => {
+    await addGroups('erased', 'kept');
+    await sql("UPDATE groups SET head_seq = 5, epoch = 3 WHERE id IN ('erased', 'kept')");
+    const before = JSON.stringify([{ g: 'kept', h: 5, ep: 3 }]);
+    await env.LEDGER.prepare(epochBump).bind(before, 1_792_022_400_000).run();
+    const after = await sql(
+      "SELECT id, epoch FROM groups WHERE id IN ('erased', 'kept') ORDER BY id",
+    );
+    expect(after.results).toEqual([
+      { id: 'erased', epoch: 1_792_022_400_000 },
+      { id: 'kept', epoch: 3 },
+    ]);
+  });
 });

@@ -7,7 +7,7 @@ import {
   type MembershipRow,
   type SeatView,
 } from '@pitchkin/engine';
-import { foldFromRows, typedEntity, typedSeats } from './apply';
+import { bareMember, foldFromRows, typedEntity, typedSeats } from './apply';
 import { isShown, readSeen, type Seen } from './outbox';
 import type { LocalEntity, LocalGroup, LocalStore, OutboxItem, OutboxReason } from './types';
 
@@ -56,19 +56,11 @@ function queuedMember({ g, op }: OutboxItem): MembershipRow | null {
   const { kind, seat, link } = op.create;
   const name = isObject(op.s) ? op.s['name'] : null;
   return {
-    g,
-    seat: seat.id,
+    ...bareMember(g, seat.id),
     via: 'account',
     kind,
     name: typeof name === 'string' ? name : '',
-    head_seq: 0,
-    rev: 0,
-    epoch: 0,
-    balances: {},
     link_secret: link,
-    link_epoch: 0,
-    deleted_at: null,
-    purge_after: null,
   };
 }
 

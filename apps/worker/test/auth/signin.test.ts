@@ -32,7 +32,7 @@ import {
   SUBJECT,
   withTokens,
 } from '../helpers/tokens';
-import { makeAccount, makeDevice, makeGrant, makeGroup, makeSeat } from '../helpers/world';
+import { makeAccount, makeDevice, makeGrant, makeGroup, makeSeat, tagOf } from '../helpers/world';
 
 const PW = TEST_EPOCH - 86_400_000;
 const NINETY_DAYS = 90 * 86_400_000;
@@ -72,9 +72,13 @@ describe('signing in with a password', () => {
   it('on a phone without a session makes a new device, fresh and in its first 90 days', async () => {
     const response = await signIn();
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ account: { id: account, name: 'Ana' }, fresh: true });
     const cookie = cookieOf(response) as string;
     const [id = ''] = cookie.split('.');
+    expect(await response.json()).toEqual({
+      account: { id: account, name: 'Ana' },
+      fresh: true,
+      me: { account, tag: await tagOf(id) },
+    });
     const { secret_hash, ...row } = await deviceRow(id);
     expect(row).toEqual({
       id,

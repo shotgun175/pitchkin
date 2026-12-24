@@ -9,6 +9,7 @@
     { "path": "./apps/worker" },
     { "path": "./apps/worker/test" },
     { "path": "./apps/web" },
+    { "path": "./packages/testkit/sync-sim" },
     { "path": "./apps/web/test" },
     { "path": "./e2e" }
   ]

@@ -31,7 +31,7 @@ import { adds, op, renames, restores, seatNo, SECRET } from '../helpers/plan';
 import { call, problemOf } from '../helpers/request';
 import { checkRows } from '../helpers/story';
 import { given, log, rowIn, sync } from '../helpers/sync';
-import { makeDevice } from '../helpers/world';
+import { makeDevice, tagOf } from '../helpers/world';
 
 beforeEach(() => given());
 afterEach(() => overrideDeps(null));
@@ -68,8 +68,9 @@ describe('a phone that joins for the first time', () => {
     const { g } = await shared();
     const response = await askJoin(g, { seat: BO });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ group: g, seat: BO });
     const cookie = cookieOf(response) ?? '';
+    const me = { account: null, tag: await tagOf(cookie.split('.')[0] ?? '') };
+    expect(await response.json()).toEqual({ group: g, seat: BO, me });
     expect(cookie).toMatch(/^[\w-]{22}\.[\w-]{43}$/);
     expect(response.headers.get('set-cookie')).toMatch(
       /; Max-Age=7776000; HttpOnly; SameSite=Strict$/,

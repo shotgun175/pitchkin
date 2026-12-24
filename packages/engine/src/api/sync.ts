@@ -398,10 +398,16 @@ export type SyncConfig = {
   notices: { id: string; code: string; since: number; text: string }[];
 };
 
+/**
+ * Who a phone is to the server: the account, null for a guest, and the name of its device. The name is a
+ * hash that only this device hears; it opens nothing, and no member of a group sees it.
+ */
+export type Me = { account: string | null; tag: string };
+
 /** The answer to a sync. */
 export type SyncReply = {
   now: number;
-  me: { account: string | null; tag: string };
+  me: Me;
   groups: MembershipRow[];
   gone: { g: string; why: GoneReason }[];
   results: OpResult[];

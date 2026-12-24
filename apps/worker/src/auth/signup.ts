@@ -69,7 +69,7 @@ export async function createAccount(ctx: Ctx, a: NewAccount): Promise<SignupRepl
     pw_updated_at: link === undefined ? null : link.iat * 1_000,
     now,
   };
-  const outcome = await mintAccountSession(ctx, {
+  const me = await mintAccountSession(ctx, {
     accountId: id,
     eventSeq: 0,
     epoch: 1,
@@ -92,7 +92,7 @@ export async function createAccount(ctx: Ctx, a: NewAccount): Promise<SignupRepl
     others:
       inviter === null ? [] : [{ ...event('invite.used', { i: invite.id }), a: inviter, k: 1 }],
   });
-  if (outcome !== 'ok') return outcome;
+  if (me === 'stale') return me;
   ctx.count('accounts');
-  return { ...sessionReply(id, name), codes: shown };
+  return { ...sessionReply(id, name, me), codes: shown };
 }

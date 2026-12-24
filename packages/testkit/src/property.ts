@@ -9,6 +9,11 @@ declare module 'vitest' {
     fcRuns: number;
     /** The fast-check seed: fixed at pull request depth, fresh and printed in the nightly (spec 12.2, L8). */
     fcSeed: number;
+    /** How many stories the simulator of the sync tells in all, and with how many phones at most. */
+    simRuns: number;
+    simPhones: number;
+    /** The seed of the stories that are new in each run. A failure prints it. */
+    simSeed: number;
   }
 }
 

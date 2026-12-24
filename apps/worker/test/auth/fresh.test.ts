@@ -26,7 +26,7 @@ import {
   setPasswordTime,
   withTokens,
 } from '../helpers/tokens';
-import { makeAccount, makeDevice } from '../helpers/world';
+import { makeAccount, makeDevice, tagOf } from '../helpers/world';
 
 const PW = TEST_EPOCH - 86_400_000;
 const FRESH = '/api/auth/fresh';
@@ -79,6 +79,7 @@ describe('a fresh sign-in', () => {
     expect(await response.clone().json()).toEqual({
       account: { id: account, name: 'Ana' },
       fresh: true,
+      me: { account, tag: await tagOf(device.id) },
     });
     const cookie = cookieOf(response) as string;
     expect(cookie.split('.')[0]).toBe(device.id);

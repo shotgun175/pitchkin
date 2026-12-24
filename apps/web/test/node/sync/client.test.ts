@@ -1,7 +1,7 @@
 import type { GroupState, OpRecord, OpResult, SyncReply, SyncRequest } from '@pitchkin/engine';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
-import type { OutboxItem } from '../../../src/lib/sync/types';
+import type { LocalGroup, OutboxItem } from '../../../src/lib/sync/types';
 import {
   addBill,
   addComment,
@@ -479,6 +479,28 @@ describe('what goes with the ops', () => {
     await phone.client.sync();
     expect(phone.reads).toEqual([]);
     for (const g of [G, G2]) expect(await copyOf(phone, g)).toEqual(truthOf(server, g));
+  });
+
+  it('is there after the round also when it went out with a question about another group', async () => {
+    const { server } = world();
+    addShared(server, G2);
+    for (const g of [G, G2]) server.enter(g, `d:${GUEST.tag}`, seat(1));
+    // What a guest typed goes out once an answer said who is there.
+    const phone = new Phone(server, GUEST);
+    await phone.client.sync();
+    // A group that is to be loaded again is not asked for, so the phone has to ask what became of it.
+    const group = (await phone.memory.group(G2)) as LocalGroup;
+    await phone.memory.commit({ groups: [{ ...group, loading: '' }] });
+    server.leave(G2, `d:${GUEST.tag}`, 'claimed');
+    await type(phone, addBill(1));
+    phone.requests.length = 0;
+    expect(await phone.client.sync()).toMatchObject({ status: 'done', gone: [{ g: G2 }] });
+    expect(phone.syncs.map(({ ops, cursors }) => [ops.length, Object.keys(cursors)])).toEqual([
+      [0, [G]],
+      [1, [G2]],
+      [0, [G]],
+    ]);
+    expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
   });
 
   it('keeps a bill that came before its new person waiting, not refused', async () => {
