@@ -4,6 +4,7 @@ import { EMPTY_META, type SyncMeta } from '../../../src/lib/sync/types';
 import { FakeTimers } from './fake-timers';
 
 const SECOND = 1_000;
+const HOUR = 3_600 * SECOND;
 
 /** A page with a round that says what it is told to, and stores its wait as the client does. */
 class Page {
@@ -13,13 +14,14 @@ class Page {
   readonly rounds: number[] = [];
   isOnline = true;
   isVisible = true;
+  isStoreAway = false;
   who: Who = 'here';
   /** What the next rounds do, in order; then all are done. */
   readonly script: (() => Ended | Promise<Ended>)[] = [];
   readonly triggers = new Triggers({
     clock: this.timers.clock,
     after: this.timers.after,
-    meta: () => Promise.resolve(this.meta),
+    meta: () => (this.isStoreAway ? Promise.reject(new Error('no')) : Promise.resolve(this.meta)),
     isOnline: () => this.isOnline,
     isVisible: () => this.isVisible,
     who: () => this.who,
@@ -247,5 +249,42 @@ describe('the triggers of a sync', () => {
     await page.triggers.fire('visible');
     await page.pass(31 * SECOND);
     expect(page.rounds.length).toBeGreaterThan(1);
+  });
+
+  it('go on when the store did not answer for a moment', async () => {
+    const page = new Page();
+    void page.triggers.fire('open');
+    await page.pass(10 * SECOND);
+    expect(page.rounds).toHaveLength(1);
+    page.isStoreAway = true;
+    await page.pass(21 * SECOND);
+    void page.triggers.fire('change');
+    await page.pass(0);
+    expect(page.timers.count).toBe(1);
+    page.isStoreAway = false;
+    await page.pass(5 * SECOND);
+    expect(page.rounds).toHaveLength(2);
+    // Nobody waits for the store of a page that is hidden.
+    page.isStoreAway = true;
+    page.isVisible = false;
+    page.triggers.hidden();
+    void page.triggers.fire('change');
+    await page.pass(0);
+    expect(page.timers.count).toBe(0);
+  });
+
+  it('do not believe a wait from a time when the clock ran ahead', async () => {
+    const page = new Page();
+    void page.triggers.fire('open');
+    await page.pass(SECOND);
+    page.timers.clock.advance(5 * HOUR);
+    await page.triggers.fire('change');
+    expect(page.rounds).toHaveLength(2);
+    page.timers.clock.advance(-5 * HOUR);
+    const { now } = page;
+    await page.triggers.fire('change');
+    expect(page.rounds.slice(2)).toEqual([now]);
+    await page.pass(31 * SECOND);
+    expect(page.rounds).toHaveLength(4);
   });
 });

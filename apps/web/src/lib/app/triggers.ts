@@ -94,11 +94,17 @@ export class Triggers {
     return this.running !== null || this.since() < TURN;
   }
 
+  /** Says whether the clock was set back since the last round, so that no time from before counts. */
+  private wasSetBack(): boolean {
+    return this.endedAt !== null && this.endedAt > this.p.clock.now();
+  }
+
   /** How long ago the last round ended; a clock that was set back says nothing. */
   private since(): number {
     const { endedAt } = this;
-    const now = this.p.clock.now();
-    return endedAt === null || endedAt > now ? Number.POSITIVE_INFINITY : now - endedAt;
+    return endedAt === null || this.wasSetBack()
+      ? Number.POSITIVE_INFINITY
+      : this.p.clock.now() - endedAt;
   }
 
   /** Takes the timer back. */
@@ -114,11 +120,17 @@ export class Triggers {
     const { plans } = this;
     const meta = await this.p.meta().catch(() => null);
     const { wanted } = this;
-    if (plans !== this.plans || meta === null || wanted === null) return;
+    if (plans !== this.plans || wanted === null) return;
+    if (meta === null) {
+      // The store may be back in a moment, and nothing else would ask for the round that is wanted.
+      if (this.isOn && this.p.isVisible()) this.cancel = this.p.after(REST, () => void this.plan());
+      return;
+    }
     if (!this.isOn || this.running !== null || !this.mayAsk(wanted)) return;
     const now = this.p.clock.now();
     const least = wanted === 'tick' ? now + TICK - Math.min(this.since(), TICK) : this.rest(now);
-    const wait = Math.max(dueAt(meta, wanted, now), least) - now;
+    const due = this.wasSetBack() ? now : dueAt(meta, wanted, now);
+    const wait = Math.max(due, least) - now;
     if (wait <= 0) await this.run(wanted);
     else if (this.p.isVisible()) this.cancel = this.p.after(wait, () => void this.plan());
   }

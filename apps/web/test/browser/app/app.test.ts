@@ -238,6 +238,17 @@ describe('a round', () => {
     expect(app.phase).toBe('ready');
   });
 
+  it('is made as usual again once a clock that ran ahead is set right', async () => {
+    const app = await world.started();
+    world.timers.clock.advance(5 * 3_600 * SECOND);
+    await app.syncNow('change');
+    await world.quiet();
+    world.timers.clock.advance(-5 * 3_600 * SECOND);
+    await app.create(addBill(1));
+    await world.pass(5 * SECOND);
+    expect(world.sent).toEqual([uuid('op', 1)]);
+  });
+
   it('that leaves something is made again every 30 seconds and no sooner', async () => {
     const app = await world.started();
     world.server.broken.group = G;
