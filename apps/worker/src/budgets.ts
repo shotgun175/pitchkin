@@ -8,8 +8,10 @@ export const D1_CALIBRATION: { read: number; written: number } = { read: 1, writ
 export type Budget = { queries: number; read: number; written: number };
 
 /**
- * What each scenario of each route may cost, by "<METHOD> <path>#<scenario>". The figures of a route
- * that is not built yet come from the design; building it makes them exact.
+ * What each scenario of each route may cost, by "<METHOD> <path>#<scenario>", and of each job, by
+ * "job <kind or id>#<scenario>". A job's figures are the most that one whole run of the dispatcher costs
+ * while it does the job. The figures of a route that is not built yet come from the design; building it
+ * makes them exact.
  */
 export const BUDGETS: Record<string, Budget> = {
   'GET /api/health#ok': { queries: 1, read: 8, written: 0 },
@@ -46,4 +48,17 @@ export const BUDGETS: Record<string, Budget> = {
   'POST /api/auth/passkey/verify#fresh': { queries: 11, read: 38, written: 9 },
   'POST /api/auth/passkey/options#signup': { queries: 2, read: 18, written: 0 },
   'POST /api/auth/passkey/verify#signup': { queries: 14, read: 57, written: 37 },
+  'job alert#twenty-phones': { queries: 11, read: 155, written: 18 },
+  'job owner_alert#twenty-phones': { queries: 10, read: 117, written: 15 },
+  'job analytics#totals': { queries: 8, read: 52, written: 16 },
+  'job purge_group#crowded': { queries: 21, read: 11692, written: 1508 },
+  'job sweep:alerts#all-passed': { queries: 11, read: 168, written: 82 },
+  'job sweep:counters#full-page': { queries: 9, read: 8794, written: 1013 },
+  'job sweep:devices#full-page': { queries: 10, read: 3294, written: 413 },
+  'job sweep:invites#full-page': { queries: 9, read: 8794, written: 1013 },
+  'job sweep:retention#full-page': { queries: 18, read: 10048, written: 1513 },
+  'job sweep:dormant#fifty-groups': { queries: 16, read: 860, written: 363 },
+  'job sweep:refold#long-histories': { queries: 15, read: 17402, written: 15 },
+  'job run#full': { queries: 32, read: 11709, written: 1508 },
+  'job idle#any': { queries: 4, read: 39, written: 2 },
 };

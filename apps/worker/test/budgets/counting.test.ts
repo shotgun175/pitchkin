@@ -280,7 +280,7 @@ describe('the budget table', () => {
     const rows = Object.entries(BUDGETS);
     expect(rows.length).toBeGreaterThan(0);
     for (const [key, { queries, read, written }] of rows) {
-      expect(key).toMatch(/^(GET|POST|PUT|DELETE) \/api\/[a-z:/-]+#[a-z0-9-]+$/);
+      expect(key).toMatch(/^((GET|POST|PUT|DELETE) \/api\/[a-z:/-]+|job [a-z_:]+)#[a-z0-9-]+$/);
       for (const figure of [queries, read, written])
         expect(Number.isSafeInteger(figure) && figure >= 0, key).toBe(true);
       expect(queries, key).toBeLessThanOrEqual(MAX_QUERIES);
