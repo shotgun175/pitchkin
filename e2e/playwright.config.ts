@@ -39,8 +39,8 @@ export default defineConfig<PitchkinOptions>({
   },
   use: {
     baseURL: APP,
-    // Nothing listens on port 9, so whatever is not for this machine fails to connect. The other
-    // half of the guard, in fixtures.ts, records what the test's own pages ask for.
+    // fixtures.ts puts a proxy that records in the place of this server and keeps the bypass list. Nothing
+    // listens on port 9, so a spec that forgets the fixtures still reaches this machine only.
     proxy: { server: 'http://127.0.0.1:9', bypass: 'localhost,127.0.0.1,[::1]' },
     locale: 'en-US',
     timezoneId: 'America/New_York',

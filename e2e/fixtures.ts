@@ -1,12 +1,16 @@
 import { test as base, expect, type BrowserContext } from '@playwright/test';
+import { refuseLeftovers, withOffsiteProxy, type OffsiteProxy } from './offsite-proxy';
 import { makePeople, PWNED_RANGE, type People, type Phone } from './people';
 import { handOut, TAKEN, type Link } from './stack';
 
 /** Options a Playwright project can set for Pitchkin's fixtures. */
 export type PitchkinOptions = { standalone: boolean };
 
-/** What the pages of the test's own context asked for beyond this machine. */
-export type Offsite = { urls: string[] };
+/**
+ * What a test asked for beyond this machine: the addresses that the guard on a page refused, and the hosts
+ * that the proxy refused, for everything that the guard does not see.
+ */
+export type Offsite = { urls: string[]; hosts: string[] };
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -63,36 +67,46 @@ async function dress(context: BrowserContext, standalone: boolean): Promise<void
 }
 
 /**
- * Pitchkin's test keeps the network on this machine (spec 12.1) in two halves:
- * - Blocked: the dead proxy in playwright.config.ts stops HTTP and HTTPS to any other machine, after
- *   a redirect too, from the test's own pages, from browser.newContext() and from the request
- *   fixture. A context or a browser that sets its own proxy is not covered.
- * - Recorded, which fails the test: only requests and WebSockets of the pages in the test's own
- *   context, and of the phones that account() and guest() open. A test that opens another context, or
- *   uses the request fixture, sees the blocked request as its own error.
+ * Pitchkin's test keeps the network on this machine (spec 12.1). Every request that would leave it, from
+ * any page, context, worker or redirect, is refused and fails the test:
+ * - The guard on the test's own context, and on the phones of account() and guest(), refuses what their pages
+ *   and web workers fetch, and the WebSockets of the pages, and records the full address.
+ * - The proxy (offsite-proxy.ts) refuses and records the host of all the rest: browser.newContext(), the
+ *   request fixture, service workers, the WebSockets of workers, and what a redirect leads to. Chromium
+ *   shows the guard what a service worker fetches too, so there the address is recorded.
+ * WebRTC goes through no proxy and is not covered; Pitchkin has none. A test that asks for another machine
+ * on purpose holds `offsite` against what it expects and empties both lists.
  *
  * It also brings what makes people and groups (people.ts). Every test makes its own.
  */
 export const test = base.extend<
   PitchkinOptions & { offsite: Offsite; people: People } & People,
-  { nextInvite: () => Link }
+  { nextInvite: () => Link; offsiteProxy: OffsiteProxy }
 >({
   standalone: [false, { option: true }],
+  // Playwright wants a pattern here, also of a fixture that needs no other.
+  // eslint-disable-next-line no-empty-pattern
+  offsiteProxy: [({}, use) => withOffsiteProxy(use), { scope: 'worker' }],
+  proxy: async ({ proxy, offsiteProxy }, use) => {
+    await use({ ...proxy, server: offsiteProxy.url });
+  },
   context: async ({ context, standalone }, use) => {
     await dress(context, standalone);
     await use(context);
   },
   offsite: [
-    async ({ context }, use) => {
-      const offsite: Offsite = { urls: [] };
+    async ({ context, offsiteProxy }, use) => {
+      refuseLeftovers(offsiteProxy.hosts, 'the test before this one');
+      const offsite: Offsite = { urls: [], hosts: offsiteProxy.hosts };
       await guard(context, offsite);
       await use(offsite);
-      expect(offsite.urls, 'requests that tried to leave this machine').toEqual([]);
+      // Taken out, so that the next test does not hear of them again.
+      const seen: Offsite = { urls: offsite.urls, hosts: offsiteProxy.hosts.splice(0) };
+      expect(seen, 'requests that tried to leave this machine').toEqual({ urls: [], hosts: [] });
     },
     { auto: true },
   ],
   nextInvite: [
-    // Playwright wants a pattern here, also of a fixture that needs no other.
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => use(handOut(TAKEN)),
     { scope: 'worker' },
