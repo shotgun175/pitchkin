@@ -134,11 +134,8 @@ describe('a group loaded from the start', () => {
     };
     const [after, first] = await queries();
     const [end, last] = await queries(after ?? '');
-    expect([end, last - 1]).toEqual([
-      null,
-      BUDGETS['GET /api/groups/:group/bootstrap#later']?.queries,
-    ]);
-    expect(first).toBe(BUDGETS['GET /api/groups/:group/bootstrap#first']?.queries);
+    expect([end, last]).toEqual([null, BUDGETS['GET /api/groups/:group/bootstrap#later']?.queries]);
+    expect(first + 1).toBe(BUDGETS['GET /api/groups/:group/bootstrap#first']?.queries);
   });
 
   it('brings on its first page what the others lack', async () => {
@@ -426,22 +423,43 @@ describe('how much a device may load', () => {
   }, 60_000);
 });
 
-describe('what a page costs', () => {
-  it('stays in its budget, for the first page and for a later one', async () => {
+describe('the budget of a page', () => {
+  it.each([
+    // A page that ends its group costs the most: it also looks whether it left anything out.
+    ['first', 'the only page of a group', 304, null],
+    ['later', 'the last of three', 904, 599],
+  ] as const)(
+    'stays in the budget of the %s page, also as %s',
+    async (scenario, _as, n, before) => {
+      const { g, ana } = await started();
+      await fillThings(g, n);
+      // The first request of an isolate also reads which environment it is in.
+      await sync(ana);
+      const from = before === null ? undefined : (await stored(g)).entities[before]?.id;
+      const page = await boot(ana, g, from);
+      expect([page.ops.length, page.after]).toEqual([300, null]);
+      const budget = BUDGETS[`GET /api/groups/:group/bootstrap#${scenario}`];
+      const { q = 99, rr = 99_999, rw = 99_999 } = log.requests.at(-1) ?? {};
+      expect([q, rw]).toEqual([budget?.queries, budget?.written]);
+      expect(rr).toBeLessThanOrEqual(budget?.read ?? 0);
+      expect(rr * 1.3).toBeGreaterThan(budget?.read ?? 0);
+    },
+  );
+
+  it('is no more for a page that others follow', async () => {
     const { g, ana } = await started();
     await fillThings(g, 1_004);
-    // The first request of an isolate also reads which environment it is in.
     await sync(ana);
     for (const [scenario, after] of [
       ['first', undefined],
       ['later', (await stored(g)).entities[299]?.id],
     ] as const) {
-      expect((await boot(ana, g, after)).ops).toHaveLength(300);
+      const page = await boot(ana, g, after);
+      expect([page.ops.length, page.after === null]).toEqual([300, false]);
       const budget = BUDGETS[`GET /api/groups/:group/bootstrap#${scenario}`];
       const { q = 99, rr = 99_999, rw = 99_999 } = log.requests.at(-1) ?? {};
-      expect([scenario, q, rw]).toEqual([scenario, budget?.queries, budget?.written]);
+      expect([scenario, q + 1, rw]).toEqual([scenario, budget?.queries, budget?.written]);
       expect(rr).toBeLessThanOrEqual(budget?.read ?? 0);
-      expect(rr * 1.3).toBeGreaterThan(budget?.read ?? 0);
     }
   });
 });

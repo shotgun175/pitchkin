@@ -441,8 +441,8 @@ export function classify(text) {
  */
 
 /**
- * Lists one migration set's .sql files in name order; a missing folder means no migrations yet
- * (the receipts set has no folder until receipt storage is built).
+ * Lists one migration set's .sql files in name order; a missing folder means no migrations, as
+ * for the receipts set in a release that had none.
  *
  * @param {string} root The repository root.
  * @param {string} set The set's folder under packages/db/migrations, such as ledger.

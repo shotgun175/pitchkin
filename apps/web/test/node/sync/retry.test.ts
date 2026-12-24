@@ -2,7 +2,7 @@ import type { SyncRequest } from '@pitchkin/engine';
 import { describe, expect, it } from 'vitest';
 import { enqueue, retry } from '../../../src/lib/sync/outbox';
 import type { OutboxItem } from '../../../src/lib/sync/types';
-import { addBill, addSeat, G, queued, seat, uuid } from './helpers/make';
+import { addBill, addSeat, G, OTHER_TAG, queued, seat, uuid } from './helpers/make';
 import { edited, type, world, type Phone } from './helpers/phone';
 
 /** What the server writes when somebody else deletes the group. */
@@ -108,6 +108,24 @@ describe('sending a refused change again', () => {
     const [after] = await phone.memory.outbox();
     expect(after?.reason).toBe(isAgain ? null : reason);
     if (!isAgain) expect([after]).toEqual(before);
+  });
+
+  it('does nothing for what the app does not show', async () => {
+    const { phone, item } = await refused('group_deleted');
+    // Somebody else's, and one that nobody can tell whose it is.
+    const others = [
+      { ...item, by: { ...item.by, account: uuid('account', 9) } },
+      { ...item, by: { tag: OTHER_TAG, account: null, seat: null } },
+      { ...item, by: { tag: null, account: null, seat: null }, reason: 'identity' as const },
+      { ...item, by: { ...item.by, account: uuid('account', 9) }, reason: null },
+    ];
+    for (const other of others) {
+      await phone.memory.commit({ outboxPut: [other] });
+      const before = phone.commits;
+      expect(await retry(phone.store, item.id)).toBe(false);
+      expect(phone.commits).toBe(before);
+      expect(await phone.memory.outbox()).toEqual([other]);
+    }
   });
 
   it('does nothing for what waits already, and for an id that is not there', async () => {

@@ -74,6 +74,26 @@ describe('the counters', () => {
     ]);
   });
 
+  it('deletes the oldest counts before a day, at most as many as it is told, and nothing else', async () => {
+    await sql('DELETE FROM usage_daily');
+    const left = async (): Promise<string[]> =>
+      (
+        await sql<{ id: string }>(
+          "SELECT day || ' ' || metric AS id FROM usage_daily ORDER BY day, metric",
+        )
+      ).results.map(({ id }) => id);
+    // Written with the newest first, so that the order is not that of the rows.
+    for (const day of ['2026-10-03', '2026-10-02', '2026-10-01'])
+      await run('usageUpsert', day, { ops: 1, joins: 2 });
+    expect((await run('dropUsage', '2026-10-03', 3)).meta.changes).toBe(3);
+    expect(await left()).toEqual(['2026-10-02 ops', '2026-10-03 joins', '2026-10-03 ops']);
+    expect((await run('dropUsage', '2026-10-03', 3)).meta.changes).toBe(1);
+    expect((await run('dropUsage', '2026-10-03', 3)).meta.changes).toBe(0);
+    expect(await left()).toEqual(['2026-10-03 joins', '2026-10-03 ops']);
+    // Local D1 goes by the key either way, so no plan and no count of rows shows that this is gone.
+    expect(HOT_STATEMENTS.dropUsage).toContain('WHERE day < ?1 AND (day, metric) IN (');
+  });
+
   it('keeps a device signed in', async () => {
     const times = async (): Promise<unknown> =>
       (await sql('SELECT last_seen_at, expires_at FROM devices')).results;

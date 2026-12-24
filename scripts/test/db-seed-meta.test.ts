@@ -252,8 +252,20 @@ console.log(JSON.stringify([{ results }]));
   const shape = (): string[] =>
     calls().map((args) => args.filter((arg) => !arg.startsWith('--file=')).join(' '));
 
+  /** Runs the command in a repository with migrations for the ledger and none for receipts. */
+  async function ledgerOnly(args: string[]): Promise<number> {
+    const repo = makeTempRepo();
+    try {
+      repo.write('wrangler.jsonc', readFileSync('wrangler.jsonc', 'utf8'));
+      repo.write('packages/db/migrations/ledger/0001_ledger.sql', LEDGER);
+      return await dbLocal(args, { entry, print, root: repo.root });
+    } finally {
+      repo.remove();
+    }
+  }
+
   it('get the ledger migrations and then their marks, under .wrangler/state', async () => {
-    expect(await dbLocal([], { entry, print })).toBe(0);
+    expect(await ledgerOnly([])).toBe(0);
     expect(shape()).toEqual([
       'd1 migrations apply pitchkin-ledger --env=dev --local',
       'd1 execute pitchkin-ledger --env=dev --local --json --yes',
@@ -264,23 +276,15 @@ console.log(JSON.stringify([{ results }]));
 
   it('go into another folder and another environment when asked', async () => {
     const other = join(folder, 'e2e state');
-    expect(await dbLocal(['--env', 'e2e', '--persist-to', other], { entry, print })).toBe(0);
+    expect(await ledgerOnly(['--env', 'e2e', '--persist-to', other])).toBe(0);
     expect(shape()).toEqual([
       `d1 migrations apply pitchkin-ledger --env=e2e --local --persist-to=${other}`,
       `d1 execute pitchkin-ledger --env=e2e --local --persist-to=${other} --json --yes`,
     ]);
   });
 
-  it('include the receipt databases once they have migrations', async () => {
-    const repo = makeTempRepo();
-    try {
-      repo.write('wrangler.jsonc', readFileSync('wrangler.jsonc', 'utf8'));
-      repo.write('packages/db/migrations/ledger/0001_ledger.sql', LEDGER);
-      repo.write('packages/db/migrations/receipts/0001_init.sql', SLOT_META);
-      expect(await dbLocal([], { entry, print, root: repo.root })).toBe(0);
-    } finally {
-      repo.remove();
-    }
+  it('include the receipt databases, which have migrations', async () => {
+    expect(await dbLocal([], { entry, print })).toBe(0);
     expect(shape()).toEqual([
       'd1 migrations apply pitchkin-ledger --env=dev --local',
       'd1 migrations apply pitchkin-receipts-1 --env=dev --local',

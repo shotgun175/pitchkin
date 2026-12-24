@@ -258,12 +258,15 @@ const CAN_PASS: ReadonlySet<OutboxReason> = new Set<OutboxReason>([
  * Lets a refused item wait again, for a person who wants to try once more: it goes out with the next round
  * under the same id and at the same place, and gets its answer anew. Only for a refusal that can pass; what
  * went wrong with the group or with who is here ends by itself or never. An item that needs another one
- * that was refused goes on waiting until that one is sent again too. It says whether the item waits now.
+ * that was refused goes on waiting until that one is sent again too. Nothing happens to an item that the app
+ * may not show. It says whether the item, if it may be shown, waits now.
  * Whoever calls this holds the lock of the outbox.
  */
 export async function retry(store: LocalStore, id: string): Promise<boolean> {
-  const item = (await store.outbox()).find((each) => each.id === id);
-  if (item === undefined || item.reason === null) return item !== undefined;
+  const seen = await readSeen(store);
+  const item = seen.items.find((each) => each.id === id);
+  if (item === undefined || !isShown(item, seen)) return false;
+  if (item.reason === null) return true;
   if (!CAN_PASS.has(item.reason)) return false;
   const next: OutboxItem = { ...item, reason: null };
   delete next.issues;

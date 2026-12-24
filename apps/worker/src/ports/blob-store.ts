@@ -1,3 +1,4 @@
+import type { BlobRow, SlotMetaRow } from '@pitchkin/db';
 import { DbError } from '../db/errors';
 import { fail } from '../mw/problem';
 import { decodeBase64, encodeBase64 } from './base64';
@@ -38,16 +39,19 @@ export interface BlobStore {
 /** The receipt database of a slot, or null when this Worker has none for it. */
 export type BlobStores = (slot: number) => BlobStore | null;
 
-/** Writes up to eight parts; a part that is null is not there. */
-const INSERT_PARTS = `INSERT INTO blobs (owner_id, file_id, part, data, created_at)
+/** Every statement that runs on a receipt database. */
+export const BLOB_STATEMENTS = {
+  /** Writes up to eight parts; a part that is null is not there. */
+  insertParts: `INSERT INTO blobs (owner_id, file_id, part, data, created_at)
 SELECT ?1, ?2, ?3 + p.column1, p.column2, ?4
-  FROM (VALUES (0, ?5), (1, ?6), (2, ?7), (3, ?8), (4, ?9), (5, ?10), (6, ?11), (7, ?12)) AS p WHERE p.column2 IS NOT NULL`;
-const READ_PARTS =
-  'SELECT data FROM blobs WHERE owner_id = ?1 AND file_id = ?2 AND part >= ?3 AND part < ?4 ORDER BY part';
-const REMOVE_FILES =
-  'DELETE FROM blobs WHERE owner_id = ?1 AND file_id IN (SELECT value FROM json_each(?2))';
-/** Two rows are enough to see that there is more than one. */
-const READ_SLOT_META = 'SELECT environment, slot FROM slot_meta LIMIT 2';
+  FROM (VALUES (0, ?5), (1, ?6), (2, ?7), (3, ?8), (4, ?9), (5, ?10), (6, ?11), (7, ?12)) AS p WHERE p.column2 IS NOT NULL`,
+  readParts:
+    'SELECT data FROM blobs WHERE owner_id = ?1 AND file_id = ?2 AND part >= ?3 AND part < ?4 ORDER BY part',
+  removeFiles:
+    'DELETE FROM blobs WHERE owner_id = ?1 AND file_id IN (SELECT value FROM json_each(?2))',
+  /** Two rows are enough to see that there is more than one. */
+  readSlotMeta: 'SELECT environment, slot FROM slot_meta LIMIT 2',
+} as const;
 
 /** Throws for a number that is not whole or out of its bounds: of a part, or of what one call moves. */
 function checkNumber(n: number, min: number, max: number): void {
@@ -85,7 +89,7 @@ export class D1BlobStore implements BlobStore {
       texts.push(encodeBase64(bytes.subarray(at, at + PART_BYTES)));
     const params = Array.from({ length: CHUNK_PARTS }, (_, index) => texts[index] ?? null);
     try {
-      await this.#db.run(INSERT_PARTS, ownerId, fileId, firstPart, now, ...params);
+      await this.#db.run(BLOB_STATEMENTS.insertParts, ownerId, fileId, firstPart, now, ...params);
     } catch (error) {
       if (!(error instanceof DbError) || error.kind !== 'unique') throw error;
       const there = await this.#read(ownerId, fileId, firstPart, texts.length);
@@ -108,7 +112,8 @@ export class D1BlobStore implements BlobStore {
 
   async remove(ownerId: string, fileIds: readonly string[]): Promise<number> {
     if (fileIds.length === 0) return 0;
-    return (await this.#db.run(REMOVE_FILES, ownerId, JSON.stringify(fileIds))).changes;
+    return (await this.#db.run(BLOB_STATEMENTS.removeFiles, ownerId, JSON.stringify(fileIds)))
+      .changes;
   }
 
   /** The texts of the parts that are there, in order. */
@@ -119,7 +124,13 @@ export class D1BlobStore implements BlobStore {
     parts: number,
   ): Promise<string[]> {
     const end = firstPart + parts;
-    const rows = await this.#db.all<{ data: string }>(READ_PARTS, ownerId, fileId, firstPart, end);
+    const rows = await this.#db.all<Pick<BlobRow, 'data'>>(
+      BLOB_STATEMENTS.readParts,
+      ownerId,
+      fileId,
+      firstPart,
+      end,
+    );
     return rows.map(({ data }) => data);
   }
 }
@@ -146,7 +157,7 @@ export function receiptStores(env: Env, db: { takeFetch(): void }): BlobStores {
     const ready = async (): Promise<BlobStore> => {
       if (checked.has(database)) return store;
       db.takeFetch();
-      const rows = await inner.all<{ environment: string; slot: number }>(READ_SLOT_META);
+      const rows = await inner.all<SlotMetaRow>(BLOB_STATEMENTS.readSlotMeta);
       const [row] = rows;
       if (rows.length !== 1 || row?.environment !== env.ENVIRONMENT || row.slot !== slot)
         fail('misconfigured');

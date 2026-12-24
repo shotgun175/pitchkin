@@ -8,7 +8,7 @@ import { classify, MIGRATION_NAME, migrationFiles, splitStatements } from './lib
 /** Tables whose rows are many: indexing or copying them costs a day's writes (S5). */
 export const HOT_TABLES = ['ops', 'entities', 'files', 'blobs', 'seats', 'devices'];
 
-/** The migration sets; receipts has no folder until receipt storage is built. */
+/** The migration sets. */
 export const MIGRATION_SETS = ['ledger', 'receipts'];
 
 /** A dated plan that checks the day's write headroom (S5), written as a comment in the migration. */

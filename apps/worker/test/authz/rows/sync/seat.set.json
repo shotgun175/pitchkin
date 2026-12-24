@@ -18,6 +18,28 @@
       }
     },
     {
+      "case": "seat.set, the name somebody claimed, under the id of an older change",
+      "as": "op",
+      "why": "An id says which op is sent again, and not what it may do.",
+      "own": {
+        "ok": "result 403 forbidden"
+      },
+      "other": {
+        "ok": "result 403 forbidden"
+      }
+    },
+    {
+      "case": "seat.set, the name somebody claimed, under the id of an older rename",
+      "as": "op",
+      "why": "An id says which op is sent again, and not what it may do.",
+      "own": {
+        "ok": "result 403 forbidden"
+      },
+      "other": {
+        "ok": "result 403 forbidden"
+      }
+    },
+    {
       "case": "seat.set, the household of a claimed name",
       "as": "op",
       "lands": ["seats.household"]

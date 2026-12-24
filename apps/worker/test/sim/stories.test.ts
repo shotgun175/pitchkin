@@ -7,6 +7,7 @@ import {
   doStep,
   makeWorld,
   opening,
+  type SimRequest,
   type Step,
   type Story,
 } from '@pitchkin/testkit/sync-sim';
@@ -155,6 +156,44 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       ...steps(['comment', 0, 798, 182]),
     ],
   ],
+  'a bill typed under one name on a phone whose next name is removed': [
+    6,
+    [
+      ...steps(['retry', 0, 7], ['rename', 9, 0, 4], ['purge', 9, 308, 346]),
+      ...steps(['linkChange', 2, 807, 650], ['undo', 5, 196, 546], ['bill', 5, 917, 474]),
+      ...steps(['joinNew', 4, 913, 785]),
+      {
+        do: 'together',
+        steps: [
+          ...steps(['linkReset', 10, 824, 959], ['uncomment', 8, 824, 959]),
+          ...steps(['late', 6, 824, 959], ['joinNew', 11, 824, 959]),
+        ],
+        order: [2, 1, 0, 1, 3, 0, 3, 1, 0, 1, 1, 0, 1, 0, 2],
+      },
+      ...steps(['removeSeat', 8, 830, 310]),
+    ],
+  ],
+  // The join is over before the removal begins, and between them nobody looks.
+  'a bill on a phone that joins as a name which is removed at the same moment': [
+    4,
+    [
+      ...steps(['bill', 3]),
+      {
+        do: 'together',
+        steps: steps(['join', 3, 0, 1], ['removeSeat', 0, 1]),
+        order: [0, ...Array<number>(40).fill(1)],
+      },
+    ],
+  ],
+  // The first number means a sign-out and then a join, the second that the answer is lost after its cookie.
+  'an account that signs out and a guest who joins on its phone, and neither answer is heard': [
+    3,
+    steps(['unheard', 0, 9, 1], ['unheard', 0, 1, 1], ['sync']),
+  ],
+  'an app that makes a bill anew which it still shows, but which an older ledger never had': [
+    10,
+    steps(['retry', 11, 7], ['travel', 2], ['faulty', 11, 0, 9]),
+  ],
   'a guest whom an older ledger gives an earlier name back': [
     6,
     steps(['join', 3], ['bill', 3], ['travel', 2], ['sync', 3]),
@@ -233,6 +272,33 @@ describe('phones against the real server', () => {
     expect(await w.phone(1).memory.outbox()).toEqual([]);
     const typed = [...w.typed.values()].filter(({ phone }) => phone === 'p1');
     expect(typed.map(({ op }) => [op.k, w.landed.has(op.id)])).toEqual([['expense.put', true]]);
+  });
+
+  // The group left because of the second name, and the first one is still theirs to come back as.
+  it('a bill typed under one name, whose phone comes back as that one after its next was removed', async () => {
+    const out = steps(['bill', 5, 1], ['joinNew', 5], ['removeSeat', 0, 3], ['sync', 5]);
+    const w = await hear(out, 6);
+    const [item] = await w.phone(5).memory.outbox();
+    const [g, name] = [item?.g ?? '', item?.by.seat ?? ''];
+    expect([item?.reason, w.typed.get(item?.id ?? '')?.seat]).toEqual(['removed', name]);
+    const group = w.ledger.groups.find(({ id }) => id === g);
+    const place = { group: g, secret: group?.link_secret ?? '', seat: name };
+    expect(await w.phone(5).join(place)).toMatchObject({ kind: 'ok' });
+    await checkInvariants(w);
+    await comeToRest(w);
+    await checkQuiescent(w);
+    expect(await w.phone(5).memory.outbox()).toEqual([]);
+    expect(w.landed.has(item?.id ?? '')).toBe(true);
+  });
+
+  // They are slow on purpose, so that the second one is under way before the first one ends.
+  it('two requests that are still under way when everybody comes to rest', async () => {
+    const arrives = async ({ ray }: SimRequest): Promise<void> => {
+      if (ray.endsWith('-late')) await new Promise((done) => setTimeout(done, 500));
+    };
+    const story = steps(['bill', 1], ['bill', 3], ['late', 1, 1], ['late', 3, 1]);
+    const w = await hear(story, 4, { ...WIDE, arrives });
+    expect([...w.typed.keys()].filter((id) => !w.landed.has(id))).toEqual([]);
   });
 
   it(`new stories, of seed ${fresh}`, { timeout: 600_000 + share * PER_STORY }, () =>

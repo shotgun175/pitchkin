@@ -312,6 +312,19 @@ describe('a change sent at once after a join whose answer was lost', () => {
     expect(await phone.client.sendNow(deleteBill)).toEqual({ problem: 'identity' });
     expect(server.landed.has(uuid('op', 2))).toBe(false);
   });
+
+  it('is refused still when a join after that one was heard', async () => {
+    const { server, phone } = await momsPhone();
+    addShared(server, G2);
+    server.addName(G2, mom, 'Mom');
+    await joinUnheard(server, phone);
+    server.enter(G2, `d:${GUEST.tag}`, mom);
+    await phone.client.changeWho(() => Promise.resolve({ group: G2, seat: mom, me: GUEST }));
+    // The screen still says Mom, who is Dad to the server by now.
+    expect((await phone.memory.group(G))?.member.seat).toBe(mom);
+    expect(await phone.client.sendNow(deleteBill)).toEqual({ problem: 'identity' });
+    expect(server.landed.size).toBe(0);
+  });
 });
 
 describe('a change of who is here that the phone never asked for', () => {

@@ -15,7 +15,7 @@ declare global {
       readonly RECEIPTS_2: D1Database;
       /** The ledger migrations, applied by setup.ts. */
       readonly LEDGER_MIGRATIONS: D1Migration[];
-      /** The receipt migrations, applied to both receipt databases; empty until there are any. */
+      /** The receipt migrations, applied to both receipt databases by setup.ts. */
       readonly RECEIPTS_MIGRATIONS: D1Migration[];
       /** The secrets vitest.config.ts makes on every start, and the public half of the VAPID pair. */
       readonly SERVER_KEY: string;
