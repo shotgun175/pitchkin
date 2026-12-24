@@ -41,6 +41,20 @@ async function reachable(name: string, role: 'member' | 'owner' = 'member'): Pro
   return account;
 }
 
+/** The phones of 500 others, of whom an alert must read none. */
+async function crowd(): Promise<void> {
+  await run(
+    "INSERT INTO accounts (id, display_name, created_at, updated_at) SELECT 'other-' || value, 'x', 1, 1 FROM json_each(?1)",
+    NUMBERS(500),
+  );
+  await run(
+    `INSERT INTO devices (id, secret_hash, kind, account_id, session_epoch, created_at, last_seen_at, expires_at)
+    SELECT 'other-' || value, x'00', 'account', 'other-' || value, 1, 1, 1, ?1 FROM json_each(?2)`,
+    OVER + DAY,
+    NUMBERS(500),
+  );
+}
+
 /** Queues the alert about a sign-in of an account. */
 async function signedIn(account: string): Promise<void> {
   const payload = { e: 'device.signin', l: 'Safari on iPhone' };
@@ -162,10 +176,12 @@ type Scene = {
  */
 const SCENES: Record<string, () => Promise<Scene>> = {
   'alert#twenty-phones': async () => {
+    await crowd();
     await signedIn(await reachable('ana'));
     return { parts: { push: fakeSender() }, least: { pushes: 5 } };
   },
   'owner_alert#twenty-phones': async () => {
+    await crowd();
     const owner = await reachable('ana', 'owner');
     await run("INSERT INTO meta (key, value) VALUES ('owner_setup_done', ?1)", owner);
     const payload = { m: 'csp', at: QUIET };
