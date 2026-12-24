@@ -1,5 +1,6 @@
 /** The kinds of request that anyone may send without a session, each limited by itself. */
-export type AnonGroup = 'reset' | 'recovery' | 'join' | 'passkey' | 'pwned' | 'invite' | 'signup';
+export type AnonGroup =
+  'signin' | 'reset' | 'recovery' | 'join' | 'passkey' | 'pwned' | 'invite' | 'signup';
 
 /** Says whether an address may send one more request of a kind. */
 export interface RateLimit {

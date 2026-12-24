@@ -55,7 +55,10 @@ export function fakeRateLimit(allowed: boolean): RateLimit & { readonly asked: s
 /** Silences the console and gives back the lines printed until the test ends. */
 export function consoleLines(): unknown[][] {
   const lines: unknown[][] = [];
-  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const)
-    vi.spyOn(console, method).mockImplementation((...parts) => void lines.push(parts));
+  for (const method of [
+    ...(['log', 'info', 'warn', 'error', 'debug'] as const),
+    ...(['dir', 'dirxml', 'table', 'trace', 'group', 'groupCollapsed'] as const),
+  ])
+    vi.spyOn(console, method).mockImplementation((...parts: unknown[]) => void lines.push(parts));
   return lines;
 }

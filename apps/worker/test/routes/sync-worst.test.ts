@@ -187,7 +187,9 @@ describe('the request that needs the most statements', () => {
     const unsent = [...READS, ...WRITES].filter((name) => !sent.has(HOT_STATEMENTS[name]));
     expect(unsent).toEqual([]);
     expect(queries).toBeLessThanOrEqual(40);
-    // What it takes today. A statement more is no fault, but should be meant.
+    // What it takes today. A statement more is no fault, but should be meant. This test counts on being the
+    // first of its file: it is the first to read whether the database fits and what notices there are, and
+    // the Worker remembers both. After another test it takes 35.
     expect(queries).toBe(37);
   });
 

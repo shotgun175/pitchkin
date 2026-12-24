@@ -126,7 +126,7 @@ const base = wholeNumber(0, MAX, 'amount');
 const link = v.strictObject({ from: v.nullable(linkSecret), to: v.nullable(linkSecret) }, 'type');
 
 /** One op of a kind a phone may send. Its state is checked later, when the op is planned. */
-const KnownOpSchema = v.variant(
+export const KnownOpSchema = v.variant(
   'k',
   [
     v.strictObject(

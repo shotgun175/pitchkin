@@ -87,6 +87,33 @@ describe('checking an invite', () => {
     expect(log.requests.map(({ q }) => q).slice(1)).toEqual([1, 1, 1]);
   });
 
+  it('answers for a name of a group that is being erased as for an invite nobody made', async () => {
+    const group = await makeGroup({ deletedAt: TEST_EPOCH - 2, purgingAt: TEST_EPOCH - 1 });
+    const seat = await makeSeat(group);
+    const invites = [
+      { ...(await makeInvite(ana)), id: 'A'.repeat(22) },
+      await makeInvite(ana, { group, seat }),
+      await makeInvite(ana, { group, seat, usedAt: TEST_EPOCH - 1 }),
+    ];
+    const options = (invite: Invite): Promise<Response> =>
+      post('/api/auth/passkey/options', { purpose: 'signup', invite });
+    await check(await makeInvite(ana));
+    for (const ask of [check, options]) {
+      const answers = [];
+      for (const invite of invites) {
+        const response = await ask(invite);
+        answers.push([response.status, [...response.headers], await response.text()]);
+      }
+      expect(answers[0]).toMatchObject([
+        404,
+        expect.anything(),
+        expect.stringContaining('invite_'),
+      ]);
+      expect(answers).toEqual([answers[0], answers[0], answers[0]]);
+    }
+    expect(new Set(log.requests.map(({ q }) => q).slice(1))).toEqual(new Set([1]));
+  });
+
   it('lets a phone fail 10 times a day', async () => {
     const good = await makeInvite(ana);
     const wrong = { ...good, secret: 'A'.repeat(43) };

@@ -173,7 +173,8 @@
       "on": {
         "own": "deleted",
         "other": "otherDeleted"
-      }
+      },
+      "lands": ["groups.link_secret"]
     },
     {
       "case": "link.reset in a deleted group",
@@ -183,10 +184,25 @@
         "other": "otherDeleted"
       },
       "writes": {
-        "guest_grants.notify": "the places of the guests end, and with them what they want to be told",
-        "devices.push_endpoint": "the phone of a guest who has no other place gets no more messages",
-        "devices.push_p256dh": "the phone of a guest who has no other place gets no more messages",
-        "devices.push_auth": "the phone of a guest who has no other place gets no more messages"
+        "guest_grants.notify": {
+          "whose": "group",
+          "why": "the places of the guests end, and with them what they want to be told"
+        },
+        "devices.push_endpoint": {
+          "whose": "group",
+          "why": "the phone of a guest who has no other place gets no more messages",
+          "only": "own"
+        },
+        "devices.push_p256dh": {
+          "whose": "group",
+          "why": "the phone of a guest who has no other place gets no more messages",
+          "only": "own"
+        },
+        "devices.push_auth": {
+          "whose": "group",
+          "why": "the phone of a guest who has no other place gets no more messages",
+          "only": "own"
+        }
       },
       "why": "The reset ends the places of all guests, also of the one who asked for it: that phone knows the new link and joins again.",
       "gone": {
@@ -199,7 +215,9 @@
           "guestOldLink": "link_reset",
           "guestClaimed": "claimed",
           "accountRemoved": "removed",
-          "guest": "link_reset"
+          "guest": "link_reset",
+          "guestRemoved": "removed",
+          "accountGuest": "link_reset"
         },
         "other": {
           "guest": "unknown",
@@ -212,9 +230,12 @@
           "accountCodeFresh": "unknown",
           "ownerStale": "unknown",
           "ownerFresh": "unknown",
-          "guestOther": "link_reset"
+          "guestOther": "link_reset",
+          "guestRemoved": "unknown",
+          "accountGuest": "unknown"
         }
-      }
+      },
+      "lands": ["groups.link_secret", "groups.link_epoch"]
     },
     {
       "case": "expense.put, a change in a deleted group",

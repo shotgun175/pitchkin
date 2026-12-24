@@ -122,9 +122,7 @@ describe('signing up with a password', () => {
         issuer: ISSUER,
         subject: SUBJECT,
         account_id: account.id,
-        email: 'bo@example.com',
         created_at: TEST_EPOCH,
-        last_used_at: TEST_EPOCH,
       },
     ]);
     const [id = ''] = cookie.split('.');

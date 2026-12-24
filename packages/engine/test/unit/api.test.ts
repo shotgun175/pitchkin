@@ -32,6 +32,7 @@ describe('the public API (spec 7.11)', () => {
       'JoinPeekSchema',
       'JoinSchema',
       'KIND_ENTITY',
+      'KnownOpSchema',
       'LIMITS',
       'LinkResetStateSchema',
       'LinkSetStateSchema',

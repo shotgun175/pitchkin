@@ -16,7 +16,7 @@ import { stmt } from './sign-in';
 const REMEMBER_MS = 300_000;
 
 /** Ends a request whose answer belongs to no ceremony of this phone, or to one that is over. */
-export function refuseChallenge(ctx: Ctx): never {
+function refuseChallenge(ctx: Ctx): never {
   ctx.count('signin_fail');
   return fail('challenge_invalid');
 }

@@ -121,9 +121,9 @@ export function withTokens(partial: Partial<Deps> = {}): Config {
 /** Links a login to an account. */
 export async function makeLink(account: string, subject = SUBJECT): Promise<void> {
   await env.LEDGER.prepare(
-    'INSERT INTO auth_links (issuer, subject, account_id, email, created_at) VALUES (?1, ?2, ?3, ?4, ?5)',
+    'INSERT INTO auth_links (issuer, subject, account_id, created_at) VALUES (?1, ?2, ?3, ?4)',
   )
-    .bind(ISSUER, subject, account, 'ana@example.com', TEST_EPOCH - 1)
+    .bind(ISSUER, subject, account, TEST_EPOCH - 1)
     .run();
 }
 

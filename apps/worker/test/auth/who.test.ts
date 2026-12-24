@@ -3,7 +3,7 @@ import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { overrideDeps } from '../../src/deps';
 import { Authenticator, storePasskey } from '../helpers/authenticator';
-import { askJoin, BO, shared } from '../helpers/join';
+import { asNew, askJoin, BO, shared } from '../helpers/join';
 import { call } from '../helpers/request';
 import { cookieOf, emptyLedger, post, rowsOf } from '../helpers/signin';
 import { fakePasswords, makeLink, makeToken, setPasswordTime, withTokens } from '../helpers/tokens';
@@ -85,10 +85,7 @@ describe('an answer that can change who a phone is', () => {
     const { tag } = await expectWho(await askJoin(group, { seat: BO }, guest.cookie), guest.cookie);
     expect(tag).toBe(await tagOf(guest.id));
     const known = await makeDevice({ account });
-    const mine = await expectWho(
-      await askJoin(group, { newSeatName: 'Ana' }, known.cookie),
-      known.cookie,
-    );
+    const mine = await expectWho(await askJoin(group, asNew('Ana'), known.cookie), known.cookie);
     expect(mine).toEqual({ account, tag: await tagOf(known.id) });
   });
 

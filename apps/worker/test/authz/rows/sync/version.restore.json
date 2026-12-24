@@ -3,7 +3,8 @@
   "rows": [
     {
       "case": "version.restore",
-      "as": "op"
+      "as": "op",
+      "lands": ["entities.rev"]
     }
   ]
 }

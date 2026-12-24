@@ -7,11 +7,9 @@ import { checkState } from './checks';
 import { createThing } from './creates';
 import type { PlanInput } from './input';
 import { InternalError } from './internal';
+import type { ActiveName } from './names';
 import type { WriteSet } from './types';
 import { Working } from './working';
-
-/** A name that is in use, as far as a join looks at it. */
-export type ActiveName = Pick<SeatRow, 'id' | 'name' | 'account_id'>;
 
 /** The row of such a name as planning takes it. A join reads none of the rest, and changes no name. */
 const rowOf = (g: string, { id, name, account_id }: ActiveName): SeatRow => ({
@@ -36,8 +34,11 @@ export type Joining = Pick<PlanInput, 'now' | 'actor' | 'caps'> & {
   member: Membership;
   /** What the members see in place of its id. */
   alias: string;
-  /** The names of the group that are in use. Those that left are not needed: see countsOf. */
-  seats: readonly ActiveName[];
+  /**
+   * All names of the group that are in use, which only a new one needs, because it counts them; null
+   * when none is added. Those that left are not needed either way: see countsOf.
+   */
+  names: readonly ActiveName[] | null;
   /** The current op of the group's settings. */
   settings: OpRecord;
   /** The name to add for it, whose id is the member's; null when it picked one that is there. */
@@ -54,19 +55,26 @@ export type Joining = Pick<PlanInput, 'now' | 'actor' | 'caps'> & {
  * @returns What to write, or the refusal of a new name.
  */
 export function planJoin(joining: Joining): { writes: WriteSet } | { refused: Answer } {
-  const { member, alias, seats, settings, newName, restore, opId, ...rest } = joining;
+  const { member, alias, names, settings, newName, restore, opId, ...rest } = joining;
   const { g, seatId, row } = member;
   const work = new Working({
     ...rest,
     members: new Map([[g, member]]),
     aliases: new Map([[g, alias]]),
-    seats: new Map([[g, seats.map((seat) => rowOf(g, seat))]]),
+    seats: new Map([[g, (names ?? []).map((name) => rowOf(g, name))]]),
     groupOps: new Map([[g, settings]]),
     taken: new Map(),
     entities: new Map(),
     chains: new Map(),
     grants: new Map(),
     targets: new Map(),
+    // A join that needs a name which was not read fails, and does not take it for one that is not there.
+    read: {
+      names: new Set(names === null ? [] : [g]),
+      asked: new Set(),
+      counted: new Set(),
+      since: null,
+    },
     ops: [],
   });
   const group = work.group(g);

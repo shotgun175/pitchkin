@@ -18,6 +18,7 @@ import { adds, bill, creates, puts, SECRET, seatNo } from '../helpers/plan';
 import { emptyLedger } from '../helpers/signin';
 import { ISSUER } from '../helpers/tokens';
 import { makeAccount } from '../helpers/world';
+import { replayOf } from './hear';
 import { SimServer, type ServerOptions } from './server';
 
 const G = '0199f2a0-0000-7000-8000-0000000000aa';
@@ -68,6 +69,16 @@ const billsStored = async (): Promise<unknown> =>
 
 beforeEach(emptyLedger);
 afterEach(() => overrideDeps(null));
+
+describe('a story that went wrong', () => {
+  it('comes with the command that tells it again, and as few others as that takes', () => {
+    // Five seeds share the stories of a run, so the eighth story of one is there from 36 on.
+    expect(replayOf(12, 6, '7')).toBe(
+      'SIM_SEED=12 SIM_PHONES=6 SIM_RUNS=40 npm run test:worker -- apps/worker/test/sim/stories.test.ts -t "new stories"',
+    );
+    expect(replayOf(1, 12, null)).toContain('SIM_SEED=1 SIM_PHONES=12 SIM_RUNS=5 ');
+  });
+});
 
 describe('a phone and the Worker', () => {
   it('join, type and read what the other one typed', async () => {
@@ -178,6 +189,26 @@ describe('the network', () => {
       [{ status: 200, seq: 5, replay: 1 }],
     ]);
     expect(net.exchanges.map(({ heard }) => heard)).toEqual(['answer', 'nothing']);
+    expect(await billsStored()).toBe(1);
+  });
+
+  it('lets a request arrive after a later one', async () => {
+    const { stage, net, ana } = await world();
+    await ana.type(newBill(1_000));
+    net.delayNext('ana');
+    // The phone asks once more, without its bill. Only then the first request arrives and lands it.
+    await stage.play([{ label: 'ana', work: () => ana.sync() }]);
+    const [first, second] = net.exchanges;
+    expect(first).toMatchObject({ answer: null, heard: 'nothing' });
+    expect(second).toMatchObject({ answer: { status: 200 }, heard: 'answer' });
+    const at = net.exchanges.findIndex(({ isLate }) => isLate);
+    expect(at).toBeGreaterThan(1);
+    expect(net.exchanges[at]).toMatchObject({
+      heard: 'nothing',
+      request: { body: first?.request.body },
+    });
+    const late = JSON.parse(net.exchanges[at]?.answer?.text ?? '') as SyncReply;
+    expect(late.results).toMatchObject([{ status: 200, seq: 5 }]);
     expect(await billsStored()).toBe(1);
   });
 

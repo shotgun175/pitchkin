@@ -5,7 +5,23 @@
       "case": "base",
       "as": "none",
       "why": "The link lets everybody in.",
-      "other": {}
+      "other": {},
+      "lands": {
+        "ok": ["devices", "guest_grants", "ops"],
+        "guests": ["guest_grants", "ops"],
+        "accounts": ["guest_grants", "ops"],
+        "account": [],
+        "accountFresh": [],
+        "accountResetFresh": [],
+        "accountCodeFresh": []
+      },
+      "otherLands": {
+        "ok": ["devices", "guest_grants", "ops"],
+        "guests": ["guest_grants", "ops"],
+        "accounts": ["guest_grants", "ops"],
+        "accountOther": [],
+        "accountRemoved": []
+      }
     },
     {
       "case": "a wrong secret",
@@ -67,6 +83,15 @@
       "as": "none",
       "on": {
         "own": "away"
+      },
+      "lands": {
+        "ok": ["devices", "guest_grants", "groups.deleted_at", "jobs", "ops"],
+        "guests": ["guest_grants", "groups.deleted_at", "jobs", "ops"],
+        "accounts": ["guest_grants", "groups.deleted_at", "jobs", "ops"],
+        "account": ["groups.deleted_at", "jobs", "ops"],
+        "accountFresh": ["groups.deleted_at", "jobs", "ops"],
+        "accountResetFresh": ["groups.deleted_at", "jobs", "ops"],
+        "accountCodeFresh": ["groups.deleted_at", "jobs", "ops"]
       }
     },
     {
@@ -74,13 +99,38 @@
       "as": "none",
       "on": {
         "own": "friend"
+      },
+      "lands": {
+        "ok": ["devices", "guest_grants", "ops"],
+        "guests": ["guest_grants", "ops"],
+        "accounts": ["guest_grants", "ops"],
+        "account": [],
+        "accountOther": []
       }
     },
     {
       "case": "the name that a guest had",
       "as": "none",
       "why": "Whoever was signed out or came by a link that was reset gets the place anew, with the link of today.",
-      "other": {}
+      "other": {},
+      "lands": {
+        "ok": ["devices", "guest_grants", "ops"],
+        "guests": ["guest_grants", "ops"],
+        "accounts": ["guest_grants", "ops"],
+        "account": [],
+        "accountFresh": [],
+        "accountResetFresh": [],
+        "accountCodeFresh": [],
+        "guest": []
+      },
+      "otherLands": {
+        "ok": ["devices", "guest_grants", "ops"],
+        "guests": ["guest_grants", "ops"],
+        "accounts": ["guest_grants", "ops"],
+        "accountOther": [],
+        "accountRemoved": [],
+        "guestOther": []
+      }
     },
     {
       "case": "a name somebody claimed",
@@ -98,7 +148,8 @@
         "accountOther": "ok",
         "accountRemoved": "ok"
       },
-      "reason": "seat_taken"
+      "reason": "seat_taken",
+      "lands": []
     },
     {
       "case": "a name that was removed",
@@ -110,13 +161,57 @@
         "accountResetFresh": "ok",
         "accountCodeFresh": "ok"
       },
-      "reason": "seat_inactive"
+      "reason": "seat_inactive",
+      "lands": []
     },
     {
       "case": "a group that never was",
       "as": "none",
       "on": {
         "own": "nowhere"
+      },
+      "own": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "as a new name",
+      "as": "none",
+      "other": {},
+      "lands": {
+        "ok": ["devices", "guest_grants", "seats"],
+        "guests": ["guest_grants", "seats"],
+        "accounts": ["guest_grants", "seats"],
+        "account": [],
+        "accountFresh": [],
+        "accountResetFresh": [],
+        "accountCodeFresh": []
+      },
+      "otherLands": {
+        "ok": ["devices", "guest_grants", "seats"],
+        "guests": ["guest_grants", "seats"],
+        "accounts": ["guest_grants", "seats"],
+        "accountOther": [],
+        "accountRemoved": []
+      },
+      "why": "Whoever has the link may add a name for themselves. An account that has a name there keeps it."
+    },
+    {
+      "case": "a group whose link is off",
+      "as": "none",
+      "why": "A link that was turned off opens nothing, also for the people of the group.",
+      "own": {
+        "ok": "404 not_found"
+      },
+      "other": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "a group that was put away too long ago",
+      "as": "none",
+      "on": {
+        "own": "away"
       },
       "own": {
         "ok": "404 not_found"

@@ -3,41 +3,45 @@ import { describe, expect, it } from 'vitest';
 import { epochBump } from '../src/epoch';
 import { addGroups, sql } from './ledger';
 
+const NOW = 1_792_022_400_000;
+
+/** Gives groups an epoch, runs the statement, and says which epoch each of them has then. */
+async function bump(epochs: Record<string, number>, before: object[], now = NOW) {
+  await addGroups(...Object.keys(epochs));
+  for (const [id, epoch] of Object.entries(epochs))
+    await sql('UPDATE groups SET epoch = ?2 WHERE id = ?1', id, epoch);
+  await env.LEDGER.prepare(epochBump).bind(JSON.stringify(before), now).run();
+  const { results } = await sql('SELECT id, epoch FROM groups ORDER BY id');
+  const after = results.map(({ id, epoch }): [string, unknown] => [String(id), epoch]);
+  return Object.fromEntries(after.filter(([id]) => id in epochs));
+}
+
 describe('epochBump', () => {
-  it('moves only the groups whose head went back, and never lowers an epoch', async () => {
-    await addGroups('a', 'b', 'c', 'd', 'e');
-    const heads = { a: 10, b: 15, c: 30, d: 40, e: 50 };
-    for (const [id, head] of Object.entries(heads))
-      await sql('UPDATE groups SET head_seq = ?2, epoch = 3 WHERE id = ?1', id, head);
+  it('moves every group but those that are the same in both copies', async () => {
     const before = [
-      { g: 'a', h: 10, ep: 3 },
-      { g: 'b', h: 20, ep: 3 },
-      { g: 'c', h: 30, ep: 3 },
-      { g: 'd', h: 40, ep: 7 },
-      { g: 'e', h: 50 },
-      { g: 'gone', h: 60, ep: 3 },
+      { g: 'a', ep: 3 },
+      { g: 'b', ep: 3, same: 1 },
+      { g: 'c', ep: 7, same: 1 },
+      { g: 'd', ep: 2, same: 1 },
+      { g: 'e', ep: 3, same: 0 },
+      { g: 'gone', ep: 3 },
     ];
-    await env.LEDGER.prepare(epochBump).bind(JSON.stringify(before), 1_792_022_400_000).run();
-    expect((await sql('SELECT id, epoch FROM groups ORDER BY id')).results).toEqual([
-      { id: 'a', epoch: 3 },
-      { id: 'b', epoch: 1_792_022_400_000 },
-      { id: 'c', epoch: 3 },
-      { id: 'd', epoch: 7 },
-      { id: 'e', epoch: 3 },
-    ]);
+    // One that is the same keeps the larger epoch, which no phone has with anything else in it.
+    expect(await bump({ a: 3, b: 3, c: 3, d: 3, e: 3 }, before)).toEqual({
+      ...{ a: NOW, b: 3, c: 7, d: 3, e: NOW },
+    });
   });
 
   it('moves a group that was not there before the restore, because it was erased since', async () => {
-    await addGroups('erased', 'kept');
-    await sql("UPDATE groups SET head_seq = 5, epoch = 3 WHERE id IN ('erased', 'kept')");
-    const before = JSON.stringify([{ g: 'kept', h: 5, ep: 3 }]);
-    await env.LEDGER.prepare(epochBump).bind(before, 1_792_022_400_000).run();
-    const after = await sql(
-      "SELECT id, epoch FROM groups WHERE id IN ('erased', 'kept') ORDER BY id",
-    );
-    expect(after.results).toEqual([
-      { id: 'erased', epoch: 1_792_022_400_000 },
-      { id: 'kept', epoch: 3 },
-    ]);
+    const before = [{ g: 'kept', ep: 3, same: 1 }];
+    expect(await bump({ erased: 3, kept: 3 }, before)).toEqual({ erased: NOW, kept: 3 });
+  });
+
+  it('goes above both copies when the clock went back', async () => {
+    const [low, high] = [NOW + 10, NOW + 20];
+    const before = [{ g: 'f', ep: high }, { g: 'h', ep: low }, { g: 'i' }];
+    expect(await bump({ f: low, h: high, i: high, j: high }, before)).toEqual({
+      ...{ f: high + 1, h: high + 1, i: high + 1, j: high + 1 },
+    });
   });
 });

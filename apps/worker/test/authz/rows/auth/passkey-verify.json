@@ -8,6 +8,23 @@
       "own": {
         "accounts": "409 already_signed_in",
         "account": "ok"
+      },
+      "lands": {
+        "ok": ["devices", "account_events", "accounts.event_seq", "passkeys.sign_count"],
+        "guests": [
+          "devices.account_id",
+          "devices.secret_hash",
+          "account_events",
+          "accounts.event_seq",
+          "passkeys.sign_count"
+        ],
+        "accounts": [
+          "devices.auth_at",
+          "devices.secret_hash",
+          "passkeys.sign_count",
+          "account_events",
+          "accounts.event_seq"
+        ]
       }
     },
     {
@@ -17,6 +34,23 @@
         "accounts": "409 already_signed_in",
         "ownerStale": "ok",
         "ownerFresh": "ok"
+      },
+      "lands": {
+        "ok": ["devices", "account_events", "accounts.event_seq", "passkeys.sign_count"],
+        "guests": [
+          "devices.account_id",
+          "devices.secret_hash",
+          "account_events",
+          "accounts.event_seq",
+          "passkeys.sign_count"
+        ],
+        "accounts": [
+          "devices.auth_at",
+          "devices.secret_hash",
+          "passkeys.sign_count",
+          "account_events",
+          "accounts.event_seq"
+        ]
       }
     },
     {
@@ -33,10 +67,26 @@
         "accounts": "409 already_signed_in"
       },
       "writes": {
-        "invites.used_at": "the invite is used up",
-        "invites.used_by": "by the new account",
-        "accounts.event_seq": "whoever made the invite is told",
-        "account_events": "whoever made the invite is told"
+        "invites.used_at": {
+          "whose": "invite",
+          "why": "the invite is used up"
+        },
+        "invites.used_by": {
+          "whose": "invite",
+          "why": "by the new account"
+        },
+        "accounts.event_seq": {
+          "whose": "invite",
+          "why": "whoever made the invite is told"
+        },
+        "account_events": {
+          "whose": "invite",
+          "why": "whoever made the invite is told"
+        }
+      },
+      "lands": {
+        "ok": ["accounts", "passkeys", "recovery_codes", "devices"],
+        "guests": ["accounts", "passkeys", "recovery_codes", "devices.account_id"]
       }
     },
     {
@@ -46,7 +96,14 @@
       "own": {
         "ok": "401 challenge_invalid",
         "accounts": "ok"
-      }
+      },
+      "lands": [
+        "devices.auth_at",
+        "devices.secret_hash",
+        "passkeys.sign_count",
+        "account_events",
+        "accounts.event_seq"
+      ]
     },
     {
       "case": "to prove it again with the passkey of somebody else",
@@ -63,7 +120,14 @@
       "own": {
         "ok": "401 challenge_invalid",
         "account": "ok"
-      }
+      },
+      "lands": [
+        "devices.auth_at",
+        "devices.secret_hash",
+        "passkeys.sign_count",
+        "account_events",
+        "accounts.event_seq"
+      ]
     },
     {
       "case": "to add one",
@@ -75,7 +139,8 @@
         "accountResetFresh": "ok",
         "accountCodeFresh": "ok",
         "ownerFresh": "ok"
-      }
+      },
+      "lands": ["passkeys", "account_events", "accounts.event_seq"]
     },
     {
       "case": "a passkey whose count went back",
@@ -85,9 +150,18 @@
         "ok": "401 passkey_invalid"
       },
       "writes": {
-        "account_events": "the history of the account says passkey.refused",
-        "accounts.event_seq": "the number of that event",
-        "jobs": "the owner is alerted"
+        "account_events": {
+          "whose": "caller",
+          "why": "the history of the account says passkey.refused"
+        },
+        "accounts.event_seq": {
+          "whose": "caller",
+          "why": "the number of that event"
+        },
+        "jobs": {
+          "whose": "owner",
+          "why": "the owner is alerted"
+        }
       }
     }
   ]

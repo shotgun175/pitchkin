@@ -1,39 +1,28 @@
 import type { SyncReply } from '@pitchkin/engine';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { deviceAlias } from '../../src/auth/alias';
-import type { Dump } from '../helpers/db';
-import { ACTORS, DEAD, isGuest, isLive, type Actor } from './actors';
+import { dumpAll, type Dump } from '../helpers/db';
+import { ACTORS, DEAD, isLive, isPlaced, type Actor } from './actors';
 import { keepLedger, takeChanges, type Change } from './ledger';
-import { keyOf, MATRIX, type Expect, type MatrixRow } from './matrix';
-import { NEW_GROUP, NEW_SEAT, REQUESTS, type Sent, type SetCookie, type Setting } from './requests';
+import { keyOf, MATRIX, type MatrixRow } from './matrix';
+import {
+  NEW_GROUP,
+  NEW_SEAT,
+  pulls,
+  REQUESTS,
+  type Sent,
+  type SetCookie,
+  type Setting,
+} from './requests';
 import { cookiesOf, outcomeOf, prepare, reasonOf, resultsOf, send, type Answer } from './sending';
 import { leaksIn } from './sentinels';
-import { buildWorld, GROUPS, MEMBERS, PLACES, type Place, type World } from './world';
-
-/** A half of a row: whose group its request is about. */
-type Half = 'own' | 'other';
-
-/** One check: a row for one actor, the request it made, and the group of it. */
-type Checked = {
-  row: MatrixRow;
-  half: Half;
-  actor: Actor;
-  expected: Expect;
-  sent: Sent;
-  place: Place;
-  g: string;
-};
+import { missingChanges, wrongChanges, type Checked, type Half } from './whose';
+import { buildWorld, GROUPS, MEMBERS, PLACES, type Group, type Place, type World } from './world';
 
 let world: World;
 let kept: Dump;
-/** The bodies that somebody got for a thing that is not theirs, by the kind of answer. */
-const denials = new Map<string, { body: string; from: string }>();
-
-beforeAll(async () => {
-  prepare();
-  world = await buildWorld();
-  kept = await keepLedger();
-}, 60_000);
+/** What each actor got for what never was, by the kind of request. */
+const nothings = new Map<string, string>();
 
 /** The cookies that an answer must set, and no others. */
 function cookiesFor({ expected, actor, sent }: Checked): SetCookie[] {
@@ -61,87 +50,6 @@ function checkHeaders(checked: Checked, answer: Answer): void {
   expect(answer.headers.get('cache-control')).toContain('no-store');
 }
 
-/** The columns of the caller's own device that a request may move when it only reads. */
-const METERS = new Set(['rows_day', 'rows_n', 'last_seen_at', 'expires_at']);
-
-/** Says whether a job is about a group, or about an account that may be written to. */
-function isJobOf(job: Record<string, unknown>, g: string, mine: (id: unknown) => boolean): boolean {
-  const [kind, about] = String(job['id']).split(':');
-  if (kind === 'purge_group') return about === g && job['group_id'] === g;
-  return kind === 'alert' && mine(about);
-}
-
-/** Says whether a change of an account is one that no request makes. */
-const isRise = (columns: readonly string[]): boolean =>
-  columns.includes('role') || columns.includes('status');
-
-/**
- * Says whether a request may make a change without a word in its row. A refused one may only count. A
- * granted one that reads may move the meters of its own device. One that writes may write to the group it
- * is about, to the caller's own device and account, to those of whom it signs in, and to new ones.
- */
-function isAllowed({ table, before, after, columns }: Change, checked: Checked): boolean {
-  const { expected, actor, sent, g } = checked;
-  if (table === 'counters' || table === 'usage_daily') return true;
-  if (expected !== 'ok') return false;
-  const row = after ?? before ?? {};
-  const own = isLive(actor) ? world.people[actor] : null;
-  const isOwnDevice = own !== null && own.device === row['id'];
-  if (table === 'devices' && isOwnDevice && columns.length > 0)
-    if (columns.every((column) => METERS.has(column))) return true;
-  if (sent.writes !== true) return false;
-
-  const isNew = before === null;
-  const known = kept.accounts.map(({ id }) => id);
-  const mine = (id: unknown): boolean =>
-    id !== null && (id === sent.as?.account || id === own?.account || !known.includes(id));
-  switch (table) {
-    case 'groups':
-      return row['id'] === g;
-    case 'seats':
-      // No request gives a name of a group that is there to an account.
-      if (isNew && g !== NEW_GROUP && row['account_id'] !== null) return false;
-      return row['group_id'] === g && !columns.includes('account_id');
-    case 'ops':
-    case 'entities':
-      return row['group_id'] === g;
-    case 'guest_grants': {
-      const isNewDevice = !kept.devices.some(({ id }) => id === row['device_id']);
-      return row['group_id'] === g && (isNewDevice || row['device_id'] === own?.device);
-    }
-    case 'devices':
-      return (isOwnDevice || isNew) && (row['account_id'] === null || mine(row['account_id']));
-    case 'accounts':
-      return mine(row['id']) && (isNew ? row['role'] === 'member' : !isRise(columns));
-    case 'auth_links':
-    case 'passkeys':
-    case 'recovery_codes':
-    case 'account_events':
-      return mine(row['account_id']);
-    case 'jobs':
-      return isJobOf(row, g, mine);
-    default:
-      return false;
-  }
-}
-
-/**
- * What a request changed that neither its kind nor its row allows, each as a table or a column. No word
- * lets a request move the meter of a device that did not send it.
- */
-const wrongChanges = (changes: readonly Change[], checked: Checked): string[] =>
-  changes
-    .filter((change) => !isAllowed(change, checked))
-    .flatMap(({ table, columns, after }) => {
-      const isOthers = table === 'devices' && after?.['id'] !== world.people[checked.actor].device;
-      const names = columns.length === 0 ? [table] : columns.map((each) => `${table}.${each}`);
-      return names.filter(
-        (name, i) =>
-          checked.row.writes?.[name] === undefined ||
-          (isOthers && METERS.has(columns[i] as string)),
-      );
-    });
-
 /**
  * Checks the ops that a request added: in the name of whoever sent it, and of nobody else. Whoever joins
  * by the link is a guest there, also with an account.
@@ -164,7 +72,7 @@ async function checkAuthors(
     expect(before, 'no op that is there is changed').toBeNull();
     expect(after).toMatchObject({
       ...{ group_id: g, device_id: await deviceAlias(g, id ?? '') },
-      actor_kind: isGuest(actor) || !isMember ? 'guest' : 'account',
+      actor_kind: g !== NEW_GROUP && (isPlaced(actor) || !isMember) ? 'guest' : 'account',
       actor_seat_id: joins ? answer.body['seat'] : g === NEW_GROUP ? NEW_SEAT : seats[actor],
     });
   }
@@ -200,42 +108,90 @@ function checkSync(reply: SyncReply, { row, half, actor, expected, sent, g }: Ch
   const unmade = row.case.startsWith('group.create') && expected !== 'ok';
   const asked = Object.keys(cursors).filter((each) => !unmade && !theirs.includes(each));
   expect(reply.gone.map((each) => each.g)).toEqual(asked);
-  if (row.gone !== undefined) expect(reply.gone).toEqual(why === undefined ? [] : [{ g, why }]);
+  expect(reply.gone).toEqual(why === undefined ? [] : [{ g, why }]);
+}
+
+/** The requests for what never was, by what else can be refused as if it were not there. */
+const NEVER = {
+  'an op': 'POST /api/sync, comment.add in a group that never was',
+  'a pull': 'POST /api/sync, a pull of a group that never was',
+  'a request': 'POST /api/join/peek, a group that never was',
+  'a new group': 'POST /api/sync, group.create with the id of an account',
+  'an invite': 'POST /api/invites/check, a wrong secret',
+  'a code': 'POST /api/auth/recovery, a code that nobody has',
+} as const;
+
+/** Which of them an answer must be like, when it is about something that is not the caller's. */
+function neverOf({ row, half, actor, expected, place }: Checked): keyof typeof NEVER | null {
+  if (row.reason === 'id_taken' && expected.startsWith('result 422')) return 'a new group';
+  if (expected === 'result 404 not_found') return 'an op';
+  if (expected === '404 not_found') return 'a request';
+  if (expected === '404 invite_invalid') return 'an invite';
+  if (expected === '401 code_invalid') return 'a code';
+  const isPull = row.route === 'POST /api/sync' && REQUESTS[keyOf(row)] === pulls;
+  const isGone = row.gone?.[half]?.[actor] !== undefined;
+  return isPull && isGone && !MEMBERS[place].includes(actor) ? 'a pull' : null;
 }
 
 /**
- * Checks that somebody gets one and the same answer for everything that is not theirs, and for every id
- * that is taken, whatever has it.
+ * All of an answer but the ids that the request itself brought. Why a group is gone is left out too: the
+ * row says it, and checkSync compares it.
  */
-function checkDenial({ expected, actor, row, half }: Checked, answer: Answer): void {
-  const isTaken = row.reason === 'id_taken' && expected.startsWith('result');
-  if (!isTaken && !expected.endsWith('404 not_found')) return;
-  if (!isTaken) expect(reasonOf(answer)).toBeUndefined();
-  const results = resultsOf(answer);
-  const body = JSON.stringify(results.length > 0 ? results : [answer.text, [...answer.headers]]);
-  const key = `${actor}, ${isTaken ? 'a taken id' : results.length > 0 ? 'an op' : 'a request'}`;
-  const first = denials.get(key);
-  if (first === undefined) denials.set(key, { body, from: `${keyOf(row)}, ${half}` });
-  else expect(body, `the answer to ${first.from}`).toBe(first.body);
+function bareOf(answer: Answer, { g, actor, place }: Checked, kind: keyof typeof NEVER): string {
+  const { status, body, headers } = answer;
+  const { gone } = body as Partial<SyncReply>;
+  const bare = gone === undefined ? body : { ...body, gone: gone.map((each) => each.g) };
+  // Whoever is in the group whose id was taken gets what is new there as well.
+  const isIn = kind === 'a new group' && MEMBERS[place].includes(actor);
+  const text = JSON.stringify(isIn ? resultsOf(answer) : [status, bare, [...headers]]);
+  return text.replaceAll(g, 'the group').replaceAll(/"id":"[^"]*"(?=,"status")/g, '"id":"the op"');
 }
+
+/**
+ * Checks that somebody gets for everything that is not theirs, whatever it is, all of the answer that they
+ * get for an id that nobody ever made, and for every id that is taken the answer for that of an account.
+ */
+async function checkDenial(checked: Checked, answer: Answer): Promise<void> {
+  const kind = neverOf(checked);
+  if (kind === null) return;
+  if (checked.row.reason === undefined) expect(reasonOf(answer)).toBeUndefined();
+  const { actor, place } = checked;
+  const bare = bareOf(answer, checked, kind);
+  const key = `${actor}, ${kind}, ${kind === 'a new group' && MEMBERS[place].includes(actor)}`;
+  let nothing = nothings.get(key);
+  if (nothing === undefined) {
+    const { nowhere, other } = world.groups;
+    const setting = { ...settingOf(actor, nowhere), stranger: other };
+    const sent = (await REQUESTS[NEVER[kind]]?.(setting)) as Sent;
+    const first = await send(sent, world.people[actor].cookie);
+    await takeChanges();
+    const { cursors = {} } = sent.body as { cursors?: Record<string, number> };
+    const [g = nowhere.g] = Object.keys(cursors);
+    nothing = bareOf(first, { ...checked, g }, kind);
+    nothings.set(key, nothing);
+  }
+  expect(bare, `the answer to ${NEVER[kind]}`).toBe(nothing);
+}
+
+/** What the requests of an actor about a group are made from. */
+const settingOf = (actor: Actor, group: Group): Setting => ({
+  ...{ world, person: world.people[actor], group, config: prepare() },
+  stranger: world.groups[group.place === 'other' ? 'own' : 'other'],
+});
 
 /** Runs one row for one actor and checks all that the answer and the ledger show. */
 async function check(row: MatrixRow, half: Half, actor: Actor): Promise<void> {
   const place: Place = row.on?.[half] ?? half;
-  const { people, groups } = world;
-  const group = groups[place];
-  const setting: Setting = {
-    ...{ world, person: people[actor], group, config: prepare() },
-    stranger: groups[place === 'other' ? 'own' : 'other'],
-  };
-  const sent = await REQUESTS[keyOf(row)]?.(setting);
+  const group = world.groups[place];
+  const sent = await REQUESTS[keyOf(row)]?.(settingOf(actor, group));
   const expected = row[half]?.[actor];
   if (sent === undefined || expected === undefined) throw new Error('no request, or no answer');
   const g = row.case === 'group.create' ? NEW_GROUP : group.g;
-  const checked: Checked = { row, half, actor, expected, sent, place, g };
+  const before = sent.given === true ? await dumpAll() : kept;
+  const checked: Checked = { world, before, row, half, actor, expected, sent, place, g };
 
-  const answer = await send(sent, people[actor].cookie);
-  const changes = await takeChanges();
+  const answer = await send(sent, world.people[actor].cookie);
+  const changes = await takeChanges(before);
   expect(outcomeOf(answer)).toBe(expected);
   if (expected.includes('422')) expect(reasonOf(answer)).toBe(row.reason);
   checkHeaders(checked, answer);
@@ -247,7 +203,10 @@ async function check(row: MatrixRow, half: Half, actor: Actor): Promise<void> {
   const leaks = leaksIn(world, actor, shown, { free, as: (granted && sent.as) || null });
   expect(leaks).toEqual([]);
 
+  if (granted && sent.says !== undefined) expect(answer.body).toEqual(sent.says);
+
   expect(wrongChanges(changes, checked)).toEqual([]);
+  expect(missingChanges(changes, checked)).toEqual([]);
   const isSync = row.route === 'POST /api/sync' && answer.status === 200;
   const stored = changes.filter(({ table }) => table === 'ops').length;
   // The ops that start a group are its own, its first name and its link.
@@ -260,15 +219,25 @@ async function check(row: MatrixRow, half: Half, actor: Actor): Promise<void> {
   const isIn = MEMBERS[place].includes(actor) && row.gone?.[half]?.[actor] === undefined;
   if (granted && isIn && (isSync || row.route.includes(':group')))
     expect(answer.text).toContain(GROUPS[place].word);
-  checkDenial(checked, answer);
+  await checkDenial(checked, answer);
 }
 
-describe.each(MATRIX.map((row) => [keyOf(row), row] as const))('%s', (_, row) => {
-  for (const half of ['own', 'other'] as const) {
-    if (row[half] === undefined) continue;
+/**
+ * Runs one half of every row, for every actor. Each half has a test file of its own, so that they run
+ * beside each other.
+ */
+export function runMatrix(half: Half): void {
+  beforeAll(async () => {
+    prepare();
+    world = await buildWorld();
+    kept = await keepLedger();
+  }, 60_000);
+
+  const rows = MATRIX.filter((row) => row[half] !== undefined);
+  describe.each(rows.map((row) => [keyOf(row), row] as const))('%s', (_, row) => {
     it.each(ACTORS.map((actor) => [actor, row[half]?.[actor]] as const))(
       `${row.on?.[half] ?? half}, %s: %s`,
       (actor) => check(row, half, actor),
     );
-  }
-});
+  });
+}

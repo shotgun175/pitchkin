@@ -23,7 +23,7 @@ import {
 } from '../auth/sign-in';
 import type { Session } from '../auth/session';
 import { createAccount } from '../auth/signup';
-import { requireCap, requireLeft, takeCap } from '../limits';
+import { refuseCap, requireCap, resetState, takeCap } from '../limits';
 import { loadSession, WIPE } from '../mw/level';
 import { fail, reply } from '../mw/problem';
 import { toB64url } from '../ports/b64';
@@ -40,13 +40,13 @@ const RESET_MS = 1_000;
 const UPSTREAM_SECONDS = 5;
 
 /** Ends the request because of its token, whatever is wrong with it. */
-export function refuseToken(ctx: Ctx): never {
+function refuseToken(ctx: Ctx): never {
   ctx.count('signin_fail');
   return fail('token_invalid');
 }
 
 /** Says whether a time of a token, in seconds, is at most 5 minutes ago. */
-export const isRecent = (seconds: number, now: number): boolean =>
+const isRecent = (seconds: number, now: number): boolean =>
   Math.floor(now / 1_000) - seconds <= TOKEN_SECONDS;
 
 /** The token of a login whose password was typed in the last 5 minutes. */
@@ -72,7 +72,7 @@ async function accountOf(ctx: Ctx, { iss, sub }: IdToken): Promise<AuthLinkAccou
 }
 
 /** What every sign-in with a password has in common. */
-function passwordMint(ctx: Ctx, token: IdToken, account: AuthLinkAccountRow, locale: string): Mint {
+function passwordMint(ctx: Ctx, account: AuthLinkAccountRow, locale: string): Mint {
   return {
     accountId: account.account_id,
     eventSeq: account.event_seq,
@@ -81,7 +81,7 @@ function passwordMint(ctx: Ctx, token: IdToken, account: AuthLinkAccountRow, loc
     fresh: true,
     label: labelOf(ctx),
     locale,
-    last: [stmt(HOT_STATEMENTS.touchAuthLink, token.iss, token.sub, ctx.now)],
+    last: [],
   };
 }
 
@@ -104,7 +104,7 @@ export async function signIn(ctx: Ctx, { idToken, locale }: Signin): Promise<Res
     requireNoOther(ctx, account.account_id);
     // A second plan asks again: the password may have been reset since the first.
     const at = await requirePasswordTime(ctx, idToken);
-    const mint = passwordMint(ctx, token, account, locale);
+    const mint = passwordMint(ctx, account, locale);
     noticePassword(mint, account, at);
     return { name: account.display_name, mint };
   });
@@ -147,7 +147,7 @@ async function prove(ctx: Ctx, idToken: string, changed: boolean): Promise<Respo
     const account = await accountOf(ctx, token);
     if (account === null || account.account_id !== session.accountId) fail('forbidden');
     const at = await requirePasswordTime(ctx, idToken);
-    const mint = passwordMint(ctx, token, account, session.locale ?? 'en');
+    const mint = passwordMint(ctx, account, session.locale ?? 'en');
     const { pw_updated_at: known } = account;
     if (!changed) noticePassword(mint, account, at);
     else if (known === null || at > known) mint.bumpEpoch = { how: 'app', pwUpdatedAt: at };
@@ -164,21 +164,39 @@ export const passwordChanged = (ctx: Ctx, { idToken }: PasswordChanged): Promise
   prove(ctx, idToken, true);
 
 /**
- * Asks Google to send a reset email. The answer and its time never tell whether the address has a
- * login, was asked for before, or got an email.
+ * Asks Google to send a reset email. Neither the answer nor its time tells whether the address has an
+ * account, was asked for before, or got an email: before the answer there is one question to the
+ * database, the same for everybody, and only the emails that are left for all can refuse a request.
  */
 export async function requestReset(ctx: Ctx, { email, locale }: Reset): Promise<Response> {
-  const { deps } = ctx;
   const address = email.trim().toLowerCase();
+  const state = await resetState(ctx, address);
+  if (state.isBusy) refuseCap(ctx, 'reset_all');
+  ctx.wait(sendReset(ctx, address, locale, state));
+  return reply(ctx, { ok: true });
+}
+
+/**
+ * What is done for a reset email once the answer is on its way. An address of nobody here counts against
+ * a limit of its own; past it nothing is written, or anybody could fill the ledger with made-up
+ * addresses. Rows are written on some of these paths and not on others, which nobody can time any more;
+ * the number of questions stays the same all the same, because the log has it for each request.
+ */
+async function sendReset(
+  ctx: Ctx,
+  address: string,
+  locale: string,
+  { cap, hasRoom }: Awaited<ReturnType<typeof resetState>>,
+): Promise<void> {
+  const { deps } = ctx;
   const key = await serverSubkey(deps.env.serverKey, 'email');
   const name = toB64url(await hmacSha256(key, address));
-  // Before the address gets a counter: a refused request must leave no row, whoever sends how many.
-  await requireLeft(ctx, 'reset_all');
-  if (await takeCap(ctx, 'reset', name)) {
-    await requireCap(ctx, 'reset_all');
-    ctx.wait(deps.passwords.sendReset(address, locale));
-  }
-  return reply(ctx, { ok: true });
+  if (!hasRoom) {
+    await resetState(ctx, address);
+    await resetState(ctx, address);
+  } else if (!(await takeCap(ctx, 'reset', name))) await resetState(ctx, address);
+  // The last one of all may have gone to somebody else since the answer, which said nothing of it.
+  else if (await takeCap(ctx, cap)) await deps.passwords.sendReset(address, locale);
 }
 
 /** Signs this device out for good and has the browser drop what it holds. */

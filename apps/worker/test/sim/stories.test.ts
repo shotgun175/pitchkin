@@ -12,6 +12,7 @@ import {
 } from '@pitchkin/testkit/sync-sim';
 import fc from 'fast-check';
 import { describe, expect, inject, it } from 'vitest';
+import { reviewList } from '../../../web/src/lib/sync/outbox';
 import { DAILY } from '../../src/limits';
 import type { Db } from '../../src/ports/db';
 import { hear, PER_STORY, SEEDS, share, stories, tellAll, WIDE } from './hear';
@@ -42,6 +43,14 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
   'a phone for which one group always fails': [3, whileBroken(1)],
   'a phone that gets an answer it cannot read': [3, whileBroken(2)],
   'a phone whose balances never agree': [3, whileBroken(3)],
+  'a new name whose answer was lost, and then somebody claims that person': [
+    3,
+    steps(['rename', 0, 950, 538], ['claim', 2, 9, 715], ['resend', 0, 0, 1]),
+  ],
+  'a bill that somebody else changed since, sent again once its group is deleted': [
+    3,
+    steps(['sync', 1], ['edit', 1], ['resend', 1, 0, 3], ['groupDelete'], ['resend', 1, 0, 1]),
+  ],
   'a group that was erased comes back with an older ledger, while a phone still has it': [
     3,
     [
@@ -56,6 +65,10 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
   'a change of the link after a restore took back the last join of its phone': [
     3,
     steps(['join', 1, 0, 2], ['travel'], ['linkOff', 1]),
+  ],
+  'a first join as a new name whose answer is lost, and which is sent again': [
+    3,
+    steps(['signOut'], ['joinTwice'], ['sync'], ['bill'], ['sync']),
   ],
   'a bill that goes out with the question what became of another group': [
     6,
@@ -113,6 +126,53 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
     3,
     steps(['bill', 1], ['stop', 1, 44], ['expire', 1]),
   ],
+  'a comment on a bill that waits for a person who was refused': [
+    3,
+    [
+      ...steps(['offline'], ['reprieve', 1, 402, 628]),
+      {
+        do: 'together',
+        steps: steps(['comment', 2, 394, 784], ['person', 0, 721, 781], ['undo', 1, 319, 469]),
+        order: [2, 0, 1, 1, 3, 1, 3, 3, 3, 1, 1, 3, 1],
+      },
+      ...steps(['sync', 1, 607, 801]),
+      {
+        do: 'together',
+        steps: steps(['linkReset', 2, 309, 635], ['bill', 0, 309, 635], ['purge', 1, 309, 635]),
+        order: [
+          ...[1, 2, 2, 1, 0, 2, 0, 0, 3, 0, 3, 2, 0, 1, 0],
+          ...[0, 1, 1, 3, 3, 3, 0, 2, 1, 2, 3, 0, 0, 3, 0],
+        ],
+      },
+      {
+        do: 'together',
+        steps: [
+          ...steps(['signIn', 0, 938, 694], ['handOver', 0, 938, 694]),
+          ...steps(['bill', 0, 938, 694], ['lose', 2, 938, 694]),
+        ],
+        order: [0, 3, 2, 3, 3, 0, 1, 1],
+      },
+      ...steps(['comment', 0, 798, 182]),
+    ],
+  ],
+  'a guest whom an older ledger gives an earlier name back': [
+    6,
+    steps(['join', 3], ['bill', 3], ['travel', 2], ['sync', 3]),
+  ],
+  'a doubt about one group that a page of another one does not settle': [
+    6,
+    [
+      ...steps(['travel', 6, 5, 9], ['claim', 10, 7, 6], ['unheard', 9, 992, 958]),
+      ...steps(['edit', 3, 138, 945], ['join', 9, 343, 107]),
+    ],
+  ],
+  'two copies of the ledger with as many changes, and not the same ones': [
+    3,
+    [
+      ...steps(['settings', 0, 0, 1], ['backup', 0, 0, 1], ['travel', 0, 1, 0], ['sync', 0]),
+      ...steps(['settings', 0, 0, 3], ['sync', 0], ['travel', 0, 0, 1]),
+    ],
+  ],
   'a group whose time ran out, and whose turn comes when another one is due': [
     4,
     [
@@ -143,6 +203,36 @@ describe('phones against the real server', () => {
     expect(typed.map(([id, { op, login }]) => [op.k, login, w.landed.has(id)])).toEqual([
       ['expense.put', null, true],
     ]);
+  });
+
+  // The numbers mean a join as a name that is free, and then a bill.
+  it.each([
+    ['the answer is lost', 0, false],
+    ['the answer breaks off after the cookie', 1, false],
+    ['the request is lost', 2, true],
+    ['the app is stopped before it stored the answer', 3, false],
+  ])('a guest who joins as somebody else, where %s', async (_what, how, isSent) => {
+    const w = await hear(steps(['unheard', 1, 0, 8 + how], ['sync', 1]), 3);
+    const [bill] = [...w.typed.values()].filter(({ op, phone }) => {
+      return phone === 'p1' && op.k === 'expense.put';
+    });
+    const { mine, nobodys } = await reviewList(w.phone(1).memory);
+    // The person who typed it sees it in the group, or that something is there that nobody claims.
+    expect(w.landed.has(bill?.op.id ?? '')).toBe(isSent);
+    expect([mine, nobodys.ids]).toEqual([[], isSent ? [] : [bill?.op.id]]);
+  });
+
+  // The guest knows nothing of the deletion when they type, and nothing of the way back when they sync.
+  it('a bill refused because its group was deleted, which is sent again once the group is back', async () => {
+    const deleted = steps(['groupDelete'], ['bill', 1], ['sync', 1]);
+    const refused = await hear([...deleted], 3);
+    const [item] = await refused.phone(1).memory.outbox();
+    expect(item?.reason).toBe('group_deleted');
+    const w = await hear([...deleted, ...steps(['groupRestore'], ['sync', 1], ['retry', 1])], 3);
+    expect(w.tally.get('retry')).toBe(1);
+    expect(await w.phone(1).memory.outbox()).toEqual([]);
+    const typed = [...w.typed.values()].filter(({ phone }) => phone === 'p1');
+    expect(typed.map(({ op }) => [op.k, w.landed.has(op.id)])).toEqual([['expense.put', true]]);
   });
 
   it(`new stories, of seed ${fresh}`, { timeout: 600_000 + share * PER_STORY }, () =>

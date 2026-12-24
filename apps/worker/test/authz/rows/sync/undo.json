@@ -3,7 +3,8 @@
   "rows": [
     {
       "case": "undo",
-      "as": "op"
+      "as": "op",
+      "lands": ["entities.rev"]
     }
   ]
 }

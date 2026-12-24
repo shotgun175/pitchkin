@@ -62,6 +62,8 @@ export class SimServer implements Server {
   ) {
     this.arrives = arrives;
     this.hears = hears;
+    // Nothing of the story before stays.
+    overrideDeps(null);
     const made = makeDeps(env as Env);
     this.paused = pausingDb(this.ledger, turns);
     const ledger = db(this.paused);

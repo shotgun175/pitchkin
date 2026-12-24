@@ -36,6 +36,14 @@ export const ACTORS = [
   'ownerStale',
   /** The same, signed in a moment ago. */
   'ownerFresh',
+  /** Came in by the link of the own group, as a name that was removed since. */
+  'guestRemoved',
+  /** Is in the own group as a guest, but the session of this phone is over. */
+  'guestExpired',
+  /** Is in the own group as a guest, but this phone was signed out. */
+  'guestSignedOut',
+  /** Has an account and is in the own group by the link alone, as a guest. */
+  'accountGuest',
 ] as const;
 
 /** One of them. */
@@ -48,7 +56,13 @@ export const GUESTS = [
   'guestRevoked',
   'guestOldLink',
   'guestClaimed',
+  'guestRemoved',
+  'guestExpired',
+  'guestSignedOut',
 ] as const satisfies readonly Actor[];
+
+/** Whose place in a group comes from its link and belongs to the phone, not to an account. */
+export const PLACED = [...GUESTS, 'accountGuest'] as const satisfies readonly Actor[];
 
 /** Whose cookie opens no session, and whether the refusal of it takes it away. */
 export const DEAD: Readonly<Partial<Record<Actor, 'keeps' | 'clears'>>> = {
@@ -57,6 +71,8 @@ export const DEAD: Readonly<Partial<Record<Actor, 'keeps' | 'clears'>>> = {
   deviceExpired: 'clears',
   deviceOldEpoch: 'clears',
   accountDeactivated: 'clears',
+  guestExpired: 'clears',
+  guestSignedOut: 'clears',
 };
 
 /** Says whether somebody has a session. */
@@ -64,3 +80,6 @@ export const isLive = (actor: Actor): boolean => DEAD[actor] === undefined;
 
 /** Says whether somebody is a guest. */
 export const isGuest = (actor: Actor): boolean => (GUESTS as readonly Actor[]).includes(actor);
+
+/** Says whether what somebody does in a group is written down as done by a guest. */
+export const isPlaced = (actor: Actor): boolean => (PLACED as readonly Actor[]).includes(actor);

@@ -186,12 +186,13 @@ export function changesBetween(before: Dump, after: Dump): Change[] {
   });
 }
 
-/** Gives what changed since the ledger was kept, and puts it back. */
-export async function takeChanges(): Promise<Change[]> {
-  if (kept === null) throw new Error('the ledger was not kept');
-  const changes = changesBetween(kept, await dumpAll());
+/** Gives what changed since a state of the ledger, by default the one that was kept, and goes back to it. */
+export async function takeChanges(since = kept): Promise<Change[]> {
+  if (kept === null || since === null) throw new Error('the ledger was not kept');
+  const now = await dumpAll();
+  const changes = changesBetween(since, now);
   const lost = changes.find(({ table }) => NOT_KEPT.has(table));
   if (lost !== undefined) throw new Error(`nothing puts ${lost.table} back`);
-  if (changes.length > 0) await restoreLedger();
+  if (changes.length > 0 || since !== kept) await restoreLedger();
   return changes;
 }

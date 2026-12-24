@@ -3,7 +3,8 @@
   "rows": [
     {
       "case": "seat.add",
-      "as": "op"
+      "as": "op",
+      "lands": ["seats"]
     }
   ]
 }
