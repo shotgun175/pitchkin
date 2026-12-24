@@ -90,7 +90,7 @@ For each of them it checks:
 
 - the exact answer and its cookies, and that the answer holds no name, text or id of a group or person the caller may not see;
 - that everything out of reach gets the answer of what never was: all of a sync is compared, not only the result of the op. Only why a group is gone may differ, and the row says it (`gone`);
-- that a refusal writes nothing but counts, and only the counts of the caller;
+- that a refusal writes nothing but the counts and meters of the caller, whatever the same row allows to somebody who is granted it. Only a row that grants nobody anything may say more, such as the alert about a passkey that may have been copied;
 - that what is granted writes what its row says it must (`lands`), touches only what the request is about, and carries the caller's own name.
 
 That is a table of answers to one request at a time. It proves nothing about what changes between the read and the write of a request, about how far a limit goes, about the address a request comes from, or about jobs and what a push message says. Those have tests of their own: `routes/` holds the races and the limits of a sync, `pipeline/` the origin, the body and the order of the checks, `auth/` two sign-ins in one moment, `dispatcher/` and `push/` the jobs and the messages. `together.test.ts` holds a sync about several groups.
