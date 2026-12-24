@@ -2,6 +2,7 @@ import type { JoinReply, PhoneOp, SessionReply } from '@pitchkin/engine';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
 import { reviewList, takeDiscarded } from '../../../src/lib/sync/outbox';
+import type { LocalGroup } from '../../../src/lib/sync/types';
 import { addBill, addSeat, G, G2, seat, uuid } from './helpers/make';
 import { addShared, ANA, answers, BRUNO, GUEST, Killed, Phone, type, world } from './helpers/phone';
 import { problem, type LedgerServer, type Session } from './helpers/server';
@@ -138,6 +139,26 @@ describe('a change typed after a join whose answer was lost', () => {
     server.enter(G2, `d:${GUEST.tag}`, mom);
     await phone.client.changeWho(() => Promise.resolve({ group: G2, seat: mom, me: GUEST }));
     await type(phone, addBill(1));
+    await expectNobodys(server, phone);
+  });
+
+  it('stays in doubt when the server speaks of another group only', async () => {
+    const { server, phone } = await momsPhone();
+    addShared(server, G2);
+    server.addName(G2, mom, 'Mom');
+    server.enter(G2, `d:${GUEST.tag}`, mom);
+    await phone.client.sync();
+    await askInVain(phone);
+    await type(phone, addBill(1));
+    server.leave(G, `d:${GUEST.tag}`, 'claimed');
+    // The other group has to be loaded, which brings the queue up to date as well.
+    const other = (await phone.memory.group(G2)) as LocalGroup;
+    await phone.memory.commit({ groups: [{ ...other, loading: '' }] });
+    await phone.client.sendNow({ ...deleteBill, g: G2 });
+    expect((await phone.memory.group(G2))?.loading).toBeNull();
+    expect((await phone.memory.outbox())[0]).toMatchObject({ doubt: true });
+    server.enter(G, `d:${GUEST.tag}`, dad);
+    await phone.client.changeWho(() => Promise.resolve({ group: G, seat: dad, me: GUEST }));
     await expectNobodys(server, phone);
   });
 

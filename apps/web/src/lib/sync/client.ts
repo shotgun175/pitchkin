@@ -809,7 +809,8 @@ export class SyncClient {
     }
     const { identity } = await this.p.store.meta();
     const after = new Map((commit.groups ?? []).map((row) => [row.id, row]));
-    const seats = await this.ownSeats();
+    // A page says nothing of the other groups, in which the phone may have another name by now.
+    const seats = new Map([[g, group.member.seat]]);
     await this.store(
       commit,
       {
