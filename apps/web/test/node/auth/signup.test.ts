@@ -362,15 +362,18 @@ describe('the end of a sign-up', () => {
     expect(to('/api/auth/signup')).toEqual([]);
   });
 
-  it('is not sent when it was canceled while the app was busy', async () => {
+  it.each<[string, string | null]>([
+    ['was canceled', null],
+    ['belongs to another login', 'uid-2'],
+  ])('is not sent when it %s while the app was busy', async (_, uid) => {
     const signup = await confirmed();
     enter = async (ask) => {
-      await signups.clear();
+      signups.kept = signups.kept && uid !== null ? { ...signups.kept, uid } : null;
       return ask();
     };
     await signup.tapped();
     expect(to('/api/auth/signup')).toEqual([]);
-    expect(signups.kept).toBeNull();
+    expect(signups.kept?.sent ?? null).toBe(uid === null ? null : false);
   });
 
   it('gives the codes also when the phone could not store who came', async () => {
@@ -394,7 +397,8 @@ describe('the end of a sign-up', () => {
 
   it('says so when the second was refused too', async () => {
     const signup = await confirmed();
-    says = [no('token_invalid')];
+    // A third would work, and is not sent.
+    says = [no('token_invalid'), no('token_invalid'), { json: DONE }];
     expect(await signup.tapped()).toMatchObject(verify(problem('token_invalid')));
     expect(to('/api/auth/signup')).toHaveLength(2);
     expect(signups.kept?.sent).toBe(false);
