@@ -454,6 +454,7 @@ describe('the seat of an account in the queue', () => {
 describe('the list of what was refused', () => {
   const guest = { tag: TAG, account: null, seat: seat(1) };
   const nobody = { tag: null, account: null, seat: null };
+  const NONE = { count: 0, oldest: null };
 
   /** The list of a store with these items, for whoever is here. */
   async function listed(me: Identity | null, items: OutboxItem[]): ReturnType<typeof reviewList> {
@@ -490,22 +491,60 @@ describe('the list of what was refused', () => {
     expect(list).toEqual({
       mine: [],
       nobodys: { count: 2, oldest: 7 * HOUR, ids: [uuid('op', 1), uuid('op', 2)] },
+      signedOut: NONE,
     });
     expect((await listed(ANA, [])).nobodys).toEqual({ count: 0, oldest: null, ids: [] });
   });
 
   it('counts what another guest typed as long as nobody can say whose it is', async () => {
     const items = [queued(addBill(1, undefined, { g: G2 }), 1, { by: guest, queuedAt: HOUR })];
-    const list = { mine: [], nobodys: { count: 1, oldest: HOUR, ids: [uuid('op', 1)] } };
+    const list = {
+      mine: [],
+      nobodys: { count: 1, oldest: HOUR, ids: [uuid('op', 1)] },
+      signedOut: NONE,
+    };
     expect(await listed({ tag: OTHER_TAG, account: null }, items)).toEqual(list);
     expect(await listed({ tag: OTHER_TAG, account: uuid('account', 2) }, items)).toEqual({
       mine: [],
       nobodys: { count: 0, oldest: null, ids: [] },
+      signedOut: NONE,
     });
   });
 
   it('has only what nobody was asked about yet when nobody is signed in', async () => {
     const items = [queued(addBill(1), 1), queued(addBill(2), 2, { by: nobody })];
     expect(places((await listed(null, items)).mine)).toEqual([2]);
+  });
+
+  it('says how much waits for a sign-in, and since when, once a session has ended', async () => {
+    const lost = { by: nobody, reason: 'identity' } as const;
+    const items = [
+      queued(addBill(1, undefined, { d: 'SENTINEL' }), 1, { queuedAt: 9 * HOUR }),
+      queued(addBill(2, undefined, { d: 'SENTINEL' }), 2, { by: guest, queuedAt: 7 * HOUR }),
+      // Refused before: that is told, and why, once its person is back.
+      queued(addBill(3), 3, { queuedAt: 8 * HOUR, reason: 'seat_cap' }),
+      queued(addBill(4), 4, { ...lost, queuedAt: 5 * HOUR }),
+    ];
+    const list = await listed(null, items);
+    // Each of them stands in one place, and what may be taken out is only what nobody owns.
+    expect(list).toEqual({
+      mine: [],
+      nobodys: { count: 1, oldest: 5 * HOUR, ids: [uuid('op', 4)] },
+      signedOut: { count: 3, oldest: 7 * HOUR },
+    });
+    expect(JSON.stringify(list)).not.toContain('SENTINEL');
+    // With the person back it is theirs, and what a guest made under the same name.
+    const back = await listed(ANA, items);
+    expect([places(back.mine), back.signedOut]).toEqual([[1, 2, 3], NONE]);
+  });
+
+  it('does not show what another guest left to one who starts a group of their own', async () => {
+    const me = { tag: TAG, account: null };
+    const items = [
+      queued(addBill(1, undefined, { g: G2 }), 1, { by: { ...me, seat: seat(3) } }),
+      queued(createGroup(2, uuid('group', 5)), 2, { by: { ...me, seat: seat(9) } }),
+    ];
+    const { mine, nobodys } = await listed(me, items);
+    expect([places(mine), nobodys.ids]).toEqual([[2], [uuid('op', 1)]]);
   });
 });

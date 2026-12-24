@@ -116,12 +116,23 @@ describe('the alert about an account', () => {
     expect(new Set(toWhom(push)).size).toBe(12);
   });
 
-  it('skips a device that was signed out between two runs', async () => {
+  it.each([
+    ['was signed out', 'UPDATE devices SET revoked_at = 5'],
+    ['had its session ended', 'UPDATE accounts SET session_epoch = 2'],
+    ['ran out', 'UPDATE devices SET expires_at = 5'],
+    [
+      'went to another account',
+      'UPDATE devices SET account_id = (SELECT id FROM accounts WHERE id <> devices.account_id)',
+    ],
+    ['gave up its subscription', 'UPDATE devices SET push_endpoint = NULL'],
+    ['is of an account that was deactivated', "UPDATE accounts SET status = 'deactivated'"],
+  ])('skips a device that %s between two runs', async (_name, sql) => {
+    await makeAccount();
     await signedIn(null);
     for (let i = 0; i < 7; i += 1) await phone(`${i}`);
     const push = fakeSender();
     await runAt(QUIET, undefined, { push });
-    await env.LEDGER.prepare('UPDATE devices SET revoked_at = 5').run();
+    await env.LEDGER.prepare(sql).run();
     expect((await runAt(QUIET + MINUTE, undefined, { push })).outcomes).toEqual(['done']);
     expect(push.sent).toHaveLength(5);
   });
@@ -177,11 +188,11 @@ describe('the alert about an account', () => {
     const push = fakeSender(({ endpoint }) => (endpoint.endsWith('bad') ? 500 : 201));
     await runAt(QUIET, undefined, { push });
     await runAt(QUIET + MINUTE, undefined, { push });
-    expect(toWhom(push)).toEqual(['0', '1', '2', '3', '4', '5', '6', '7', 'bad', 'bad']);
+    expect(toWhom(push)).toEqual(['0', '1', '2', '3', '4', '5', '6', '7', '8', 'bad']);
     await runAt(QUIET + 2 * MINUTE, undefined, { push });
-    expect(toWhom(push)).toContain('8');
+    expect(toWhom(push).slice(-2)).toEqual(['bad', 'bad']);
     expect(push.sent).toHaveLength(11);
-    expect(await rowsOf('jobs')).toMatchObject([{ due_at: QUIET + 6 * MINUTE }]);
+    expect(await rowsOf('jobs')).toMatchObject([{ due_at: QUIET + 7 * MINUTE }]);
   });
 
   it('waits as long as a service asks, and not for the others', async () => {
@@ -234,8 +245,34 @@ describe('the alert about an account', () => {
       await runAt(QUIET + i * MINUTE, undefined, { push: fakeSender(() => 503) });
       ranks.push((await rowsOf('jobs'))[0]?.['rank']);
     }
-    // 5 of the 7 have two tries in a row, and then the others get theirs.
-    expect(ranks).toEqual([2, 2, 3]);
+    // 5 of the 7 are tried first, and the other two before anybody has a second try.
+    expect(ranks).toEqual([2, 3, 3]);
+  });
+
+  it('tries every phone once before any has a second try, however many fail', async () => {
+    await signedIn(null);
+    await phone('first', { lastSeenAt: TEST_EPOCH - 1 });
+    for (let i = 0; i < 17; i += 1) await phone(`fails${i}`, { lastSeenAt: TEST_EPOCH + i });
+    await phone('behind', { lastSeenAt: TEST_EPOCH + 17 });
+    const told: Record<string, number> = {};
+    for (let i = 0; i < 8; i += 1) {
+      const push = fakeSender(({ endpoint }) => (endpoint.includes('fails') ? 503 : 201));
+      await runAt(QUIET + i * MINUTE, undefined, { push });
+      for (const name of toWhom(push)) if (!name.startsWith('fails')) told[name] = i;
+    }
+    // 19 phones at 5 a run: the last of them has its turn in the fourth.
+    expect(told).toEqual({ first: 0, behind: 3 });
+  });
+
+  it('reaches everybody it was for, however many sign in while it is under way', async () => {
+    await signedIn(null);
+    for (let i = 0; i < 12; i += 1) await phone(`${i}`, { lastSeenAt: TEST_EPOCH + i });
+    const push = fakeSender();
+    await runAt(QUIET, undefined, { push });
+    for (let i = 0; i < 20; i += 1) await phone(`late${i}`, { lastSeenAt: QUIET + i });
+    for (let i = 1; i < 4; i += 1) await runAt(QUIET + i * MINUTE, undefined, { push });
+    expect(toWhom(push)).toEqual(Array.from({ length: 12 }, (_, i) => `${i}`).sort());
+    expect(await waiting()).toEqual({});
   });
 
   it('stops for a service in the whole run, but only who was told to wait does so later', async () => {

@@ -89,7 +89,7 @@ D1 has no transaction that reads, decides and then writes. So each batch starts 
 | `guardHeads`                              | A group got another op since it was read, is being erased, or was deleted                              |
 | `guardRevs`                               | An entity has another revision                                                                         |
 | `guardSeatRevs`                           | A seat has another revision                                                                            |
-| `guardNewGroups`                          | The id of a new group is that of an account                                                            |
+| `guardNewGroups`, `guardNewAccount`       | The id of a new group is that of an account, or the other way round                                    |
 | `guardOnce`                               | Something that happens only once has happened                                                          |
 | `guardInvite`, `guardCode`, `guardDevice` | An invite or recovery code was used, or a device changed, in the meantime                              |
 | `guardEventSeq`                           | An account got another event since it was read                                                         |
@@ -122,7 +122,7 @@ Jobs of the clock start 5 minutes past the hour, in UTC. A job stores its writes
 ## How to add a route
 
 1. Describe its body in `packages/engine/src/api/` with a schema, and export it from `packages/engine/src/index.ts`. The app will use the same schema.
-2. Write the handler in `apps/worker/src/handlers/`. It gets `ctx` and the checked input. It refuses with `fail('<code>')`; a new code goes into `packages/engine/src/api/codes.ts`. New statements go into `packages/db/src/statements.ts`, each with its expected plan in `packages/db/test/`.
+2. Write the handler in `apps/worker/src/handlers/`. It gets `ctx` and the checked input. It refuses with `fail('<code>')`; a new code goes into `packages/engine/src/api/codes.ts`. Never answer 401 `signed_out` to a session that lives: on that code a phone deletes its copies of the groups. What such a session may not do is 403 `forbidden`, as for a guest without a place in any group who asks for push messages. New statements go into `packages/db/src/statements.ts`, each with its expected plan in `packages/db/test/`.
 3. Add it to `ROUTES` in `apps/worker/src/routes.ts`: the method, the path, `auth`, the cap and type of the body, and the `limits` its handler takes. A route with `auth: 'none'` should have a `prefilter`. `auth: 'member'` needs `/:group` in the path, and then `ctx.member` is the caller's place in it.
 4. Add at least one line to `BUDGETS` in `apps/worker/src/budgets.ts`, `"<METHOD> <path>#<scenario>"`, and a test that measures it. `apps/worker/test/routes/table.test.ts` fails for a route without one.
 5. Write its tests in `apps/worker/test/routes/`. `call()` in `apps/worker/test/helpers/request.ts` sends a request through the whole Worker.
@@ -141,7 +141,7 @@ Jobs of the clock start 5 minutes past the hour, in UTC. A job stores its writes
 1. Write a `JobDef` (`src/jobs/types.ts`) in `src/jobs/`. `run` returns its result (`done`, `again` at a time, `retry`, or `final`) and its writes; it does not store them itself. `worst` is the most that one run costs; the dispatcher starts a job only while its budget covers that. `apps/worker/test/dispatcher/budget.test.ts` fails when not even a fresh run covers it.
 2. Split long work into steps: do some, store where you are in `payload`, and return `again`. A step that runs twice must do no harm.
 3. Add it to `JOBS` in `src/jobs/registry.ts`. One that the clock starts also goes into a list of `src/jobs/seed.ts`; any other is inserted by the write that causes it, in the same batch.
-4. If it can wait on a day with many writes, set `pausable`. A heavy kind also goes into the lists of heavy kinds in `src/jobs/lease.ts`, and in `leaseJobs` and `oldestDue` of `packages/db/src/statements.ts`. Left out of the last, a heavy job that waits its turn raises a false alert about late jobs.
+4. If it can wait on a day with many writes, set `pausable`. A heavy kind also goes into the lists of heavy kinds in `src/jobs/lease.ts`, and in `leaseJobs` and `noteRun` of `packages/db/src/statements.ts`. Left out of the last, a heavy job that waits its turn raises a false alert about late jobs.
 5. Test it in `apps/worker/test/dispatcher/`, also with a second run that takes over in the middle.
 
 ## How to add a row to the authorization matrix

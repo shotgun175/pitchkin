@@ -107,6 +107,12 @@ function assertPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Pro
     (await deps.db.first<PasskeyAccountRow>(HOT_STATEMENTS.passkeyById, id)) ?? refusePasskey(ctx);
   const fresh = ceremony.p === 'fresh';
   let taken = false;
+  // Only who holds the passkey comes as far as this, so nobody else can use up its day. Once is enough
+  // for a write that is planned twice.
+  const takeOne = async (accountId: string): Promise<void> => {
+    if (!taken) await requireCap(ctx, 'passkey', accountId);
+    taken = true;
+  };
 
   return useCeremony(ctx, ceremony, fresh ? 'account' : 'none', read, async (row) => {
     // D1 gives a blob as an array of numbers.
@@ -114,15 +120,16 @@ function assertPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Pro
     const answer = { response, challenge: ceremony.c, credential };
     const result = await deps.passkeys.verifyAuthentication(answer);
     if (result === null) return refusePasskey(ctx);
-    if (result === 'counter') return refuseCounter(ctx, ceremony, row);
     const { account_id: accountId, display_name: name } = row;
+    if (result === 'counter') {
+      // This refusal writes too, to the history of the account.
+      await takeOne(accountId);
+      return refuseCounter(ctx, ceremony, row);
+    }
     if (fresh && accountId !== ctx.session?.accountId) return fail('forbidden');
     if (row.status !== 'active') return fail('account_deactivated');
     requireNoOther(ctx, accountId);
-    // Only who holds the passkey comes this far, so nobody else can use up its day. Once is enough for
-    // a write that is planned twice.
-    if (!taken) await requireCap(ctx, 'passkey', accountId);
-    taken = true;
+    await takeOne(accountId);
     const me = await mintAccountSession(ctx, {
       accountId,
       eventSeq: row.event_seq,

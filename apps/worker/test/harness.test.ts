@@ -13,7 +13,8 @@ describe('the Worker test harness', () => {
   });
 
   it('starts from the migrated ledger, pinned to the local environment', async () => {
-    expect(await meta('schema_version')).toBe('1');
+    // Each migration raises it by one, so this holds on the migrations of a later version too.
+    expect(await meta('schema_version')).toBe(String(env.LEDGER_MIGRATIONS.length));
     expect(await meta('environment')).toBe('dev');
     expect(await meta('firebase_issuer')).toBe('https://securetoken.google.com/demo-pitchkin');
     expect(await meta('app_origin')).toBe('http://localhost:5173');

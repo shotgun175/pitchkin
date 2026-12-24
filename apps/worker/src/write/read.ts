@@ -287,7 +287,13 @@ export async function readMore(
 
   const seats = new Map(input.seats);
   for (const g of groupsOf(H.writeSeats)) seats.set(g, []);
-  for (const seat of rowsOf<SeatRow>(H.writeSeats)) seats.get(seat.group_id)?.push(seat);
+  for (const seat of rowsOf<SeatRow>(H.writeSeats)) {
+    // A name that was looked for stays as it was then, there or not: its op was read with it, and another
+    // phone may have changed it since. The guard on the heads notices that when the plan is written.
+    const old = input.seats.get(seat.group_id)?.find(({ id }) => id === seat.id);
+    if (old !== undefined || !read.asked.has(keyOf(seat.group_id, seat.id)))
+      seats.get(seat.group_id)?.push(old ?? seat);
+  }
   const chains = new Map(input.chains);
   for (const row of rowsOf<OpRow>(H.sinceBase)) {
     const key = keyOf(row.group_id, row.entity_id);

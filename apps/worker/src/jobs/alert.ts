@@ -1,7 +1,7 @@
 import type { AccountEventKind } from '@pitchkin/engine';
 import type { Later, Target } from '../push/send';
 import type { Subscription } from '../push/subscription';
-import { liveDevices, metaOf, pushTo, ROTATED, targetOf, timeOf } from './push';
+import { liveDevices, metaOf, pushTo, ROTATED, stillLive, targetOf, timeOf } from './push';
 import type { JobDef, LeasedJob, Run } from './types';
 
 /** The longest that a push service may hold up an alert, in seconds. */
@@ -55,10 +55,11 @@ async function targetsOf(run: Run, job: LeasedJob, { subs, left }: Alert): Promi
   );
   const named = new Map(left.flatMap((each) => ('d' in each ? [[each.d, each]] : [])));
   if (named.size === 0) return copied;
-  // A device that was signed out since is not among them.
-  const devices = (await live(run, job)).flatMap((target) => {
-    const mine = named.get(target.deviceId ?? '');
-    return mine === undefined ? [] : [later(mine, target)];
+  // A device that was signed out since is not among them, and one that signed in since takes no place.
+  const still = await stillLive(run, job.ref_id ?? '', [...named.keys()]);
+  const devices = still.flatMap((device) => {
+    const mine = named.get(device.id);
+    return mine === undefined ? [] : [later(mine, targetOf(device))];
   });
   return [...copied, ...devices];
 }
@@ -92,7 +93,10 @@ export const alert: JobDef = {
     const { e, l } = about;
     const targets = await targetsOf(run, job, about);
     const later = targets.filter(({ at }) => at !== undefined && at > now);
-    const due = targets.filter((each) => !later.includes(each)).map(({ target }) => target);
+    const ready = targets.filter((each) => !later.includes(each)).map(({ target }) => target);
+    // Whoever was not tried yet goes first: addresses that always fail hold up nobody behind them.
+    const isTried = ({ runs }: Target): boolean => runs !== undefined;
+    const due = [...ready.filter((to) => !isTried(to)), ...ready.filter(isTried)];
     const meta = await metaOf(run);
     const { result, writes } = await pushTo(
       run,

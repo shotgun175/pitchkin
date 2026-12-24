@@ -267,7 +267,19 @@ export type ReviewList = {
    * again once its group is back.
    */
   nobodys: { count: number; oldest: number | null; ids: string[] };
+  /**
+   * What waits for a sign-in, once a session has ended: how much, and when the oldest was made. Whose it
+   * is shows only when somebody signs in, so until then nothing of it is told and no id is given to take
+   * it out by. Nothing while somebody is here.
+   */
+  signedOut: { count: number; oldest: number | null };
 };
+
+/** How many some items are, and when the oldest of them was made. */
+function sumOf(items: readonly OutboxItem[]): { count: number; oldest: number | null } {
+  const times = items.map(({ queuedAt }) => queuedAt);
+  return { count: items.length, oldest: times.length === 0 ? null : Math.min(...times) };
+}
 
 /**
  * The queue as the app may show it to whoever is here now. Each item is in it once, but for those that
@@ -277,9 +289,12 @@ export async function reviewList(store: LocalStore): Promise<ReviewList> {
   const seen = await readSeen(store);
   const mine = seen.items.filter((item) => isShown(item, seen));
   const nobodys = seen.items.filter((item) => isNobodys(item, seen));
-  const times = nobodys.map(({ queuedAt }) => queuedAt);
-  const oldest = times.length === 0 ? null : Math.min(...times);
-  return { mine, nobodys: { count: nobodys.length, oldest, ids: nobodys.map(({ id }) => id) } };
+  const rest = seen.items.filter((item) => !mine.includes(item) && !nobodys.includes(item));
+  return {
+    mine,
+    nobodys: { ...sumOf(nobodys), ids: nobodys.map(({ id }) => id) },
+    signedOut: sumOf(seen.me === null ? rest : []),
+  };
 }
 
 /** What the app says about the items it may show: how much waits and since when, and how much was refused. */

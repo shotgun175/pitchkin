@@ -78,6 +78,15 @@ describe('asking for a password reset', () => {
     expect(passwords.sent).toHaveLength(50);
   });
 
+  it('leaves nothing behind for an address that is refused, or anybody could fill the ledger', async () => {
+    for (let i = 0; i < 50; i += 1) await ask(`p${i}@example.com`);
+    const before = await rowsOf('counters');
+    for (const email of [ANA, 'late@example.com', 'p1@example.com'])
+      expect((await ask(email)).status).toBe(429);
+    expect(log.requests.slice(-3).map(({ rw }) => rw)).toEqual([0, 0, 0]);
+    expect(await rowsOf('counters')).toEqual(before);
+  });
+
   it('keeps the address out of the ledger and the log, as it is and as a plain hash', async () => {
     await ask();
     const buckets = (await rowsOf('counters')).map((row) => row['bucket'] as string);

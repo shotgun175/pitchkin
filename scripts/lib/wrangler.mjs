@@ -153,3 +153,23 @@ export async function d1Migrate(target, database, { persistTo, entry = wranglerE
   if (code !== 0)
     throw new Error(`The migrations of ${database} failed.\n${out.trim()}\n${errors.trim()}`);
 }
+
+/**
+ * Builds the Worker as a deploy would and sends it nowhere.
+ *
+ * @param {string} environment The environment of wrangler.jsonc; production has the empty name.
+ * @param {string} folder Where the bundle goes.
+ * @returns {Promise<string>} What wrangler printed, the sizes among it.
+ * @throws {Error} When it fails, with what wrangler said: a build holds nothing private.
+ */
+export async function buildWorker(environment, folder) {
+  const { code, out, errors } = await runNode([
+    wranglerEntry(),
+    'deploy',
+    '--dry-run',
+    `--env=${environment}`,
+    `--outdir=${folder}`,
+  ]);
+  if (code !== 0) throw new Error(`The Worker does not build.\n${out.trim()}\n${errors.trim()}`);
+  return out;
+}

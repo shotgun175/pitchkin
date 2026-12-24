@@ -23,6 +23,7 @@
     "test:engine": "vitest run --project engine-node --coverage && vitest run --project engine-workerd --project engine-webkit",
     "test:worker": "vitest run --project worker",
     "test:sim:nightly": "vitest run --project worker apps/worker/test/sim/model.test.ts apps/worker/test/sim/stories.test.ts",
+    "test:cost": "vitest run --project worker apps/worker/test/budgets/cost-day.test.ts",
     "test:app": "vitest run --project app-node",
     "test:windows": "vitest run --project scripts --project engine-node --project app-node",
     "lint": "eslint . --max-warnings=0",
@@ -42,7 +43,10 @@
     "db:local": "node scripts/db-local.mjs",
     "db:snapshot": "node scripts/db-snapshot.mjs",
     "check:migrations": "node scripts/migration-lint.mjs && node scripts/db-snapshot.mjs --check && node scripts/migration-check.mjs",
-    "check:append-only": "node scripts/append-only.mjs"
+    "check:append-only": "node scripts/append-only.mjs",
+    "check:owner-sql": "node scripts/owner-sql-check.mjs",
+    "check:bundle": "node scripts/bundle-check.mjs",
+    "test:compat": "node scripts/compat.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",

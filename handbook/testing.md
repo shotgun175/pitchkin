@@ -69,6 +69,7 @@ Counterexample: [...]
 
 - **Other services** are fakes, put in with `overrideDeps`. `test/helpers/fakes.ts` has them.
 - **Cost.** `apps/worker/src/budgets.ts` says how many queries, rows read and rows written each scenario of each route may cost, and tests measure them. When you raise a number, say why in your pull request: the free plan of D1 has 5 million rows read and 100,000 written a day for everybody together.
+- **A whole day.** `npm run test:cost` plays the days of 30 and of 300 people with the real phone client and the dispatcher in every minute, and holds the rows they cost; it takes about 3 minutes. `COST_FULL=1` does the same in any other run of the `worker` project. Every ordinary run plays a tenth of a day. When a limit fails, the message lists what each kind of request, run and statement cost. Find the statement that costs more; do not make the day smaller.
 - **Routes.** `test/routes/table.test.ts` fails when a route lacks an auth level, a cap for its body or a budget.
 
 ## Golden cases and frozen fixtures
@@ -93,6 +94,30 @@ For each of them it checks the exact answer, the cookies, that the answer holds 
 - A released file of rows changes only with an entry in the amendments file, as a golden case does.
 
 Run it alone with `npm run test:worker -- apps/worker/test/authz`; it takes about a minute.
+
+## Hostile text
+
+`HOSTILE_TEXT` in `packages/testkit/src/hostile-text.ts` is a list of texts that somebody might send to do harm: markup, the ends of statements, control and direction characters, halves of surrogate pairs, text that shows nothing, and far too long ones. `apps/worker/test/routes/hostile-text.test.ts` sends each of them into every field that takes typed text. The Worker must refuse what the engine refuses, and store the rest as the engine cleans it.
+
+The test finds those fields in the schemas of the routes and of the ops. A new one makes it fail until `FIELDS` in the test says which request carries it, how long it may be, and which columns hold it. An op of a new kind goes into `STATES`. To add a text, append it to the list with what is left of it in one line, or `null` when nothing is left to see.
+
+## What the log may hold
+
+The log of the Worker is one line of JSON for each request, one for each run of the jobs, and one for each failure with its name and a code of a fixed list. It never holds what was sent, what is stored, or the message of an error. `apps/worker/test/logs/hygiene.test.ts` sends every request of the authorization matrix and has handlers, validators, later work and jobs throw errors that quote all they know. A new route needs nothing there: its rows in the matrix bring it in. A new code goes into the list in `apps/worker/src/ports/logger.ts`.
+
+## What is stored, and why
+
+`inventory.json` in the root has an entry for every column of the database, with four texts: `purpose` (what it is for), `seen_by`, `kept` (how long) and `deleted_by`. `apps/worker/test/inventory/inventory.test.ts` compares it with the migrated database and fails for a column without an entry, an entry without a column, and an empty text. So a migration that adds a column needs an entry in the same pull request. Write it for somebody who wants to know what Pitchkin has about them, and say so when it holds an id, a name or an address. An index needs no entry.
+
+## The SQL of the owner's routes
+
+The owner of a server sees counts and settings, never the bills of others. A route with `auth: 'owner'` lists in `ownerReads` every column that it reads, as `table.column`, and `table.count` for a count of rows. `npm run check:owner-sql` follows the route from its handler to its SQL, asks SQLite what that reads, and fails for a column that is not on the list, one that a `SELECT *` or a join brings in included. Some tables and columns no owner may see, whatever the list says (`NEVER_TABLES` and `NEVER_COLUMNS` in `scripts/owner-sql-check.mjs`). The SQL has to be whole literals, as everywhere.
+
+## The size of the Worker
+
+`npm run check:bundle` builds the Worker as a deploy to production would, with wrangler's dry run, into a temporary folder. It needs no Cloudflare account and sends nothing. It compares the size of the upload, and the size after gzip, with `workerUpload` and `workerGzip` in `size-budgets.json`, in bytes. It also fails when the bundle holds code that only tests or the local sign-in emulator use.
+
+When a size is above its budget, first look at what made it grow: `npx wrangler deploy --dry-run --env="" --outdir=<a folder> --metafile=<a file>` in `apps/worker` writes the size of every module. A budget rises only in a pull request that says why. Cloudflare's free plan takes at most 3 MiB after gzip.
 
 ## Vectors across runtimes
 
@@ -128,6 +153,16 @@ npm run test:db
 ```
 
 Commit `packages/db/schema.snapshot.sql` in the same commit as the migration; never edit it by hand. `npm run test:db` checks the schema on local D1: column types and nullability, foreign keys, indexes, the query plans of the hot statements, and that every migration runs a second time without an error or a change.
+
+## A release on the migrations of today
+
+Migrations reach the database before the code that needs them, and they stay when the code is rolled back. So the last release has to work on the tables of today. `npm run test:compat -- v1.2.3` checks that: it checks the release out into a new folder under the runner's folder for temporary files, or your computer's, installs its packages without their scripts, puts the migrations of your working copy in the place of its own, committed or not, and runs the Worker tests of the release. It takes 5 to 10 minutes and needs the npm registry. CI runs it with the last `v*` tag when a pull request can matter for it.
+
+The tests that hold a release to its own schema are left out, since a new column makes them fail and breaks nothing. They are those whose path under `apps/worker/test` has the word `schema`, `inventory`, `snapshot` or `lint`, and the command prints their names. So every other Worker test has to pass with one more column or table: read rows through `dumpAll`, `rowsOf` or `stored` in `apps/worker/test/helpers`, which drop columns that the code does not know, and take the number of the schema from the migrations. For the same reason no statement in `packages/db/src/statements.ts` gives `*`; `packages/db/test/additive.test.ts` adds a column to every table and checks that.
+
+To try a new migration before there is a release, run `npm run test:compat -- HEAD`: that is the last commit on the migrations of your working copy. When it fails, the release would break as soon as the migration runs. Change the migration so that it only adds, or ship first a release that can live with both.
+
+The command removes its folder at the end, also when a step fails or you stop it with Ctrl+C. If it says that something could not be deleted, delete that folder by hand and run `git worktree prune`.
 
 ## The release checks
 
