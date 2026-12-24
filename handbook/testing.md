@@ -59,7 +59,7 @@ Property failed after 12 tests
 Counterexample: [...]
 ```
 
-1. Run only that file with the seed it printed: `PITCHKIN_FC_SEED=<seed> npx --no-install vitest run --project <project> <file>`. The seed reaches every project with random tests: the three engine projects, `app-node` and `worker`.
+1. Run only that file with the seed it printed: `PITCHKIN_FC_SEED=<seed> npx --no-install vitest run --project <project> <file>`. The seed reaches every project with random tests: the three engine projects, `app-node` and `worker`. Only the simulator has a seed of its own ([below](#the-simulator)).
 2. To look for more, use other seeds and more runs: `PITCHKIN_FC_SEED=1 PITCHKIN_FC_RUNS=10000`. Only `engine-node` and `app-node` take a number of runs; the others always make 100.
 3. Once you found the reason, keep the counterexample as a plain test, so that it is tried on every run.
 
@@ -71,6 +71,40 @@ Counterexample: [...]
 - **Cost.** `apps/worker/src/budgets.ts` says how many queries, rows read and rows written each scenario of each route may cost, and tests measure them. When you raise a number, say why in your pull request: the free plan of D1 has 5 million rows read and 100,000 written a day for everybody together.
 - **A whole day.** `npm run test:cost` plays the days of 30 and of 300 people with the real phone client and the dispatcher in every minute, and holds the rows they cost; it takes about 3 minutes. `COST_FULL=1` does the same in any other run of the `worker` project. Every ordinary run plays a tenth of a day. When a limit fails, the message lists what each kind of request, run and statement cost. Find the statement that costs more; do not make the day smaller.
 - **Routes.** `test/routes/table.test.ts` fails when a route lacks an auth level, a cap for its body or a budget.
+
+## The simulator
+
+The simulator plays groups of people who use Pitchkin at the same time. Its phones run the app's real sync client, its server is the real Worker with a real local database, and only the network, the clock and the other services are made up. A **story** is a list of steps, such as "phone 2 types a bill", "phone 0 loses its network" or "the group is erased", some of them at the same moment. Every story opens in the same way, with a few people in two groups. After each step the rules are checked, for example that no phone loses what was typed and that every phone shows the balances of the log; at the end all phones must come to rest with the same picture.
+
+| Where                                  | What                                                                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/testkit/sync-sim`            | The parts: `phone.ts`, `network.ts`, the steps in `commands.ts`, the rules in `invariants.ts`, the random stories in `story.ts` |
+| `apps/worker/test/sim/model.test.ts`   | Random stories of four fixed seeds, the same in every run                                                                       |
+| `apps/worker/test/sim/stories.test.ts` | Named stories that are always told, random stories of a new seed in each run, and faults put there on purpose                   |
+| `apps/worker/test/sim/scenarios`       | Single cases that are written out, such as a phone that two people share                                                        |
+
+`npm run test:worker` tells 100 random stories. So a run can turn red because of a story that nobody told before, and not because of your change. Three variables change what is told:
+
+- `SIM_SEED`: the seed of the new stories. Without it each run draws one, and the test's name says which.
+- `SIM_RUNS`: how many random stories in all, 100 by default. The four fixed seeds and the new one share them.
+- `SIM_PHONES`: the most phones of a story, 6 by default and at least 3.
+
+`npm run test:sim:nightly` tells 20,000 stories with up to 12 phones, which takes hours. `SIM_RUNS=1000 npm run test:sim:nightly` is a good look after a change to sync, to the write path or to the purge; it takes about 10 to 20 minutes.
+
+A story that breaks a rule is made as short as possible, and the failure prints the rule, the command that tells it again, and the short story:
+
+```text
+Error: nothing lands in a group that is being erased: [8,9]
+To tell this story again: SIM_SEED=1 SIM_PHONES=6 SIM_RUNS=25 npm run test:worker -- apps/worker/test/sim/stories.test.ts -t "new stories"
+The shortest story that breaks the same rule, ready for STORIES in stories.test.ts:
+[6, [{"do":"reprieve","p":8,"a":0,"b":0}]]
+```
+
+1. Run the printed command on the same commit. It fails in the same way each time, within a minute.
+2. Look whether it fails without your change too: `git stash`, or a second clone on `main`. If it does, the fault was there before. Open an issue with the printed text; you need not fix it in your pull request.
+3. Put the short story into `STORIES` in `stories.test.ts`, under a name that says what happens in it. The first number is that of the phones; each step names its command, a phone `p` and two numbers that choose the rest. It must fail there.
+4. Find out who is wrong. Mostly it is the app or the Worker; now and then a rule in `invariants.ts` expects too much. Fix that one, never by making the story tamer or the rule weaker than what a person may count on.
+5. Leave the story in the list for good, so that every run tells it.
 
 ## Golden cases and frozen fixtures
 

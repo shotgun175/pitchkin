@@ -80,6 +80,8 @@ sequenceDiagram
 
 A result is 200 for an op that is saved, or the reason why not: 404 `not_found` for a group the caller is not in, 403 `forbidden`, 409 `conflict` with the newer version of the thing, 422 `rejected` with a reason, 429 when a limit of the day is reached.
 
+The [simulator](testing.md#the-simulator) plays all of this with several phones, lost answers and writes at the same moment, and checks after every step that nothing is lost.
+
 ## The write guards
 
 D1 has no transaction that reads, decides and then writes. So each batch starts with statements that check whether what the plan was made on is still true. They insert a 0 into the table `batch_guard`, whose `CHECK` refuses it, exactly when something changed. That error rolls the whole batch back. No guard ever leaves a row.
