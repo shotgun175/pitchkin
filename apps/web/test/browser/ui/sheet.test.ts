@@ -79,6 +79,11 @@ describe('Sheet', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('has a title whose name cannot turn the words after it round', async () => {
+    const { dialog } = await openSheet({ title: 'Join as \u{2068}Ana\u{2069}\u{2069}\u{202E}?' });
+    expect(find(dialog, 'h2').textContent).toBe('Join as \u{2068}Ana\u{2069}?');
+  });
+
   it('stays open for a tap inside, and for one that only ends on the page behind', async () => {
     const { dialog, onclose } = await openSheet();
     await userEvent.click(find(dialog, 'p'));

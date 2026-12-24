@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { withPairs } from '../i18n/format.ts';
   import { t } from '../i18n/index.svelte.ts';
   import Icon from './Icon.svelte';
 
@@ -22,7 +23,7 @@
         <a href={back} aria-label={t('ui.back')}><Icon name="back" /></a>
       {/if}
       <!-- A new screen moves the focus here. -->
-      {#if title !== undefined}<h1 tabindex="-1"><bdi>{title}</bdi></h1>{/if}
+      {#if title !== undefined}<h1 tabindex="-1"><bdi>{withPairs(title)}</bdi></h1>{/if}
     </header>
   {/if}
   {@render children()}

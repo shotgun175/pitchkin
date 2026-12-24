@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getContext, setContext, tick, untrack, type Snippet } from 'svelte';
+  import { withPairs } from '../i18n/format.ts';
   import { t } from '../i18n/index.svelte.ts';
   import Icon from './Icon.svelte';
 
@@ -89,7 +90,7 @@
   <div class="inside">
     <!-- The focus starts here, so that a screen reader reads what this is before what can be done. -->
     <!-- svelte-ignore a11y_autofocus -->
-    <h2 {id} tabindex="-1" autofocus><bdi>{title}</bdi></h2>
+    <h2 {id} tabindex="-1" autofocus><bdi>{withPairs(title)}</bdi></h2>
     <button type="button" aria-label={t('ui.close')} onclick={() => onclose()}
       ><Icon name="close" /></button
     >

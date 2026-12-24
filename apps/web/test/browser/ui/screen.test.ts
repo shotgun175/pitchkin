@@ -19,6 +19,14 @@ afterEach(async () => {
 });
 
 describe('Screen', () => {
+  it('has a title whose name cannot turn the words after it round', async () => {
+    const { container, rerender } = await render(ScreenHost, { title: '\u{2069}\u{202E}Ana' });
+    expect(find(container, 'h1').textContent).toBe('Ana');
+    // A text of the app holds its names apart, and keeps doing so.
+    await rerender({ title: 'Trip of \u{2068}Ana\u{2069}' });
+    expect(find(container, 'h1').textContent).toBe('Trip of \u{2068}Ana\u{2069}');
+  });
+
   it.each([true, false])('keeps clear of what the phone covers, with tabs %s', async (tabs) => {
     cover();
     const { container } = await render(ScreenHost, { tabs });

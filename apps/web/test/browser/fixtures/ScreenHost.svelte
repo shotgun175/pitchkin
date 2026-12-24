@@ -7,12 +7,13 @@
   import TabBar from '../../../src/lib/ui/TabBar.svelte';
   import type { IconName } from '../../../src/lib/ui/icons.ts';
 
-  const { tabs = true, rows = 12 }: { tabs?: boolean; rows?: number } = $props();
+  type Props = { tabs?: boolean; rows?: number; title?: string };
+  const { tabs = true, rows = 12, title = 'Lakeside cabin weekend' }: Props = $props();
   const ICONS: IconName[] = ['groups', 'friends', 'activity', 'you'];
   const items = ICONS.map((icon) => ({ id: icon, href: `/${icon}`, label: icon, icon }));
 </script>
 
-<Screen title="Lakeside cabin weekend" back="/" {tabs}>
+<Screen {title} back="/" {tabs}>
   <Card rows>
     {#each Array.from({ length: rows }, (_, index) => index) as row (row)}
       <Row href="/g/{row}"><Name name="Ana {row}" /></Row>

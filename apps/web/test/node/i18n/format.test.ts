@@ -4,6 +4,8 @@ import {
   format,
   formatParts,
   textFor,
+  withoutTurns,
+  withPairs,
   type Args,
   type Compiled,
 } from '../../../src/lib/i18n/format.ts';
@@ -11,6 +13,20 @@ import {
 const show = (message: string, args: Args = {}, locale = 'en'): string =>
   format(compileMessage(message, locale), args, locale);
 const PEOPLE = '{n, plural, =0 {nobody} one {# person} other {# people}}';
+
+it('takes the signs of direction out of a name, and leaves whole pairs in a title', () => {
+  const [open, close, turn] = ['\u{2068}', '\u{2069}', '\u{202E}'];
+  expect(withoutTurns(`${close}${turn}Ana${open}`)).toBe('Ana');
+  for (const [title, shown] of [
+    ['Ana', 'Ana'],
+    [`${open}Ana${close} and ${open}Hal${close}`, `${open}Ana${close} and ${open}Hal${close}`],
+    [`${close}${turn}Ana`, 'Ana'],
+    [`${open}Ana`, 'Ana'],
+    [`${open}${turn}Ana${close}`, 'Ana'],
+    [`${open}${open}Ana${close}${close}`, `${open}Ana${close}`],
+  ] as const)
+    expect(withPairs(title)).toBe(shown);
+});
 
 /** Makes this the build that people use, which never stops at a text. */
 const asProduction = (env = 'prod'): void =>

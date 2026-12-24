@@ -244,6 +244,13 @@ describe('Tile', () => {
     expect(await letter(name)).toBe(first);
   });
 
+  it('and a name never have a sign that turns the words after it round', async () => {
+    const name = '\u{2069}\u{202E}Ana';
+    expect(await letter(name)).toBe('A');
+    const { container } = await render(Name, { name });
+    expect(find(container, '.name').textContent).toBe('Ana');
+  });
+
   it.each(HOSTILE_TEXT.map((entry) => [entry.what, entry.text] as const))(
     'keeps its size for %s',
     async (_, name) => {

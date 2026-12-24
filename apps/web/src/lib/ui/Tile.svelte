@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { withoutTurns } from '../i18n/format.ts';
+
   type Props = {
     /** Decides how the tile looks, such as the id of the group: the same on every phone. */
     seed: string;
@@ -7,7 +9,7 @@
   const { seed, name }: Props = $props();
 
   const signs = new Intl.Segmenter();
-  const [first] = $derived([...signs.segment(name.trim().slice(0, 100))]);
+  const [first] = $derived([...signs.segment(withoutTurns(name).trim().slice(0, 100))]);
   const turn = $derived([...seed].reduce((sum, sign) => sum + (sign.codePointAt(0) ?? 0), 0) % 4);
 </script>
 

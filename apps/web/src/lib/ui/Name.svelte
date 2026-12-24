@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { withoutTurns } from '../i18n/format.ts';
+
   type Props = {
     name: string;
     /** Something about the person or the group, below the name. */
@@ -9,7 +11,7 @@
 </script>
 
 <!-- Two people may differ only at the end of a long name, so it gets two lines unless there is no room. -->
-<span class="name" class:one={lines === 1}><bdi data-raw>{name}</bdi></span>
+<span class="name" class:one={lines === 1}><bdi data-raw>{withoutTurns(name)}</bdi></span>
 {#if note !== undefined}<small>{note}</small>{/if}
 
 <style>

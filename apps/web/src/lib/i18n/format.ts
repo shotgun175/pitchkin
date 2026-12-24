@@ -25,6 +25,14 @@ function mistake(what: string): void {
 const MISSING = '\u2026';
 /** Signs that turn or end a direction: a name that has them could turn the words beside it round. */
 const TURNS = /[\u202A-\u202E\u2066-\u2069]/g;
+/** The same, and first a whole pair with none inside, as format() writes around a name. */
+const PAIRS = /(\u2068[^\u202A-\u202E\u2066-\u2069]*\u2069)|[\u202A-\u202E\u2066-\u2069]/g;
+
+/** Makes a name safe to stand beside other words. */
+export const withoutTurns = (name: string): string => name.replace(TURNS, '');
+
+/** Does the same for a title, which is a name, or a text of the app that holds its names apart. */
+export const withPairs = (title: string): string => title.replace(PAIRS, '$1');
 
 /** Reads one entry, and never what every object has, such as "constructor". */
 const own = <T>(entries: Record<string, T>, name: string): T | undefined =>
@@ -61,7 +69,7 @@ function walk(parts: Part[], args: Args, locale: string, region: string, count: 
       return walk(chosen.branch, args, locale, region, part.k === 'select' ? count : chosen.count);
     }
     if (value === undefined) return [{ text: MISSING, raw: false }];
-    if (typeof value === 'object') return [{ text: value.raw.replace(TURNS, ''), raw: true }];
+    if (typeof value === 'object') return [{ text: withoutTurns(value.raw), raw: true }];
     return [{ text: typeof value === 'number' ? formatCount(value, region) : value, raw: false }];
   });
 }
