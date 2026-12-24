@@ -8,7 +8,7 @@ import {
   type SyncReply,
   type SyncRequest,
 } from '@pitchkin/engine';
-import { deviceTag } from '../auth/alias';
+import { meOf } from '../auth/alias';
 import type { Session } from '../auth/session';
 import { addSyncRows, hasReadAll, secondsToNextDay, SLOW_PAGE_ROWS } from '../limits';
 import { readMemberships, type Membership } from '../mw/member';
@@ -102,8 +102,8 @@ export async function sync(ctx: Ctx, body: unknown): Promise<Response> {
   countDiag(ctx, req.diag);
 
   const { deviceId, accountId } = ctx.session as Session;
-  const tag = await deviceTag(deviceId);
-  const { results, created, members } = await applied(ctx, req, tag);
+  const me = await meOf(deviceId, accountId);
+  const { results, created, members } = await applied(ctx, req, me.tag);
 
   const { cursors } = req;
   const sorted = [...members].sort((a, b) => (a.g < b.g ? -1 : 1));
@@ -127,7 +127,7 @@ export async function sync(ctx: Ctx, body: unknown): Promise<Response> {
   const known = new Set([...members, ...unmade].map(({ g }) => g));
   const rest: Omit<SyncReply, 'ops' | 'groups'> = {
     now: ctx.now,
-    me: { account: accountId, tag },
+    me,
     gone: await goneFor(
       ctx,
       Object.keys(cursors).filter((g) => !known.has(g)),

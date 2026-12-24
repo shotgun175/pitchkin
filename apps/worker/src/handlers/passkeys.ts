@@ -1,5 +1,6 @@
 import { HOT_STATEMENTS, type AccountRow, type PasskeyAccountRow } from '@pitchkin/db';
 import { newEntityId, type PasskeyOptions, type PasskeyVerify } from '@pitchkin/engine';
+import { meOf } from '../auth/alias';
 import type { Challenge } from '../auth/challenge-cookie';
 import { requireInvite, type GoodInvite } from '../auth/invite';
 import type { Session } from '../auth/session';
@@ -122,7 +123,7 @@ function assertPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Pro
     // a write that is planned twice.
     if (!taken) await requireCap(ctx, 'passkey', accountId);
     taken = true;
-    const outcome = await mintAccountSession(ctx, {
+    const me = await mintAccountSession(ctx, {
       accountId,
       eventSeq: row.event_seq,
       epoch: row.session_epoch,
@@ -134,7 +135,7 @@ function assertPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): Pro
       first: [await useUp(ceremony, now)],
       last: [stmt(HOT_STATEMENTS.usePasskey, id, result.newCount, now)],
     });
-    return outcome === 'ok' ? reply(ctx, sessionReply(accountId, name)) : outcome;
+    return me === 'stale' ? me : reply(ctx, sessionReply(accountId, name, me));
   });
 }
 
@@ -171,7 +172,8 @@ async function addPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): 
         last: [insertPasskey(made, accountId, name, now)],
       });
       if (committed !== 'ok') return 'stale';
-      return reply(ctx, sessionReply(accountId, account.display_name));
+      const me = await meOf(deviceId, accountId);
+      return reply(ctx, sessionReply(accountId, account.display_name, me));
     },
   );
 }

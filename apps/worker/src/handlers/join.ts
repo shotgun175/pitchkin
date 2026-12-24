@@ -17,6 +17,7 @@ import {
   type OpRecord,
 } from '@pitchkin/engine';
 import { deviceAlias } from '../auth/alias';
+import { meOf } from '../auth/alias';
 import { newGuest, type NewGuest } from '../auth/guest';
 import { sameBytes, sha256 } from '../auth/keys';
 import { DAY_MS } from '../day';
@@ -185,6 +186,10 @@ function refuseName(refused: Answer): never {
   return fail(refused.code, { details: { reason: refused.reason } });
 }
 
+/** The device that joins: that of the session, or the new one. */
+const deviceOf = ({ session }: Ctx, guest: NewGuest | null): string =>
+  session?.deviceId ?? guest?.id ?? '';
+
 /**
  * Everything a join writes: the phone when it is new, the ops, its place, and a count to watch. Whoever
  * has a name of their account there brings the group back as that, and needs no place.
@@ -201,7 +206,7 @@ async function writesOf(
   const newName = own === null ? (input.newSeatName ?? null) : null;
   const seatId = own ?? (picked === undefined ? newShortId(deps.rng) : requireOpen(seats, picked));
   const via = own === null ? 'guest' : 'account';
-  const deviceId = session?.deviceId ?? guest?.id ?? '';
+  const deviceId = deviceOf(ctx, guest);
   const deviceKind = session?.kind ?? 'guest';
   const member: Membership = {
     g,
@@ -258,6 +263,17 @@ async function requireJoin(ctx: Ctx, { row, own, grant }: Found): Promise<void> 
   refuseCap(ctx, 'join');
 }
 
+/** Answers a join with the place in the group, and with who the phone is now. */
+async function welcome(
+  ctx: Ctx,
+  group: string,
+  seat: string,
+  guest: NewGuest | null,
+): Promise<Response> {
+  const me = await meOf(deviceOf(ctx, guest), ctx.session?.accountId ?? null);
+  return reply(ctx, { group, seat, me } satisfies JoinReply);
+}
+
 /**
  * Joins a group by its link, as one of its names or as a new one, and gives a phone without a session
  * one of its own. The session, the name and everything about the place come from what was read here, and
@@ -272,7 +288,7 @@ export async function join(ctx: Ctx, input: Join): Promise<Response> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const found = await find(ctx, input);
     const held = heldSeat(found, input);
-    if (held !== null) return reply(ctx, { group: g, seat: held } satisfies JoinReply);
+    if (held !== null) return welcome(ctx, g, held, guest);
     if (found.dormant && input.restore !== true) fail('conflict');
     if (session === null) guest ??= await newGuest(ctx, input.locale);
     const { seat, writes } = await writesOf(ctx, input, found, guest);
@@ -286,11 +302,11 @@ export async function join(ctx: Ctx, input: Join): Promise<Response> {
     if (guest !== null) ctx.setCookies.push(guest.cookie);
     ctx.count('ops', writes.ops.length);
     const { newJoins, own, grant } = found;
-    if (own !== null) return reply(ctx, { group: g, seat } satisfies JoinReply);
+    if (own !== null) return welcome(ctx, g, seat, guest);
     ctx.count('join');
     if (newJoins !== null && grant === null && newJoins >= QUIET_JOINS)
       ctx.count('join_after_reset');
-    return reply(ctx, { group: g, seat } satisfies JoinReply);
+    return welcome(ctx, g, seat, guest);
   }
   ctx.wait(Promise.reject(new InternalError(`stale_${stale ?? 'guard'}`)));
   return fail('busy');

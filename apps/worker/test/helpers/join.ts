@@ -5,6 +5,7 @@ import { expect } from 'vitest';
 import { apply, person, visitor, type Who } from './apply';
 import { adds, creates, op, seatNo, SECRET } from './plan';
 import { call } from './request';
+import { tagOf } from './world';
 
 const rng = seededRng(21);
 const clock = testClock(TEST_EPOCH);
@@ -72,10 +73,11 @@ export async function join(
   const response = await askJoin(group, body, who?.cookie);
   expect(response.status).toBe(200);
   const reply = (await response.json()) as JoinReply;
-  expect(reply).toEqual({ group, seat: expect.any(String) as string });
   const cookie = cookieOf(response);
   expect(cookie === null).toBe(who !== undefined);
   const phone = who ?? { device: cookie?.split('.')[0] ?? '', account: null, cookie: cookie ?? '' };
+  const me = { account: phone.account, tag: await tagOf(phone.device) };
+  expect(reply).toEqual({ group, seat: expect.any(String) as string, me });
   return { seat: reply.seat, phone };
 }
 

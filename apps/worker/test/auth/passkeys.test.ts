@@ -32,7 +32,7 @@ import {
   withoutCounters,
 } from '../helpers/signin';
 import { withTokens } from '../helpers/tokens';
-import { makeAccount, makeDevice } from '../helpers/world';
+import { makeAccount, makeDevice, tagOf } from '../helpers/world';
 
 const OPTIONS = '/api/auth/passkey/options';
 const VERIFY = '/api/auth/passkey/verify';
@@ -250,12 +250,13 @@ describe('the options', () => {
 describe('signing in with a passkey', () => {
   it('on a new phone makes a device', async () => {
     const response = await signIn();
+    const [id = ''] = (cookieOf(response) ?? '').split('.');
     expect(await response.clone().json()).toEqual({
       account: { id: account, name: 'Ana' },
       fresh: true,
+      me: { account, tag: await tagOf(id) },
     });
     expect(response.headers.getSetCookie()[0]).toBe(CLEARED);
-    const [id = ''] = (cookieOf(response) ?? '').split('.');
     expect(await deviceRow(id)).toMatchObject({
       kind: 'account',
       account_id: account,
@@ -651,6 +652,7 @@ describe('adding a passkey', () => {
     expect(await response.clone().json()).toEqual({
       account: { id: account, name: 'Ana' },
       fresh: true,
+      me: { account, tag: await tagOf(device.id) },
     });
     expect(response.headers.getSetCookie()).toEqual([CLEARED]);
     const row = (await rowsOf('passkeys')).find((each) => each['credential_id'] === made.id);

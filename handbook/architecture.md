@@ -69,7 +69,7 @@ sequenceDiagram
   W->>P: a result for each op, groups, ops, account, settings
 ```
 
-1. **The phone sends** its queued ops, a cursor for each group it holds, and the tag of its session. The tag shows that the ops belong to the person who is signed in; ops with another tag are told to come back (409 `busy`), and the rest of the sync goes on.
+1. **The phone sends** its queued ops, a cursor for each group it holds, and the tag of its session. The tag shows that the ops belong to the person who is signed in; ops with another tag are told to come back (409 `busy`), and the rest of the sync goes on. Every answer that can change who a phone is (a join, a sign-in, a sign-up, a recovery code, a passkey) carries `me`, the account and the tag, in the same shape as the answer to a sync. The phone stores it before anybody can type.
 2. **The handler** (`src/handlers/sync.ts`) weighs the body before it checks it, since checking a huge one is itself too much work.
 3. **Read.** `readInput` (`src/write/read.ts`) loads in few queries what the ops are about: heads, seats, entities, what was changed since. How many queries it takes does not depend on how many ops there are.
 4. **Plan.** `planOps` (`src/write/plan.ts`) decides each op in order and gives two things: a result for each op and one `WriteSet`, the list of rows to write. It does no I/O, so tests run it on plain objects. An op that was applied before gets its old answer again, so a phone that never heard the answer can simply send it again.
