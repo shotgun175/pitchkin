@@ -13,6 +13,8 @@ import { asks, problem, World } from './tab';
 const SECOND = 1_000;
 const MARK = `storage:${PENDING}`;
 const SIGN_OUT = '/api/auth/signout';
+/** A person who knows of all that would be lost. */
+const SURE = { waiting: 9, blocked: 9 };
 
 let world: World;
 /** How often a page went to the start. */
@@ -51,7 +53,7 @@ describe('a sign-out', () => {
     const app = await world.started();
     await typed(app, 3);
     const { length } = world.requests;
-    expect(await app.signOut(false)).toEqual({ ask: { waiting: 3, blocked: 0 } });
+    expect(await app.signOut(null)).toEqual({ ask: { waiting: 3, blocked: 0 } });
     expect(app.phase).toBe('ready');
     expect(world.requests).toHaveLength(length);
     expect(hasMarker()).toBe(false);
@@ -66,10 +68,10 @@ describe('a sign-out', () => {
         queued(addBill(2), 2, { reason: 'invalid' }),
       ],
     });
-    expect(await app.signOut(false)).toEqual({ ask: { waiting: 0, blocked: 2 } });
+    expect(await app.signOut(null)).toEqual({ ask: { waiting: 0, blocked: 2 } });
     const by = { tag: null, account: null, seat: null };
     await app.store.commit({ outboxPut: [queued(addBill(3), 3, { by, reason: 'identity' })] });
-    expect(await app.signOut(false)).toEqual({ ask: { waiting: 0, blocked: 3 } });
+    expect(await app.signOut(null)).toEqual({ ask: { waiting: 0, blocked: 3 } });
   });
 
   it('with the server leaves nothing, and goes to the start', async () => {
@@ -77,7 +79,7 @@ describe('a sign-out', () => {
     const app = await world.started();
     localStorage.setItem('other', '1');
     await caches.open('receipts');
-    expect(await app.signOut(false)).toEqual({ ended: 'online' });
+    expect(await app.signOut(null)).toEqual({ ended: 'online' });
     expect(outs()).toBe(1);
     expect(went).toBe(1);
     expect(await leftovers(world.name)).toEqual([]);
@@ -96,14 +98,14 @@ describe('a sign-out', () => {
         );
       return signsOut(r);
     };
-    await app.signOut(true);
+    await app.signOut(SURE);
     expect(seen).toEqual([true, 1, 'ending', 'taken']);
   });
 
   it('without a network empties the phone, keeps the marker and stays on the page', async () => {
     const app = await world.started();
     await typed(app, 1);
-    expect(await app.signOut(true)).toEqual({ ended: 'offline' });
+    expect(await app.signOut(SURE)).toEqual({ ended: 'offline' });
     expect(app).toMatchObject({ phase: 'ended', reason: 'offline' });
     expect(went).toBe(0);
     expect(await leftovers(world.name)).toEqual([MARK]);
@@ -113,14 +115,14 @@ describe('a sign-out', () => {
     const app = await world.started();
     let busy = 1;
     world.before = (r) => (r.path === SIGN_OUT && busy-- > 0 ? problem(409, 'busy') : signsOut(r));
-    expect(await app.signOut(true)).toEqual({ ended: 'online' });
+    expect(await app.signOut(SURE)).toEqual({ ended: 'online' });
     expect(outs()).toBe(2);
   });
 
   it('counts as made without a network when the server stays busy', async () => {
     const app = await world.started();
     world.before = (r) => (r.path === SIGN_OUT ? problem(409, 'busy') : null);
-    expect(await app.signOut(true)).toEqual({ ended: 'offline' });
+    expect(await app.signOut(SURE)).toEqual({ ended: 'offline' });
     expect(outs()).toBe(2);
     expect(hasMarker()).toBe(true);
   });
@@ -131,15 +133,108 @@ describe('a sign-out', () => {
     vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation(() => {
       throw new Error('no');
     });
-    await app.signOut(true);
+    await app.signOut(SURE);
     expect(hasMarker()).toBe(true);
     vi.restoreAllMocks();
+  });
+
+  it('takes no more bills in the other tab once it has begun, so none is lost unsaid', async () => {
+    const [one, two] = [await world.started(), await world.started()];
+    await world.pass(5 * SECOND);
+    let answer = (): void => undefined;
+    world.before = (r) =>
+      r.path === SIGN_OUT ? new Promise((done) => (answer = () => done(signsOut(r)))) : null;
+    const out = one.signOut(null);
+    await until(() => outs() === 1);
+    await expect(two.create(addBill(1))).rejects.toThrow('signing_out');
+    expect(await two.store.outbox()).toEqual([]);
+    answer();
+    expect(await out).toEqual({ ended: 'online' });
+    await until(() => two.phase === 'ended');
+    expect(two.lost).toBe(0);
+  });
+
+  /** Bills of a tab whose disk takes its time, until the function that this gives is called. */
+  const slowly = (): (() => void) => {
+    let go = (): void => undefined;
+    const gate = new Promise<void>((done) => (go = done));
+    const real = DexieStore.prototype.commit;
+    vi.spyOn(DexieStore.prototype, 'commit').mockImplementationOnce(async function (
+      this: DexieStore,
+      c,
+    ) {
+      await gate;
+      return real.call(this, c);
+    });
+    return go;
+  };
+
+  it('asks again when more would be lost than the person knows, and does nothing', async () => {
+    const [one, two] = [await world.started(), await world.started()];
+    await typed(one, 1);
+    const { length } = world.requests;
+    const go = slowly();
+    const kept = two.create(addBill(2));
+    await until(() => vi.mocked(DexieStore.prototype.commit).mock.calls.length === 1);
+    const out = one.signOut({ waiting: 1, blocked: 0 });
+    await until(hasMarker);
+    // A round of the other tab, and one that is opened now, wait to hear whether that is meant.
+    world.isOnline = true;
+    const round = two.syncNow('change');
+    const three = world.tab();
+    const opening = three.start();
+    go();
+    await kept;
+    expect(await out).toEqual({ ask: { waiting: 2, blocked: 0 } });
+    expect(hasMarker()).toBe(false);
+    await Promise.all([round, opening]);
+    await world.pass(3 * SECOND);
+    expect([one, two, three].map(({ phase }) => phase)).toEqual(['ready', 'ready', 'ready']);
+    expect(outs()).toBe(0);
+    expect(world.requests.length).toBeGreaterThan(length);
+    expect([...world.server.landed.keys()].sort()).toEqual([addBill(1).id, addBill(2).id]);
+  });
+
+  it('counts anew also what cannot be sent, and goes on when it is no more than was said', async () => {
+    const app = await world.started();
+    await world.network(false);
+    const item = queued(addBill(1), 1, { reason: 'seat_cap' });
+    await app.store.commit({ outboxPut: [item] });
+    expect(await app.signOut({ waiting: 0, blocked: 0 })).toEqual({
+      ask: { waiting: 0, blocked: 1 },
+    });
+    // The one that waited was refused since: it is still one.
+    expect(await app.signOut({ waiting: 1, blocked: 0 })).toEqual({ ended: 'offline' });
+  });
+
+  it('does nothing when the store cannot be read under the lock', async () => {
+    const app = await world.started();
+    let looks = 0;
+    const real = DexieStore.prototype.read;
+    vi.spyOn(DexieStore.prototype, 'read').mockImplementation(function (this: DexieStore, fn) {
+      looks += 1;
+      return looks === 2 ? Promise.reject(new Error('no')) : (real.call(this, fn) as never);
+    });
+    await expect(app.signOut(null)).rejects.toThrow('no');
+    expect(hasMarker()).toBe(false);
+    expect(app.phase).toBe('ready');
+    expect(outs()).toBe(0);
+  });
+
+  it('is made by one tab at a time', async () => {
+    const [one, two] = [await world.started(), await world.started()];
+    await world.pass(5 * SECOND);
+    world.before = signsOut;
+    const ends = await Promise.allSettled([one.signOut(null), two.signOut(null)]);
+    expect(ends.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(outs()).toBe(1);
+    expect(await leftovers(world.name)).toEqual([]);
   });
 
   it('is seen in the other tab, which ends and sends nothing more', async () => {
     const [one, two] = [await world.started(), await world.started()];
     await typed(one, 1);
-    await one.signOut(true);
+    await one.signOut(SURE);
     await until(() => two.phase === 'ended');
     const { length } = world.requests;
     world.isOnline = true;
@@ -178,7 +273,7 @@ describe('a sign-out', () => {
         (await navigator.locks.query()).held?.some(({ name }) => name === SYNC_LOCK) === true,
     );
     const from = systemClock.now();
-    expect(await app.signOut(true)).toEqual({ ended: 'online' });
+    expect(await app.signOut(SURE)).toEqual({ ended: 'online' });
     expect(systemClock.now() - from).toBeGreaterThan(4_900);
     world.session = ANA;
     answer();

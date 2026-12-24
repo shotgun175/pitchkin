@@ -33,14 +33,22 @@ import {
 import { answerOf, type ChangeAnswer } from './change';
 import { CHANNEL, type Told } from './channel';
 import { cspDiag } from './diag';
-import { finishLeaving, leavePhone, type ExitPorts } from './exits';
+import {
+  beginLeaving,
+  finishLeaving,
+  isCertain,
+  isLeaving,
+  leavePhone,
+  type ExitPorts,
+  type Loss,
+} from './exits';
 import { hasLocks, isHeld, lockWithin, webLock } from './lock';
 import { keepGone, readLook, type Look } from './look';
 import { goHome, isPageSeen, reloadPage, watchPage, type PageEvent } from './page';
 import { Triggers, type Ended } from './triggers';
 import { dropItem, dropNobodys, unsentOf, type Taken, type Unsent } from './unsent';
 
-import { dropReceipts, hasMarker, wipePhone } from './wipe';
+import { dropReceipts, wipePhone } from './wipe';
 
 export type { ChangeAnswer };
 
@@ -81,7 +89,7 @@ export type AppPorts = {
 /** Thrown when the app cannot take a change; the message is a code, never what was typed. */
 export class AppError extends Error {
   /** Creates the error. */
-  constructor(code: 'not_ready' | 'guest' | 'identity' | 'busy') {
+  constructor(code: 'not_ready' | 'guest' | 'identity' | 'busy' | 'signing_out') {
     super(code);
     this.name = 'AppError';
   }
@@ -289,6 +297,8 @@ export class App {
     const plain = $state.snapshot(op) as PhoneOp;
     const { store } = this;
     await this.withQueue(async () => {
+      // A sign-out counts what waits under this lock: later than that nothing may be added.
+      if (await isLeaving()) throw new AppError('signing_out');
       // Somebody else may have come in another tab since the form was opened.
       if (!isSame((await store.meta()).identity, me)) throw new AppError('identity');
       await enqueue(store, plain, this.p.clock.now());
@@ -410,24 +420,34 @@ export class App {
   /**
    * Signs the phone out and deletes all that the app keeps on it.
    *
-   * @param force Whether the person knows that the changes that were not sent are lost.
-   * @returns What would be lost, when that is not so and there is something. Nothing was done then.
+   * @param known What the person was told would be lost: the last `ask`, or null when nobody asked yet.
+   * @returns What would be lost, when that is more than the person knows of. Nothing was done then.
    */
-  async signOut(
-    force: boolean,
-  ): Promise<{ ask: { waiting: number; blocked: number } } | { ended: 'online' | 'offline' }> {
+  async signOut(known: Loss | null): Promise<{ ask: Loss } | { ended: 'online' | 'offline' }> {
     if (this.isOver() || this.isPending || this.isEntering) throw new AppError('not_ready');
+    const begun = await beginLeaving(
+      known ?? { waiting: 0, blocked: 0 },
+      () => this.countLoss(),
+      () => this.stopFor('ending'),
+    );
+    if (begun === null) throw new AppError('signing_out');
+    if ('ask' in begun) return begun;
+    try {
+      const ended = await leavePhone(this.exits());
+      // Without a network there is nothing to load the start from.
+      if (ended === 'online') this.p.home();
+      else this.show('ended', 'offline');
+      return { ended };
+    } finally {
+      begun.letGo();
+    }
+  }
+
+  /** Counts what a sign-out would delete. */
+  private async countLoss(): Promise<Loss> {
     const { review, items, meta } = await this.look();
     const all = unsentOf(review, items, meta.identity !== null, this.p.clock.now());
-    const { waiting } = all;
-    const blocked = all.blocked + all.kept + all.nobodys.count;
-    if (!force && waiting + blocked > 0) return { ask: { waiting, blocked } };
-    this.stopFor('ending');
-    const ended = await leavePhone(this.exits());
-    // Without a network there is nothing to load the start from.
-    if (ended === 'online') this.p.home();
-    else this.show('ended', 'offline');
-    return { ended };
+    return { waiting: all.waiting, blocked: all.blocked + all.kept + all.nobodys.count };
   }
 
   /** Asks the server who is here, because the person left the screen on which a request had no answer. */
@@ -689,7 +709,7 @@ export class App {
   private async round(): Promise<Ended> {
     if (this.isOver()) return 'done';
     // Another tab has begun to sign the phone out.
-    if (hasMarker()) this.gone();
+    if (await isCertain()) this.gone();
     if (this.isOver()) return 'done';
     if (this.isAsking || (await isHeld(ASKING))) {
       if (this.shownPhase === 'booting') this.showWho(null);
