@@ -50,8 +50,21 @@ const MAY_FIND = new Set([
   'guest_grants.device_id',
   'invites.created_by',
 ]);
-/** The tables that a statement of the owner may change. */
-const MAY_CHANGE = new Set(['account_events', 'accounts', 'devices', 'guest_grants', 'invites']);
+/** The columns that a change may set, the tables it may add rows to, and those it may delete rows of. */
+const MAY_SET = new Set([
+  'accounts.event_seq',
+  'accounts.rev',
+  'accounts.session_epoch',
+  'accounts.status',
+  'accounts.updated_at',
+  'devices.revoked_at',
+  'guest_grants.revoked_at',
+  'invites.revoked_at',
+]);
+const MAY_ADD = new Set(['account_events']);
+const MAY_DELETE = new Set(['devices', 'guest_grants', 'invites']);
+/** The tables that no change may take a value from: it could be kept where a later answer shows it. */
+const HIDDEN = ['guest_grants', 'seats'];
 /** What may be shown only in a form that says less, which nothing makes yet. */
 const NOT_AS_IT_IS = new Map([
   ['accounts.email', 'masked'],
@@ -85,7 +98,9 @@ function mayShow(pair) {
  * @typedef {object} Reading
  * @property {string[]} reads Each column it reads as table.column; table.count where it reads none.
  * @property {string[]} shows What its answer is made of, in the same form.
- * @property {string[]} changes The tables it changes.
+ * @property {{ kind: 'sets' | 'adds rows to' | 'deletes rows of', what: string }[]} changes What it
+ *   changes: each column it sets as table.column, or the table.
+ * @property {boolean} nested Whether it reads through a SELECT, which for a change is one inside it.
  */
 
 /** Reads the SQL statements with the real schema. */
@@ -130,8 +145,9 @@ export class SqlReader {
 
     /** @type {Map<string, Set<string>>} */
     const seen = new Map();
-    /** @type {Set<string>} */
-    const changes = new Set();
+    /** @type {Map<string, Reading['changes'][number]>} */
+    const changes = new Map();
+    let nested = false;
     /** @type {string | null} */
     let refused = null;
     this.db.setAuthorizer((action, table, column) => {
@@ -140,8 +156,13 @@ export class SqlReader {
         if (this.tables.has(table))
           seen.set(table, (seen.get(table) ?? new Set()).add(column ?? ''));
         else if (/^(?:sqlite|pragma|dbstat)/i.test(table)) refused = `it reads ${table}`;
-      } else if (action !== constants.SQLITE_SELECT && action !== constants.SQLITE_FUNCTION)
-        changes.add(String(table));
+      } else if (action === constants.SQLITE_SELECT) nested = true;
+      else if (action === constants.SQLITE_UPDATE)
+        changes.set(`${table}.${column}`, { kind: 'sets', what: `${table}.${column}` });
+      else if (action === constants.SQLITE_INSERT)
+        changes.set(`+${table}`, { kind: 'adds rows to', what: String(table) });
+      else if (action !== constants.SQLITE_FUNCTION)
+        changes.set(`-${table}`, { kind: 'deletes rows of', what: String(table) });
       return constants.SQLITE_OK;
     });
     /** @type {import('node:sqlite').StatementColumnMetadata[]} */
@@ -169,7 +190,7 @@ export class SqlReader {
     }
     // Of what else is worked out, SQLite does not say from what: so from anything that is read.
     if (made.some((name) => name !== 'count(*)')) for (const pair of reads) shows.add(pair);
-    return { reads, shows: [...shows], changes: [...changes] };
+    return { reads, shows: [...shows], changes: [...changes.values()], nested };
   }
 }
 
@@ -207,8 +228,21 @@ export function statementProblems(statements, reader) {
       if (!reading.shows.includes(pair) && !mayShow(pair) && !MAY_CHOOSE.has(pair) && !found)
         problems.push(`${name}: reads ${pair}, which no statement of the owner may`);
     }
-    for (const table of reading.changes)
-      if (!MAY_CHANGE.has(table)) problems.push(`${name}: changes ${table}`);
+    for (const { kind, what } of reading.changes) {
+      if (kind === 'sets' && !MAY_SET.has(what))
+        problems.push(`${name}: sets ${what}, which no statement of the owner may`);
+      if (kind === 'adds rows to' && !MAY_ADD.has(what)) problems.push(`${name}: ${kind} ${what}`);
+      if (kind === 'deletes rows of' && !MAY_DELETE.has(what))
+        problems.push(`${name}: ${kind} ${what}`);
+    }
+    if (reading.changes.length > 0)
+      for (const table of HIDDEN) {
+        // A change may find its own rows in such a table, and read no other.
+        const own = reading.changes.some(({ what }) => what.split('.')[0] === table);
+        const isRead = reading.reads.some((pair) => pair.startsWith(`${table}.`));
+        if (isRead && (reading.nested || !own))
+          problems.push(`${name}: changes rows by what ${table} holds`);
+      }
     return problems;
   });
 }
@@ -232,6 +266,10 @@ const WORDS = {
   },
   "'role'": {},
   role: { 'auth/session.ts': 3, 'auth/signup.ts': 1, 'handlers/auth.ts': 1, 'mw/level.ts': 1 },
+  // The row of meta that holds the owner's account, by both of its names in the code.
+  OWNER: { 'auth/invite.ts': 2, 'jobs/owner-alert.ts': 2, 'jobs/push.ts': 2 },
+  OWNER_DONE: { 'auth/invite.ts': 3, 'auth/signup.ts': 2 },
+  "'owner_setup_done'": { 'auth/invite.ts': 1, 'jobs/push.ts': 1 },
   LEDGER: { 'deps.ts': 1 },
   makeDeps: { 'deps.ts': 1, 'index.ts': 2, 'mw/pipeline.ts': 2 },
   d1Db: { 'deps.ts': 2, 'ports/blob-store.ts': 2, 'ports/db.ts': 1 },

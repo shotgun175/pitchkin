@@ -143,7 +143,27 @@ describe('the statements of the owner', () => {
       'INSERT INTO account_events (account_id, seq, kind, payload, created_at) SELECT id, 1, ?1, email, 2 FROM accounts',
       'reads accounts.email, which no statement of the owner may',
     ],
-    ['a change of a group', 'DELETE FROM groups WHERE id = ?1', 'changes groups'],
+    ['a change of a group', 'DELETE FROM groups WHERE id = ?1', 'deletes rows of groups'],
+    [
+      'an account of its own making',
+      'INSERT INTO accounts (id, display_name, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)',
+      'adds rows to accounts',
+    ],
+    [
+      'the group of a phone, kept where a later answer may show it',
+      'UPDATE invites SET revoked_at = (SELECT group_id FROM guest_grants WHERE device_id = ?2) WHERE id = ?1',
+      'changes rows by what guest_grants holds',
+    ],
+    [
+      'the group of a name, taken from a joined table',
+      'UPDATE accounts SET status = s.group_id FROM seats s WHERE s.status = ?1',
+      'changes rows by what seats holds',
+    ],
+    [
+      'the number of names, kept in the history of an account',
+      'INSERT INTO account_events (account_id, seq, kind, payload, created_at) SELECT ?1, 1, ?2, (SELECT count(*) FROM seats), 2',
+      'changes rows by what seats holds',
+    ],
     [
       'less than it says',
       'SELECT id FROM accounts',
@@ -188,8 +208,37 @@ describe('the statements of the owner', () => {
   });
 
   it('may end a session and write that down', () => {
-    expect(problemsOf('UPDATE devices SET revoked_at = ?2 WHERE id = ?1')).toEqual([]);
-    expect(problemsOf('DELETE FROM devices WHERE account_id = ?1')).toEqual([]);
+    for (const sql of [
+      'UPDATE devices SET revoked_at = ?2 WHERE id = ?1',
+      'DELETE FROM devices WHERE account_id = ?1',
+      'UPDATE guest_grants SET revoked_at = ?2 WHERE device_id = ?1',
+      'UPDATE invites SET revoked_at = ?2 WHERE id = ?1',
+      'UPDATE accounts SET status = ?2, session_epoch = session_epoch + 1, event_seq = event_seq + 1, updated_at = ?3 WHERE id = ?1',
+      'INSERT INTO account_events (account_id, seq, kind, payload, created_at) SELECT id, event_seq, ?2, ?3, ?4 FROM accounts WHERE id = ?1',
+    ])
+      expect(problemsOf(sql), sql).toEqual([]);
+  });
+
+  it('may set nothing else of the schema: each column of each table is tried', () => {
+    const settable = [...reader.tables].flatMap(([table, columns]) =>
+      columns
+        .filter((column) => problemsOf(`UPDATE ${table} SET ${column} = ?1`).length === 0)
+        .map((column) => `${table}.${column}`),
+    );
+    // A longer list is a new right of the owner, never a repair of this test.
+    expect(settable.sort()).toEqual([
+      'accounts.event_seq',
+      'accounts.rev',
+      'accounts.session_epoch',
+      'accounts.status',
+      'accounts.updated_at',
+      'devices.revoked_at',
+      'guest_grants.revoked_at',
+      'invites.revoked_at',
+    ]);
+    expect(problemsOf('UPDATE accounts SET email = ?1')).toEqual([
+      'sets accounts.email, which no statement of the owner may',
+    ]);
   });
 });
 

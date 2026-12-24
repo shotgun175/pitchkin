@@ -159,11 +159,12 @@ The owner of a server sees counts and settings, never the bills of others. Every
 `npm run check:owner-sql` holds that list against what the owner may see:
 
 - `MAY_SHOW` in `scripts/owner-sql-check.mjs` is the closed list of columns; seats and guest grants may be counted and not shown. SQLite itself says which column each part of an answer comes from. An answer that is worked out, such as `max(value)`, counts as showing every column that the statement reads; only a plain `count(*)` does not.
+- A change may set only the columns of `MAY_SET`, add rows only to the tables of `MAY_ADD`, and delete only from those of `MAY_DELETE`. It may take nothing from seats or guest grants, not even a count: a later answer could show what it kept.
 - A statement that the check cannot read is refused: one with `*` for all columns, a comment, a name in quotes, a `UNION`, or a table of SQLite's own.
 - The email of an account, the id of a device and the time it was last seen may be shown only masked, as a hash and to the day. Nothing does that yet, so for now they are refused. The first route that needs one brings the step, in the owner's database, and a rule for it here.
 - `WORDS` counts, file by file, where the Worker asks who the owner is or opens a database. When a number changes, look whether a handler does the owner's work under another level, or goes round its database, before you write the new number.
 
-A longer `MAY_SHOW` changes what the privacy notice promises. It needs the maintainer's word first.
+A longer `MAY_SHOW` changes what the privacy notice promises, and a longer `MAY_SET` what the owner can do to others. It needs the maintainer's word first.
 
 ## The size of the Worker
 
