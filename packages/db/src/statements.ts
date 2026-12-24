@@ -596,41 +596,38 @@ WHERE id = ?1 AND locked_until = ?2`,
   (SELECT value FROM usage_daily WHERE day = ?1 AND metric = 'd1_rows_read') AS read,
   (SELECT value FROM meta WHERE key = 'write_budget_paused') AS paused`,
   /**
-   * Since when the light job waits at ?1 that waits longest, whether a run has it or not. Heavy ones are
-   * done one after the other, so one that waits for hours is no sign of a fault. Neither is an alert that
-   * was tried, nor one of an account that has its turns: it waits since the last of them. The accounts
-   * are those that the next lease looks at.
+   * Leaves at the end of a run at ?1 what the health route shows, {at, since, open}: when that was, since
+   * when the light job waits that waits longest, whether a run has it or not, and 1 when an alert to the
+   * owner is open (';' is the character after ':'). It writes only when since or open changed, or when
+   * the row is so old that it would pass 5 minutes before the next run.
+   *
+   * Heavy jobs are done one after the other, so one that waits for hours is no sign of a fault. Neither is
+   * an alert that was tried, nor one of an account that has its turns: it waits since the last of them.
+   * The accounts are those that this run looked at; a list that is left from when there were alerts is not
+   * gone through. 9e15 stands for never.
    */
-  oldestDue: `WITH RECURSIVE place (ref) AS MATERIALIZED (
-  SELECT coalesce((SELECT value->>'$[#-1]' FROM meta WHERE key = 'alert_walk'), '')),
-behind (ref) AS (
-  SELECT min(b.ref_id) FROM jobs b WHERE b.kind = 'alert' AND b.ref_id > (SELECT ref FROM place)
-  UNION ALL
-  SELECT (SELECT min(j.ref_id) FROM jobs j WHERE j.kind = 'alert' AND j.ref_id > behind.ref) FROM behind
-  WHERE behind.ref IS NOT NULL LIMIT 101),
-around (ref) AS (
-  SELECT min(a.ref_id) FROM jobs a WHERE a.kind = 'alert' AND a.ref_id <= (SELECT ref FROM place)
-  UNION ALL
-  SELECT (SELECT min(j.ref_id) FROM jobs j WHERE j.kind = 'alert' AND j.ref_id > around.ref
-    AND j.ref_id <= (SELECT ref FROM place)) FROM around
-  WHERE around.ref IS NOT NULL LIMIT 101),
-walk AS MATERIALIZED (
-  SELECT ref FROM behind WHERE ref IS NOT NULL UNION ALL SELECT ref FROM around WHERE ref IS NOT NULL LIMIT 100),
-waits AS MATERIALIZED (
+  noteRun: `INSERT INTO meta (key, value)
+SELECT 'last_run', json_object('at', ?1, 'since', nullif(min(since), 9e15), 'open', EXISTS (
+  SELECT 1 FROM jobs o WHERE o.id >= 'owner_alert:' AND o.id < 'owner_alert;'
+    AND json_extract(o.payload, '$.s') IS NULL))
+FROM (
   SELECT max(min(
-      coalesce((SELECT min(f.due_at) FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = walk.ref AND f.rank = 0), 9e15),
-      coalesce((SELECT min(f.due_at) FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = walk.ref AND f.rank = 2), 9e15)),
-    coalesce((SELECT t.alerted_at FROM accounts t WHERE t.id = walk.ref), 0)) AS since
-  FROM walk
+      coalesce((SELECT min(f.due_at) FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = c.value AND f.rank = 0
+        AND f.due_at <= ?1), 9e15),
+      coalesce((SELECT min(f.due_at) FROM jobs f WHERE f.kind = 'alert' AND f.ref_id = c.value AND f.rank = 2
+        AND f.due_at <= ?1), 9e15)),
+    coalesce((SELECT t.alerted_at FROM accounts t WHERE t.id = c.value), 0)) AS since
+  FROM meta m CROSS JOIN json_each(m.value) AS c
+  WHERE m.key = 'alert_walk' AND EXISTS (SELECT 1 FROM jobs e WHERE e.kind = 'alert' AND e.ref_id > '')
   UNION ALL
-  SELECT (SELECT min(l.due_at) FROM jobs l
-    WHERE l.kind NOT IN ('alert', 'purge_group', 'purge_account', 'bulk', 'filepurge')))
-SELECT min(since) AS due_at FROM waits WHERE since <= ?1 HAVING count(*) > 0`,
+  SELECT coalesce((SELECT min(l.due_at) FROM jobs l WHERE l.due_at <= ?1
+    AND l.kind NOT IN ('alert', 'purge_group', 'purge_account', 'bulk', 'filepurge')), 9e15))
+WHERE true
+ON CONFLICT (key) DO UPDATE SET value = excluded.value
+WHERE meta.value->>'since' IS NOT excluded.value->>'since' OR meta.value->>'open' <> excluded.value->>'open'
+  OR meta.value->>'at' <= ?1 - 270000`,
   /** Notes that some accounts had their turn: whoever waits since before ?2 goes before them. */
   alertTurns: 'UPDATE accounts SET alerted_at = ?2 WHERE id IN (SELECT value FROM json_each(?1))',
-  /** A row when an alert to the owner is open: ';' is the character after ':'. */
-  openAlert: `SELECT 1 AS open FROM jobs WHERE id >= 'owner_alert:' AND id < 'owner_alert;'
-  AND json_extract(payload, '$.s') IS NULL LIMIT 1`,
   /** The totals of some days. */
   usageOfDays:
     'SELECT day, metric, value FROM usage_daily WHERE day IN (SELECT value FROM json_each(?1))',

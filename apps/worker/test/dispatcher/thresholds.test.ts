@@ -5,6 +5,7 @@ import { sealChallenge } from '../../src/auth/challenge-cookie';
 import { CountingDb } from '../../src/db/counting';
 import { overrideDeps, settled } from '../../src/deps';
 import { parseConfig } from '../../src/env';
+import { noteRun } from '../../src/jobs/last-run';
 import type { OwnerMetric } from '../../src/jobs/thresholds';
 import { flushUsage, Usage, type Metric } from '../../src/mw/usage';
 import { toB64url } from '../../src/ports/b64';
@@ -30,7 +31,7 @@ beforeEach(async () => {
   await emptyLedger();
   await env.LEDGER.batch([
     env.LEDGER.prepare('DELETE FROM usage_daily'),
-    env.LEDGER.prepare("DELETE FROM meta WHERE key = 'deployed_at'"),
+    env.LEDGER.prepare("DELETE FROM meta WHERE key IN ('deployed_at', 'last_run')"),
   ]);
 });
 afterEach(() => overrideDeps(null));
@@ -152,6 +153,8 @@ describe('a limit of the day', () => {
       await env.LEDGER.prepare('UPDATE jobs SET locked_until = ?1')
         .bind(NOON + 1)
         .run();
+      // It is told by what the run before left.
+      await ledger().batch([noteRun(NOON)]);
       return (await look()).filter((id) => !id.startsWith('notify:'));
     };
     expect(await alone(NOON - 15 * MINUTE)).toEqual([]);
@@ -161,8 +164,21 @@ describe('a limit of the day', () => {
     await queue({ id: 'purge_group:g', kind: 'purge_group', due_at: 5 });
     await queue({ id: 'purge_group:h', kind: 'purge_group', due_at: 6 });
     await queue({ id: 'sweep:alerts', kind: 'sweep', due_at: NOON });
+    await ledger().batch([noteRun(NOON)]);
     expect((await runAt(NOON)).outcomes).toHaveLength(2);
     expect(Object.keys(await waiting())).not.toContain(`owner_alert:job_lag:${TODAY}`);
+  });
+
+  it('is 15 minutes and those between two notes for runs that stopped', async () => {
+    await env.LEDGER.prepare('DELETE FROM jobs').run();
+    for (const [minutes, raised] of [
+      [20, []],
+      [21, ['job_lag']],
+    ] as const) {
+      await env.LEDGER.prepare("DELETE FROM meta WHERE key = 'last_run'").run();
+      await ledger().batch([noteRun(NOON - minutes * MINUTE)]);
+      expect(await look()).toEqual(raised);
+    }
   });
 
   it('raises each metric that passed, and each once a day', async () => {

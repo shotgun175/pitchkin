@@ -2,6 +2,7 @@ import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { overrideDeps } from '../../src/deps';
 import { DAY_MS } from '../../src/day';
+import { noteRun } from '../../src/jobs/last-run';
 import { ownerAlertStmt } from '../../src/jobs/thresholds';
 import { ledger } from '../helpers/db';
 import { HOUR, MINUTE, queue, QUIET, runAt, waiting } from '../helpers/jobs';
@@ -35,7 +36,7 @@ const raise = (
   now = QUIET,
   metric: Parameters<typeof ownerAlertStmt>[0] = 'csp',
 ): Promise<unknown> => ledger().batch([ownerAlertStmt(metric, now)]);
-/** Whether health tells of an open alert. */
+/** Whether health tells of an open alert, after a run. */
 async function isOpen(now = QUIET): Promise<boolean> {
   overrideDeps({ clock: testClock(now) });
   const text = await (await call('/api/health')).text();
@@ -54,6 +55,7 @@ describe('an alert to the owner', () => {
     const member = await makeAccount();
     await makeDevice({ account: member, endpoint: 'https://web.push.apple.com/member' });
     await raise();
+    await ledger().batch([noteRun(QUIET)]);
     expect(await isOpen()).toBe(true);
     const push = fakeSender();
     expect((await runAt(QUIET, undefined, { push })).outcomes).toEqual(['again']);
@@ -180,12 +182,14 @@ describe('an alert to the owner', () => {
     }));
     // What sorts right before and right after the alerts is none.
     await queue(...closed, { id: 'owner_alert', kind: 'x' }, { id: 'owner_alert;', kind: 'x' });
+    await ledger().batch([noteRun(QUIET)]);
     expect(await isOpen()).toBe(false);
     await queue({
       id: 'owner_alert:zz:2026-10-15',
       kind: 'owner_alert',
       payload: { m: 'csp', at: 1 },
     });
+    await ledger().batch([noteRun(QUIET)]);
     expect(await isOpen()).toBe(true);
   });
 });

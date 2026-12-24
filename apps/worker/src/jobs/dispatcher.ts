@@ -7,6 +7,7 @@ import { flushUsage } from '../mw/usage';
 import type { Stmt } from '../ports/db';
 import { errorLine, type InternalCode, type LogCode, type RunLine } from '../ports/logger';
 import { JOB_END, RUN_END, RunBudget } from './budget';
+import { noteRun } from './last-run';
 import {
   finish,
   guardLease,
@@ -189,11 +190,11 @@ async function workAll(
     deps.db.hold(0);
   }
   deps.db.hold(0);
-  const last = [
+  await deps.db.batch([
     ...(back.length > 0 ? [release(back)] : []),
     ...(run.served.size > 0 ? [turnsOver([...run.served], now)] : []),
-  ];
-  if (last.length > 0) await deps.db.batch(last);
+    noteRun(now),
+  ]);
   return outcomes;
 }
 
@@ -207,8 +208,9 @@ async function mayRun({ env, db, log }: Deps): Promise<boolean> {
 
 /**
  * One run of the cron trigger, each minute: it seeds what is due by the clock, takes some jobs, does
- * those that fit its budget and prints one line. A run without jobs writes nothing: what it counted
- * stays in this isolate until something else is stored.
+ * those that fit its budget and prints one line. A run without jobs writes only that it ran, and that
+ * each 5 minutes: what it counted stays in this isolate until something else is stored. A run that fails
+ * leaves no note, so the health route tells when all of them do.
  */
 export async function runDispatcher(
   deps: Deps,

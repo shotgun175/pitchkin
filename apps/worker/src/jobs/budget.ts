@@ -9,10 +9,10 @@ const MAX_WRITTEN = 2_000;
 /**
  * What must still be possible after a job's own work, whatever it used: its end, once more as a failure
  * when the first did not work, and the end of the run, which gives back jobs, notes whose alerts had their
- * turn and stores its costs.
+ * turn, leaves its note and stores its costs.
  */
 export const JOB_END = { queries: 6, written: 12 };
-export const RUN_END = { queries: 5, written: 60 };
+export const RUN_END = { queries: 6, written: 61 };
 /** What a run did at least before its first job: the pin, the seeding, the walk and the lease of 8 jobs. */
 const RUN_START = { queries: 4, written: 9 };
 /** The look at the rows of today, and the note that heavy work waits. */

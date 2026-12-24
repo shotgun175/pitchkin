@@ -3,6 +3,7 @@ import { HOT_STATEMENTS } from '@pitchkin/db';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { overrideDeps } from '../../src/deps';
+import { noteRun, readRun } from '../../src/jobs/last-run';
 import { apply } from '../helpers/apply';
 import { ledger } from '../helpers/db';
 import { HOUR, MINUTE, queue, runAt, waiting } from '../helpers/jobs';
@@ -246,9 +247,12 @@ FROM accounts WHERE id LIKE '0000%'`,
 });
 
 describe('how long jobs wait', () => {
+  /** The minutes that jobs are late at a time, as the last run left it. */
   const lag = async (now: number): Promise<number> => {
-    const [row] = await ledger().all<{ due_at: number }>(HOT_STATEMENTS.oldestDue, now);
-    return row === undefined ? 0 : (now - row.due_at) / MINUTE;
+    const row = await ledger().first<{ value: string }>(
+      "SELECT value FROM meta WHERE key = 'last_run'",
+    );
+    return readRun(row?.value, now).lag / MINUTE;
   };
 
   it.each([
@@ -259,11 +263,17 @@ describe('how long jobs wait', () => {
     async (_name, answers) => {
       const one = await person('a', 20);
       for (let i = 0; i < 40; i += 1) await signIn(one, START - HOUR);
-      const lags: number[] = [];
-      await play(45, async (minute) => lags.push(await lag(START + minute * MINUTE - 1)), answers);
       // Before the first run nothing was served for an hour. From then on it is a minute at most.
-      expect(lags[0]).toBeGreaterThan(59);
-      expect(Math.max(...lags.slice(1))).toBeLessThanOrEqual(1);
+      await ledger().batch([{ sql: HOT_STATEMENTS.alertWalk, params: [] }, noteRun(START - 1)]);
+      expect(await lag(START - 1)).toBeGreaterThan(59);
+      const lags: number[] = [];
+      await play(
+        45,
+        async (minute) => minute > 0 && lags.push(await lag(START + minute * MINUTE - 1)),
+        answers,
+      );
+      expect(lags).toHaveLength(44);
+      expect(Math.max(...lags)).toBeLessThanOrEqual(1);
       // When runs stop, it shows.
       expect(await lag(START + 65 * MINUTE)).toBeGreaterThan(15);
     },

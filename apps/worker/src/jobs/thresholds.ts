@@ -2,6 +2,7 @@ import { HOT_STATEMENTS } from '@pitchkin/db';
 import { DAY_MS, HOUR_MS, utcDay } from '../day';
 import type { Metric } from '../mw/usage';
 import type { Stmt } from '../ports/db';
+import { LAST_RUN, readRun } from './last-run';
 import { nextHourly } from './seed';
 import type { JobDef, Run } from './types';
 
@@ -102,25 +103,26 @@ async function countsOf({ deps, now }: Run): Promise<Parameters<typeof passed>[0
 export const sweepAlerts: JobDef = {
   kind: 'sweep',
   heavy: false,
-  worst: { queries: 4, written: 90 },
+  worst: { queries: 3, written: 90 },
   pausable: false,
   run: async (_job, run) => {
     const { db } = run.deps;
     const { now } = run;
     const count = await countsOf(run);
-    const [meta, due] = await db.batch([
-      { sql: HOT_STATEMENTS.metaRead, params: [JSON.stringify([DEPLOYED])] },
-      { sql: HOT_STATEMENTS.oldestDue, params: [now] },
-    ]);
-    const deployedAt = Number(meta?.rows[0]?.['value'] ?? Number.NaN);
+    const rows = await db.all<{ key: string; value: string }>(
+      HOT_STATEMENTS.metaRead,
+      JSON.stringify([DEPLOYED, LAST_RUN]),
+    );
+    const meta = new Map(rows.map(({ key, value }) => [key, value]));
+    const deployedAt = Number(meta.get(DEPLOYED) ?? Number.NaN);
     const midnight = now - (now % DAY_MS);
     const times = now - midnight < HOUR_MS ? [now, midnight - 1] : [now];
     const alerts: Raised[] = times.flatMap((at) =>
       passed(count, at, deployedAt).map((metric) => ({ metric, at })),
     );
     if (db.usage.sizeAfter > LEDGER_BYTES) alerts.push({ metric: 'ledger_size', at: now });
-    if (now - Number(due?.rows[0]?.['due_at'] ?? now) > LAG_MS)
-      alerts.push({ metric: 'job_lag', at: now });
+    // As the run before this one left it.
+    if (readRun(meta.get(LAST_RUN), now).lag > LAG_MS) alerts.push({ metric: 'job_lag', at: now });
     return {
       result: { r: 'again', dueAt: nextHourly(now), payload: null },
       writes: alerts.length === 0 ? [] : [raise(alerts)],

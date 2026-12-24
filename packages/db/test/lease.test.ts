@@ -33,10 +33,23 @@ async function walked(): Promise<string[]> {
   return JSON.parse(results[0]?.value ?? '[]') as string[];
 }
 
+/** The row that a run leaves. */
+async function note(): Promise<{ at: number; since: number | null; open: number }> {
+  const { results } = await sql<{ value: string }>("SELECT value FROM meta WHERE key = 'last_run'");
+  return JSON.parse(results[0]?.value ?? 'null') as Awaited<ReturnType<typeof note>>;
+}
+
+/** Since when the job waits that waits longest, as a run leaves it that finds the accounts first. */
+async function waitsSince(at: number): Promise<number | null> {
+  await run('alertWalk');
+  await run('noteRun', at);
+  return (await note()).since;
+}
+
 describe('the lease of due jobs', () => {
   beforeEach(async () => {
     await sql('DELETE FROM jobs');
-    await sql("DELETE FROM meta WHERE key = 'alert_walk'");
+    await sql("DELETE FROM meta WHERE key IN ('alert_walk', 'last_run')");
   });
 
   it('takes 7 light jobs and 1 heavy one, then the rest, and leaves attempts alone', async () => {
@@ -213,9 +226,9 @@ SELECT value, 'x', 1, 1 FROM json_each('["a","b","c","d","e","f"]')`,
     );
     await run('upsertJobs', [...alertsOf('a', 3, 900), ...alertsOf('b', 1, 700)]);
     await sql("UPDATE jobs SET rank = 3 WHERE ref_id = 'b'");
-    expect(await read('oldestDue', NOW)).toEqual([{ due_at: NOW - 40 }]);
+    expect(await waitsSince(NOW)).toBe(NOW - 40);
     await sql("UPDATE jobs SET rank = 0 WHERE ref_id = 'b'");
-    expect(await read('oldestDue', NOW)).toEqual([{ due_at: NOW - 700 }]);
+    expect(await waitsSince(NOW)).toBe(NOW - 700);
     await sql("DELETE FROM accounts WHERE id = 'a'");
   });
 
@@ -234,7 +247,20 @@ SELECT value, 'x', 1, 1 FROM json_each('["a","b","c","d","e","f"]')`,
     expect(await cost(1, 1_000)).toBe(one);
     // More than 100 differ by a few rows, by where the walk begins.
     for (const each of [1, 4]) expect(await cost(150, each)).toBeLessThan(1_300);
-    expect(await read('oldestDue', NOW)).toEqual([{ due_at: NOW - 9_000 }]);
+    expect(await waitsSince(NOW)).toBe(NOW - 9_000);
+    // The note at the end of the run looks at the same accounts.
+    const noted: number[] = [];
+    for (const [accounts, each] of [
+      [0, 0],
+      [1, 1],
+      [1, 1_000],
+      [150, 4],
+    ] as const) {
+      await cost(accounts, each);
+      noted.push((await run('noteRun', NOW)).meta.rows_read);
+    }
+    // With no alert left it does not go through the list of before.
+    expect(noted).toEqual([6, 9, 9, 306]);
   });
 
   it('reads no more rows for a thousand purges that are due', async () => {
@@ -252,8 +278,41 @@ SELECT value, 'x', 1, 1 FROM json_each('["a","b","c","d","e","f"]')`,
 
   it('knows how long a light job has waited, and leaves out the heavy ones', async () => {
     await run('upsertJobs', [...jobs('purge_group', 3), { ...jobs('fx', 1)[0], due_at: NOW - 7 }]);
-    expect(await read('oldestDue', NOW)).toEqual([{ due_at: NOW - 7 }]);
-    expect(await read('oldestDue', NOW - 8)).toEqual([]);
+    expect(await waitsSince(NOW)).toBe(NOW - 7);
+    expect(await waitsSince(NOW - 8)).toBeNull();
+  });
+
+  it('leaves a note that changes with what it says, and else before it is 5 minutes old', async () => {
+    const written = async (at: number): Promise<number> =>
+      (await run('noteRun', at)).meta.rows_written;
+    expect(await written(NOW)).toBeGreaterThan(0);
+    expect(await note()).toEqual({ at: NOW, since: null, open: 0 });
+    expect(await written(NOW + 269_999)).toBe(0);
+    expect(await written(NOW + 270_000)).toBe(1);
+    expect(await note()).toEqual({ at: NOW + 270_000, since: null, open: 0 });
+    await run('upsertJobs', jobs('sweep', 1));
+    expect(await written(NOW + 270_001)).toBe(1);
+    expect(await written(NOW + 270_002)).toBe(0);
+    expect(await note()).toEqual({ at: NOW + 270_001, since: NOW - 1_000, open: 0 });
+    // An alert to the owner is open until its payload says how it ended; other jobs are none.
+    const alert = { ...jobs('owner_alert', 1)[0], id: 'owner_alert:csp:1', payload: '{"m":"csp"}' };
+    await run('upsertJobs', [alert, { ...alert, id: 'owner_alerts' }]);
+    expect(await written(NOW + 270_003)).toBe(1);
+    expect(await note()).toMatchObject({ at: NOW + 270_003, open: 1 });
+    await sql(`UPDATE jobs SET payload = '{"s":"sent"}' WHERE id = 'owner_alert:csp:1'`);
+    expect(await written(NOW + 270_004)).toBe(1);
+    expect(await note()).toMatchObject({ open: 0 });
+  });
+
+  it('counts the oldest alert of an account that is due, and none that is due later', async () => {
+    await run('upsertJobs', alertsOf('a', 3, 900));
+    await sql("UPDATE jobs SET rank = 2 WHERE id = 'alert:a:0'");
+    expect(await waitsSince(NOW)).toBe(NOW - 900);
+    await sql("UPDATE jobs SET due_at = ?1 WHERE id = 'alert:a:0'", NOW + 1);
+    await sql("UPDATE jobs SET due_at = ?1 WHERE id <> 'alert:a:0'", NOW - 3);
+    expect(await waitsSince(NOW)).toBe(NOW - 3);
+    await sql('UPDATE jobs SET due_at = ?1', NOW + 1);
+    expect(await waitsSince(NOW)).toBeNull();
   });
 
   it('takes a job again once its lease of 2 minutes is over', async () => {

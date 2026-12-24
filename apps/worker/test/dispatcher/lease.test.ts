@@ -103,19 +103,20 @@ describe('a run of the dispatcher', () => {
     expect(ran).toEqual(['alert:1']);
   });
 
-  it('writes nothing and asks once when there is nothing to do', async () => {
+  it('writes nothing and asks twice when there is nothing to do', async () => {
     await runAt(QUIET);
     const before = await dumpAll();
     const db = recordingDb(d1Db(env.LEDGER));
     const { log, usage, ...line } = await runAt(QUIET, undefined, withDb(db));
     expect(db.calls.map((call) => call.map(({ sql }) => sql))).toEqual([
       [HOT_STATEMENTS.alertWalk, HOT_STATEMENTS.leaseJobs],
+      [HOT_STATEMENTS.noteRun],
     ]);
     expect(await dumpAll()).toEqual(before);
-    expect(line).toMatchObject({ jobs: [], outcomes: [], pushes: 0, q: 2, rw: 0, ext: 0 });
+    expect(line).toMatchObject({ jobs: [], outcomes: [], pushes: 0, q: 3, rw: 0, ext: 0 });
     expect(log.runs).toEqual([line]);
     // The next flush of the isolate stores what it cost.
-    expect(usage.take()).toMatchObject({ requests: 1, d1_queries: 2 });
+    expect(usage.take()).toMatchObject({ requests: 1, d1_queries: 3 });
   });
 
   it('stores what it cost when it did something', async () => {
