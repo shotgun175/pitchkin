@@ -662,6 +662,9 @@ function checkAnswers(w: World, since: Since): void {
       const epoch = w.ledger.groups.find(({ id }) => id === op.g)?.epoch;
       must(last?.rev !== op.b || epoch !== op.ep, 'a conflict is a real one', () => op.k);
     }
+    // No phone changes something under the id of another op, so none is ever told that it did.
+    const isTaken = result.status === 422 && result.reason === 'id_taken';
+    must(!isTaken || !('b' in op) || op.b === 0, 'an id is taken by nobody else', () => op.k);
     if (result.status === 409 && result.code === 'busy')
       must(since.isShared, 'nobody is told to come back when nobody was in the way', () => op.k);
   }
@@ -819,6 +822,9 @@ function isRightReason(
     op.k === 'expense.put'
       ? namesOn(op.s as unknown as Json).map((id) => book?.last(id)?.state)
       : [];
+  // The name it was typed by, in every state that it ever had. A log that was erased says nothing.
+  const own = book === undefined ? undefined : book.things.get(typed?.seat ?? '');
+  const was = (isSo: (op: LogOp) => boolean): boolean => own === undefined || own.some(isSo);
   switch (reason) {
     case 'identity':
       return typed?.isNobodys === true || typed?.mayBeNobodys === true;
@@ -834,8 +840,11 @@ function isRightReason(
     case 'link_reset':
     case 'signed_out':
       return wasIn && places?.has(g) !== true;
+    // Those two are for good, so the log has to know of it: a new link alone lets everybody come back.
     case 'claimed':
+      return wasIn && was(({ kind }) => kind === 'seat.claim');
     case 'removed':
+      return wasIn && was(({ state }) => state['st'] !== 'active');
     case 'purged':
       return wasIn;
     case 'seat_unknown':

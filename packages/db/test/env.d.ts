@@ -7,8 +7,11 @@ declare global {
       readonly LEDGER: D1Database;
       /** The ledger migrations, read in vitest.config.ts by readD1Migrations and applied by setup.ts. */
       readonly LEDGER_MIGRATIONS: D1Migration[];
+      /** A receipt database, and its migrations, treated the same way. */
+      readonly RECEIPTS: D1Database;
+      readonly RECEIPTS_MIGRATIONS: D1Migration[];
       /** The committed packages/db/schema.snapshot.sql, read in vitest.config.ts; empty until npm run db:snapshot writes it. */
-      readonly LEDGER_SNAPSHOT: string;
+      readonly SCHEMA_SNAPSHOT: string;
     }
   }
 }

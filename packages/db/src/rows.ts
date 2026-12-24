@@ -352,6 +352,24 @@ export const LEDGER_INDEXES = {
   jobs_light: { table: 'jobs', columns: ['due_at'], partial: true },
 } as const;
 
+/**
+ * The two tables of a receipt database (spec 7.4). The owner leads the key of blobs, because phones choose
+ * the ids of files.
+ */
+export const RECEIPT_TABLES = {
+  blobs: {
+    owner_id: req('TEXT', { pk: 1 }),
+    file_id: req('TEXT', { pk: 2 }),
+    part: req('INTEGER', { default: '0', pk: 3 }),
+    data: req('TEXT'),
+    created_at: req('INTEGER'),
+  },
+  slot_meta: {
+    environment: req('TEXT'),
+    slot: req('INTEGER', { pk: 1 }),
+  },
+} as const;
+
 /** A ledger table's name. */
 export type LedgerTable = keyof typeof LEDGER_TABLES;
 
@@ -389,3 +407,7 @@ export type FxRateRow = RowOf<typeof LEDGER_TABLES.fx_rates>;
 export type CounterRow = RowOf<typeof LEDGER_TABLES.counters>;
 export type UsageDailyRow = RowOf<typeof LEDGER_TABLES.usage_daily>;
 export type BatchGuardRow = RowOf<typeof LEDGER_TABLES.batch_guard>;
+
+/** The row types of a receipt database, one per table (spec 7.4). */
+export type BlobRow = RowOf<typeof RECEIPT_TABLES.blobs>;
+export type SlotMetaRow = RowOf<typeof RECEIPT_TABLES.slot_meta>;

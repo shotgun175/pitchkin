@@ -65,6 +65,10 @@ const MAY_ADD = new Set(['account_events']);
 const MAY_DELETE = new Set(['devices', 'guest_grants', 'invites']);
 /** The tables that no change may take a value from: it could be kept where a later answer shows it. */
 const HIDDEN = ['guest_grants', 'seats'];
+/** What a change may find its rows by, and must not write anywhere: which phone is whose. */
+const NEVER_KEPT = ['devices.id', 'devices.account_id', 'guest_grants.device_id'];
+/** The tables of which a change sets only when something ended, which no answer and no phone gets. */
+const ENDINGS = ['devices', 'guest_grants'];
 /** What may be shown only in a form that says less, which nothing makes yet. */
 const NOT_AS_IT_IS = new Map([
   ['accounts.email', 'masked'],
@@ -243,6 +247,13 @@ export function statementProblems(statements, reader) {
         if (isRead && (reading.nested || !own))
           problems.push(`${name}: changes rows by what ${table} holds`);
       }
+    const keeps = reading.changes.some(
+      ({ kind, what }) =>
+        kind === 'adds rows to' || (kind === 'sets' && !ENDINGS.includes(what.split('.')[0] ?? '')),
+    );
+    for (const pair of keeps ? reading.reads : [])
+      if (NEVER_KEPT.includes(pair))
+        problems.push(`${name}: could keep ${pair} where somebody sees it`);
     return problems;
   });
 }

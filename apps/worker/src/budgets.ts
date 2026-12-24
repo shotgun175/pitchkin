@@ -18,8 +18,9 @@ export const BUDGETS: Record<string, Budget> = {
   'POST /api/sync#one-op': { queries: 12, read: 35, written: 5 },
   'POST /api/sync#fifty-ops': { queries: 11, read: 333, written: 203 },
   'POST /api/sync#full-page': { queries: 4, read: 757, written: 1 },
-  'GET /api/groups/:group/bootstrap#first': { queries: 7, read: 1394, written: 3 },
-  'GET /api/groups/:group/bootstrap#later': { queries: 4, read: 1142, written: 1 },
+  // Of a page that ends its group, which asks once more whether it left something out.
+  'GET /api/groups/:group/bootstrap#first': { queries: 8, read: 1394, written: 3 },
+  'GET /api/groups/:group/bootstrap#later': { queries: 5, read: 1142, written: 1 },
   'GET /api/groups/:group/history#page': { queries: 5, read: 260, written: 3 },
   'POST /api/join/peek#open': { queries: 4, read: 10, written: 0 },
   'POST /api/join#new': { queries: 10, read: 18, written: 10 },

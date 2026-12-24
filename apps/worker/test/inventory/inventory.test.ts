@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { HOT_STATEMENTS } from '@pitchkin/db';
 import { describe, expect, it } from 'vitest';
 import inventory from '../../../../inventory.json';
+import { BLOB_STATEMENTS } from '../../src/ports/blob-store';
 import { EVERY_TABLE } from '../helpers/db';
 
 /** What every entry says: what the column is for, who sees it, how long it is kept and what deletes it. */
@@ -48,40 +49,54 @@ function problemsOf(columns: Map<string, string[]>, entries: Inventory): string[
   ];
 }
 
-/** Every statement that a request or a job may run. */
-const STATEMENTS = Object.entries<string>(HOT_STATEMENTS);
+/** The kinds of databases, each with its part of the inventory and the statements that may run on it. */
+const DATABASES: [
+  name: string,
+  db: D1Database,
+  entries: Inventory,
+  statements: Record<string, string>,
+][] = [
+  ['ledger', env.LEDGER, inventory.ledger, HOT_STATEMENTS],
+  ['receipts', env.RECEIPTS_1, inventory.receipts, BLOB_STATEMENTS],
+];
 
 /** The statements that delete rows of a table; rows of guest_grants go with their device too. */
-function deletionsOf(table: string): string[] {
+function deletionsOf(statements: Record<string, string>, table: string): string[] {
   const from = new Set(table === 'guest_grants' ? [table, 'devices'] : [table]);
-  return STATEMENTS.filter(([, sql]) =>
-    [...sql.matchAll(/\bDELETE FROM (\w+)/g)].some(([, name = '']) => from.has(name)),
-  ).map(([name]) => name);
+  return Object.entries(statements)
+    .filter(([, sql]) =>
+      [...sql.matchAll(/\bDELETE FROM (\w+)/g)].some(([, name = '']) => from.has(name)),
+    )
+    .map(([name]) => name);
 }
 
 /** The statements that empty a column for certain, or in one of their cases, which have no ELSE then. */
-function clearingsOf(table: string, column: string): string[] {
+function clearingsOf(statements: Record<string, string>, table: string, column: string): string[] {
   const empties = new RegExp(
     `[\\s,]${column} = (?:NULL|CASE (?:(?!\\bELSE\\b|\\bEND\\b)[^])*END\\b|CASE (?:(?!\\bEND\\b)[^])*ELSE NULL END)`,
   );
-  return STATEMENTS.filter(([, sql]) => {
-    const [, updated, inserted] =
-      /\bUPDATE (\w+) SET\b|\bINSERT INTO (\w+)\b[^]*\bDO UPDATE SET\b/.exec(sql) ?? [];
-    const [set = ''] = sql.slice(sql.search(/\bSET\b/)).split(/\nWHERE /);
-    return (updated ?? inserted) === table && empties.test(set);
-  }).map(([name]) => name);
+  return Object.entries(statements)
+    .filter(([, sql]) => {
+      const [, updated, inserted] =
+        /\bUPDATE (\w+) SET\b|\bINSERT INTO (\w+)\b[^]*\bDO UPDATE SET\b/.exec(sql) ?? [];
+      const [set = ''] = sql.slice(sql.search(/\bSET\b/)).split(/\nWHERE /);
+      return (updated ?? inserted) === table && empties.test(set);
+    })
+    .map(([name]) => name);
 }
 
 describe('inventory.json', () => {
   it('names every statement that deletes the row or empties the column, and no other', () => {
     const [named, found] = [{}, {}] as [Record<string, string[]>, Record<string, string[]>];
-    for (const [table, columns] of Object.entries<Inventory[string]>(inventory.ledger))
-      for (const [column, { statements }] of Object.entries(columns)) {
-        named[`${table}.${column}`] = [...(statements as string[])].sort();
-        const all = [...deletionsOf(table), ...clearingsOf(table, column)];
-        found[`${table}.${column}`] = [...new Set(all)].sort();
-      }
+    for (const [, , entries, sqls] of DATABASES)
+      for (const [table, columns] of Object.entries(entries))
+        for (const [column, { statements }] of Object.entries(columns)) {
+          named[`${table}.${column}`] = [...(statements as string[])].sort();
+          const all = [...deletionsOf(sqls, table), ...clearingsOf(sqls, table, column)];
+          found[`${table}.${column}`] = [...new Set(all)].sort();
+        }
     expect(named).toEqual(found);
+    expect(found['blobs.data']).toEqual(['removeFiles']);
     expect(found['devices.push_auth']).toHaveLength(10);
     expect(found['guest_grants.notify']).toEqual([
       ...['dropDevices', 'dropGrants', 'endGrants', 'upsertGrant'],
@@ -89,17 +104,20 @@ describe('inventory.json', () => {
   });
 
   it('says of what nothing deletes yet when that comes, or that nothing will', () => {
-    for (const [table, columns] of Object.entries<Inventory[string]>(inventory.ledger))
+    for (const [table, columns] of DATABASES.flatMap(([, , entries]) => Object.entries(entries)))
       for (const [column, entry] of Object.entries(columns))
         if ((entry['statements'] as string[]).length === 0)
           expect(entry['deleted_by'], `${table}.${column}`).toMatch(/with piece [2-8]|^Nothing/);
   });
 
-  it('says of every column of the ledger what it is for, who sees it, and when it goes', async () => {
-    const columns = await columnsOf(env.LEDGER);
-    expect(columns.size).toBeGreaterThan(20);
-    expect(problemsOf(columns, inventory.ledger)).toEqual([]);
-  });
+  it.each(DATABASES)(
+    'says of every column of the %s what it is for, who sees it, and when it goes',
+    async (name, db, entries) => {
+      const columns = await columnsOf(db);
+      expect(columns.size).toBeGreaterThan(name === 'ledger' ? 20 : 1);
+      expect(problemsOf(columns, entries)).toEqual([]);
+    },
+  );
 
   it('is about the tables that the other tests read', async () => {
     const columns = await columnsOf(env.LEDGER);

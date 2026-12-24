@@ -1,5 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import { CountingDb } from '../src/db/counting';
+import { receiptStores } from '../src/ports/blob-store';
+import { ledger } from './helpers/db';
 import { blockedFetches } from './net-guard';
 
 /** Reads one value of the ledger's meta table. */
@@ -18,6 +21,11 @@ describe('the Worker test harness', () => {
     expect(await meta('environment')).toBe('dev');
     expect(await meta('firebase_issuer')).toBe('https://securetoken.google.com/demo-pitchkin');
     expect(await meta('app_origin')).toBe('http://localhost:5173');
+  });
+
+  it('starts with receipt databases that the Worker takes for those of their slots', async () => {
+    const stores = receiptStores(env as unknown as Env, new CountingDb(ledger()));
+    for (const slot of [1, 2]) expect(await stores(slot)?.get('group', 'file', 0, 1)).toBeNull();
   });
 
   it('gives the bindings of the test environment and fresh keys', async () => {

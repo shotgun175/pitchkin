@@ -3,6 +3,7 @@ import { reviewList } from '../../../apps/web/src/lib/sync/outbox';
 import { COMMANDS, doStep, type Step, type Story, type Together } from './commands';
 import { checkInvariants, checkQuiescent } from './invariants';
 import { makeWorld, must, type Server, type World, type WorldOptions } from './model';
+import type { SimPhone } from './phone';
 import type { Stage } from './stage';
 
 /** How many rounds a phone may need until it has nothing left to do. */
@@ -77,6 +78,9 @@ export function opening(phones: number): Step[] {
 
 /** Mends everything, and has every phone sync until none has anything left to do. */
 export async function comeToRest(w: World): Promise<void> {
+  // A request that is under way still may arrive beside each of these, which takes a stage.
+  const alone = (phone: SimPhone, work: () => Promise<unknown>): Promise<unknown> =>
+    w.stage.play([{ label: phone.name, work }]);
   for (const phone of w.phones) {
     w.net.fault(phone.name, null);
     w.net.calm(phone.name);
@@ -87,10 +91,12 @@ export async function comeToRest(w: World): Promise<void> {
   for (const phone of w.phones) {
     // Whoever has an account signs in again, for what they typed waits for them alone.
     const waits = (await phone.memory.outbox()).find(({ by }) => by.account !== null);
-    await w.sync(phone, { isPatient: true });
+    await alone(phone, () => w.sync(phone, { isPatient: true }));
     if (waits !== undefined && (await w.shownLogin(phone)) === null && phone.jar.cookie === null) {
       const login = w.loginOf(waits.by.account) ?? phone.name;
-      if ((await phone.signIn(login)).kind === 'ok') w.signedIn.set(phone.name, login);
+      await alone(phone, async () => {
+        if ((await phone.signIn(login)).kind === 'ok') w.signedIn.set(phone.name, login);
+      });
     }
     await checkInvariants(w);
   }
@@ -102,7 +108,7 @@ export async function comeToRest(w: World): Promise<void> {
     if (round > 2) w.clock.advance(DAY);
     for (const phone of w.phones) {
       const heads = JSON.stringify(w.ledger.counts);
-      await w.sync(phone, { isPatient: true });
+      await alone(phone, () => w.sync(phone, { isPatient: true }));
       const status = w.since.rounds.at(-1)?.outcome.status ?? '';
       await checkInvariants(w);
       const isStill = JSON.stringify(w.ledger.counts) === heads;

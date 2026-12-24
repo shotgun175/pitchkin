@@ -35,7 +35,7 @@ export async function main(args, parts = {}) {
   };
   try {
     const databases = [...readEnvironment(root, env).databases];
-    // The receipt databases stay empty until there are migrations for them.
+    // Without migrations for them the receipt databases would stay empty, and cannot be marked.
     const receipts = migrationFiles(root, 'receipts').length > 0;
     const slots = receipts
       ? databases.flatMap(([binding]) => Number(/^RECEIPTS_(\d+)$/.exec(binding)?.[1] ?? 0) || [])

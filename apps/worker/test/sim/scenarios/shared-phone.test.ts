@@ -165,7 +165,9 @@ describe('a phone that two people use', () => {
     const bill = await queueBill(w, bo, trip);
 
     // A tab asks with the old secret, in a browser whose tabs share no locks. While the question is under
-    // way Bo signs in, so the server has another secret when it comes.
+    // way Bo signs in, so the server has another secret when it comes. The app does not sync in such a
+    // browser, and nothing promises that what is typed in doubt is safe there. This shows only that a 401
+    // that comes too late does no harm.
     const tab = bo.tab(new StageLock(w.stage));
     onArrival = () => signIn(w, bo);
     w.since.isShared = true;

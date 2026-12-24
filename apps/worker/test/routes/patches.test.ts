@@ -96,6 +96,15 @@ describe('two changes on one revision', () => {
     const first = tables.one(ana, second);
     expect(refused(tables, second)).toEqual({ ...first, replay: 1 });
   });
+
+  it('are one also when the same op comes again with its keys in another order', () => {
+    const tables = startedGroup();
+    const split = (w: object): object => ({ m: 'shares', w });
+    const sent = sets(1, { name: 'Lake', defSplit: split({ [S0]: 1, [S1]: 2 }) });
+    const first = tables.one(ana, sent);
+    const again = { ...sent, p: { defSplit: split({ [S1]: 2, [S0]: 1 }), name: 'Lake' } };
+    expect(refused(tables, again)).toEqual({ ...first, replay: 1 });
+  });
 });
 
 describe('a change', () => {

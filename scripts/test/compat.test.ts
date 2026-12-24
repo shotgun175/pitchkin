@@ -38,7 +38,8 @@ let lines: string[] = [];
 let steps: { command: string; args: string[]; migrations: string[] }[] = [];
 beforeEach(() => {
   repo = makeTempRepo();
-  temp = realpathSync(mkdtempSync(join(tmpdir(), 'pitchkin temp ')));
+  // Git names a folder in full, and the one for temporary files may be given by its short name (RUNNER~1).
+  temp = realpathSync.native(mkdtempSync(join(tmpdir(), 'pitchkin temp ')));
   others = mkdtempSync(join(tmpdir(), 'pitchkin others '));
   writeFileSync(join(others, 'kept.txt'), 'kept');
   writeFileSync(join(temp, 'kept.txt'), 'kept');

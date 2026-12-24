@@ -213,6 +213,20 @@ const renamesClaimed = async ({ group }: Setting): Promise<void> => {
   ]);
 };
 
+/** Has the host change the household of the claimed name once more, under an id by number. */
+const changesHousehold =
+  (n: number) =>
+  async (setting: Setting): Promise<void> => {
+    const { group } = setting;
+    const { e } = claimed(group);
+    const { results } = await run(
+      'SELECT rev FROM seats WHERE group_id = ?1 AND id = ?2',
+      ...[group.g, e],
+    );
+    const p = { hh: `House ${n}` };
+    await hostSends(() => ({ k: 'seat.set', id: fresh(n), e, b: results[0]?.['rev'], p }))(setting);
+  };
+
 /** Takes the last change of a thing back, or brings back the first state of it. */
 const takesBack =
   (k: 'undo' | 'version.restore', ek: string, of: (group: Group) => { e: string }): Make =>
@@ -276,6 +290,26 @@ const SYNCS: Record<string, Make> = {
     ...{ k: 'seat.set', ...claimed(group), p: { hh: 'Upstairs' } },
   })),
 
+  // The ids of older ops are in the copy of every member. None of them opens what a new id does not.
+  'seat.set, the name somebody claimed, under the id of an older change': after(
+    async (setting) => {
+      await changesHousehold(8)(setting);
+      await changesHousehold(9)(setting);
+    },
+    sends(({ group }) => ({
+      ...{ k: 'seat.set', ...claimed(group), p: { name: 'Renamed' }, id: fresh(8) },
+    })),
+  ),
+  'seat.set, the name somebody claimed, under the id of an older rename': after(
+    async (setting) => {
+      await renamesClaimed(setting);
+      await changesHousehold(8)(setting);
+    },
+    sends(({ group }) => ({
+      ...{ k: 'seat.set', ...claimed(group), p: { name: 'Another' }, id: fresh(9) },
+    })),
+  ),
+
   'an op that says who acts': sends(({ group, world: { host } }) => ({
     ...{ k: 'comment.add', e: NEW_THING, s: comment(group.plain.e) },
     ...{ actor_seat_id: group.host, actor_kind: 'account' },
@@ -303,6 +337,14 @@ const SYNCS: Record<string, Make> = {
     opSync(setting, OPS['comment.add'](setting), setting.group.g, {
       tag: await tagOf(setting.world.host.device as string),
     }),
+
+  'expense.put with the id of its group': sends(({ group }) => ({
+    ...{ k: 'expense.put', e: group.g, b: 0 },
+    s: shared(group.g, group),
+  })),
+  'comment.add with the id of its group': sends(({ group }) => ({
+    ...{ k: 'comment.add', e: group.g, s: comment(group.plain.e) },
+  })),
 
   'comment.add on a bill of another group': sends(({ stranger }) => ({
     ...{ k: 'comment.add', e: NEW_THING, s: comment(stranger.plain.e) },

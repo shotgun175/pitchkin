@@ -126,6 +126,23 @@ describe('the names that an isolate keeps', () => {
     expect((await shows(g))[1]).toBe(true);
   });
 
+  it('leave the memory once their time is over or the group moved on, whichever group is asked for', () => {
+    const at = (id: string, head_seq = 1) => ({ id, head_seq, link_epoch: 1, epoch: 1 });
+    names.keep(at('a'), 0, []);
+    names.keep(at('b'), 10_000, []);
+    names.keep(at('c'), 20_000, []);
+    expect(names.of(at('c'), 29_999)).toEqual([]);
+    expect(names.size).toBe(3);
+    // Nobody asks for the first one any more: it may be erased.
+    expect(names.of(at('c'), 30_000)).toEqual([]);
+    expect(names.size).toBe(2);
+    expect(names.of(at('c', 2), 30_000)).toBeNull();
+    expect(names.size).toBe(1);
+    names.keep(at('d'), 40_000, []);
+    expect(names.size).toBe(1);
+    expect(names.of(at('d'), 40_000)).toEqual([]);
+  });
+
   it('are those of 100 groups at most, the oldest go first', () => {
     const at = (i: number) => ({ id: `g${i}`, head_seq: 1, link_epoch: 1, epoch: 1 });
     for (let i = 0; i < 100; i += 1) names.keep(at(i), 0, []);
