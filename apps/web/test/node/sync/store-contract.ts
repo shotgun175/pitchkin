@@ -163,11 +163,22 @@ export function storeContract(makeStore: MakeStore): void {
       const { store } = await makeStore();
       const issues = [{ path: ['s'], code: 'invalid' }] as unknown as OutboxItem['issues'];
       const refused = queued(addBill(1), 1, { reason: 'seat_cap', doubt: true });
-      await store.commit({ outboxPut: [{ ...refused, ...(issues ? { issues } : {}) }] });
+      await store.commit({
+        meta: { identity: { tag: TAG, account: refused.by.account } },
+        outboxPut: [{ ...refused, ...(issues ? { issues } : {}) }],
+      });
       expect(await retry(store, refused.id)).toBe(true);
       expect(await store.outbox()).toEqual([{ ...refused, reason: null }]);
       expect(Object.keys((await store.outbox())[0] ?? {})).not.toContain('issues');
       expect(await retry(store, uuid('op', 9))).toBe(false);
+    });
+
+    it('lets a refused change be while nobody is here, whose it could be', async () => {
+      const { store } = await makeStore();
+      const refused = queued(addBill(1), 1, { reason: 'seat_cap' });
+      await store.commit({ outboxPut: [refused] });
+      expect(await retry(store, refused.id)).toBe(false);
+      expect(await store.outbox()).toEqual([refused]);
     });
 
     it('gives the queue in its order, and never takes one place twice', async () => {

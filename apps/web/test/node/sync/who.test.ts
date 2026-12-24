@@ -409,6 +409,29 @@ describe('what somebody gave up for a sign-in without an answer', () => {
     ]);
   });
 
+  it('stays held back when its group left and is back, which ends every reason it had', async () => {
+    const { phone, drop } = await given();
+    drop.isOn = false;
+    const server = (phone as unknown as { server: LedgerServer }).server;
+    const reasons = async () => (await phone.memory.outbox()).map(({ reason }) => reason);
+    phone.before = (r) =>
+      ((r.body as { ops?: unknown[] }).ops ?? []).length > 0 ? { kind: 'offline' } : null;
+    server.leave(G, `a:${ANA.account}`, 'removed');
+    await phone.client.sync();
+    phone.before = () => null;
+    await phone.client.sync();
+    expect(await reasons()).toEqual(['removed', 'removed', 'removed']);
+    server.enter(G, `a:${ANA.account}`, seat(1));
+    await phone.client.sync();
+    await phone.client.sync();
+    expect(await reasons()).toEqual([null, null]);
+    expect([...server.landed.keys()]).toEqual([uuid('op', 3)]);
+    drop.isOn = true;
+    await phone.client.sync();
+    expect(await phone.memory.outbox()).toEqual([]);
+    expect(server.landed.size).toBe(1);
+  });
+
   it('goes nowhere when the app cannot delete it', async () => {
     const { phone, drop } = await given();
     const error = new Error('no');
