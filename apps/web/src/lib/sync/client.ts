@@ -149,6 +149,9 @@ export class SyncClient {
    * Sends one change that cannot wait in the queue, and pulls its group, so that the copy has what the
    * answer speaks of. The change goes out only for the person who was here when it was made, and under the
    * name they had. When nobody can say who is here, a request without the change asks first.
+   *
+   * One id stands for one content: the same change may be sent again under its id, but one that the person
+   * has edited since needs a new id, for the server and the phone take the id for that of the first.
    */
   async sendNow(op: PhoneOp): Promise<SendAnswer> {
     // The count comes first: a sign-in while the store is read is then seen as one.
@@ -910,14 +913,15 @@ export class SyncClient {
       if (round.loaded.length > 0) round.asks = [round.loaded.splice(0)];
     }
     // Neither proves that the change did not land: a list that was cut, nor an id that somebody used once
-    // more since. The copy may know.
+    // more since. The copy may know. Of an id that is taken it has two ops then; a single one is an earlier
+    // try with other content, so this one did not land.
     const isCut = result.status === 409 && result.code === 'conflict' && result.more === 1;
     const isTaken = result.status === 422 && result.reason === 'id_taken';
     if (!isCut && !isTaken) return { result };
     const entity = 'e' in op ? op.e : op.g;
     const cached = await this.p.store.opsOf(op.g, entity);
-    const own = cached.find(({ op_id }) => op_id === op.id);
-    if (own === undefined) return { result };
+    const [own, again] = cached.filter(({ op_id }) => op_id === op.id);
+    if (own === undefined || (isTaken && again === undefined)) return { result };
     return { result: { id: op.id, status: 200, seq: own.seq, rev: own.rev, replay: 1 } };
   }
 

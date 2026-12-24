@@ -979,31 +979,77 @@ describe('a change that needs the server at once', () => {
     });
   });
 
-  it.each([
-    ['is told that it landed', true, { status: 200, seq: 5, rev: 2, replay: 1 }],
-    [
-      'hears so when it never landed',
-      false,
-      { ...{ status: 422, code: 'rejected' }, reason: 'id_taken' },
-    ],
-  ])('%s when its id is taken', async (_name, hasLanded, answer) => {
-    const { server, phone } = world();
-    server.putBill(G, uuid('thing', 1), bill(uuid('thing', 1), [seat(1), seat(2)], 500));
-    await phone.client.sync();
-    if (hasLanded) {
+  describe('under an id that the server calls taken', () => {
+    const [thing, mine] = [uuid('thing', 1), uuid('op', 51)];
+    const TAKEN = { id: mine, status: 422, code: 'rejected', reason: 'id_taken' } as const;
+    const costs = (tot: number) => bill(thing, [seat(1), seat(2)], tot);
+    /** A phone with a bill of 500 in its copy. */
+    async function started() {
+      const all = world();
+      all.server.putBill(G, thing, costs(500));
+      await all.phone.client.sync();
+      return all;
+    }
+    type Phone = Awaited<ReturnType<typeof started>>['phone'];
+    /** Sends the edit so that it lands and its answer is lost. */
+    async function loses(phone: Phone): Promise<void> {
       phone.after = () => ({ kind: 'offline' });
       expect(await phone.client.sendNow(edit(1, 1))).toEqual({ offline: true });
     }
-    server.putBill(G, uuid('thing', 1), bill(uuid('thing', 1), [seat(1), seat(2)], 700));
-    // Somebody used the id once more, so the server knows it for another change.
-    phone.after = (_r, reply) =>
-      edited(reply, (body) => {
-        body.results = body.results.map(({ id }) => ({
-          ...{ id, status: 422, code: 'rejected', reason: 'id_taken' },
-        }));
+    /** Has the server say of every change from here on that its id is taken. */
+    const refuses = (phone: Phone): void => {
+      phone.after = (r, reply) =>
+        r.path === '/api/sync'
+          ? edited(reply, (body) => {
+              body.results = body.results.map(() => TAKEN);
+            })
+          : reply;
+    };
+
+    it('landed when somebody used the id once more since', async () => {
+      const { server, phone } = await started();
+      await loses(phone);
+      server.putBill(G, thing, costs(700));
+      const of = { kind: 'expense.put', entityKind: 'expense', entityId: thing } as const;
+      server.write(G, { ...of, id: mine, state: costs(900) });
+      refuses(phone);
+      expect(await phone.client.sendNow(edit(1, 1))).toEqual({
+        result: { id: mine, status: 200, seq: 5, rev: 2, replay: 1 },
       });
-    expect(await phone.client.sendNow(edit(1, 1))).toEqual({
-      result: { id: uuid('op', 51), ...answer },
+    });
+
+    it('did not land when only an earlier try with other content did', async () => {
+      const { server, phone } = await started();
+      await loses(phone);
+      refuses(phone);
+      const second = { ...edit(1, 1), s: costs(900) };
+      expect(await phone.client.sendNow(second)).toEqual({ result: TAKEN });
+      expect(server.head(G, thing)).toMatchObject({ op_id: mine, rev: 2 });
+      expect(server.head(G, thing)?.state).not.toMatchObject({ tot: 900 });
+      expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
+    });
+
+    it('did not land when the copy has the id for another thing, or not at all', async () => {
+      const { server, phone } = await started();
+      server.putBill(G, thing, costs(700));
+      refuses(phone);
+      expect(await phone.client.sendNow(edit(1, 1))).toEqual({ result: TAKEN });
+      const other = uuid('thing', 2);
+      const of = { kind: 'expense.put', entityKind: 'expense', entityId: other } as const;
+      for (const tot of [100, 200])
+        server.write(G, { ...of, id: mine, state: bill(other, [seat(1), seat(2)], tot) });
+      expect(await phone.client.sendNow(edit(1, 1))).toEqual({ result: TAKEN });
+      expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
+    });
+
+    it('did not land when a restore took it away', async () => {
+      const { server, phone } = await started();
+      const before = server.copy();
+      expect(await phone.client.sendNow(edit(1, 1))).toMatchObject({ result: { status: 200 } });
+      server.restore(before);
+      refuses(phone);
+      expect(await phone.client.sendNow(edit(1, 1))).toEqual({ result: TAKEN });
+      expect(await phone.memory.group(G)).toMatchObject({ epoch: 2 });
     });
   });
 
