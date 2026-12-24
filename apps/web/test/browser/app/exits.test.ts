@@ -410,6 +410,42 @@ describe('a sign-out that was not finished', () => {
     expect(hasMarker()).toBe(false);
   });
 
+  it('is tried again once a minute, however often the person looks, and not while nobody does', async () => {
+    setMarker();
+    world.before = (r) => (r.path === SIGN_OUT ? problem(503, 'maintenance') : null);
+    const app = await world.started();
+    for (let n = 0; n < 4; n += 1) {
+      const from = outs();
+      await world.show(false);
+      expect(world.timers.count).toBe(0);
+      await world.show(true);
+      await until(() => outs() === from + 1 && world.timers.count === 1);
+    }
+    const seen = outs();
+    for (let n = 1; n <= 3; n += 1) {
+      await world.pass(61 * SECOND);
+      await until(() => outs() === seen + n && world.timers.count === 1);
+    }
+    // It is hidden while an attempt is under way.
+    let answer = (): void => undefined;
+    world.before = () => new Promise((done) => (answer = () => done(problem(503, 'maintenance'))));
+    const look = (isVisible: boolean): void => {
+      // The attempt holds the lock of the sync, so nothing here waits for quiet.
+      world.isVisible = isVisible;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    look(true);
+    await until(() => outs() === seen + 4);
+    look(false);
+    answer();
+    await until(() => app['resuming'] === null);
+    expect(world.timers.count).toBe(0);
+    expect(app.pending).toBe(true);
+    world.before = signsOut;
+    await world.show(true);
+    await until(() => !app.pending);
+  });
+
   it('is finished once by two tabs, and never ends the session of whoever came after it', async () => {
     setMarker();
     world.before = signsOut;

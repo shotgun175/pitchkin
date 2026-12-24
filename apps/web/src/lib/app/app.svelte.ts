@@ -189,6 +189,8 @@ export class App {
   /** Says that this tab has begun to use the database, so that a wipe is for it too. */
   private isUsing = false;
   private resuming: Promise<boolean> | null = null;
+  /** Takes the timer back that tries again to finish a sign-out; there is one at most. */
+  private dropAgain = (): void => undefined;
   private isUpdating = false;
   private isClosed = false;
   /** Ends the question of who is here for the other tabs. */
@@ -479,6 +481,7 @@ export class App {
     this.isClosed = true;
     this.triggers.stop();
     this.closeQuestion();
+    this.dropAgain();
     for (const letGo of this.letGoOf.splice(0)) letGo();
     this.channel?.close();
     this.now.db.close();
@@ -552,7 +555,9 @@ export class App {
     this.now.db.close();
     this.isPending = true;
     this.show('signed_out');
-    this.letGoOf.push(this.p.after(AGAIN, () => void this.resume()));
+    this.dropAgain();
+    // Whoever looks again starts it anew.
+    if (this.p.isVisible()) this.dropAgain = this.p.after(AGAIN, () => void this.resume());
     return false;
   }
 
@@ -627,7 +632,8 @@ export class App {
   private hear(what: PageEvent): void {
     this.isOnline = this.p.isOnline();
     if (this.isPending) {
-      if (what !== 'offline' && this.p.isVisible()) void this.resume();
+      if (!this.p.isVisible()) this.dropAgain();
+      else if (what !== 'offline') void this.resume();
       return;
     }
     if (what === 'online' || what === 'push') void this.triggers.fire(what);
