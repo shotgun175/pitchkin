@@ -57,6 +57,13 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
     3,
     steps(['join', 1, 0, 2], ['travel'], ['linkOff', 1]),
   ],
+  'a bill that goes out with the question what became of another group': [
+    6,
+    [
+      ...steps(['bill', 2], ['sync', 2], ['travel'], ['edit', 3], ['claim', 0, 1], ['bill', 3]),
+      ...steps(['sync', 3]),
+    ],
+  ],
 };
 
 describe('phones against the real server', () => {

@@ -711,7 +711,7 @@ export class SyncClient {
 
   /** Works out what is still to be asked after an answer; true when that got shorter. */
   private plan(
-    { round, stored, ask }: Sent,
+    { round, stored, ask, batch }: Sent,
     reply: SyncReply,
     groups: ReadonlyMap<string, LocalGroup>,
     gone: ReadonlyMap<string, GoneReason>,
@@ -732,10 +732,13 @@ export class SyncClient {
       // A change made at once asks for its own group only, which says nothing of the others.
       if (round.hunt === 'none' && round.only === null) this.trouble.pullsWork();
     }
-    // A group made just now, whose ops the page had no room for.
+    // A group made just now, whose ops the page had no room for, and one that something of the batch
+    // landed in while the question was about others.
+    const isMissed = (g: string): boolean => !ask.includes(g) && !this.trouble.isLeftOut(g);
+    const wrote = new Set(batch.map(({ g }) => g).filter(isMissed));
     const cut = [...groups.values()].filter(
       ({ id, loading, cursor, member }) =>
-        !stored.has(id) && loading === null && cursor < member.head_seq,
+        (!stored.has(id) || wrote.has(id)) && loading === null && cursor < member.head_seq,
     );
     if (cut.length > 0) round.asks?.push(cut.map(({ id }) => id));
     if (round.only !== null) return isOver;
