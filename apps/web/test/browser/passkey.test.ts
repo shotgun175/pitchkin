@@ -238,6 +238,31 @@ describe('the answer of the server', () => {
     expect(verifies()).toBe(0);
   });
 
+  it('is not unsure for a sign-up that is refused after a lost one', async () => {
+    says = [LOST];
+    await signUp();
+    says = [no('busy')];
+    expect(await signUp()).toMatchObject(failed('busy', 'busy'));
+    expect(settings.now.codesUnseen).toBe(true);
+  });
+
+  it('is not asked for when the phone does not know whether codes were seen', async () => {
+    settings.all = () => Promise.reject(new Error('gone'));
+    expect(await signUp()).toMatchObject(failed('busy', 'busy'));
+    expect(verifies()).toBe(0);
+  });
+
+  it('that it took too long asks nothing more when the page was left', async () => {
+    const { answer } = web;
+    web.answer = (r) => {
+      if (!r.url.endsWith('/verify')) return answer(r);
+      endPasskeys();
+      return no('challenge_invalid');
+    };
+    expect(await signIn()).toMatchObject({ ok: false, code: 'challenge_invalid' });
+    expect(web.sent).toHaveLength(2);
+  });
+
   it('that it took too long asks once more, for a sign-in only', async () => {
     says = [no('challenge_invalid'), { json: HERE }];
     expect(await signIn()).toEqual({ ok: true, body: HERE });
@@ -285,6 +310,13 @@ describe('autofill', () => {
     await until(() => prompt.mock.calls.length === 1);
     endPasskeys();
     expect(await waiting).toEqual(failed('cancelled', null));
+  });
+
+  it('asks the server nothing when the page is left at once', async () => {
+    const waiting = signIn(true);
+    endPasskeys();
+    expect(await waiting).toEqual(failed('cancelled', null));
+    expect(web.sent).toEqual([]);
   });
 
   it('asks the server nothing where the browser has none', async () => {

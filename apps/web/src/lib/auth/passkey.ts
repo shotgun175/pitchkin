@@ -146,7 +146,7 @@ export async function passkeySignIn(
   if (answer.ok) return answer;
   // The options live for five minutes, and below a field they wait for longer than that. Nothing was used
   // up, so the person need not hear of it.
-  if (answer.code === 'challenge_invalid' && isPicked && mine === latest) return ask(false);
+  if (answer.code === 'challenge_invalid' && mine === latest) return ask(false);
   return autofill && !isPicked ? quiet(answer) : answer;
 }
 
