@@ -202,6 +202,16 @@ describe('a group that is only in the queue', () => {
     expect(await viewGroups(phone.memory)).toEqual([]);
   });
 
+  it('is not shown on a signed-out phone when nobody can say whose it is', async () => {
+    const store = new MemoryStore();
+    const by = { tag: null, account: null, seat: null };
+    await store.commit({
+      outboxPut: [queued(createGroup(1, G2), 1, { by, reason: 'identity' })],
+    });
+    expect(await viewGroups(store)).toEqual([]);
+    expect(await viewGroup(store, G2)).toBeNull();
+  });
+
   it('shows why it was refused', async () => {
     const store = new MemoryStore();
     await store.commit({
