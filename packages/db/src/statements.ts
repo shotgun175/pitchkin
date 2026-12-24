@@ -172,12 +172,22 @@ CROSS JOIN ops f ON f.group_id = e.group_id AND f.seq = e.created_seq`,
   s.last_seq, s.created_seq, s.created_op_id, s.claimed_at, s.created_at
 FROM json_each(?1) AS c CROSS JOIN seats s ON s.group_id = c.value`,
   /**
-   * The names of a group that are in use, and of them those that no account claimed: what a join and a
-   * peek need of a group, however many names have left it. Both are read from the index alone.
+   * The names of a group that are in use: what a peek shows and what a new name is counted with, however
+   * many names have left the group. They are read from the index alone.
    */
   activeSeats: `SELECT id, name, account_id FROM seats WHERE group_id = ?1 AND status = 'active'`,
-  openSeats: `SELECT id, name FROM seats
-WHERE group_id = ?1 AND status = 'active' AND account_id IS NULL`,
+  /**
+   * What a join has to know of the names of a group ?1, in use or not: the one it asks for, ?2, the one
+   * its device ?3 has or had, and the one its account ?4 claimed; the last two may be null. A few rows
+   * however many names there are. The same name may come more than once.
+   */
+  joinSeats: `SELECT id, name, account_id, status FROM seats WHERE group_id = ?1 AND id = ?2
+UNION ALL
+SELECT s.id, s.name, s.account_id, s.status
+FROM guest_grants gg JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
+WHERE gg.device_id = ?3 AND gg.group_id = ?1
+UNION ALL
+SELECT id, name, account_id, status FROM seats WHERE account_id = ?4 AND group_id = ?1`,
   /** Single seats, [{g, e}], for an op that needs to know of its own name only. */
   writeSeatsAt: `SELECT s.group_id, s.id, s.name, s.account_id, s.household, s.status, s.merged_into, s.rev,
   s.last_seq, s.created_seq, s.created_op_id, s.claimed_at, s.created_at

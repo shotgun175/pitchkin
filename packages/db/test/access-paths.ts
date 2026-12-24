@@ -77,7 +77,12 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   entityAfter: ['SEARCH entities USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)'],
   writeSeats: ['SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=?)'],
   activeSeats: ['SEARCH seats USING INDEX seats_active (group_id=?)'],
-  openSeats: ['SEARCH seats USING INDEX seats_active (group_id=? AND account_id=?)'],
+  joinSeats: [
+    'SEARCH seats USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)',
+    'SEARCH gg USING INDEX sqlite_autoindex_guest_grants_1 (device_id=? AND group_id=?)',
+    'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)',
+    'SEARCH seats USING INDEX seats_account (account_id=? AND group_id=?)',
+  ],
   writeSeatsAt: ['SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)'],
   writeGroups: ['SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],
   opsAt: ['SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],

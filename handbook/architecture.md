@@ -102,6 +102,16 @@ D1 has no transaction that reads, decides and then writes. So each batch starts 
 
 `commitWrites` throws `unguarded_write` when a write set touches a group without a guard for its head. A unique key that exists already counts like a refused guard: read again, plan again.
 
+## Joining by a link
+
+`POST /api/join/peek` shows what is behind a link, and `POST /api/join` takes a place there (`src/handlers/join.ts`). Both may be asked without a session, so the only limits on a stranger who has a link are the pre-filter, 30 requests a minute for an address, and what a request costs. That is why neither reads more than it must:
+
+- `openLink` comes first and compares the secret in every request. Only what it opened is looked at further.
+- A join reads the name it asks for, the one its phone has and the one its account has. It reads all names only to add a new one, because they count against the 200 of a group.
+- All names of a group, for a peek and for a new name, are kept in the memory of the isolate for 30 seconds, of 100 groups at most (`src/write/names.ts`). They are kept under the group's `head_seq`, `link_epoch` and `epoch` from the row that `openLink` just read, so a claimed name, a reset link or a deleted group shows at once. **A write that changes a name must move `head_seq`**, as every op does.
+
+The lines with `full` in `BUDGETS` say what each costs in a group with as many names as one may have.
+
 ## Jobs
 
 The cron trigger calls the Worker once a minute. `src/jobs/dispatcher.ts` adds the jobs that the clock asks for, leases up to eight that are due for two minutes, at most one heavy one among them, and does as many as its budget of queries and written rows covers. The rest goes back. The table `jobs` is the queue: a row holds a kind, a due time and what the job must remember.

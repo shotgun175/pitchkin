@@ -4,6 +4,7 @@ import {
   type GroupLinkRow,
   type GuestGrantRow,
   type OpRow,
+  type SeatRow,
 } from '@pitchkin/db';
 import {
   newEntityId,
@@ -29,7 +30,8 @@ import type { Ctx } from '../route';
 import type { Answer } from '../write/answers';
 import { commitWrites } from '../write/commit';
 import { InternalError } from '../write/internal';
-import { planJoin, type ActiveName } from '../write/join';
+import { planJoin } from '../write/join';
+import type { ActiveName } from '../write/names';
 import { capsOf, toOpRecord } from '../write/read';
 import type { WriteSet } from '../write/types';
 
@@ -65,12 +67,28 @@ async function openLink(ctx: Ctx, { group: g, secret }: JoinPeek): Promise<Opene
 }
 
 /** Says whether a guest may be a name that is in use: no account claimed it. */
-const isOpen = ({ account_id }: ActiveName): boolean => account_id === null;
+const isOpen = ({ account_id }: Pick<SeatRow, 'account_id'>): boolean => account_id === null;
+
+/**
+ * All names of a group that are in use, as this isolate read them lately or else from the ledger. It
+ * takes a group that was opened, so nobody gets here whose link was not compared in this request.
+ */
+async function namesOf(
+  { deps: { db, names }, now }: Ctx,
+  { row }: Opened,
+): Promise<readonly ActiveName[]> {
+  const kept = names.of(row, now);
+  if (kept !== null) return kept;
+  const read = await db.all<ActiveName>(H.activeSeats, row.id);
+  names.keep(row, now, read);
+  return read;
+}
 
 /** The names a guest may pick, in the order a list of people has. */
-function openSeats(seats: readonly OpenSeat[]): OpenSeat[] {
+function openSeats(names: readonly ActiveName[]): OpenSeat[] {
   const { compare } = new Intl.Collator('en');
-  return seats
+  return names
+    .filter(isOpen)
     .map(({ id, name }) => ({ id, name }))
     .sort((a, b) => compare(a.name, b.name) || (a.id < b.id ? -1 : 1));
 }
@@ -80,7 +98,7 @@ export async function peek(ctx: Ctx, link: JoinPeek): Promise<Response> {
   const opened = await openLink(ctx, link);
   if (opened === null) fail('not_found');
   const { row, dormant } = opened;
-  const shown = { name: row.name, seats: openSeats(await ctx.deps.db.all(H.openSeats, row.id)) };
+  const shown = { name: row.name, seats: openSeats(await namesOf(ctx, opened)) };
   const body: JoinPeekReply = dormant
     ? { deleted: true, restorable_until: row.purge_after ?? 0, ...shown }
     : shown;
@@ -98,10 +116,13 @@ async function refuseLink(ctx: Ctx): Promise<never> {
 const refuseSeat = (reason: 'seat_inactive' | 'seat_taken'): never =>
   fail('rejected', { details: { reason } });
 
+/** A name that a join asks for or that its caller has or had, in use or not. */
+type JoinSeat = ActiveName & Pick<SeatRow, 'status'>;
+
 /** What a join is decided on, read after the head of the group, which guards the write. */
 type Found = Opened & {
-  /** The names that are in use. One that left is to a join as one that never was. */
-  seats: ActiveName[];
+  /** The names of the group that this join is about, and no other. */
+  seats: JoinSeat[];
   /** The name that the caller's account has in the group, or null. */
   own: string | null;
   /** The place this phone has or had. */
@@ -130,16 +151,19 @@ async function find(ctx: Ctx, input: Join): Promise<Found> {
     { b: fresh, w: dayOf(now).start },
   ];
   const statements: Stmt[] = [
-    { sql: H.activeSeats, params: [g] },
+    {
+      sql: H.joinSeats,
+      params: [g, input.seat ?? null, session?.deviceId ?? null, session?.accountId ?? null],
+    },
     { sql: H.countersRead, params: [JSON.stringify(counters)] },
   ];
   if (session !== null) statements.push({ sql: H.grantOf, params: [session.deviceId, g] });
   const [seats, counts, grants] = await deps.db.batch(statements);
   const rows = (counts?.rows ?? []) as CounterRow[];
-  const people = (seats?.rows ?? []) as ActiveName[];
+  const people = (seats?.rows ?? []) as JoinSeat[];
   const accountId = session?.accountId ?? null;
-  const isOwn = ({ account_id }: ActiveName): boolean =>
-    accountId !== null && account_id === accountId;
+  const isOwn = ({ account_id, status }: JoinSeat): boolean =>
+    accountId !== null && account_id === accountId && status === 'active';
   // The sweep deletes a watch that is over some time later.
   const watched = rows.some(({ bucket, expires_at }) => bucket === watch && expires_at > now);
   return {
@@ -166,14 +190,14 @@ function heldSeat(
   if (grant === null || grant.revoked_at !== null) return null;
   if (grant.link_epoch !== row.link_epoch) return null;
   const held = seats.find(({ id }) => id === grant.seat_id);
-  if (held === undefined || !isOpen(held)) return null;
+  if (held?.status !== 'active' || !isOpen(held)) return null;
   return held.id === seat || held.name === newSeatName ? held.id : null;
 }
 
 /** Checks that a phone may be the name it picked. */
-function requireOpen(seats: readonly ActiveName[], picked: string): string {
+function requireOpen(seats: readonly JoinSeat[], picked: string): string {
   const seat = seats.find(({ id }) => id === picked);
-  if (seat === undefined) return refuseSeat('seat_inactive');
+  if (seat?.status !== 'active') return refuseSeat('seat_inactive');
   return isOpen(seat) ? seat.id : refuseSeat('seat_taken');
 }
 
@@ -194,10 +218,11 @@ const deviceOf = ({ session }: Ctx, guest: NewGuest | null): string =>
 async function writesOf(
   ctx: Ctx,
   input: Join,
-  { row, settings, dormant, seats, own, grant, newJoins }: Found,
+  found: Found,
   guest: NewGuest | null,
 ): Promise<{ seat: string; writes: WriteSet }> {
   const { deps, now, session } = ctx;
+  const { row, settings, dormant, seats, own, grant, newJoins } = found;
   const { id: g } = row;
   const { seat: picked } = input;
   const newName = own === null ? (input.newSeatName ?? null) : null;
@@ -223,7 +248,7 @@ async function writesOf(
     caps: capsOf(deps, deviceKind),
     member,
     alias: await deviceAlias(g, deviceId),
-    seats,
+    names: newName === null ? null : await namesOf(ctx, found),
     settings,
     newName,
     restore: dormant,

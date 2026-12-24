@@ -22,9 +22,20 @@ export const BUDGETS: Record<string, Budget> = {
   'GET /api/groups/:group/bootstrap#later': { queries: 4, read: 1142, written: 1 },
   'GET /api/groups/:group/history#page': { queries: 5, read: 260, written: 3 },
   'POST /api/join/peek#open': { queries: 4, read: 10, written: 0 },
-  'POST /api/join#new': { queries: 10, read: 22, written: 10 },
-  'POST /api/join#new-name': { queries: 11, read: 26, written: 14 },
-  'POST /api/join#again': { queries: 6, read: 14, written: 0 },
+  'POST /api/join#new': { queries: 10, read: 18, written: 10 },
+  'POST /api/join#new-name': { queries: 12, read: 26, written: 14 },
+  'POST /api/join#again': { queries: 6, read: 12, written: 0 },
+  // A group with as many names as one may have. One address without a session may send 43,200 of these a
+  // day, 30 a minute, so what it can repeat must cost a few rows: 3 for a peek, 5 or 6 for a join
+  // that is refused, which is 129,600 to 259,200 rows of the day's 5,000,000. An isolate that has not seen the
+  // group for 30 seconds, or not since it changed, reads all names once: the lines with 254 and 258.
+  'POST /api/join/peek#full': { queries: 3, read: 254, written: 0 },
+  'POST /api/join/peek#full-again': { queries: 2, read: 4, written: 0 },
+  'POST /api/join#full-refused': { queries: 4, read: 8, written: 0 },
+  'POST /api/join#full-no-room': { queries: 5, read: 258, written: 0 },
+  'POST /api/join#full-no-room-again': { queries: 4, read: 7, written: 0 },
+  'POST /api/join#full-listed': { queries: 10, read: 18, written: 10 },
+  'POST /api/join#full-new-name': { queries: 12, read: 207, written: 15 },
   'POST /api/invites/check#good': { queries: 2, read: 18, written: 0 },
   'POST /api/auth/signin#known': { queries: 9, read: 37, written: 6 },
   'POST /api/auth/signup#invited': { queries: 14, read: 57, written: 34 },
