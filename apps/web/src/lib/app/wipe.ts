@@ -1,5 +1,5 @@
 import { DB_NAME } from '../db/peek';
-import { CHANNEL, type Told } from './channel';
+import { CHANNEL, type Told, type WhyWiped } from './channel';
 
 /** The one key in localStorage: a sign-out was begun, and is not finished before this is gone. */
 export const PENDING = 'pending_signout';
@@ -48,6 +48,7 @@ const deleteDatabase = (name: string): Promise<void> =>
 const stepsFor = (
   name: string,
   own: BroadcastChannel | null,
+  why: WhyWiped,
 ): Record<WipeStep, () => Promise<unknown>> => ({
   push: async () => {
     for (const { pushManager } of await workers())
@@ -62,7 +63,7 @@ const stepsFor = (
   },
   tabs: async () => {
     const channel = own ?? new BroadcastChannel(CHANNEL);
-    channel.postMessage({ t: 'wipe' } satisfies Told);
+    channel.postMessage({ t: 'wipe', why } satisfies Told);
     if (own === null) channel.close();
     await Promise.resolve();
   },
@@ -85,14 +86,16 @@ const stepsFor = (
  *
  * @param name The database.
  * @param own The channel of this tab, which does not hear what it says itself.
+ * @param why What the other tabs are told.
  * @returns The steps that failed; none when the phone is clean.
  */
 export async function wipePhone(
   name: string = DB_NAME,
   own: BroadcastChannel | null = null,
+  why: WhyWiped = 'other_tab',
 ): Promise<WipeStep[]> {
   const failed: WipeStep[] = [];
-  for (const [step, run] of Object.entries(stepsFor(name, own)) as [
+  for (const [step, run] of Object.entries(stepsFor(name, own, why)) as [
     WipeStep,
     () => Promise<unknown>,
   ][])

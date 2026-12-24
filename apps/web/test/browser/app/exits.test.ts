@@ -234,8 +234,10 @@ describe('a sign-out', () => {
   it('is seen in the other tab, which ends and sends nothing more', async () => {
     const [one, two] = [await world.started(), await world.started()];
     await typed(one, 1);
+    await until(() => two.unsent.waiting === 1);
     await one.signOut(SURE);
     await until(() => two.phase === 'ended');
+    expect(two).toMatchObject({ reason: 'other_tab', lost: 1 });
     const { length } = world.requests;
     world.isOnline = true;
     window.dispatchEvent(new Event('online'));
@@ -256,8 +258,9 @@ describe('a sign-out', () => {
   it('is over in the other tab as soon as that is told, before the database goes', async () => {
     const app = await world.started();
     const channel = new BroadcastChannel('pitchkin');
-    channel.postMessage({ t: 'wipe' });
+    channel.postMessage({ t: 'wipe', why: 'other_tab' });
     await until(() => app.phase === 'ended');
+    expect(app.reason).toBe('other_tab');
     channel.close();
     await expect(app.store.groups()).rejects.toThrow();
   });
@@ -384,7 +387,7 @@ describe('a sign-out that was not finished', () => {
     setMarker();
     const { length } = world.requests;
     await world.pass(31 * SECOND);
-    expect(app.phase).toBe('ended');
+    expect(app).toMatchObject({ phase: 'ended', reason: 'other_tab' });
     expect(world.requests).toHaveLength(length);
   });
 });
@@ -448,13 +451,63 @@ describe('a phone that was signed out from elsewhere', () => {
     expect(await leftovers(world.name)).toEqual([]);
   });
 
-  it('ends the other tab as well', async () => {
+  it('ends the other tab as well, which says the same of it', async () => {
     const [one, two] = [await world.started(), await world.started()];
-    await world.pass(5 * SECOND);
+    await typed(one, 2);
+    await until(() => two.unsent.waiting === 2);
     world.before = () => problem(401, 'device_revoked');
-    await world.pass(31 * SECOND);
+    await world.network(true);
+    await world.pass(3 * SECOND);
     await until(() => one.phase === 'ended' && two.phase === 'ended');
+    await until(() => two.reason === 'revoked');
+    expect([one, two].map(({ reason, lost }) => [reason, lost])).toEqual([
+      ['revoked', 2],
+      ['revoked', 2],
+    ]);
     expect(await leftovers(world.name)).toEqual([]);
+  });
+
+  it('is told in the other tab also when its copy was empty before it heard why', async () => {
+    const app = await world.started();
+    await typed(app, 2);
+    // As the round of the other tab leaves it when it hears that the phone was signed out.
+    await app.store.commit({ wipe: 'all' });
+    await until(() => app.identity === null);
+    await new Promise<void>((done) => {
+      indexedDB.deleteDatabase(world.name).onsuccess = () => done();
+    });
+    expect(app).toMatchObject({ phase: 'ended', reason: 'emptied', lost: 2 });
+    const channel = new BroadcastChannel('pitchkin');
+    channel.postMessage({ t: 'wipe', why: 'revoked' });
+    await until(() => app.reason === 'revoked');
+    channel.close();
+    expect(app.lost).toBe(2);
+  });
+});
+
+describe('a phone whose storage the browser emptied', () => {
+  it('says so, and how much was lost', async () => {
+    const app = await world.started();
+    await typed(app, 2);
+    await new Promise<void>((done) => {
+      indexedDB.deleteDatabase(world.name).onsuccess = () => done();
+    });
+    expect(app).toMatchObject({ phase: 'ended', reason: 'emptied', lost: 2 });
+  });
+
+  it('does not count what was sent or taken back before', async () => {
+    const app = await world.started();
+    await typed(app, 2);
+    await app.remove(addBill(2).id);
+    await world.network(true);
+    await world.pass(3 * SECOND);
+    world.session = null;
+    await world.pass(31 * SECOND);
+    expect(app).toMatchObject({ phase: 'signed_out', reason: 'expired' });
+    await new Promise<void>((done) => {
+      indexedDB.deleteDatabase(world.name).onsuccess = () => done();
+    });
+    expect(app).toMatchObject({ reason: 'emptied', lost: 0 });
   });
 });
 

@@ -52,7 +52,7 @@ describe('the wipe', () => {
     expect(await wipePhone(name)).toEqual([]);
     expect(await leftovers(name)).toEqual([MARK]);
     expect(hasMarker()).toBe(true);
-    await vi.waitFor(() => expect(told).toEqual([{ t: 'wipe' }]));
+    await vi.waitFor(() => expect(told).toEqual([{ t: 'wipe', why: 'other_tab' }]));
     expect(db.isOver).toBe(true);
   });
 

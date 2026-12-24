@@ -31,7 +31,7 @@ import {
   type Trigger,
 } from '../sync';
 import { answerOf, type ChangeAnswer } from './change';
-import { CHANNEL, type Told } from './channel';
+import { CHANNEL, type Told, type WhyWiped } from './channel';
 import { cspDiag } from './diag';
 import {
   beginLeaving,
@@ -48,14 +48,17 @@ import { goHome, isPageSeen, reloadPage, watchPage, type PageEvent } from './pag
 import { Triggers, type Ended } from './triggers';
 import { dropItem, dropNobodys, unsentOf, type Taken, type Unsent } from './unsent';
 
-import { dropReceipts, wipePhone } from './wipe';
+import { dropReceipts, hasMarker, wipePhone } from './wipe';
 
 export type { ChangeAnswer };
 
 /** Where the app is: which screens there are to show. */
 export type Phase = 'booting' | 'signed_out' | 'ready' | 'ending' | 'ended' | 'broken';
-/** Why nobody is signed in, or why the page has ended. */
-type Reason = 'expired' | 'revoked' | 'offline' | null;
+/**
+ * Why nobody is signed in, or why the page has ended: the phone was signed out from elsewhere or in another
+ * tab, the browser emptied its storage, or a sign-out is made that the server does not know of yet.
+ */
+type Reason = 'expired' | WhyWiped | 'emptied' | 'offline' | null;
 
 /** What a request that can change who is here came back with. */
 type Entry = { ok: true; body: JoinReply | SessionReply } | { ok: false; code: string };
@@ -158,6 +161,9 @@ export class App {
   /** Says that the server has answered since somebody came, so what is nobody's by now stays so. */
   private isSettled = $state(false);
   private seen = $state.raw<Look | null>(null);
+  /** How many changes the phone held before it was emptied. */
+  private held = 0;
+  private isEmptied = false;
   private opened = $state.raw<ReturnType<App['connect']>>();
 
   private started: Promise<void> | null = null;
@@ -258,7 +264,7 @@ export class App {
   get pending(): boolean {
     return this.isPending;
   }
-  /** How many changes were deleted unsent when the phone was signed out from elsewhere. */
+  /** How many changes were deleted unsent, as far as this tab knows, when the page ended by itself. */
   get lost(): number {
     return this.lostCount;
   }
@@ -587,8 +593,14 @@ export class App {
     this.channel = new BroadcastChannel(CHANNEL);
     this.channel.onmessage = ({ data }: MessageEvent<Told>) => {
       if (data.t === 'who') void this.hearWho();
-      else if (this.isUsing) this.gone();
+      else if (this.isUsing) this.hearWipe(data.why);
     };
+  }
+
+  /** Ends the page, or says better why it has ended: the database may be gone before the word comes. */
+  private hearWipe(why: WhyWiped): void {
+    if (this.shownPhase === 'ended' && this.shownReason === 'emptied') this.show('ended', why);
+    this.gone(why);
   }
 
   /** What a sign-out needs of this app. */
@@ -638,7 +650,15 @@ export class App {
 
   /** Shows what was read, unless something newer is shown. */
   private take(look: Look): void {
-    if (look.n > (this.seen?.n ?? 0)) this.seen = look;
+    const { seen } = this;
+    if (look.n <= (seen?.n ?? 0)) return;
+    // Nobody and nothing where there was somebody is not the end of a session, which keeps what waits.
+    this.isEmptied =
+      look.meta.identity === null &&
+      look.items.length === 0 &&
+      (this.isEmptied || (seen?.meta.identity ?? null) !== null);
+    if (!this.isEmptied) this.held = look.items.length;
+    this.seen = look;
   }
 
   /** Reads the store and shows it. */
@@ -849,10 +869,12 @@ export class App {
   }
 
   /** Ends this page, because the phone was signed out, or its database is gone. */
-  private gone(): void {
+  private gone(why: WhyWiped | 'emptied' = hasMarker() ? 'other_tab' : 'emptied'): void {
     if (this.isOver()) return;
+    this.lostCount = this.held;
     // When the server signed the phone out, the round that heard it does the rest.
-    this.stopFor(this.isRevoked ? 'ending' : 'ended');
+    if (this.isRevoked) this.stopFor('ending');
+    else this.stopFor('ended', why);
     this.now.db.close();
   }
 
@@ -862,7 +884,7 @@ export class App {
     this.isRevoking = true;
     this.stopFor('ending');
     this.now.db.close();
-    const failed = await wipePhone(this.p.name, this.channel);
+    const failed = await wipePhone(this.p.name, this.channel, 'revoked');
     if (failed.length > 0) log('wipe_failed', { steps: failed.length });
     this.lostCount = lost;
     this.show('ended', 'revoked');
