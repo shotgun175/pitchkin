@@ -10,6 +10,9 @@ export const SHELL_PREFIX = 'shell-';
  */
 export const shellName = (buildId: string): string => `${SHELL_PREFIX}${buildId}`;
 
+/** The cache with the pictures of receipts that wait to be sent. The person made them, so no build deletes them. */
+export const RECEIPTS = 'receipts';
+
 /** What a page says to the worker: it may take over from the one before it. */
 export type PageMessage = { t: 'skip' };
 /** What the worker says to its pages: a push came, or the person tapped a notice about a path. */
@@ -53,11 +56,18 @@ export function precacheList(immutable: { path: string }[], assets: { path: stri
   return [...new Set(['/', ...immutable.map(rooted), ...files])];
 }
 
-/** Says whether nothing of a list is missing among the paths that are there. */
+/** Says whether the app starts without a file: a picture or a font that is gone leaves no empty screen. */
+const isNeeded = (path: string): boolean => path === '/' || /\.(?:js|css)$/.test(path);
+
+/** Says whether nothing that the start needs is missing among the paths that are there. */
 export function isWhole(list: Iterable<string>, there: Iterable<string>): boolean {
   const paths = new Set(there);
-  return [...list].every((path) => paths.has(path));
+  return [...list].every((path) => paths.has(path) || !isNeeded(path));
 }
+
+/** Reads the hashes that the build wrote into the worker, by path. */
+export const hashesOf = (stamp: string): ReadonlyMap<string, string> =>
+  new Map(stamp.split(',').map((entry) => entry.split(':', 2) as [string, string]));
 
 /**
  * Says whether an answer is the file that was asked for. The server gives the page, as a success, for every
@@ -71,12 +81,15 @@ export function isRightAnswer(
   return answer.status === 200 && !answer.redirected && isPage === (path === '/');
 }
 
+/** Finds the build that a page is from; null when it is no page of the app. */
+export const versionOf = (html: string): string | null =>
+  /\bversion: "([^"]+)"/.exec(html)?.[1] ?? null;
+
 /**
  * Says whether a page belongs to a build. While a new version spreads, the worker may come from one build
  * and the page from another, whose files the cache would not have.
  */
-export const isPageOf = (html: string, buildId: string): boolean =>
-  html.includes(`version: "${buildId}"`);
+export const isPageOf = (html: string, buildId: string): boolean => versionOf(html) === buildId;
 
 /**
  * Says who answers a request.

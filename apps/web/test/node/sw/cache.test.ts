@@ -53,9 +53,14 @@ describe('what is kept for a start without a network', () => {
     expect(shellName('0.0.2-aaaaaaa')).not.toBe(shellName('0.0.2-bbbbbbb'));
   });
 
-  it('is whole only while nothing of it is missing', () => {
+  it('is whole only while nothing is missing that the start needs', () => {
     expect(isWhole(list, [...list, '/more'])).toBe(true);
-    for (const missing of list)
+    const needed = list.filter((path) => path === '/' || /\.(?:js|css)$/.test(path));
+    expect(needed).toEqual(
+      expect.arrayContaining(['/', HASHED, '/tt.js', '/floor.js', '/base.css']),
+    );
+    expect(isWhole(list, needed)).toBe(true);
+    for (const missing of needed)
       expect(
         isWhole(
           list,

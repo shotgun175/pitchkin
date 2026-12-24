@@ -1,5 +1,6 @@
 import { DB_NAME } from '../db/peek';
 import { log } from '../ports/logger';
+import { RECEIPTS } from '../sw/cache';
 import { CHANNEL, type Told, type WhyWiped } from './channel';
 import { realLimit, type Limit } from './lock';
 
@@ -161,4 +162,4 @@ export async function leftovers(name: string = DB_NAME): Promise<string[]> {
 }
 
 /** Deletes the pictures of receipts that were kept to be sent. */
-export const dropReceipts = async (): Promise<void> => void (await caches.delete('receipts'));
+export const dropReceipts = async (): Promise<void> => void (await caches.delete(RECEIPTS));

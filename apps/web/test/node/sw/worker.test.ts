@@ -1,11 +1,14 @@
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const HASHED = '_app/immutable/entry/app.pCG5HrZ7.js';
 const APP = `/${HASHED}`;
-const PATHS = ['/', APP, '/tt.js'];
+const PATHS = ['/', APP, '/icons/icon-192.png', '/tt.js'];
 const HERE = 'https://pitchkin.example.com';
 const SELF = '$app/service-worker';
+/** The hash of `tt b`, as the build writes it into the worker. */
+const TT = createHash('sha256').update('tt b').digest('hex');
 
 /** One cache in memory, by path. */
 class FakeCache {
@@ -55,9 +58,10 @@ async function start(file: 'service-worker' | 'service-worker-kill') {
   vi.doMock('$app/env', () => ({ version: 'b' }));
   vi.doMock('$app/manifest', () => ({
     immutable: [{ path: HASHED }],
-    assets: [{ path: 'tt.js' }, { path: 'robots.txt' }],
+    assets: [{ path: 'icons/icon-192.png' }, { path: 'tt.js' }, { path: 'robots.txt' }],
   }));
   vi.doMock(SELF, () => ({ self: scope }));
+  vi.doMock('../../../src/lib/sw/stamp', () => ({ STAMP: `/tt.js:${TT}` }));
   // By its path, since its types are those of a worker and not of this test.
   const path = fileURLToPath(new URL(`../../../src/${file}.ts`, import.meta.url));
   await import(/* @vite-ignore */ path);
@@ -94,6 +98,7 @@ beforeEach(() => {
   server = new Map([
     ['/', () => page('b')],
     [APP, () => text('app b')],
+    ['/icons/icon-192.png', () => text('icon b', 'image/png')],
     ['/tt.js', () => text('tt b')],
   ]);
   asked.mockClear();
@@ -124,6 +129,7 @@ describe('the install', () => {
     expect(asked.mock.calls).toEqual([
       ['/', 'reload'],
       [APP, 'default'],
+      ['/icons/icon-192.png', 'reload'],
       ['/tt.js', 'reload'],
     ]);
     expect(scope.skipWaiting).not.toHaveBeenCalled();
@@ -139,6 +145,13 @@ describe('the install', () => {
     const { send } = await start('service-worker');
     await expect(send('install')).rejects.toThrow('not_installed');
     expect(caches.kept).toEqual({ 'shell-a': PATHS });
+  });
+
+  it('fails when a file without a hash in its name is from another build', async () => {
+    server.set('/tt.js', () => text('tt a'));
+    const { send } = await start('service-worker');
+    await expect(send('install')).rejects.toThrow('not_installed');
+    expect(caches.kept).toEqual({});
   });
 
   it('fails when the page is from another build', async () => {
@@ -221,17 +234,57 @@ describe('the worker', () => {
     expect(await ask(APP)).toBe('app b');
     server.set('/g/x', OFFLINE);
     expect(await ask('/g/x', 'navigate')).toMatch(/^page b/);
-    expect(caches.kept).toEqual({ 'shell-b': ['/', '/tt.js'] });
+    expect(caches.kept).toEqual({ 'shell-b': PATHS.filter((path) => path !== APP) });
+  });
+
+  it.each([
+    ['answers with an error', () => new Response('sorry', { status: 503 })],
+    ['does not answer', () => new Promise<Response>(() => undefined)],
+  ])('shows the kept page when a file is gone and the server %s', async (_what, answer) => {
+    const { send, ask } = await start('service-worker');
+    await send('install');
+    caches.all.get('shell-b')?.files.delete(APP);
+    server.set('/', answer);
+    vi.useFakeTimers();
+    const shown = ask('/', 'navigate');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await shown).toMatch(/^page b/);
+  });
+
+  it('waits for the server as long as it takes when no page is kept', async () => {
+    const { ask } = await start('service-worker');
+    server.set('/', () => new Promise((done) => setTimeout(done, 20_000, page('c'))));
+    vi.useFakeTimers();
+    const shown = ask('/', 'navigate');
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await shown).toMatch(/^page c/);
+    server.set('/', () => new Response('sorry', { status: 503 }));
+    expect(await ask('/', 'navigate')).toBe('sorry');
+  });
+
+  it('does not ask the server for the page when only a picture is gone', async () => {
+    const { send, ask } = await start('service-worker');
+    await send('install');
+    caches.all.get('shell-b')?.files.delete('/icons/icon-192.png');
+    server.set('/', () => page('c'));
+    expect(await ask('/', 'navigate')).toMatch(/^page b/);
   });
 
   // SvelteKit loads an address again that it cannot show, whenever this file names another version.
   it("names its own version as the one that loading again brings, and the server's when it is not whole", async () => {
     const { send, ask } = await start('service-worker');
     await send('install');
-    server.set('/_app/version.json', () => text('{"version":"c"}', 'application/json'));
+    vi.stubGlobal('Response', Object.assign(class extends Response {}, { json: undefined }));
+    expect(await ask('/_app/version.json')).toBe('{"version":"b"}');
+    server.set('/', () => page('c'));
     expect(await ask('/_app/version.json')).toBe('{"version":"b"}');
     caches.all.get('shell-b')?.files.delete(APP);
     expect(await ask('/_app/version.json')).toBe('{"version":"c"}');
+    // Then the kept page is shown, and naming another version would have it load again without an end.
+    server.set('/', () => new Response('', { status: 500 }));
+    expect(await ask('/_app/version.json')).toBe('{"version":"b"}');
+    server.set('/', () => text('no page of ours', 'text/html'));
+    expect(await ask('/_app/version.json')).toBe('{"version":"b"}');
   });
 
   it('goes to the server when nothing is kept or the caches fail, and makes no cache', async () => {
@@ -252,7 +305,7 @@ describe('the kill switch', () => {
   /** An open page. */
   const tab = (url: string) => ({ url, navigate: vi.fn(() => Promise.resolve(null)) });
 
-  it('takes over at once, deletes every cache, unregisters and loads the pages again', async () => {
+  it('takes over at once, deletes every cache but the receipts, unregisters and loads the pages again', async () => {
     await withOld();
     await caches.open('receipts');
     const pages = [tab(`${HERE}/g/x?a=1#secret`), tab(`${HERE}/`)];
@@ -262,14 +315,14 @@ describe('the kill switch', () => {
     expect(scope.skipWaiting).toHaveBeenCalledOnce();
     for (const each of pages)
       each.navigate.mockImplementation(() => {
-        expect(caches.kept).toEqual({});
+        expect(caches.kept).toEqual({ receipts: [] });
         expect(scope.registration.unregister).toHaveBeenCalledOnce();
         return Promise.resolve(null);
       });
     await send('activate');
     expect(scope.clients.matchAll).toHaveBeenCalledWith({ type: 'window' });
     expect(pages.map(({ navigate }) => navigate.mock.calls)).toEqual([
-      [[`${HERE}/g/x?a=1`]],
+      [[`${HERE}/g/x?a=1&again=1#secret`]],
       [[`${HERE}/`]],
     ]);
     expect(await ask('/', 'navigate')).toBeUndefined();
@@ -293,7 +346,7 @@ describe('the kill switch', () => {
 
   it('does not let one cache that cannot be deleted keep the others', async () => {
     await withOld();
-    await caches.open('receipts');
+    await caches.open('other');
     const { delete: drop } = caches;
     caches.delete = (name) => (name === 'shell-a' ? Promise.reject(new Error('no')) : drop(name));
     const { send, scope } = await start('service-worker-kill');

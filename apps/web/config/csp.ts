@@ -45,7 +45,11 @@ export function cspDirectives(flavor: Flavor): Record<string, string[]> {
   };
 }
 
-/** What apps/web/static/_headers must hold. It is here a second time so that no change of it goes unseen. */
+/**
+ * What apps/web/static/_headers must hold. It is here a second time so that no change of it goes unseen. No
+ * file may be kept without asking, not even a hashed one: the server gives the page, as a success, for a
+ * file that it does not have, and a browser would show that in place of a script for as long as it is kept.
+ */
 export const HEADERS = `/*
   Cache-Control: no-cache
   Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'none'
@@ -58,16 +62,11 @@ export const HEADERS = `/*
   Strict-Transport-Security: max-age=63072000; includeSubDomains
   X-Robots-Tag: noindex, nofollow
   Permissions-Policy: accelerometer=(), autoplay=(), bluetooth=(), browsing-topics=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(self), geolocation=(), gyroscope=(), hid=(), identity-credentials-get=(), idle-detection=(), local-fonts=(), magnetometer=(), microphone=(), midi=(), otp-credentials=(), payment=(), picture-in-picture=(), publickey-credentials-create=(self), publickey-credentials-get=(self), screen-wake-lock=(), serial=(), storage-access=(), usb=(), window-management=(), xr-spatial-tracking=()
-/_app/immutable/*
-  ! Cache-Control
-  Cache-Control: public, max-age=31536000, immutable
 /service-worker.js
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'
 /ocr/*
-  ! Cache-Control
   ! Content-Security-Policy
-  Cache-Control: public, max-age=31536000, immutable
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'
 /.well-known/security.txt
   Content-Type: text/plain; charset=utf-8

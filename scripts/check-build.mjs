@@ -15,7 +15,7 @@ import {
   floorTextsOf,
   readMessages,
 } from '../apps/web/src/lib/i18n/catalog-plugin.ts';
-import { isPageOf } from '../apps/web/src/lib/sw/cache.ts';
+import { isPageOf, precacheList } from '../apps/web/src/lib/sw/cache.ts';
 import { isMain, report } from './lib/cli.mjs';
 import { ownRoot } from './lib/git.mjs';
 
@@ -544,10 +544,11 @@ function strayProblems(folder, files) {
  *
  * @param {string} source The script.
  * @param {string[]} hashed The hashed files of the build.
+ * @param {string} stamp The hashes of the other files that it keeps, from `workerStamp`.
  * @param {boolean} isKill Whether it must be the one that takes the app off the phone.
  * @returns {string[]} Problems.
  */
-function workerProblems(source, hashed, isKill) {
+function workerProblems(source, hashed, stamp, isKill) {
   /** @type {string[]} */
   const problems = [];
   const file = ts.createSourceFile('x.js', source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
@@ -568,6 +569,8 @@ function workerProblems(source, hashed, isKill) {
     problems.push(isKill ? 'does not take itself off the phone' : 'is the one of a kill switch');
   else if (!isKill && lacking.length > 0)
     problems.push(`does not keep ${lacking.join(', ')}, so the app would not start offline`);
+  else if (!isKill && !source.includes(stamp))
+    problems.push('has other hashes than the files; build again');
   return problems.map((problem) => `service-worker.js: ${problem}`);
 }
 
@@ -583,6 +586,29 @@ function filesOf(folder) {
     .map((entry) => join(entry.parentPath, entry.name).slice(join(folder, '/').length))
     .map((path) => path.replaceAll('\\', '/'))
     .sort();
+}
+
+/**
+ * Hashes the files that the service worker keeps and that have no hash in their name, as `STAMP` holds them.
+ * While a deployment spreads, the server may give such a file of the build before.
+ *
+ * @param {string} folder The build.
+ * @returns {string} `path:sha256` for each file, with commas in between.
+ */
+export function workerStamp(folder) {
+  const files = filesOf(folder).filter(
+    (path) => path !== 'index.html' && !path.startsWith('_app/'),
+  );
+  return precacheList(
+    [],
+    files.map((path) => ({ path })),
+  )
+    .filter((path) => path !== '/')
+    .map((path) => {
+      const hash = createHash('sha256').update(readFileSync(join(folder, path)));
+      return `${path}:${hash.digest('hex')}`;
+    })
+    .join(',');
 }
 
 /**
@@ -687,7 +713,7 @@ export function buildProblems(folder, name, { root = ownRoot(), proven = PROVEN 
     if (files.includes('service-worker.js')) {
       const source = readFileSync(join(folder, 'service-worker.js'), 'utf8');
       const made = files.filter((path) => path.startsWith('_app/immutable/'));
-      problems.push(...workerProblems(source, made, flavor.killSwitch));
+      problems.push(...workerProblems(source, made, workerStamp(folder), flavor.killSwitch));
     }
     if (!isPageOf(html, flavor.buildId))
       problems.push('index.html: the service worker does not see which build it is from');

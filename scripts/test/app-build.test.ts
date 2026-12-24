@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,6 +30,7 @@ const fs = require('node:fs');
 const flavor = JSON.parse(process.env.PK_FLAVOR);
 fs.mkdirSync(flavor.outDir, { recursive: true });
 fs.writeFileSync(flavor.outDir + '/floor.js', fs.readFileSync('floor.js'));
+fs.writeFileSync(flavor.outDir + '/service-worker.js', flavor.buildId === 'unmarked' ? '' : 'self.a = "pk-stamp";');
 fs.writeFileSync('started.json', JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), flavor, node: process.env.NODE_ENV, vitest: process.env.VITEST ?? null }));
 if (flavor.buildId === 'broken') process.exit(3);
 `;
@@ -292,6 +294,20 @@ describe('app-build', () => {
       await appBuild(['--env', 'e2e', '--build-id', 'broken'], { root, print, warn: print, check }),
     ).toBe(1);
     expect(lines.at(-1)).toBe('build: Vite failed with exit code 3');
+  });
+
+  it('writes the hashes of the finished files into the worker, but not into a kill switch', async () => {
+    const folder = join(root, 'apps', 'web', 'build');
+    const worker = (): string => readFileSync(join(folder, 'service-worker.js'), 'utf8');
+    const build = (...more: string[]): Promise<number> =>
+      appBuild(['--env', 'production', ...more], { root, print, warn: print, check });
+    expect(await build()).toBe(0);
+    const floor = createHash('sha256').update(readFileSync(join(folder, 'floor.js')));
+    expect(worker()).toBe(`self.a = "/floor.js:${floor.digest('hex')}";`);
+    expect(await build('--kill-switch')).toBe(0);
+    expect(worker()).toBe('self.a = "pk-stamp";');
+    expect(await build('--build-id', 'unmarked')).toBe(1);
+    expect(lines).toContain('build: service-worker.js has no one place for the hashes');
   });
 
   it('writes the texts of the catalog into floor.js, with the test language where a build has it', async () => {
