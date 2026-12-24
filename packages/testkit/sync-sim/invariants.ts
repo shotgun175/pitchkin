@@ -1,4 +1,5 @@
 import { reviewList } from '../../../apps/web/src/lib/sync/outbox';
+import type { Identity } from '../../../apps/web/src/lib/sync/types';
 import { viewGroup } from '../../../apps/web/src/lib/sync/view';
 import { sha256 } from '../../../apps/worker/src/auth/keys';
 import type { Snapshot } from './ledger';
@@ -476,12 +477,24 @@ function checkAnswers(w: World, since: Since): void {
   }
 }
 
-/** Checks that no phone went back in a group, but for a new epoch. */
+/** Says whether a phone went to another device of the server, or to another account, between two looks. */
+const isSomebodyElse = (last: Identity | null, now: Identity | null): boolean =>
+  last !== null &&
+  now !== null &&
+  (last.tag !== now.tag || (last.account !== null && last.account !== now.account));
+
+/**
+ * Checks that no phone went back in a group, but for a new epoch. What a phone holds is the copy of
+ * whoever is on it: it goes with them, and somebody who comes next begins their own.
+ */
 async function checkCursors(w: World): Promise<void> {
   for (const phone of w.phones) {
     const now = new Map<string, [number, number]>();
     for (const { id, cursor, epoch } of await phone.memory.groups()) now.set(id, [cursor, epoch]);
-    for (const [g, [cursor, epoch]] of w.cursors.get(phone.name) ?? []) {
+    const { identity: who } = await phone.memory.meta();
+    const last = w.cursors.get(phone.name);
+    const isNext = last !== undefined && isSomebodyElse(last.who, who);
+    for (const [g, [cursor, epoch]] of isNext ? [] : (last?.at ?? [])) {
       const next = now.get(g);
       must(
         next === undefined ||
@@ -492,7 +505,7 @@ async function checkCursors(w: World): Promise<void> {
         () => [phone.name, cursor, next],
       );
     }
-    w.cursors.set(phone.name, now);
+    w.cursors.set(phone.name, { who, at: now });
   }
 }
 

@@ -2,6 +2,7 @@ import { newEntityId, newShortId, type Clock, type PhoneOp, type Rng } from '@pi
 import type { SendAnswer, SyncClient } from '../../../apps/web/src/lib/sync/client';
 import type { SyncOutcome } from '../../../apps/web/src/lib/sync/round';
 import { dueAt } from '../../../apps/web/src/lib/sync/schedule';
+import type { Identity } from '../../../apps/web/src/lib/sync/types';
 import type { Deps } from '../../../apps/worker/src/deps';
 import type { Db } from '../../../apps/worker/src/ports/db';
 import type { ErrorLine } from '../../../apps/worker/src/ports/logger';
@@ -243,8 +244,8 @@ export class World {
    * join, by phone, each with the name that the phone shows until its next round.
    */
   readonly renamed = new Map<string, Map<string, string>>();
-  /** How far each phone was in each group at the last look: the cursor and the epoch. */
-  readonly cursors = new Map<string, Map<string, [number, number]>>();
+  /** Who was on each phone at the last look, and how far it was in each group: the cursor and the epoch. */
+  readonly cursors = new Map<string, { who: Identity | null; at: Map<string, [number, number]> }>();
   ledger: Snapshot;
   since = nothingYet();
   hasBackup = false;
@@ -323,10 +324,14 @@ export class World {
     if (code === 'device_revoked') this.since.gaveUp.add(phone.name);
   }
 
-  /** Has a phone put something new in its queue. */
+  /**
+   * Has a phone put something new in its queue. It is of whoever is on the screen. When somebody else
+   * comes in before it is there, it is of one of the two, and what the phone wrote on it says of whom:
+   * from then on it is held to that. Any other name on it is wrong.
+   */
   async type(phone: SimPhone, op: PhoneOp, seat: string | null): Promise<void> {
     const login = await this.shownLogin(phone);
-    this.typed.set(op.id, {
+    const typed: Typed = {
       op,
       phone: phone.name,
       device: phone.device,
@@ -334,9 +339,15 @@ export class World {
       seat,
       saw: null,
       how: 'queue',
-    });
+    };
+    this.typed.set(op.id, typed);
     try {
-      await phone.type(op);
+      const { by } = await phone.type(op);
+      const next = await this.shownLogin(phone);
+      if (by.tag === null) return;
+      const author = this.loginOf(by.account);
+      must(author === login || author === next, 'a change is of who was there', () => phone.name);
+      this.typed.set(op.id, { ...typed, login: author });
     } catch (error) {
       // The app was stopped before the change was in the queue: the person sees that it is not there.
       const items = await phone.memory.outbox();

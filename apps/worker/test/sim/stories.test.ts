@@ -64,6 +64,20 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       ...steps(['sync', 3]),
     ],
   ],
+  'a group that is typed while somebody signs in on the same phone': [
+    11,
+    [
+      {
+        do: 'together',
+        steps: steps(['rename', 6, 841, 709], ['sync', 10], ['signIn', 5, 740, 592], ['group', 5]),
+        order: [2, 0, 2, 3, 2, 3, 2],
+      },
+    ],
+  ],
+  'a phone that goes to somebody else while it cannot load the group they share': [
+    3,
+    steps(['break', 0, 1], ['claim', 1, 0, 1], ['sync'], ['handOver']),
+  ],
 };
 
 describe('phones against the real server', () => {

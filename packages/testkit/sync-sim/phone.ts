@@ -154,9 +154,10 @@ export class SimPhone {
     return client.sync();
   }
 
-  /** Puts something new in the queue. */
-  async type(op: PhoneOp): Promise<void> {
-    await this.lock.run(OUTBOX_LOCK, () => enqueue(this.store, op, this.clock.now()));
+  /** Puts something new in the queue, and gives it as it waits there. */
+  async type(op: PhoneOp): Promise<OutboxItem> {
+    const put = (): Promise<OutboxItem> => enqueue(this.store, op, this.clock.now());
+    return (await this.lock.run(OUTBOX_LOCK, put)) as OutboxItem;
   }
 
   /** Takes something out of the queue again. */
