@@ -84,6 +84,8 @@ A result is 200 for an op that is saved, or the reason why not: 404 `not_found` 
 
 A phone never sends a refused op again by itself. It keeps the op, for the person to take back or, when the refusal can pass, to send again. `retry(store, id)` in `apps/web/src/lib/sync/outbox.ts` does the latter: the op waits again under the same id and at its old place in the queue. The refusals that can pass are listed there: a group was deleted, a limit of the group was reached, a job was running, a file was not ready, or the thing was not there.
 
+When Cloudflare stops a request with a page of its own (500 or 503), the transport of the app asks again once, at once, but only on the three routes that use nothing up: the sign-in, the options of a passkey and the reset mail (`REPEATABLE` in `apps/web/src/lib/sync/transport.ts`). A new route under `/api/auth/` needs a decision in `transport.test.ts`, which knows them all.
+
 The [simulator](testing.md#the-simulator) plays all of this with several phones, lost answers and writes at the same moment, and checks after every step that nothing is lost.
 
 ## The write guards

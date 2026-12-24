@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { httpTransport, type FetchFn } from '../../../src/lib/sync/transport';
 
@@ -129,6 +130,33 @@ describe('the transport over fetch', () => {
       expect(twice.calls).toHaveLength(2);
     },
   );
+
+  /** Whether a request that met a page may be sent again: never one that uses something up. */
+  const REPEATED: Record<string, boolean> = {
+    '/api/auth/signin': true,
+    '/api/auth/passkey/options': true,
+    '/api/auth/reset': true,
+    '/api/auth/recovery': false,
+    '/api/auth/signup': false,
+    '/api/auth/passkey/verify': false,
+    '/api/auth/fresh': false,
+    '/api/auth/password-changed': false,
+    '/api/auth/signout': false,
+    '/api/auth/pwned-range': false,
+  };
+
+  it('has decided for every route of the sign-in whether it repeats it', () => {
+    const routes = readFileSync('apps/worker/src/routes.ts', 'utf8');
+    const paths = [...routes.matchAll(/'(\/api\/auth\/[^']+)'/g)].map(([, path]) => path);
+    expect([...new Set(paths)].sort()).toEqual(Object.keys(REPEATED).sort());
+  });
+
+  it.each(Object.entries(REPEATED))('repeats %s after a page: %s', async (path, isRepeated) => {
+    const { fetchFn, calls } = fake([page(503), answer(200, {}, JSON_TYPE)]);
+    const reply = await httpTransport(fetchFn, '').send({ method: 'POST', path, body: {} });
+    expect(reply.kind).toBe(isRepeated ? 'ok' : 'blocked');
+    expect(calls).toHaveLength(isRepeated ? 2 : 1);
+  });
 
   it.each([
     ['a sync', SYNC, page(500)],
