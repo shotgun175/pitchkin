@@ -22,6 +22,18 @@ import { rowsOf } from '../helpers/signin';
 
 /** A word that nothing but a request or an error of these tests holds. */
 const SENTINEL = 'Sentinel7Zq';
+/** The address that the requests come from. */
+const ADDRESS = '2001:db8:5e27:1e17::7';
+/** The id of a request, which its lines show. */
+const RAY = '8f0c1d2e3f-IAD';
+/** The headers that say something of the person, and that no line may show. */
+const PERSONAL = {
+  'user-agent': SENTINEL,
+  'cf-connecting-ip': ADDRESS,
+  'x-forwarded-for': `${ADDRESS}, ${SENTINEL}`,
+  referer: `https://example.com/${SENTINEL}`,
+  'accept-language': SENTINEL,
+};
 
 /** The fields of the line of a request, and of that of a failure. */
 const REQUEST_KEYS = [
@@ -63,10 +75,16 @@ function secretsOf({ groups, people, host, claimer }: World): string[] {
   return [...ofGroups, ...ofPeople].flatMap((text) => (text ? [text] : []));
 }
 
-/** What a request sent that no line may show: every longer text of its body, its path and its cookies. */
+/**
+ * What a request sent that no line may show: every longer text of its body, its path and its
+ * cookies. A key of a passkey's answer is left out, since a header of every answer begins as it does.
+ */
 const sentTexts = ({ body, path, ceremony }: Sent): string[] =>
   [...textsIn(body), ...path.split(/[/?=&]/), ceremony ?? ''].filter(
-    (text) => text.length >= 9 && !ROUTES.some((route) => route.path.includes(text)),
+    (text) =>
+      text.length >= 9 &&
+      text !== 'transports' &&
+      !ROUTES.some((route) => route.path.includes(text)),
   );
 
 /** The lines that were printed, each checked to be one text of JSON on one line. */
@@ -79,25 +97,61 @@ function linesOf(printed: unknown[][]): Record<string, unknown>[] {
   });
 }
 
-/** Checks that nothing of a list is in a text. */
-function expectNone(text: string, secrets: readonly string[]): void {
-  expect(secrets.filter((secret) => text.includes(secret))).toEqual([]);
+/** How long a piece of a secret is that tells something of it. */
+const PIECE = 8;
+
+/**
+ * The forms in which a line could show a secret: as it is, its first characters, and the start of it in
+ * base64, in base64url and with percent signs. What is shorter than a piece is searched only as it is.
+ */
+function formsOf(secret: string): string[] {
+  const bytes = [...new TextEncoder().encode(secret)].map((byte) => String.fromCodePoint(byte));
+  const base64 = btoa(bytes.join('')).replace(/=+$/, '');
+  return [
+    secret.slice(0, PIECE),
+    base64.slice(0, PIECE),
+    base64.slice(0, PIECE).replaceAll('+', '-').replaceAll('/', '_'),
+    encodeURIComponent(secret.slice(0, PIECE).replace(/\p{Cs}/gu, '')),
+  ].filter((form) => form.length >= PIECE);
 }
 
+/** Checks that nothing of a list is in a text, in no form, and in no case but for the shortest. */
+function expectNone(text: string, secrets: readonly string[]): void {
+  const lower = text.toLowerCase();
+  const shows = (secret: string): boolean =>
+    text.includes(secret) || formsOf(secret).some((form) => lower.includes(form.toLowerCase()));
+  expect(secrets.filter(shows)).toEqual([]);
+}
+
+/** What a line calls a device: the first 8 characters of the hash of its id. */
+async function shownName(device: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(device));
+  return [...new Uint8Array(hash)]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+    .slice(0, 8);
+}
+
+/** A request, how it is sent, and the id of the device that sends it. */
+type Asked = { sent: Sent; options: CallOptions; device: string };
+
 /** The request of a row of the matrix, from somebody. */
-async function requestOf(key: string, as: Actor): Promise<{ sent: Sent; options: CallOptions }> {
+async function requestOf(key: string, as: Actor): Promise<Asked> {
   const { people, groups } = world;
   const place = MATRIX.find((row) => keyOf(row) === key)?.on?.own ?? 'own';
   const setting = { world, person: people[as], group: groups[place], stranger: groups.other };
   const sent = await REQUESTS[key]?.({ ...setting, config: prepare() });
   if (sent === undefined) throw new Error('no such request');
   const cookies = [`pk_s=${people[as].cookie}`, sent.ceremony ?? []].flat().join('; ');
-  const headers = { cookie: cookies, 'cf-ray': '8f0c1d2e3f-IAD', 'user-agent': SENTINEL };
-  return { sent, options: { method: sent.method, body: sent.body, headers } };
+  const headers = { cookie: cookies, 'cf-ray': RAY, ...PERSONAL };
+  const device = people[as].device ?? '';
+  return { sent, options: { method: sent.method, body: sent.body, headers }, device };
 }
 
 /** What came of a request: its answer with the headers, and what the console got. */
 type Printed = {
+  /** What the lines call the device that asked. */
+  dev: string;
   status: number;
   answer: string;
   lines: Record<string, unknown>[];
@@ -118,7 +172,7 @@ async function whilePrinting<T>(
 
 /** Sends a request to the Worker as it is, or to one whose routes were changed. */
 async function sendTo(
-  { sent, options }: { sent: Sent; options: CallOptions },
+  { sent, options, device }: Asked,
   routes?: readonly RouteDef[],
 ): Promise<Printed> {
   prepare(sent.passwordAt, consoleLogger);
@@ -126,7 +180,7 @@ async function sendTo(
     routes === undefined ? call(sent.path, options) : callRoutes(routes, sent.path, options),
   );
   const answer = [await result.text(), ...[...result.headers].flat()].join('\n');
-  return { status: result.status, answer, lines, all };
+  return { dev: await shownName(device), status: result.status, answer, lines, all };
 }
 
 /**
@@ -134,17 +188,19 @@ async function sendTo(
  * of what was sent, of what is stored, or of the error.
  */
 function expectClean(
-  { lines, all }: Printed,
+  { dev, lines, all }: Printed,
   sent: Sent,
   route: string,
   failures: readonly { name: string; code: string }[] = [],
 ): void {
   const [last, ...others] = [...lines].reverse();
-  expect(others.reverse()).toEqual(failures.map((each) => ({ rid: '8f0c1d2e3f-IAD', ...each })));
+  expect(others.reverse()).toEqual(failures.map((each) => ({ rid: RAY, ...each })));
   for (const line of others) expect(Object.keys(line).sort()).toEqual([...ERROR_KEYS].sort());
   expect(Object.keys(last ?? {}).sort()).toEqual([...REQUEST_KEYS].sort());
   expect(`${String(last?.['method'])} ${String(last?.['route'])}`).toBe(route);
-  expectNone(all, [SENTINEL, ...secretsOf(world), ...sentTexts(sent)]);
+  expect(last?.['rid']).toBe(RAY);
+  expect(last?.['dev']).toBe(last?.['kind'] === 'none' ? null : dev);
+  expectNone(all, [SENTINEL, ADDRESS, ...secretsOf(world), ...sentTexts(sent)]);
 }
 
 /** Every text field of a value filled with the sentinel. */
@@ -158,7 +214,9 @@ function filled(value: unknown): unknown {
 /** An error that quotes all that a handler knows, in each place where a line could take it from. */
 function quoting(input: unknown, { req, params, session }: Ctx): Error {
   const known = JSON.stringify([SENTINEL, input, req.url, params, session, [...req.headers]]);
-  return Object.assign(new Error(known, { cause: known }), { code: known, details: known });
+  return Object.assign(new Error(known, { cause: known }), {
+    ...{ name: known, code: known, details: known },
+  });
 }
 
 /** The requests of the matrix that a handler sees: all but those that a schema refuses. */
@@ -171,6 +229,24 @@ const PLAIN = ROUTES.map((route) => `${nameOf(route)}, base`);
 /** The routes, each changed. */
 const changed = (change: (route: RouteDef) => Partial<RouteDef>): RouteDef[] =>
   ROUTES.map((route) => ({ ...route, ...change(route) }));
+
+describe('the search for a secret', () => {
+  it('finds it cut, in lower case, in base64 and with percent signs', () => {
+    const id = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const name = 'Zo\u{EB} & \u{C5}sa ?>?~~';
+    const base64 = btoa(String.fromCodePoint(...new TextEncoder().encode(name)));
+    for (const [secret, line] of [
+      [id, id.slice(0, 8)],
+      [SENTINEL, SENTINEL.toLowerCase()],
+      [id, btoa(id)],
+      [name, base64],
+      [name, base64.replaceAll('+', '-').replaceAll('/', '_')],
+      [name, encodeURIComponent(name)],
+    ] as const)
+      expect(() => expectNone(`{"a":"${line}"}`, [secret]), line).toThrow();
+    expect(() => expectNone('{"a":"nothing"}', [id, SENTINEL, name])).not.toThrow();
+  });
+});
 
 describe('the line of a request', () => {
   it.each(KEYS)('%s: is one, and holds nothing that was sent or stored', async (key) => {
@@ -187,12 +263,12 @@ describe('the line of a request', () => {
   it.each(PLAIN)(
     '%s: holds nothing of a body or a path of other texts, nor does the answer',
     async (key) => {
-      const { sent, options } = await requestOf(key, 'accountFresh');
+      const { sent, options, device } = await requestOf(key, 'accountFresh');
       const path = sent.path.replace(/(?<=\/groups\/)[^/]+/, `${SENTINEL}-group`);
       const body = filled(sent.body);
       const query = path.includes('?') ? '&' : '?';
       const other = { ...sent, body, path: `${path}${query}${SENTINEL}=${SENTINEL}` };
-      const printed = await sendTo({ sent: other, options: { ...options, body } });
+      const printed = await sendTo({ sent: other, options: { ...options, body }, device });
       expect(printed.status).toBeLessThan(500);
       expectClean(printed, other, routeOf(key));
       // A strict body names the key that it does not know, but no value.
@@ -200,21 +276,33 @@ describe('the line of a request', () => {
     },
   );
 
+  it('holds nothing of another site that a request came from', async () => {
+    const { sent, options, device } = await requestOf(
+      'POST /api/sync, expense.put',
+      'accountFresh',
+    );
+    const headers = { ...options.headers, origin: `https://${SENTINEL}.example` };
+    const printed = await sendTo({ sent, options: { ...options, headers }, device });
+    expect(printed.answer).toContain('"code":"bad_origin"');
+    expectClean(printed, sent, 'POST /api/sync');
+    expectNone(printed.answer, [SENTINEL]);
+  });
+
   it('says of an unknown path only that there is none', async () => {
-    const { sent, options } = await requestOf(PLAIN[0] as string, 'accountFresh');
+    const { sent, options, device } = await requestOf(PLAIN[0] as string, 'accountFresh');
     const other = { ...sent, path: `/api/${SENTINEL}/${world.groups.own.g}` };
-    const printed = await sendTo({ sent: other, options });
+    const printed = await sendTo({ sent: other, options, device });
     expect(printed.status).toBe(404);
     expectClean(printed, { ...other, path: '' }, 'GET unmatched');
     expectNone(printed.answer, [SENTINEL, world.groups.own.g]);
   });
 
   it('holds nothing of why a group is gone, nor of who the phone is told it is', async () => {
-    const { sent, options } = await requestOf(
+    const { sent, options, device } = await requestOf(
       'POST /api/sync, a pull of a group that never was',
       'accountFresh',
     );
-    const printed = await sendTo({ sent, options });
+    const printed = await sendTo({ sent, options, device });
     const reply = JSON.parse(printed.answer.split('\n')[0] as string) as {
       me: { account: string; tag: string };
       gone: { g: string; why: string }[];
@@ -248,7 +336,7 @@ describe('the line of a failure', () => {
     );
     const printed = await sendTo(request, routes);
     expectInternal(printed, request.sent);
-    expectClean(printed, request.sent, routeOf(key), [{ name: 'Error', code: 'unknown' }]);
+    expectClean(printed, request.sent, routeOf(key), [{ name: 'unknown', code: 'unknown' }]);
   });
 
   const checkedRoutes = ROUTES.filter((route) => route.schema !== null).map(
@@ -280,7 +368,7 @@ describe('the line of a failure', () => {
     expect(printed.status).toBe(200);
     expectNone(printed.answer, [SENTINEL]);
     expectClean(printed, request.sent, routeOf(key), [
-      { name: 'Error', code: 'unknown' },
+      { name: 'unknown', code: 'unknown' },
       { name: 'TypeError', code: 'none' },
     ]);
   });

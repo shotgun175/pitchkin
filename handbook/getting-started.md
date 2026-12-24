@@ -53,7 +53,7 @@ npx --no-install playwright install chromium firefox webkit
 | `npm run check:audit`          | `npm audit` of shipped packages, with the dated allowlist                                                                                                |
 | `npm run check:migrations`     | The migration lint, the schema snapshot, and against the last `v*` tag and `main` the expand-only and frozen-migration checks                            |
 | `npm run check:append-only`    | Golden and upcaster fixtures against their index files, and these and the authorization rows against the last `v*` tag                                   |
-| `npm run check:owner-sql`      | What the SQL of each owner route reads, against the columns that the route declares and those that no owner may see                                      |
+| `npm run check:owner-sql`      | The statements that the owner's routes can run, against the closed list of what the owner may see                                                        |
 | `npm run check:bundle`         | The Worker built as for a deploy, and sent nowhere: its size against `size-budgets.json`, and no code of tests or of the sign-in emulator in it          |
 | `npm run test:compat -- <tag>` | The Worker tests of a release on the migrations of today, in a folder of their own (5 to 10 minutes)                                                     |
 | `npm run test:engine`          | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                                                          |

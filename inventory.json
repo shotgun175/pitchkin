@@ -1,766 +1,922 @@
 {
-  "$comment": "What Pitchkin stores, column by column: what it is for, who sees it, how long it is kept and what deletes it. A test fails when a column of the database has no entry here. Some of it belongs to parts of the app that are still to come. \"Backups\" are the 7 days that Cloudflare can go back, the daily encrypted export (28 days) and the owner's encrypted copies (35 days at most).",
+  "$comment": "What Pitchkin stores, column by column: what it is for, who sees it, how long it is kept and what deletes it. A test fails when a column of the database has no entry here, or when \"statements\" leaves out a statement that deletes the row or empties the column. \"With piece N\" marks what is not built yet, and until then neither happens nor shows anything to anyone: 2 is the money core, 3 receipts, 4 people, friends and account deletion, 5 extras such as contacts and currencies, 6 notices and reminders, 7 import, export and backup downloads, 8 the languages, pictures and the privacy page. \"With the owner's screens\" marks the same for those, which no piece has yet. \"The life of the group\" ends 90 days after somebody deletes the group. \"Backups\" are the 7 days that Cloudflare can go back, the daily encrypted export (28 days) and the owner's encrypted copies (35 days at most); the last two start when the backup job runs.",
   "ledger": {
     "meta": {
       "key": {
         "purpose": "Names a fact about this database: its schema, its environment, the owner's setup, and where some jobs are",
         "seen_by": "Nobody in the app",
         "kept": "The life of the database; the rows of jobs only while they are needed",
-        "deleted_by": "The job that wrote the row; nothing deletes the facts about the database"
+        "deleted_by": "The end of a pause of heavy work, for its row; the erasure of the group, for the row of the weekly check; nothing deletes the others",
+        "statements": ["metaDrop", "dropRefoldCursor"]
       },
       "value": {
-        "purpose": "The fact itself. It names nobody, except in two rows of jobs: alert_walk lists the ids of up to 100 accounts that have an alert waiting, and refold_cursor holds the id of the group that was checked last. The owner's first invite is there as a hash. last_run says when jobs last ran, since when one waits and whether an alert to the owner is open",
-        "seen_by": "Nobody in the app; the health address shows the schema's number, how late jobs are and whether an alert is open; everyone sees the owner's notice",
-        "kept": "alert_walk until the next run that has alerts to send, refold_cursor until the next group is checked, the rest for the life of the database",
-        "deleted_by": "Overwritten by the next run; refold_cursor also goes when its group is erased, and the hash of the owner's invite is of no use once the owner has an account"
+        "purpose": "The fact itself. Three rows name somebody by an id: owner_setup_done holds the id of the owner's account, alert_walk the ids of up to 100 accounts that have or had an alert waiting, and refold_cursor the id of the group that was checked last. The owner's first invite is there as a hash. last_run says when jobs last ran, since when one waits and whether an alert to the owner is open",
+        "seen_by": "Nobody in the app; the health address shows the schema's number, how late jobs are and whether an alert is open; everyone sees the owner's notice, which is written with the owner's screens",
+        "kept": "owner_setup_done and the rest for the life of the database; alert_walk until the next run that has alerts to send, refold_cursor until the next group is checked",
+        "deleted_by": "Nothing deletes owner_setup_done, not even a deletion of the owner's account. The next run overwrites the rows of jobs; refold_cursor also goes when its group is erased. The hash of the owner's invite is of no use once the owner has an account",
+        "statements": ["metaDrop", "dropRefoldCursor"]
       }
     },
     "accounts": {
       "id": {
         "purpose": "Names the account; it is random and says nothing about the person",
-        "seen_by": "Members of the groups in which the person claimed a name, which lets a member of two groups see that both names are one account; the owner",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "seen_by": "The person; members of the groups in which the person claimed a name, which lets a member of two groups see that both names are one account; the owner with the owner's screens",
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "display_name": {
         "purpose": "The name the person gave at sign-up",
-        "seen_by": "The person; the owner",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "seen_by": "The person; the owner with the owner's screens",
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "email": {
         "purpose": "The address of a password sign-in, as Google verified it; an account with passkeys alone has none",
-        "seen_by": "The person; Google; the owner masked, and once in full after a fresh sign-in, which the person's security history shows; never members",
-        "kept": "Until account deletion; Google removes its copy within 180 days",
-        "deleted_by": "Account deletion or removal of the email; then backups"
+        "seen_by": "The person; Google; never members. The owner with the owner's screens: masked, and once in full after a fresh sign-in, which the person's security history shows",
+        "kept": "Until account deletion or removal of the email, with piece 4; Google removes its copy within 180 days of that",
+        "deleted_by": "Account deletion or removal of the email, with piece 4; then backups",
+        "statements": []
       },
       "avatar_file_id": {
-        "purpose": "Which file is the person's picture",
-        "seen_by": "The person, and members of their groups",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "purpose": "Which file is the person's picture. Nothing writes it yet",
+        "seen_by": "The person, and members of their groups, with piece 8",
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "default_currency": {
         "purpose": "The currency that a new group starts with",
         "seen_by": "The person",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "locale": {
-        "purpose": "The language of the app and of emails and notices",
+        "purpose": "The language of the app, as the phone had it at sign-up",
         "seen_by": "The person",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "time_zone": {
-        "purpose": "The zone that times of reminders and recurring bills are in",
+        "purpose": "The zone that times of reminders and recurring bills are in. Nothing writes it yet",
         "seen_by": "The person",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "role": {
         "purpose": "Whether the account is the owner's",
-        "seen_by": "The person; the owner",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "seen_by": "The person; the owner with the owner's screens",
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "status": {
         "purpose": "Whether the account may be used: active, deactivated or merged into another",
-        "seen_by": "The person; the owner",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "seen_by": "The person, who cannot sign in to an account that is not active; the owner with the owner's screens",
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "merged_into": {
-        "purpose": "The account that took the place of this one when both belonged to one person",
+        "purpose": "The account that took the place of this one when both belonged to one person. Nothing writes it yet",
         "seen_by": "Nobody in the app",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "invited_by": {
         "purpose": "Whose invite the account was made with",
-        "seen_by": "The owner",
-        "kept": "Until either account is deleted",
-        "deleted_by": "Deletion of this account, or of the one that invited, which clears it"
+        "seen_by": "The owner with the owner's screens",
+        "kept": "Until this account or the one that invited is deleted, with piece 4",
+        "deleted_by": "Deletion of this account, or of the one that invited, which clears it, with piece 4; then backups",
+        "statements": []
       },
       "session_epoch": {
         "purpose": "A count that ends every older session when it goes up, as after a new password",
         "seen_by": "Nobody in the app",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "notify": {
-        "purpose": "What the person wants to be told about, when, and which names are muted",
-        "seen_by": "The person",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "purpose": "What the person wants to be told about, when, and which names are muted. Nothing writes it yet",
+        "seen_by": "The person, with piece 6",
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "event_seq": {
         "purpose": "The number of the last event of the security history, so that a phone knows what it lacks",
         "seen_by": "The person",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "rev": {
         "purpose": "A count that tells a phone that the profile or the lists of the account changed",
         "seen_by": "The person",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "pw_updated_at": {
         "purpose": "When the password last changed, as Google says it, to end older sessions after a reset; never the password",
         "seen_by": "Nobody in the app",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "alerted_at": {
         "purpose": "When the security alerts of the account last had their turn, so that one account cannot hold up the alerts of the others",
         "seen_by": "Nobody in the app",
-        "kept": "Until the next alert, which overwrites it, or account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until the next alert, which overwrites it, or account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "created_at": {
         "purpose": "When the account was made",
-        "seen_by": "The owner",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "seen_by": "The owner with the owner's screens",
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "updated_at": {
-        "purpose": "When the profile last changed",
+        "purpose": "When the account was made, or its password last changed",
         "seen_by": "Nobody in the app",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       }
     },
     "auth_links": {
       "issuer": {
         "purpose": "Which service checks the password: Google's project of this environment",
         "seen_by": "Nobody in the app",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "subject": {
         "purpose": "The id that Google gave the person's login",
         "seen_by": "Nobody in the app; Google",
-        "kept": "Until account deletion; Google removes its copy within 180 days",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4; Google removes its copy within 180 days of that",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "account_id": {
         "purpose": "The account that the login opens",
         "seen_by": "Nobody in the app",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "email": {
         "purpose": "The address of the login when it was linked",
         "seen_by": "Nobody in the app; Google",
-        "kept": "Until account deletion or removal of the email",
-        "deleted_by": "Account deletion or removal of the email; then backups"
+        "kept": "Until account deletion or removal of the email, with piece 4",
+        "deleted_by": "Account deletion or removal of the email, with piece 4; then backups",
+        "statements": []
       },
       "created_at": {
         "purpose": "When the login was linked",
         "seen_by": "Nobody in the app",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       },
       "last_used_at": {
         "purpose": "When the login was last used",
         "seen_by": "Nobody in the app",
-        "kept": "Until account deletion",
-        "deleted_by": "Account deletion; then backups"
+        "kept": "Until account deletion, with piece 4",
+        "deleted_by": "Account deletion, with piece 4; then backups",
+        "statements": []
       }
     },
     "passkeys": {
       "credential_id": {
         "purpose": "Names the passkey, so that a sign-in finds it",
-        "seen_by": "The person, in the list of their passkeys; never the owner",
-        "kept": "Until the passkey is removed or the account is deleted",
-        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion; then backups"
+        "seen_by": "The person's phone, when it adds another passkey; never the owner",
+        "kept": "Until the passkey is removed or the account is deleted, both with piece 4",
+        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "account_id": {
         "purpose": "The account that the passkey opens",
-        "seen_by": "The person, in the list of their passkeys; never the owner",
-        "kept": "Until the passkey is removed or the account is deleted",
-        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion; then backups"
+        "seen_by": "Nobody in the app",
+        "kept": "Until the passkey is removed or the account is deleted, both with piece 4",
+        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "public_key": {
         "purpose": "Checks the signature of a sign-in; it cannot make one",
         "seen_by": "Nobody in the app",
-        "kept": "Until the passkey is removed or the account is deleted",
-        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion; then backups"
+        "kept": "Until the passkey is removed or the account is deleted, both with piece 4",
+        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "alg": {
         "purpose": "How the passkey signs",
         "seen_by": "Nobody in the app",
-        "kept": "Until the passkey is removed or the account is deleted",
-        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion; then backups"
+        "kept": "Until the passkey is removed or the account is deleted, both with piece 4",
+        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "sign_count": {
         "purpose": "Counts the uses, where the passkey does, to notice a copy",
         "seen_by": "Nobody in the app",
-        "kept": "Until the passkey is removed or the account is deleted",
-        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion; then backups"
+        "kept": "Until the passkey is removed or the account is deleted, both with piece 4",
+        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "transports": {
         "purpose": "How a phone reaches the passkey, such as over USB",
         "seen_by": "Nobody in the app",
-        "kept": "Until the passkey is removed or the account is deleted",
-        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion; then backups"
+        "kept": "Until the passkey is removed or the account is deleted, both with piece 4",
+        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "aaguid": {
         "purpose": "The model of what keeps the passkey, to name it in the list",
-        "seen_by": "The person, in the list of their passkeys; never the owner",
-        "kept": "Until the passkey is removed or the account is deleted",
-        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion; then backups"
+        "seen_by": "The person, in the list of their passkeys, with piece 4; never the owner",
+        "kept": "Until the passkey is removed or the account is deleted, both with piece 4",
+        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "backed_up": {
         "purpose": "Whether the passkey is synced to other devices",
-        "seen_by": "The person, in the list of their passkeys; never the owner",
-        "kept": "Until the passkey is removed or the account is deleted",
-        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion; then backups"
+        "seen_by": "The person, in the list of their passkeys, with piece 4; never the owner",
+        "kept": "Until the passkey is removed or the account is deleted, both with piece 4",
+        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "label": {
-        "purpose": "The person's own name for the passkey",
-        "seen_by": "The person, in the list of their passkeys; never the owner",
-        "kept": "Until the passkey is removed or the account is deleted",
-        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion; then backups"
+        "purpose": "What the passkey is called; the browser and the system it was made on, until the person names it",
+        "seen_by": "The person, in the list of their passkeys, with piece 4; never the owner",
+        "kept": "Until the passkey is removed or the account is deleted, both with piece 4",
+        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "created_at": {
         "purpose": "When the passkey was added",
-        "seen_by": "The person, in the list of their passkeys; never the owner",
-        "kept": "Until the passkey is removed or the account is deleted",
-        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion; then backups"
+        "seen_by": "The person, in the security history after a sign-in with it, and in the list of their passkeys with piece 4; never the owner",
+        "kept": "Until the passkey is removed or the account is deleted, both with piece 4",
+        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "last_used_at": {
         "purpose": "When the passkey was last used",
-        "seen_by": "The person, in the list of their passkeys; never the owner",
-        "kept": "Until the passkey is removed or the account is deleted",
-        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion; then backups"
+        "seen_by": "The person, in the list of their passkeys, with piece 4; never the owner",
+        "kept": "Until the passkey is removed or the account is deleted, both with piece 4",
+        "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion, both with piece 4; then backups",
+        "statements": []
       }
     },
     "recovery_codes": {
       "code_hash": {
         "purpose": "A hash that a typed code is compared with; the codes themselves are shown once and not stored",
         "seen_by": "Nobody in the app",
-        "kept": "Until the codes are made anew or the account is deleted",
-        "deleted_by": "Making new codes, or account deletion; then backups"
+        "kept": "Until the codes are made anew or the account is deleted, both with piece 4",
+        "deleted_by": "Making new codes, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "account_id": {
         "purpose": "The account that the code opens",
         "seen_by": "Nobody in the app",
-        "kept": "Until the codes are made anew or the account is deleted",
-        "deleted_by": "Making new codes, or account deletion; then backups"
+        "kept": "Until the codes are made anew or the account is deleted, both with piece 4",
+        "deleted_by": "Making new codes, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "created_at": {
         "purpose": "When the code was made",
         "seen_by": "Nobody in the app",
-        "kept": "Until the codes are made anew or the account is deleted",
-        "deleted_by": "Making new codes, or account deletion; then backups"
+        "kept": "Until the codes are made anew or the account is deleted, both with piece 4",
+        "deleted_by": "Making new codes, or account deletion, both with piece 4; then backups",
+        "statements": []
       },
       "used_at": {
         "purpose": "When the code was used, since each works once",
-        "seen_by": "The person",
-        "kept": "Until the codes are made anew or the account is deleted",
-        "deleted_by": "Making new codes, or account deletion; then backups"
+        "seen_by": "Nobody in the app; that a code was used is in the person's security history",
+        "kept": "Until the codes are made anew or the account is deleted, both with piece 4",
+        "deleted_by": "Making new codes, or account deletion, both with piece 4; then backups",
+        "statements": []
       }
     },
     "devices": {
       "id": {
         "purpose": "Names a browser on a phone or computer; it is random",
-        "seen_by": "Nobody in the app; the owner sees a hash of it",
+        "seen_by": "Only that browser, in its cookie; members of a group see an alias, see ops.device_id; the owner sees a hash with the owner's screens",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "secret_hash": {
         "purpose": "A hash that the secret of the session cookie is compared with; the secret is not stored. Whoever runs the server could make a device of their own",
         "seen_by": "Nobody in the app",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "kind": {
         "purpose": "Whether the device belongs to an account or a guest",
-        "seen_by": "The person; the owner",
+        "seen_by": "The browser itself; the owner with the owner's screens",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "account_id": {
         "purpose": "The account that is signed in",
         "seen_by": "The person whose account it is",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "Account deletion, or the daily sweep of devices; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended. Account deletion does it at once, with piece 4; then backups",
+        "statements": ["dropDevices"]
       },
       "session_epoch": {
         "purpose": "The count of the account at sign-in; when the two differ the session is over",
         "seen_by": "Nobody in the app",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "auth_at": {
         "purpose": "When the person last proved who they are, which sensitive steps ask for; also since when the secret in old_secret_hash was replaced",
         "seen_by": "Nobody in the app",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "challenge_hash": {
         "purpose": "A place for a hash of the last passkey challenge. Nothing writes it: used challenges are among the counters, by their hash, for 5 minutes",
         "seen_by": "Nobody in the app",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "label": {
         "purpose": "The family of the browser and the system, such as Safari on iPhone; never the full user agent",
-        "seen_by": "The person whose account it is; members see it of a guest in their group",
+        "seen_by": "The person whose account it is: in the security history, in an alert about the device, and in the list of devices with piece 4; members see it of a guest in their group with piece 4",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "locale": {
-        "purpose": "The language of the notices to this device",
-        "seen_by": "The person whose account it is",
+        "purpose": "The language of the browser, for the owner's notice in the app",
+        "seen_by": "Nobody in the app",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "created_at": {
         "purpose": "When the device was first seen, or came to its account",
-        "seen_by": "The person whose account it is",
+        "seen_by": "The person whose account it is, in the list of devices with piece 4",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "last_seen_at": {
-        "purpose": "The day of last use, written once a day at most",
-        "seen_by": "The person whose account it is; members see it roughly of a guest in their group; the owner sees it roughly",
+        "purpose": "When the device was last used. It is written at a sign-in, and otherwise once a day at most",
+        "seen_by": "The person whose account it is, and roughly the members of a group of a guest, both with piece 4; the owner roughly with the owner's screens",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "expires_at": {
         "purpose": "When the session ends by itself",
         "seen_by": "Nobody in the app",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "revoked_at": {
         "purpose": "When the device was signed out",
-        "seen_by": "The person whose account it is",
+        "seen_by": "The person whose account it is, in the list of devices with piece 4",
         "kept": "90 days from last use, and 30 more once that is over or the phone was signed out",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "push_endpoint": {
         "purpose": "The address at the maker of the browser that takes notices for this device",
-        "seen_by": "Nobody in the app; the push service",
-        "kept": "Until sign-out, the end of the session, an answer that the address is gone, or 5 failures in a row",
-        "deleted_by": "Cleared at once by any of these; then backups. A security alert may still hold a copy, see jobs.payload"
+        "seen_by": "The push service; the browser itself hears a hash of it",
+        "kept": "Until sign-out, the switching off of notices, a new password, another account on the device, the same address on another device of the account, the end of a guest's last place by a reset of the link or the erasure of the group, an answer that the address is gone, or 5 failures in a row. After a session ran out, until the next daily sweep",
+        "deleted_by": "Emptied at once by any of these but the last, which the daily sweep of devices does page by page. Then backups. A security alert may still hold a copy, see jobs.payload",
+        "statements": [
+          "dropDevices",
+          "clearEndedPush",
+          "clearOrphanPush",
+          "clearOtherDevices",
+          "clearSamePush",
+          "clearPush",
+          "revokeDevice",
+          "clearExpired",
+          "adoptDevice",
+          "pushOutcomes"
+        ]
       },
       "push_p256dh": {
         "purpose": "The key that notices to this device are encrypted for",
         "seen_by": "Nobody in the app",
-        "kept": "Until sign-out, the end of the session, an answer that the address is gone, or 5 failures in a row",
-        "deleted_by": "Cleared at once by any of these; then backups. A security alert may still hold a copy, see jobs.payload"
+        "kept": "Until sign-out, the switching off of notices, a new password, another account on the device, the same address on another device of the account, the end of a guest's last place by a reset of the link or the erasure of the group, an answer that the address is gone, or 5 failures in a row. After a session ran out, until the next daily sweep",
+        "deleted_by": "Emptied at once by any of these but the last, which the daily sweep of devices does page by page. Then backups. A security alert may still hold a copy, see jobs.payload",
+        "statements": [
+          "dropDevices",
+          "clearEndedPush",
+          "clearOrphanPush",
+          "clearOtherDevices",
+          "clearSamePush",
+          "clearPush",
+          "revokeDevice",
+          "clearExpired",
+          "adoptDevice",
+          "pushOutcomes"
+        ]
       },
       "push_auth": {
         "purpose": "A secret of the browser that goes into the encryption of notices",
         "seen_by": "Nobody in the app",
-        "kept": "Until sign-out, the end of the session, an answer that the address is gone, or 5 failures in a row",
-        "deleted_by": "Cleared at once by any of these; then backups. A security alert may still hold a copy, see jobs.payload"
+        "kept": "Until sign-out, the switching off of notices, a new password, another account on the device, the same address on another device of the account, the end of a guest's last place by a reset of the link or the erasure of the group, an answer that the address is gone, or 5 failures in a row. After a session ran out, until the next daily sweep",
+        "deleted_by": "Emptied at once by any of these but the last, which the daily sweep of devices does page by page. Then backups. A security alert may still hold a copy, see jobs.payload",
+        "statements": [
+          "dropDevices",
+          "clearEndedPush",
+          "clearOrphanPush",
+          "clearOtherDevices",
+          "clearSamePush",
+          "clearPush",
+          "revokeDevice",
+          "clearExpired",
+          "adoptDevice",
+          "pushOutcomes"
+        ]
       },
       "push_failures": {
         "purpose": "The failures in a row of sending to this device",
         "seen_by": "Nobody in the app",
-        "kept": "Until a notice gets through, or as long as the device",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "kept": "Until a notice gets through, the browser gives a new address, the address is given up, or as long as the device",
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "push_failed_at": {
         "purpose": "When the last failure was counted, so that an hour of trouble counts once",
         "seen_by": "Nobody in the app",
-        "kept": "Until a notice gets through, or as long as the device",
-        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups"
+        "kept": "Until a notice gets through, the browser gives a new address, the address is given up, or as long as the device",
+        "deleted_by": "The daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices", "storePush", "pushOutcomes"]
       },
       "ops_day": {
         "purpose": "The day that ops_n and ops_bytes count",
-        "seen_by": "The owner, without a name",
+        "seen_by": "The owner, without a name, with the owner's screens",
         "kept": "Until the first use on another day, or as long as the device",
-        "deleted_by": "Overwritten by the next day's count; the daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "Overwritten by the next day's count; the daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "ops_n": {
         "purpose": "How many changes the device sent that day, for the daily limit",
-        "seen_by": "The owner, without a name",
+        "seen_by": "The owner, without a name, with the owner's screens",
         "kept": "Until the first use on another day, or as long as the device",
-        "deleted_by": "Overwritten by the next day's count; the daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "Overwritten by the next day's count; the daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "ops_bytes": {
         "purpose": "How many bytes of changes the device sent that day, for the daily limit",
         "seen_by": "Nobody in the app",
         "kept": "Until the first use on another day, or as long as the device",
-        "deleted_by": "Overwritten by the next day's count; the daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "Overwritten by the next day's count; the daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "rows_day": {
         "purpose": "The day that rows_n counts",
         "seen_by": "Nobody in the app",
         "kept": "Until the first use on another day, or as long as the device",
-        "deleted_by": "Overwritten by the next day's count; the daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "Overwritten by the next day's count; the daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "rows_n": {
         "purpose": "How many rows of the database the device had read that day, for the daily limit",
-        "seen_by": "The owner, without a name",
+        "seen_by": "Nobody in the app",
         "kept": "Until the first use on another day, or as long as the device",
-        "deleted_by": "Overwritten by the next day's count; the daily sweep of devices, 30 days after the session ended; then backups"
+        "deleted_by": "Overwritten by the next day's count; the daily sweep of devices, 30 days after the session ended; then backups",
+        "statements": ["dropDevices"]
       },
       "old_secret_hash": {
         "purpose": "A hash of the secret that the last sign-in replaced, so that a phone that did not hear the answer can sign in to the same account again. It counts for 10 minutes after auth_at and opens nothing by itself",
         "seen_by": "Nobody in the app",
         "kept": "Until the next sign-in overwrites it, the password changes or the session ends; of no use after 10 minutes",
-        "deleted_by": "Sign-out, a new password, or the daily sweep of devices; then backups"
+        "deleted_by": "A new sign-in, sign-out, a new password, or the daily sweep of devices after the session ran out; then backups",
+        "statements": ["dropDevices", "clearOtherDevices", "revokeDevice", "clearExpired"]
       }
     },
     "groups": {
       "id": {
         "purpose": "Names the group; the phone that started it made it up at random",
-        "seen_by": "Everyone in the group, guests included; whoever has its link; the owner, in the list of unused groups",
+        "seen_by": "Everyone in the group, guests included; whoever has its link; the owner, in the list of unused groups, with the owner's screens",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "kind": {
         "purpose": "Whether it is a group, a link between two friends or a person's own list",
-        "seen_by": "Everyone in the group, guests included; the owner, in the list of unused groups",
+        "seen_by": "Everyone in the group, guests included; the owner, in the list of unused groups, with the owner's screens",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "name": {
         "purpose": "What the group is called",
         "seen_by": "Everyone in the group, guests included; whoever opens its link or an invite to it",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "head_seq": {
         "purpose": "The number of the last change, so that a phone knows what it lacks",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "rev": {
         "purpose": "A count of the changes of the settings, to notice two at once",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "last_seq": {
         "purpose": "Which change the settings are from",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "balances": {
         "purpose": "What each name owes or is owed, by currency",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "link_epoch": {
         "purpose": "A count that ends the places of guests when the link is reset",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "epoch": {
         "purpose": "A count that has phones load the group again after a backup was restored",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "link_secret": {
         "purpose": "The secret in the link of the group; whoever has it can join. No export holds it",
         "seen_by": "Everyone in the group, guests included",
         "kept": "Until the link is changed, reset or turned off, or the group is erased",
-        "deleted_by": "Changing, resetting or turning off the link, or group erasure; then backups"
+        "deleted_by": "Changing, resetting or turning off the link, or group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "join_epoch": {
         "purpose": "The link_epoch since which new phones are counted for the daily limit of joins",
         "seen_by": "Nobody in the app",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "created_by": {
         "purpose": "The account that started the group",
         "seen_by": "Nobody in the app",
-        "kept": "Until the group is erased or the account is deleted",
-        "deleted_by": "Account deletion, which clears it, or group erasure; then backups"
+        "kept": "Until the group is erased, or the account is deleted, with piece 4",
+        "deleted_by": "Group erasure; account deletion, which clears it, with piece 4; then backups",
+        "statements": ["dropGroup"]
       },
       "created_at": {
         "purpose": "When the group was started",
-        "seen_by": "The owner, in the list of unused groups",
+        "seen_by": "Everyone in the group, as the time of its first change; the owner, in the list of unused groups, with the owner's screens",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "last_activity_at": {
         "purpose": "When something last changed, to find groups that nobody uses",
-        "seen_by": "The owner, in the list of unused groups",
+        "seen_by": "Everyone in the group, as the time of its last change; the owner, in the list of unused groups, with the owner's screens",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "quota_day": {
         "purpose": "The day that the counts beside it are of",
         "seen_by": "Nobody in the app",
         "kept": "Until the first change on another day, or the life of the group",
-        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups"
+        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "quota_base_seq": {
         "purpose": "The number of the last change before that day, which gives the changes of the day",
         "seen_by": "Nobody in the app",
         "kept": "Until the first change on another day, or the life of the group",
-        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups"
+        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "quota_bytes": {
         "purpose": "The bytes of changes that day, for the daily limit",
         "seen_by": "Nobody in the app",
         "kept": "Until the first change on another day, or the life of the group",
-        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups"
+        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "quota_guest_resets": {
         "purpose": "How often guests reset the link that day, for the daily limit",
         "seen_by": "Nobody in the app",
         "kept": "Until the first change on another day, or the life of the group",
-        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups"
+        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "quota_account_resets": {
         "purpose": "How often accounts reset the link that day, for the daily limit",
         "seen_by": "Nobody in the app",
         "kept": "Until the first change on another day, or the life of the group",
-        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups"
+        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "quota_guest_deletes": {
         "purpose": "How often guests deleted the group that day, for the daily limit",
         "seen_by": "Nobody in the app",
         "kept": "Until the first change on another day, or the life of the group",
-        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups"
+        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "quota_account_deletes": {
         "purpose": "How often accounts deleted the group that day, for the daily limit",
         "seen_by": "Nobody in the app",
         "kept": "Until the first change on another day, or the life of the group",
-        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups"
+        "deleted_by": "Overwritten by the next day's count, or group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "deleted_at": {
         "purpose": "When the group was deleted or put away",
-        "seen_by": "Everyone in the group, guests included; the owner, in the list of unused groups",
+        "seen_by": "Everyone in the group, guests included; the owner, in the list of unused groups, with the owner's screens",
         "kept": "90 days, in which a member can bring the group back",
-        "deleted_by": "Bringing the group back, or group erasure; then backups"
+        "deleted_by": "Bringing the group back, or group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "purge_after": {
         "purpose": "When a deleted group is erased for good",
-        "seen_by": "Everyone in the group, guests included; the owner, in the list of unused groups",
+        "seen_by": "Everyone in the group, guests included; whoever has the link of a group that was put away because nobody used it; the owner, in the list of unused groups, with the owner's screens",
         "kept": "90 days, in which a member can bring the group back",
-        "deleted_by": "Bringing the group back, or group erasure; then backups"
+        "deleted_by": "Bringing the group back, or group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "purging_at": {
         "purpose": "Since when the group is being erased; nobody can open it any more",
         "seen_by": "Nobody in the app",
-        "kept": "About a week at most",
-        "deleted_by": "Group erasure, of which this row is the last to go; then backups"
+        "kept": "Until the last row of the group is gone: at least some minutes, for a large group hours, and longer while a full day's writes pause the work",
+        "deleted_by": "Group erasure, of which this row is the last to go; then backups",
+        "statements": ["dropGroup"]
       },
       "bulk_job": {
-        "purpose": "Which import or other long work is under way in the group",
+        "purpose": "Which import or other long work is under way in the group. Nothing writes it yet",
         "seen_by": "Nobody in the app",
-        "kept": "While that work goes on",
-        "deleted_by": "The end of that work, or group erasure; then backups"
+        "kept": "While that work goes on, with piece 7",
+        "deleted_by": "The end of that work, with piece 7, or group erasure; then backups",
+        "statements": ["dropGroup"]
       },
       "receipt_bytes": {
-        "purpose": "How much room the receipts of the group take, for its limit",
-        "seen_by": "Everyone in the group, guests included",
+        "purpose": "How much room the receipts of the group take, for its limit. Nothing writes it yet",
+        "seen_by": "Everyone in the group, guests included, with piece 3",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropGroup"]
       }
     },
     "guest_grants": {
       "device_id": {
         "purpose": "The device of the guest",
-        "seen_by": "Members see the device in the list of the group, not this id",
-        "kept": "Until the device or the group is deleted; a place that ended stays as long, to know who held the name first",
-        "deleted_by": "Signing the device out, deletion of the device, or group erasure; then backups"
+        "seen_by": "Nobody in the app; members see the device in the list of the group, not this id, with piece 4",
+        "kept": "Until 30 days after the session of the device ended, or the erasure of the group. A place that ended stays as long, to know who held the name first",
+        "deleted_by": "The daily sweep of devices, together with the device, or group erasure; signing the device out does not delete it; then backups",
+        "statements": ["dropGrants", "dropDevices"]
       },
       "group_id": {
         "purpose": "The group that the guest is in",
-        "seen_by": "Everyone in the group, guests included",
-        "kept": "Until the device or the group is deleted; a place that ended stays as long, to know who held the name first",
-        "deleted_by": "Signing the device out, deletion of the device, or group erasure; then backups"
+        "seen_by": "The guest",
+        "kept": "Until 30 days after the session of the device ended, or the erasure of the group. A place that ended stays as long, to know who held the name first",
+        "deleted_by": "The daily sweep of devices, together with the device, or group erasure; signing the device out does not delete it; then backups",
+        "statements": ["dropGrants", "dropDevices"]
       },
       "seat_id": {
         "purpose": "The name that the guest picked",
-        "seen_by": "Everyone in the group, guests included",
-        "kept": "Until the device or the group is deleted; a place that ended stays as long, to know who held the name first",
-        "deleted_by": "Signing the device out, deletion of the device, or group erasure; then backups"
+        "seen_by": "The guest; everyone in the group in the list of its devices, with piece 4",
+        "kept": "Until 30 days after the session of the device ended, or the erasure of the group. A place that ended stays as long, to know who held the name first",
+        "deleted_by": "The daily sweep of devices, together with the device, or group erasure; signing the device out does not delete it; then backups",
+        "statements": ["dropGrants", "dropDevices"]
       },
       "link_epoch": {
         "purpose": "Which link the guest came by; after a reset the place is over",
         "seen_by": "Nobody in the app",
-        "kept": "Until the device or the group is deleted; a place that ended stays as long, to know who held the name first",
-        "deleted_by": "Signing the device out, deletion of the device, or group erasure; then backups"
+        "kept": "Until 30 days after the session of the device ended, or the erasure of the group. A place that ended stays as long, to know who held the name first",
+        "deleted_by": "The daily sweep of devices, together with the device, or group erasure; signing the device out does not delete it; then backups",
+        "statements": ["dropGrants", "dropDevices"]
       },
       "notify": {
-        "purpose": "What this guest wants to be told about in this group, and which names are muted",
-        "seen_by": "The guest",
-        "kept": "Until the device or the group is deleted; a place that ended stays as long, to know who held the name first",
-        "deleted_by": "Signing the device out, deletion of the device, or group erasure; then backups"
+        "purpose": "What this guest wants to be told about in this group, and which names are muted. Nothing writes it yet",
+        "seen_by": "The guest, with piece 6",
+        "kept": "Until 30 days after the session of the device ended, or the erasure of the group. A place that ended stays as long, to know who held the name first",
+        "deleted_by": "A reset of the link, or picking another name, which empty it; the daily sweep of devices, together with the device, or group erasure; then backups",
+        "statements": ["dropGrants", "dropDevices", "endGrants", "upsertGrant"]
       },
       "created_at": {
         "purpose": "Since when the guest holds the name, which decides who may claim it",
-        "seen_by": "Everyone in the group, guests included",
-        "kept": "Until the device or the group is deleted; a place that ended stays as long, to know who held the name first",
-        "deleted_by": "Signing the device out, deletion of the device, or group erasure; then backups"
+        "seen_by": "Nobody in the app",
+        "kept": "Until 30 days after the session of the device ended, or the erasure of the group. A place that ended stays as long, to know who held the name first",
+        "deleted_by": "The daily sweep of devices, together with the device, or group erasure; signing the device out does not delete it; then backups",
+        "statements": ["dropGrants", "dropDevices"]
       },
       "revoked_at": {
-        "purpose": "When the guest was signed out of the group",
+        "purpose": "When the guest was signed out of the group by a member. Nothing writes it yet",
         "seen_by": "Nobody in the app",
-        "kept": "Until the device or the group is deleted; a place that ended stays as long, to know who held the name first",
-        "deleted_by": "Signing the device out, deletion of the device, or group erasure; then backups"
+        "kept": "Until 30 days after the session of the device ended, or the erasure of the group. A place that ended stays as long, to know who held the name first",
+        "deleted_by": "The daily sweep of devices, together with the device, or group erasure; signing the device out does not delete it; then backups. Joining the group again empties it",
+        "statements": ["dropGrants", "dropDevices", "upsertGrant"]
       }
     },
     "invites": {
       "id": {
         "purpose": "Names the invite in its link",
-        "seen_by": "The person who made it; the owner",
+        "seen_by": "The person who made it; whoever has the link; the owner with the owner's screens",
         "kept": "30 days after it was used, revoked or over",
-        "deleted_by": "The daily sweep of invites, or deletion of the account that made it; then backups"
+        "deleted_by": "The daily sweep of invites, or group erasure; deletion of the account that made it, with piece 4; then backups",
+        "statements": ["dropInvites"]
       },
       "secret_hash": {
         "purpose": "A hash that the secret in the link is compared with; the secret is not stored",
         "seen_by": "Nobody in the app",
         "kept": "30 days after it was used, revoked or over",
-        "deleted_by": "The daily sweep of invites, or deletion of the account that made it; then backups"
+        "deleted_by": "The daily sweep of invites, or group erasure; deletion of the account that made it, with piece 4; then backups",
+        "statements": ["dropInvites"]
       },
       "created_by": {
         "purpose": "The account that made the invite",
-        "seen_by": "The person who made it; the owner",
+        "seen_by": "The owner with the owner's screens",
         "kept": "30 days after it was used, revoked or over",
-        "deleted_by": "The daily sweep of invites, or deletion of the account that made it; then backups"
+        "deleted_by": "The daily sweep of invites, or group erasure; deletion of the account that made it, with piece 4; then backups",
+        "statements": ["dropInvites"]
       },
       "group_id": {
         "purpose": "The group of the name that the invite is for",
-        "seen_by": "The person who made it, and whoever opens the invite; never the owner",
+        "seen_by": "The person who made it; whoever opens the invite sees the names, not the ids; never the owner",
         "kept": "30 days after it was used, revoked or over",
-        "deleted_by": "The daily sweep of invites, deletion of the account that made it, or group erasure; then backups"
+        "deleted_by": "The daily sweep of invites, or group erasure; deletion of the account that made it, with piece 4; then backups",
+        "statements": ["dropInvites"]
       },
       "seat_id": {
         "purpose": "The name that the invite is for",
-        "seen_by": "The person who made it, and whoever opens the invite; never the owner",
+        "seen_by": "The person who made it; whoever opens the invite sees the names, not the ids; never the owner",
         "kept": "30 days after it was used, revoked or over",
-        "deleted_by": "The daily sweep of invites, deletion of the account that made it, or group erasure; then backups"
+        "deleted_by": "The daily sweep of invites, or group erasure; deletion of the account that made it, with piece 4; then backups",
+        "statements": ["dropInvites"]
       },
       "created_at": {
         "purpose": "When the invite was made",
-        "seen_by": "The person who made it; the owner",
+        "seen_by": "The person who made it; the owner with the owner's screens",
         "kept": "30 days after it was used, revoked or over",
-        "deleted_by": "The daily sweep of invites, or deletion of the account that made it; then backups"
+        "deleted_by": "The daily sweep of invites, or group erasure; deletion of the account that made it, with piece 4; then backups",
+        "statements": ["dropInvites"]
       },
       "expires_at": {
         "purpose": "When the invite ends, 14 days after it was made",
-        "seen_by": "The person who made it; the owner",
+        "seen_by": "The person who made it; the owner with the owner's screens",
         "kept": "30 days after it was used, revoked or over",
-        "deleted_by": "The daily sweep of invites, or deletion of the account that made it; then backups"
+        "deleted_by": "The daily sweep of invites, or group erasure; deletion of the account that made it, with piece 4; then backups",
+        "statements": ["dropInvites"]
       },
       "used_at": {
         "purpose": "When the invite was used, since each works once",
-        "seen_by": "The person who made it; the owner",
+        "seen_by": "The person who made it; the owner with the owner's screens",
         "kept": "30 days after it was used, revoked or over",
-        "deleted_by": "The daily sweep of invites, or deletion of the account that made it; then backups"
+        "deleted_by": "The daily sweep of invites, or group erasure; deletion of the account that made it, with piece 4; then backups",
+        "statements": ["dropInvites"]
       },
       "used_by": {
         "purpose": "The account that the invite was used for",
-        "seen_by": "The person who made it; the owner",
-        "kept": "30 days after it was used, or until that account is deleted",
-        "deleted_by": "The daily sweep of invites, or deletion of either account; then backups"
+        "seen_by": "The owner with the owner's screens",
+        "kept": "30 days after it was used; until that account is deleted, with piece 4",
+        "deleted_by": "The daily sweep of invites, or group erasure; deletion of either account, with piece 4; then backups",
+        "statements": ["dropInvites"]
       },
       "revoked_at": {
-        "purpose": "When the invite was taken back",
-        "seen_by": "The person who made it; the owner",
+        "purpose": "When the invite was taken back. Nothing writes it yet",
+        "seen_by": "The person who made it; the owner with the owner's screens",
         "kept": "30 days after it was used, revoked or over",
-        "deleted_by": "The daily sweep of invites, or deletion of the account that made it; then backups"
+        "deleted_by": "The daily sweep of invites, or group erasure; deletion of the account that made it, with piece 4; then backups",
+        "statements": ["dropInvites"]
       }
     },
     "blocks": {
       "account_id": {
-        "purpose": "The account that blocked another",
+        "purpose": "The account that blocked another. Nothing writes this table yet; it comes with piece 4",
         "seen_by": "Only the person who blocked",
-        "kept": "Until it is taken back or either account is deleted",
-        "deleted_by": "Unblocking, or deletion of either account; then backups"
+        "kept": "Until it is taken back or either account is deleted, with piece 4",
+        "deleted_by": "Unblocking, or deletion of either account, with piece 4; then backups",
+        "statements": []
       },
       "blocked_id": {
         "purpose": "The account that is blocked",
         "seen_by": "Only the person who blocked",
-        "kept": "Until it is taken back or either account is deleted",
-        "deleted_by": "Unblocking, or deletion of either account; then backups"
+        "kept": "Until it is taken back or either account is deleted, with piece 4",
+        "deleted_by": "Unblocking, or deletion of either account, with piece 4; then backups",
+        "statements": []
       },
       "created_at": {
         "purpose": "When it was blocked",
         "seen_by": "Only the person who blocked",
-        "kept": "Until it is taken back or either account is deleted",
-        "deleted_by": "Unblocking, or deletion of either account; then backups"
+        "kept": "Until it is taken back or either account is deleted, with piece 4",
+        "deleted_by": "Unblocking, or deletion of either account, with piece 4; then backups",
+        "statements": []
       }
     },
     "contacts": {
       "account_id": {
-        "purpose": "Whose list of people it is",
+        "purpose": "Whose list of people it is. Nothing writes this table yet; it comes with piece 4",
         "seen_by": "Only the person whose list it is",
-        "kept": "Until the person deletes it, or account deletion",
-        "deleted_by": "Deletion by the person, at once and for good, or account deletion; then backups"
+        "kept": "Until the person deletes it, or account deletion, with piece 4",
+        "deleted_by": "Deletion by the person, at once and for good, or account deletion, with piece 4; then backups",
+        "statements": []
       },
       "id": {
         "purpose": "Names the entry",
         "seen_by": "Only the person whose list it is",
-        "kept": "Until the person deletes it, or account deletion",
-        "deleted_by": "Deletion by the person, at once and for good, or account deletion; then backups"
+        "kept": "Until the person deletes it, or account deletion, with piece 4",
+        "deleted_by": "Deletion by the person, at once and for good, or account deletion, with piece 4; then backups",
+        "statements": []
       },
       "name": {
         "purpose": "What the person calls somebody they share costs with",
         "seen_by": "Only the person whose list it is",
-        "kept": "Until the person deletes it, or account deletion",
-        "deleted_by": "Deletion by the person, at once and for good, or account deletion; then backups"
+        "kept": "Until the person deletes it, or account deletion, with piece 4",
+        "deleted_by": "Deletion by the person, at once and for good, or account deletion, with piece 4; then backups",
+        "statements": []
       },
       "linked_account_id": {
         "purpose": "The account of that somebody, when it is known",
         "seen_by": "Only the person whose list it is",
-        "kept": "Until the person deletes it, or account deletion",
-        "deleted_by": "Deletion by the person, at once and for good, or account deletion; then backups"
+        "kept": "Until the person deletes it, or account deletion, with piece 4",
+        "deleted_by": "Deletion by the person, at once and for good, or account deletion, with piece 4; then backups",
+        "statements": []
       },
       "created_at": {
         "purpose": "When the entry was made",
         "seen_by": "Only the person whose list it is",
-        "kept": "Until the person deletes it, or account deletion",
-        "deleted_by": "Deletion by the person, at once and for good, or account deletion; then backups"
+        "kept": "Until the person deletes it, or account deletion, with piece 4",
+        "deleted_by": "Deletion by the person, at once and for good, or account deletion, with piece 4; then backups",
+        "statements": []
       },
       "updated_at": {
         "purpose": "When the entry last changed",
         "seen_by": "Only the person whose list it is",
-        "kept": "Until the person deletes it, or account deletion",
-        "deleted_by": "Deletion by the person, at once and for good, or account deletion; then backups"
+        "kept": "Until the person deletes it, or account deletion, with piece 4",
+        "deleted_by": "Deletion by the person, at once and for good, or account deletion, with piece 4; then backups",
+        "statements": []
       }
     },
     "contact_seats": {
       "account_id": {
-        "purpose": "Whose list of people it is",
+        "purpose": "Whose list of people it is. Nothing writes this table yet; it comes with piece 4",
         "seen_by": "Only the person whose list it is",
-        "kept": "Until the person deletes it, or account deletion",
-        "deleted_by": "Deletion by the person, account deletion, or erasure of the group; then backups"
+        "kept": "Until the group is erased; until the person deletes it, or account deletion, with piece 4",
+        "deleted_by": "Erasure of the group; deletion by the person, or account deletion, with piece 4; then backups",
+        "statements": ["dropContactSeats"]
       },
       "group_id": {
         "purpose": "A group in which that somebody has a name",
         "seen_by": "Only the person whose list it is",
-        "kept": "Until the person deletes it, or account deletion",
-        "deleted_by": "Deletion by the person, account deletion, or erasure of the group; then backups"
+        "kept": "Until the group is erased; until the person deletes it, or account deletion, with piece 4",
+        "deleted_by": "Erasure of the group; deletion by the person, or account deletion, with piece 4; then backups",
+        "statements": ["dropContactSeats"]
       },
       "seat_id": {
         "purpose": "The name in that group",
         "seen_by": "Only the person whose list it is",
-        "kept": "Until the person deletes it, or account deletion",
-        "deleted_by": "Deletion by the person, account deletion, or erasure of the group; then backups"
+        "kept": "Until the group is erased; until the person deletes it, or account deletion, with piece 4",
+        "deleted_by": "Erasure of the group; deletion by the person, or account deletion, with piece 4; then backups",
+        "statements": ["dropContactSeats"]
       },
       "contact_id": {
         "purpose": "The entry of the list that the name belongs to",
         "seen_by": "Only the person whose list it is",
-        "kept": "Until the person deletes it, or account deletion",
-        "deleted_by": "Deletion by the person, account deletion, or erasure of the group; then backups"
+        "kept": "Until the group is erased; until the person deletes it, or account deletion, with piece 4",
+        "deleted_by": "Erasure of the group; deletion by the person, or account deletion, with piece 4; then backups",
+        "statements": ["dropContactSeats"]
       },
       "created_at": {
         "purpose": "When the two were put together",
         "seen_by": "Only the person whose list it is",
-        "kept": "Until the person deletes it, or account deletion",
-        "deleted_by": "Deletion by the person, account deletion, or erasure of the group; then backups"
+        "kept": "Until the group is erased; until the person deletes it, or account deletion, with piece 4",
+        "deleted_by": "Erasure of the group; deletion by the person, or account deletion, with piece 4; then backups",
+        "statements": ["dropContactSeats"]
       }
     },
     "account_events": {
@@ -768,37 +924,43 @@
         "purpose": "Whose security history it is",
         "seen_by": "The person",
         "kept": "400 days",
-        "deleted_by": "The daily sweep of what is kept for a time, or account deletion; then backups"
+        "deleted_by": "The daily sweep of what is kept for a time; account deletion, with piece 4; then backups",
+        "statements": ["dropEvents"]
       },
       "seq": {
         "purpose": "The place of the event in the history",
         "seen_by": "The person",
         "kept": "400 days",
-        "deleted_by": "The daily sweep of what is kept for a time, or account deletion; then backups"
+        "deleted_by": "The daily sweep of what is kept for a time; account deletion, with piece 4; then backups",
+        "statements": ["dropEvents"]
       },
       "kind": {
         "purpose": "What happened, such as a sign-in or a new password",
         "seen_by": "The person",
         "kept": "400 days",
-        "deleted_by": "The daily sweep of what is kept for a time, or account deletion; then backups"
+        "deleted_by": "The daily sweep of what is kept for a time; account deletion, with piece 4; then backups",
+        "statements": ["dropEvents"]
       },
       "device_id": {
         "purpose": "The device that it happened on, to leave it out of the alert about it",
         "seen_by": "Nobody in the app",
         "kept": "400 days",
-        "deleted_by": "The daily sweep of what is kept for a time, or account deletion; then backups"
+        "deleted_by": "The daily sweep of what is kept for a time; account deletion, with piece 4; then backups",
+        "statements": ["dropEvents"]
       },
       "payload": {
-        "purpose": "How it happened: the way of signing in, the family of the browser, the id of a group; never the name of a group, a secret or an amount",
+        "purpose": "How it happened: the way of signing in, the family of the browser, when the passkey was made, the id of an invite that was used or of a group that was erased; never the name of a group, a secret or an amount",
         "seen_by": "The person",
         "kept": "400 days",
-        "deleted_by": "The daily sweep of what is kept for a time, or account deletion; then backups"
+        "deleted_by": "The daily sweep of what is kept for a time; account deletion, with piece 4; then backups",
+        "statements": ["dropEvents"]
       },
       "created_at": {
         "purpose": "When it happened",
         "seen_by": "The person",
         "kept": "400 days",
-        "deleted_by": "The daily sweep of what is kept for a time, or account deletion; then backups"
+        "deleted_by": "The daily sweep of what is kept for a time; account deletion, with piece 4; then backups",
+        "statements": ["dropEvents"]
       }
     },
     "seats": {
@@ -806,79 +968,92 @@
         "purpose": "The group of the name",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropSeats"]
       },
       "id": {
         "purpose": "Names the name; it means nothing outside the group",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropSeats"]
       },
       "name": {
         "purpose": "What a person is called in this group; anyone in it may add one, also for somebody who does not use the app",
-        "seen_by": "Everyone in the group, guests included; whoever opens its link sees the names that nobody claimed",
+        "seen_by": "Everyone in the group, guests included; whoever opens its link sees the names that nobody claimed, and whoever opens an invite the name it is for",
         "kept": "The life of the group",
-        "deleted_by": "Forgetting the person, or group erasure; then backups"
+        "deleted_by": "Group erasure; forgetting the person, with piece 4; then backups",
+        "statements": ["dropSeats"]
       },
       "account_id": {
         "purpose": "The account that claimed the name; a member of two groups can tell from it that two names are one account",
         "seen_by": "Everyone in the group, guests included",
-        "kept": "The life of the group, or until the account is deleted",
-        "deleted_by": "Account deletion, which clears it, or group erasure; then backups"
+        "kept": "The life of the group, or until the account is deleted, with piece 4",
+        "deleted_by": "Group erasure; account deletion, which clears it, with piece 4; then backups",
+        "statements": ["dropSeats"]
       },
       "household": {
         "purpose": "A label for people who share a home",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Forgetting the person, or group erasure; then backups"
+        "deleted_by": "Group erasure; forgetting the person, with piece 4; then backups",
+        "statements": ["dropSeats"]
       },
       "status": {
-        "purpose": "Whether the name is in use, removed or merged into another",
+        "purpose": "Whether the name is in use, removed or, with piece 2, merged into another",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropSeats"]
       },
       "merged_into": {
-        "purpose": "The name that took the place of this one",
+        "purpose": "The name that took the place of this one. Nothing writes it yet; merging comes with piece 2",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropSeats"]
       },
       "rev": {
         "purpose": "A count of the changes of the name, to notice two at once",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropSeats"]
       },
       "last_seq": {
         "purpose": "Which change the name is from",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropSeats"]
       },
       "created_seq": {
         "purpose": "Which change added the name",
         "seen_by": "Nobody in the app",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropSeats"]
       },
       "created_op_id": {
         "purpose": "The id of the change that added the name, to know it when it is sent twice",
         "seen_by": "Nobody in the app",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropSeats"]
       },
       "claimed_at": {
         "purpose": "When an account claimed the name",
-        "seen_by": "Nobody in the app",
+        "seen_by": "Nobody in the app; everyone in the group sees when the change was made that claimed the name",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropSeats"]
       },
       "created_at": {
         "purpose": "When the name was added",
-        "seen_by": "Everyone in the group, guests included",
+        "seen_by": "Nobody in the app; everyone in the group sees when the change was made that added the name",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropSeats"]
       }
     },
     "ops": {
@@ -886,121 +1061,141 @@
         "purpose": "The group of the change",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "seq": {
         "purpose": "The place of the change in the history",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "op_id": {
         "purpose": "Names the change, so that one that is sent twice counts once",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "bundle_id": {
-        "purpose": "What changes belong together, such as an import",
+        "purpose": "What changes belong together, such as an import with piece 7",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "kind": {
         "purpose": "What was done, such as adding a bill",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "entity_kind": {
         "purpose": "What it was done to: the group, a name, a bill or a comment",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "entity_id": {
         "purpose": "Which of these",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "rev": {
         "purpose": "Which version of it this is",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "prev_seq": {
         "purpose": "The change before this one of the same thing",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "undoes_seq": {
         "purpose": "The change that this one takes back",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "actor_seat_id": {
         "purpose": "The name in which it was done",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "actor_kind": {
         "purpose": "Whether an account, a guest or the app itself did it",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "device_id": {
         "purpose": "An alias of the device for this group alone, so that members can tell the changes of one phone apart; nobody can follow a phone from one group to another by it",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "state": {
-        "purpose": "The bill, comment, name or setting as it was after the change: amounts, dates, descriptions, notes and comments",
+        "purpose": "The bill, comment, name or setting as it was after the change: amounts, dates, descriptions, notes and comments, and for a claimed name the id of the account",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group; what was deleted can be brought back as long",
-        "deleted_by": "Erasing one's own words, or forgetting the person, takes the texts out of every version; group erasure takes the rest; then backups"
+        "deleted_by": "Group erasure; erasing one's own words, or forgetting the person, which take the texts out of every version, with piece 4; then backups",
+        "statements": ["dropOps"]
       },
       "patch": {
-        "purpose": "The fields that the change was about",
+        "purpose": "The fields that the change was about, with their new values",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Erasing one's own words, or forgetting the person, takes the texts out of every version; group erasure takes the rest; then backups"
+        "deleted_by": "Group erasure; erasing one's own words, or forgetting the person, which take the texts out of every version, with piece 4; then backups",
+        "statements": ["dropOps"]
       },
       "delta": {
         "purpose": "How the change moved what each name owes",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "client_at": {
         "purpose": "The time on the phone when the change was made",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "created_at": {
         "purpose": "When the server took the change",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       },
       "schema_v": {
         "purpose": "In which form the state is written, so that later versions can read it",
-        "seen_by": "Nobody in the app",
-        "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
-      },
-      "redacted_at": {
-        "purpose": "When texts were taken out of the change",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
+      },
+      "redacted_at": {
+        "purpose": "When texts were taken out of the change. Nothing writes it yet; that comes with piece 4",
+        "seen_by": "Everyone in the group, guests included",
+        "kept": "The life of the group",
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropOps"]
       }
     },
     "entities": {
@@ -1008,391 +1203,461 @@
         "purpose": "The group of the bill or comment",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropEntities"]
       },
       "id": {
         "purpose": "Names the bill or comment",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropEntities"]
       },
       "kind": {
         "purpose": "What it is",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropEntities"]
       },
       "rev": {
         "purpose": "A count of its changes, to notice two at once",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropEntities"]
       },
       "last_seq": {
         "purpose": "Which change holds it as it is now",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropEntities"]
       },
       "deleted": {
         "purpose": "Whether it was deleted; it can be brought back",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropEntities"]
       },
       "effect": {
         "purpose": "What it adds to what each name owes",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropEntities"]
       },
       "file_ids": {
-        "purpose": "Which receipts are on it",
+        "purpose": "Which receipts are on it, with piece 3",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropEntities"]
       },
       "parent_id": {
         "purpose": "The bill that a comment is on",
         "seen_by": "Everyone in the group, guests included",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropEntities"]
       },
       "last_op_id": {
         "purpose": "The id of its last change, to know it when it is sent twice",
         "seen_by": "Nobody in the app",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropEntities"]
       },
       "created_seq": {
         "purpose": "Which change made it",
         "seen_by": "Nobody in the app",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropEntities"]
       },
       "updated_at": {
         "purpose": "When it last changed",
         "seen_by": "Nobody in the app",
         "kept": "The life of the group",
-        "deleted_by": "Group erasure; then backups"
+        "deleted_by": "Group erasure; then backups",
+        "statements": ["dropEntities"]
       }
     },
     "files": {
       "owner_id": {
-        "purpose": "The group, or the account, that the file belongs to",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as the group or the account",
-        "deleted_by": "Group erasure or account deletion; then backups"
+        "purpose": "The group, or the account, that the file belongs to. Nothing writes this table yet; files come with piece 3",
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as the group; as long as the account, for its picture",
+        "deleted_by": "Group erasure; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "id": {
         "purpose": "Names the file",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as the group or the account",
-        "deleted_by": "Group erasure or account deletion; then backups"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as the group; as long as the account, for its picture",
+        "deleted_by": "Group erasure; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "status": {
         "purpose": "Whether the file is on its way, there or erased",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as the group or the account",
-        "deleted_by": "Group erasure or account deletion; then backups"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as the group; as long as the account, for its picture",
+        "deleted_by": "Group erasure; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "purged_at": {
         "purpose": "When the file was erased; this row then says no more than that it was there",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as the group or the account",
-        "deleted_by": "Group erasure or account deletion; then backups"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as the group; as long as the account, for its picture",
+        "deleted_by": "Group erasure; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "purpose": {
         "purpose": "Whether it is a receipt or a picture",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "entity_id": {
         "purpose": "The bill that the file is on",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "slot": {
         "purpose": "Which database holds its bytes",
         "seen_by": "Nobody in the app",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "parts": {
         "purpose": "In how many parts the bytes are stored",
-        "seen_by": "Nobody in the app",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "mime": {
         "purpose": "What kind of file it is, read from its bytes",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "bytes": {
         "purpose": "How big the file is",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "sha256": {
         "purpose": "A hash of the file, to notice the same one twice",
         "seen_by": "Nobody in the app",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "width": {
         "purpose": "How wide the picture is",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "height": {
         "purpose": "How high the picture is",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "pages": {
         "purpose": "How many pages the file has",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "scan_status": {
         "purpose": "Whether the receipt was read by the scanner",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "scan": {
         "purpose": "What the scanner read: the shop, the date, the lines and the prices",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group, with piece 3",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "scan_model": {
         "purpose": "Which model read it",
         "seen_by": "Nobody in the app",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "created_by_seat": {
         "purpose": "The name that added the file",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "created_by_device": {
-        "purpose": "The alias, for this group alone, of the device that added the file",
-        "seen_by": "Nobody in the app",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "purpose": "The alias, for this group alone, of the device that added the file, as in ops.device_id",
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "created_at": {
         "purpose": "When the file was added",
-        "seen_by": "The group, or the person for the picture of an account",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       },
       "detached_at": {
         "purpose": "Since when the file is on no bill",
-        "seen_by": "Nobody in the app",
-        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way",
-        "deleted_by": "The erasure of the file, which every phone hears of, or group erasure; then backups. A picture of an account goes with the account"
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["dropFilesByIds", "dropFiles"]
       }
     },
     "receipt_slots": {
       "slot": {
-        "purpose": "The number of a database for receipts",
-        "seen_by": "The owner",
+        "purpose": "The number of a database for receipts. Nothing writes this table yet; it comes with piece 3",
+        "seen_by": "The owner with the owner's screens",
         "kept": "The life of the database",
-        "deleted_by": "Nothing; it is about storage and names nobody"
+        "deleted_by": "Nothing; it is about storage and names nobody",
+        "statements": []
       },
       "binding": {
         "purpose": "What the server calls that database",
-        "seen_by": "The owner",
+        "seen_by": "The owner with the owner's screens",
         "kept": "The life of the database",
-        "deleted_by": "Nothing; it is about storage and names nobody"
+        "deleted_by": "Nothing; it is about storage and names nobody",
+        "statements": []
       },
       "status": {
         "purpose": "Whether new files go there",
-        "seen_by": "The owner",
+        "seen_by": "The owner with the owner's screens",
         "kept": "The life of the database",
-        "deleted_by": "Nothing; it is about storage and names nobody"
+        "deleted_by": "Nothing; it is about storage and names nobody",
+        "statements": []
       },
       "bytes_used": {
         "purpose": "How full it is",
-        "seen_by": "The owner",
+        "seen_by": "The owner with the owner's screens",
         "kept": "The life of the database",
-        "deleted_by": "Nothing; it is about storage and names nobody"
+        "deleted_by": "Nothing; it is about storage and names nobody",
+        "statements": []
       },
       "file_count": {
         "purpose": "How many files it holds",
-        "seen_by": "The owner",
+        "seen_by": "The owner with the owner's screens",
         "kept": "The life of the database",
-        "deleted_by": "Nothing; it is about storage and names nobody"
+        "deleted_by": "Nothing; it is about storage and names nobody",
+        "statements": []
       },
       "created_at": {
         "purpose": "When it was added",
-        "seen_by": "The owner",
+        "seen_by": "The owner with the owner's screens",
         "kept": "The life of the database",
-        "deleted_by": "Nothing; it is about storage and names nobody"
+        "deleted_by": "Nothing; it is about storage and names nobody",
+        "statements": []
       },
       "full_at": {
         "purpose": "When it was full",
-        "seen_by": "The owner",
+        "seen_by": "The owner with the owner's screens",
         "kept": "The life of the database",
-        "deleted_by": "Nothing; it is about storage and names nobody"
+        "deleted_by": "Nothing; it is about storage and names nobody",
+        "statements": []
       }
     },
     "jobs": {
       "id": {
-        "purpose": "Names the work. It holds the id of what it is about: a group, or an account and the number of its event",
+        "purpose": "Names the work. It holds the id of what it is about: a group, an account and the number of its event, or what an alert to the owner is about and the day",
         "seen_by": "Nobody in the app",
-        "kept": "Until the work is done; sweeps wait for their next turn",
-        "deleted_by": "The end of the work, or its fifth failure in a row; the work of a group also goes with the group"
+        "kept": "Until the work is done. A sweep stays and waits for its next turn, and an alert to the owner stays until its day is over",
+        "deleted_by": "The end of the work, its fifth failure in a row, or a change that makes it needless; the work of a group also goes with the group. Nothing gives up the erasure of a group",
+        "statements": ["deleteJobs", "finishJobs"]
       },
       "kind": {
         "purpose": "What the work is, such as an alert or a sweep",
-        "seen_by": "Nobody in the app; the owner sees counts by kind",
-        "kept": "Until the work is done; sweeps wait for their next turn",
-        "deleted_by": "The end of the work, or its fifth failure in a row; the work of a group also goes with the group"
+        "seen_by": "Nobody in the app; the owner sees counts by kind with the owner's screens",
+        "kept": "Until the work is done. A sweep stays and waits for its next turn, and an alert to the owner stays until its day is over",
+        "deleted_by": "The end of the work, its fifth failure in a row, or a change that makes it needless; the work of a group also goes with the group. Nothing gives up the erasure of a group",
+        "statements": ["deleteJobs", "finishJobs"]
       },
       "due_at": {
         "purpose": "When it is to be done",
-        "seen_by": "Nobody in the app; the owner sees counts by kind",
-        "kept": "Until the work is done; sweeps wait for their next turn",
-        "deleted_by": "The end of the work, or its fifth failure in a row; the work of a group also goes with the group"
+        "seen_by": "Nobody in the app",
+        "kept": "Until the work is done. A sweep stays and waits for its next turn, and an alert to the owner stays until its day is over",
+        "deleted_by": "The end of the work, its fifth failure in a row, or a change that makes it needless; the work of a group also goes with the group. Nothing gives up the erasure of a group",
+        "statements": ["deleteJobs", "finishJobs"]
       },
       "group_id": {
         "purpose": "The group that it is about",
         "seen_by": "Nobody in the app",
-        "kept": "Until the work is done; sweeps wait for their next turn",
-        "deleted_by": "The end of the work, or its fifth failure in a row; the work of a group also goes with the group"
+        "kept": "Until the work is done. A sweep stays and waits for its next turn, and an alert to the owner stays until its day is over",
+        "deleted_by": "The end of the work, its fifth failure in a row, or a change that makes it needless; the work of a group also goes with the group. Nothing gives up the erasure of a group",
+        "statements": ["deleteJobs", "finishJobs"]
       },
       "ref_id": {
         "purpose": "What it is about otherwise; for a security alert, the account",
         "seen_by": "Nobody in the app",
-        "kept": "Until the work is done; sweeps wait for their next turn",
-        "deleted_by": "The end of the work, or its fifth failure in a row; the work of a group also goes with the group"
+        "kept": "Until the work is done. A sweep stays and waits for its next turn, and an alert to the owner stays until its day is over",
+        "deleted_by": "The end of the work, its fifth failure in a row, or a change that makes it needless; the work of a group also goes with the group. Nothing gives up the erasure of a group",
+        "statements": ["deleteJobs", "finishJobs"]
       },
       "payload": {
-        "purpose": "What the work needs to know and how far it got. A security alert holds the event, the family of the browser behind it, the devices that are left, and a copy of the account's push subscriptions when those devices are about to lose them, as after a new password or when somebody else signs in on a device",
+        "purpose": "What the work needs to know and how far it got. A security alert holds the event, the family of the browser behind it, the devices that are left, and a copy of the account's push subscriptions when those devices are about to lose them, as after a new password or when somebody else signs in on a device. A sweep that is under way holds the id it goes on after, of a device, an account, an invite or a group, and the check of the balances the ids of its groups and the sums by name",
         "seen_by": "Nobody in the app",
-        "kept": "Until the work is done. The copied push subscriptions stay until the alert is sent or fails for the fifth time, about 3 hours when nothing gets through",
-        "deleted_by": "Each address leaves the alert once it was served; the end of the work, or its fifth failure in a row; the work of a group also goes with the group"
+        "kept": "Until the work is done; of a sweep, until it is through the table. The copied push subscriptions stay until the alert is sent or fails for the fifth time, about 3 hours when nothing gets through",
+        "deleted_by": "Each address leaves the alert once it was served; a sweep empties it when it is through; the end of the work, its fifth failure in a row, or a change that makes it needless; the work of a group also goes with the group. Nothing gives up the erasure of a group",
+        "statements": ["deleteJobs", "finishJobs"]
       },
       "attempts": {
         "purpose": "The failures in a row",
         "seen_by": "Nobody in the app",
-        "kept": "Until the work is done; sweeps wait for their next turn",
-        "deleted_by": "The end of the work, or its fifth failure in a row; the work of a group also goes with the group"
+        "kept": "Until the work is done. A sweep stays and waits for its next turn, and an alert to the owner stays until its day is over",
+        "deleted_by": "The end of the work, its fifth failure in a row, or a change that makes it needless; the work of a group also goes with the group. Nothing gives up the erasure of a group",
+        "statements": ["deleteJobs", "finishJobs"]
       },
       "locked_until": {
         "purpose": "Until when a run has the work for itself",
         "seen_by": "Nobody in the app",
-        "kept": "Until the work is done; sweeps wait for their next turn",
-        "deleted_by": "The end of the work, or its fifth failure in a row; the work of a group also goes with the group"
+        "kept": "Until the work is done. A sweep stays and waits for its next turn, and an alert to the owner stays until its day is over",
+        "deleted_by": "The end of the work, its fifth failure in a row, or a change that makes it needless; the work of a group also goes with the group. Nothing gives up the erasure of a group",
+        "statements": [
+          "deleteJobs",
+          "finishJobs",
+          "releaseJobs",
+          "repeatJob",
+          "retryJob",
+          "upsertJobs"
+        ]
       },
       "last_error": {
         "purpose": "Why it last failed: one code of a fixed list, never the text of an error",
         "seen_by": "Nobody in the app",
-        "kept": "Until the work is done; sweeps wait for their next turn",
-        "deleted_by": "The end of the work, or its fifth failure in a row; the work of a group also goes with the group"
+        "kept": "Until the work is done. A sweep stays and waits for its next turn, and an alert to the owner stays until its day is over",
+        "deleted_by": "The end of the work, its fifth failure in a row, or a change that makes it needless; the work of a group also goes with the group. Nothing gives up the erasure of a group",
+        "statements": ["deleteJobs", "finishJobs", "repeatJob"]
       },
       "rank": {
         "purpose": "How soon an alert comes among those of its account",
         "seen_by": "Nobody in the app",
-        "kept": "Until the work is done; sweeps wait for their next turn",
-        "deleted_by": "The end of the work, or its fifth failure in a row; the work of a group also goes with the group"
+        "kept": "Until the work is done. A sweep stays and waits for its next turn, and an alert to the owner stays until its day is over",
+        "deleted_by": "The end of the work, its fifth failure in a row, or a change that makes it needless; the work of a group also goes with the group. Nothing gives up the erasure of a group",
+        "statements": ["deleteJobs", "finishJobs"]
       },
       "created_at": {
         "purpose": "When the work was queued",
         "seen_by": "Nobody in the app",
-        "kept": "Until the work is done; sweeps wait for their next turn",
-        "deleted_by": "The end of the work, or its fifth failure in a row; the work of a group also goes with the group"
+        "kept": "Until the work is done. A sweep stays and waits for its next turn, and an alert to the owner stays until its day is over",
+        "deleted_by": "The end of the work, its fifth failure in a row, or a change that makes it needless; the work of a group also goes with the group. Nothing gives up the erasure of a group",
+        "statements": ["deleteJobs", "finishJobs"]
       }
     },
     "fx_rates": {
       "day": {
-        "purpose": "The day of the rates",
-        "seen_by": "Everyone",
+        "purpose": "The day of the rates. Nothing writes this table yet; it comes with piece 5",
+        "seen_by": "Everyone, with piece 5",
         "kept": "The life of the database",
-        "deleted_by": "Nothing; exchange rates are public and name nobody"
+        "deleted_by": "Nothing; exchange rates are public and name nobody",
+        "statements": []
       },
       "base": {
         "purpose": "The currency that they are given in",
-        "seen_by": "Everyone",
+        "seen_by": "Everyone, with piece 5",
         "kept": "The life of the database",
-        "deleted_by": "Nothing; exchange rates are public and name nobody"
+        "deleted_by": "Nothing; exchange rates are public and name nobody",
+        "statements": []
       },
       "rates": {
         "purpose": "The exchange rates of that day",
-        "seen_by": "Everyone",
+        "seen_by": "Everyone, with piece 5",
         "kept": "The life of the database",
-        "deleted_by": "Nothing; exchange rates are public and name nobody"
+        "deleted_by": "Nothing; exchange rates are public and name nobody",
+        "statements": []
       },
       "source": {
         "purpose": "Where they are from",
-        "seen_by": "Everyone",
+        "seen_by": "Everyone, with piece 5",
         "kept": "The life of the database",
-        "deleted_by": "Nothing; exchange rates are public and name nobody"
+        "deleted_by": "Nothing; exchange rates are public and name nobody",
+        "statements": []
       },
       "fetched_at": {
         "purpose": "When they were fetched",
-        "seen_by": "Everyone",
+        "seen_by": "Everyone, with piece 5",
         "kept": "The life of the database",
-        "deleted_by": "Nothing; exchange rates are public and name nobody"
+        "deleted_by": "Nothing; exchange rates are public and name nobody",
+        "statements": []
       }
     },
     "counters": {
       "bucket": {
-        "purpose": "What is counted, for the daily limits and against using a passkey challenge twice. It names a device, a group, an account or the login at Google by its id, and an email address only as a hash with a secret key; never an IP address",
+        "purpose": "What is counted, for the daily limits, against using a passkey challenge twice, and to watch who joins after a group's link was reset. It names a device, a group, an account or the login at Google by its id, and an email address only as a hash with a secret key; never an IP address",
         "seen_by": "Nobody in the app",
-        "kept": "The day that it counts, and up to an hour more",
-        "deleted_by": "The hourly sweep of counters; those of a group also go with the group"
+        "kept": "Until about an hour after the counting is over: the day that it counts; 5 minutes for a used passkey challenge; 7 days for the watch over a group whose link was reset",
+        "deleted_by": "The hourly sweep of counters; those of a group also go with the group",
+        "statements": ["dropCounters"]
       },
       "window_start": {
         "purpose": "When the counting began",
         "seen_by": "Nobody in the app",
-        "kept": "The day that it counts, and up to an hour more",
-        "deleted_by": "The hourly sweep of counters; those of a group also go with the group"
+        "kept": "Until about an hour after the counting is over: the day that it counts; 5 minutes for a used passkey challenge; 7 days for the watch over a group whose link was reset",
+        "deleted_by": "The hourly sweep of counters; those of a group also go with the group",
+        "statements": ["dropCounters"]
       },
       "n": {
         "purpose": "How many there were",
         "seen_by": "Nobody in the app",
-        "kept": "The day that it counts, and up to an hour more",
-        "deleted_by": "The hourly sweep of counters; those of a group also go with the group"
+        "kept": "Until about an hour after the counting is over: the day that it counts; 5 minutes for a used passkey challenge; 7 days for the watch over a group whose link was reset",
+        "deleted_by": "The hourly sweep of counters; those of a group also go with the group",
+        "statements": ["dropCounters"]
       },
       "expires_at": {
         "purpose": "When the counting is over",
         "seen_by": "Nobody in the app",
-        "kept": "The day that it counts, and up to an hour more",
-        "deleted_by": "The hourly sweep of counters; those of a group also go with the group"
+        "kept": "Until about an hour after the counting is over: the day that it counts; 5 minutes for a used passkey challenge; 7 days for the watch over a group whose link was reset",
+        "deleted_by": "The hourly sweep of counters; those of a group also go with the group",
+        "statements": ["dropCounters"]
       }
     },
     "usage_daily": {
       "day": {
         "purpose": "The day of the count",
-        "seen_by": "The owner",
+        "seen_by": "The owner with the owner's screens",
         "kept": "400 days; no personal data",
-        "deleted_by": "The daily sweep of what is kept for a time"
+        "deleted_by": "The daily sweep of what is kept for a time",
+        "statements": ["dropUsage"]
       },
       "metric": {
         "purpose": "What was counted over everybody, such as requests",
-        "seen_by": "The owner",
+        "seen_by": "The owner with the owner's screens",
         "kept": "400 days; no personal data",
-        "deleted_by": "The daily sweep of what is kept for a time"
+        "deleted_by": "The daily sweep of what is kept for a time",
+        "statements": ["dropUsage"]
       },
       "value": {
         "purpose": "How many there were",
-        "seen_by": "The owner",
+        "seen_by": "The owner with the owner's screens",
         "kept": "400 days; no personal data",
-        "deleted_by": "The daily sweep of what is kept for a time"
+        "deleted_by": "The daily sweep of what is kept for a time",
+        "statements": ["dropUsage"]
       }
     },
     "batch_guard": {
@@ -1400,7 +1665,8 @@
         "purpose": "Stops a write whose conditions no longer hold; the table never has a row",
         "seen_by": "Nobody in the app",
         "kept": "Never stored",
-        "deleted_by": "Nothing to delete"
+        "deleted_by": "Nothing to delete",
+        "statements": []
       }
     }
   }

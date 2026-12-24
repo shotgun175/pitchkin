@@ -1,52 +1,94 @@
-// What the routes of the owner may read. The owner runs the servers, but in the app sees no group: so
-// each owner route names in ownerReads the columns that it reads, and this check reads the SQL of its
-// handler, and of everything the handler uses, to see that it keeps to them. Some tables and columns no
-// owner route may read, whatever it names. What a statement writes is not looked at, only what it reads
-// to do so: an owner's action is written to the history of the person whom it is about.
+// What the routes of the owner may read. The owner runs the servers, but in the app sees no group. The
+// database of such a route runs only the statements that the route names, and they all stand in one
+// list; this check holds that list against what the owner may see. SQLite itself says, with the real
+// schema, what each statement reads and which column each part of its answer comes from, so joins and
+// subqueries hide nothing. Whatever the check cannot read is a problem.
 //
-// The SQL is read by SQLite itself, with the real schema, so "*", joins and subqueries hide nothing.
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+// It also counts, file by file, the words with which code asks who the owner is or opens a database, so
+// that no other route does the owner's work and no handler finds a way round its database.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { constants, DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { isMain, report } from './lib/cli.mjs';
 import { repoRoot } from './lib/git.mjs';
-import { isStatementText } from './lib/no-joined-sql.mjs';
-import { migrationFiles, splitStatements } from './lib/sql.mjs';
+import { migrationFiles, shapeOf, splitStatements } from './lib/sql.mjs';
 import { MIGRATION_SETS } from './migration-lint.mjs';
 
-/** Where the routes are declared. */
-const ROUTES = 'apps/worker/src/routes.ts';
+/** The list of the owner's statements. */
+const STATEMENTS = 'packages/db/src/owner-statements.ts';
+/** The code of the Worker, and the file in it that declares the routes. */
+const WORKER = 'apps/worker/src';
+const ROUTES = 'routes.ts';
 
-/** The tables that no owner route reads. */
-const NEVER_TABLES = new Set([
-  'account_events',
-  'auth_links',
-  'blobs',
-  'blocks',
-  'contact_seats',
-  'contacts',
-  'counters',
-  'entities',
-  'files',
-  'ops',
-  'passkeys',
-  'recovery_codes',
+/** The columns that the owner's screens may show. Everything else is refused. */
+export const MAY_SHOW = {
+  accounts: ['id', 'display_name', 'role', 'status', 'created_at', 'invited_by'],
+  devices: ['kind', 'ops_day', 'ops_n'],
+  groups: ['id', 'kind', 'created_at', 'last_activity_at', 'deleted_at', 'purge_after'],
+  invites: ['id', 'created_by', 'created_at', 'expires_at', 'used_at', 'used_by', 'revoked_at'],
+  jobs: ['kind'],
+  receipt_slots: [
+    ...['slot', 'binding', 'status', 'bytes_used', 'file_count', 'created_at', 'full_at'],
+  ],
+  usage_daily: ['day', 'metric', 'value'],
+};
+/** The tables whose rows may be counted: those above, and two of which only the count is shown. */
+const MAY_COUNT = new Set([...Object.keys(MAY_SHOW), 'guest_grants', 'seats']);
+/** The columns that may choose what is counted, and are never shown. */
+const MAY_CHOOSE = new Set([
+  'guest_grants.group_id',
+  'guest_grants.revoked_at',
+  'seats.group_id',
+  'seats.status',
 ]);
-
-/** The columns that no owner route reads, of tables that it may read otherwise. */
-const NEVER_COLUMNS = new Set([
-  ...['devices.secret_hash', 'devices.old_secret_hash', 'devices.challenge_hash'],
-  ...['devices.push_endpoint', 'devices.push_p256dh', 'devices.push_auth'],
-  ...['devices.push_failures', 'devices.push_failed_at'],
-  ...['groups.name', 'groups.link_secret', 'groups.balances'],
-  ...['invites.secret_hash', 'invites.group_id', 'invites.seat_id'],
-  ...['jobs.payload', 'jobs.group_id', 'jobs.ref_id'],
-  ...['seats.name', 'seats.household'],
+/** The columns that a change may read to find its rows, and that are never shown. */
+const MAY_FIND = new Set([
+  'accounts.event_seq',
+  'accounts.session_epoch',
+  'devices.account_id',
+  'devices.id',
+  'guest_grants.device_id',
+  'invites.created_by',
+]);
+/** The tables that a statement of the owner may change. */
+const MAY_CHANGE = new Set(['account_events', 'accounts', 'devices', 'guest_grants', 'invites']);
+/** What may be shown only in a form that says less, which nothing makes yet. */
+const NOT_AS_IT_IS = new Map([
+  ['accounts.email', 'masked'],
+  ['devices.id', 'as a hash'],
+  ['devices.last_seen_at', 'to the day'],
 ]);
 
 /** What a statement that only counts the rows of a table reads of it. */
 const COUNT = 'count';
+
+/** What a statement may ask of SQLite. */
+const MAY_DO = new Set([
+  constants.SQLITE_DELETE,
+  constants.SQLITE_FUNCTION,
+  constants.SQLITE_INSERT,
+  constants.SQLITE_READ,
+  constants.SQLITE_SELECT,
+  constants.SQLITE_UPDATE,
+]);
+
+/** Says whether an answer may show a column or a count. @param {string} pair @returns {boolean} */
+function mayShow(pair) {
+  const [table = '', column = ''] = pair.split('.');
+  if (column === COUNT) return MAY_COUNT.has(table);
+  return Object.entries(MAY_SHOW).some(
+    ([name, columns]) => name === table && columns.includes(column),
+  );
+}
+
+/**
+ * @typedef {object} Reading
+ * @property {string[]} reads Each column it reads as table.column; table.count where it reads none.
+ * @property {string[]} shows What its answer is made of, in the same form.
+ * @property {string[]} changes The tables it changes.
+ */
 
 /** Reads the SQL statements with the real schema. */
 export class SqlReader {
@@ -56,301 +98,223 @@ export class SqlReader {
     if (typeof this.db.setAuthorizer !== 'function')
       throw new Error('this check needs Node 24.10 or newer, as .nvmrc says');
     for (const text of migrations) this.db.exec(text);
-    /** @type {Set<string>} */
-    this.tables = new Set(
+    /** @type {Map<string, string[]>} */
+    this.tables = new Map(
       this.db
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .prepare(
+          "SELECT m.name AS name, c.name AS col FROM sqlite_master m, pragma_table_info(m.name) c WHERE m.type = 'table'",
+        )
         .all()
-        .map(({ name }) => String(name)),
+        .reduce((tables, { name, col }) => {
+          const columns = tables.get(String(name)) ?? [];
+          return tables.set(String(name), [...columns, String(col)]);
+        }, new Map()),
     );
   }
 
   /**
-   * Says whether a pair names a column of the schema, or the count of a table's rows.
-   *
-   * @param {string} pair A pair as table.column.
-   * @returns {boolean} True when there is one.
-   */
-  knows(pair) {
-    const [table = '', column = ''] = pair.split('.');
-    if (!this.tables.has(table)) return false;
-    if (column === COUNT) return true;
-    return (
-      this.db.prepare('SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2').get(table, column) !==
-      undefined
-    );
-  }
-
-  /**
-   * Lists what a statement reads.
+   * Reads a statement.
    *
    * @param {string} sql The statement.
-   * @returns {string[]} Each column as table.column, and table.count where it only counts rows.
-   * @throws {Error} When SQLite cannot read it.
+   * @returns {Reading} What it does.
+   * @throws {Error} When it is not one plain statement that says all it shows.
    */
-  readsOf(sql) {
+  read(sql) {
     if (splitStatements(sql).length !== 1) throw new Error('not one statement');
+    const shape = shapeOf(sql);
+    if (/--|\/\*/.test(sql)) throw new Error('it has a comment');
+    // A name in quotes can look like a count.
+    if (/["`[]/.test(shape)) throw new Error('it has a name in quotes');
+    // SQLite tells the origin of the first part alone.
+    if (/\b(?:UNION|INTERSECT|EXCEPT)\b/.test(shape)) throw new Error('it joins two answers');
+    if (/(?:\b(?:SELECT|DISTINCT|ALL|RETURNING)|[,.])\s*\*/.test(shape))
+      throw new Error('it takes all columns with *');
+
     /** @type {Map<string, Set<string>>} */
-    const reads = new Map();
+    const seen = new Map();
+    /** @type {Set<string>} */
+    const changes = new Set();
+    /** @type {string | null} */
+    let refused = null;
     this.db.setAuthorizer((action, table, column) => {
-      if (action === constants.SQLITE_READ && table !== null && this.tables.has(table))
-        reads.set(table, (reads.get(table) ?? new Set()).add(column ?? ''));
+      if (!MAY_DO.has(action)) refused = 'it does more than read and change rows';
+      if (action === constants.SQLITE_READ && table !== null) {
+        if (this.tables.has(table))
+          seen.set(table, (seen.get(table) ?? new Set()).add(column ?? ''));
+        else if (/^(?:sqlite|pragma|dbstat)/i.test(table)) refused = `it reads ${table}`;
+      } else if (action !== constants.SQLITE_SELECT && action !== constants.SQLITE_FUNCTION)
+        changes.add(String(table));
       return constants.SQLITE_OK;
     });
+    /** @type {import('node:sqlite').StatementColumnMetadata[]} */
+    let columns;
     try {
-      this.db.prepare(sql);
+      columns = this.db.prepare(sql).columns();
     } finally {
       this.db.setAuthorizer(null);
     }
-    return [...reads].flatMap(([table, columns]) => {
-      const named = [...columns].filter((column) => column !== '');
-      return (named.length > 0 ? named : [COUNT]).map((column) => `${table}.${column}`);
+    if (refused !== null) throw new Error(refused);
+
+    const reads = [...seen].flatMap(([table, names]) => {
+      const named = [...names].filter((name) => name !== '');
+      return (named.length > 0 ? named : [COUNT]).map((name) => `${table}.${name}`);
     });
+    const shows = new Set(
+      columns.flatMap(({ table, column }) => (table === null ? [] : [`${table}.${column}`])),
+    );
+    const made = columns.filter(({ table }) => table === null).map(({ name }) => name);
+    if (made.includes('count(*)')) {
+      const shown = new Set([...shows].map((pair) => pair.split('.')[0]));
+      const counted = [...seen.keys()].filter((table) => !shown.has(table));
+      for (const table of counted.length > 0 ? counted : seen.keys())
+        shows.add(`${table}.${COUNT}`);
+    }
+    // Of what else is worked out, SQLite does not say from what: so from anything that is read.
+    if (made.some((name) => name !== 'count(*)')) for (const pair of reads) shows.add(pair);
+    return { reads, shows: [...shows], changes: [...changes] };
   }
 }
 
 /**
- * @typedef {object} OwnerRoute
- * @property {string} name Its method and path.
- * @property {string[]} reads What ownerReads names.
- * @property {ts.ObjectLiteralElementLike} handler The property that holds its handler.
- */
-
-/**
- * Finds the property of an object.
+ * Says what is wrong with a list of the owner's statements.
  *
- * @param {ts.ObjectLiteralExpression} object The object.
- * @param {string} name The property's name.
- * @returns {ts.ObjectLiteralElementLike | undefined} The property.
- */
-function propertyOf(object, name) {
-  return object.properties.find(
-    (each) => each.name !== undefined && ts.isIdentifier(each.name) && each.name.text === name,
-  );
-}
-
-/**
- * Gives the text of a property that is a plain text.
- *
- * @param {ts.ObjectLiteralExpression} object The object.
- * @param {string} name The property's name.
- * @returns {string | null} The text; null when it is anything else.
- */
-function textOf(object, name) {
-  const property = propertyOf(object, name);
-  return property !== undefined &&
-    ts.isPropertyAssignment(property) &&
-    ts.isStringLiteralLike(property.initializer)
-    ? property.initializer.text
-    : null;
-}
-
-/**
- * Finds the owner's routes in the file that declares all routes. A route that the check cannot read is
- * a problem, because it could be the owner's.
- *
- * @param {ts.SourceFile} file The file.
- * @returns {{ routes: OwnerRoute[], problems: string[] }} The routes, and what cannot be read.
- */
-export function ownerRoutes(file) {
-  /** @type {OwnerRoute[]} */
-  const routes = [];
-  /** @type {string[]} */
-  const problems = [];
-  /** @param {ts.Expression} node @returns {void} */
-  const readRoute = (node) => {
-    const at = `line ${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}`;
-    const [object] = ts.isCallExpression(node) ? node.arguments : [];
-    if (object === undefined || !ts.isObjectLiteralExpression(object)) {
-      problems.push(`${at}: a route is not written out in the list, so it cannot be checked`);
-      return;
-    }
-    const auth = textOf(object, 'auth');
-    const name = `${textOf(object, 'method')} ${textOf(object, 'path')}`;
-    if (auth === null || object.properties.some(ts.isSpreadAssignment)) {
-      problems.push(`${at}: the level of a route is not written out, so it cannot be checked`);
-      return;
-    }
-    if (auth !== 'owner') return;
-    const given = propertyOf(object, 'ownerReads');
-    const list = given !== undefined && ts.isPropertyAssignment(given) ? given.initializer : null;
-    const handler = propertyOf(object, 'handler');
-    if (
-      list === null ||
-      !ts.isArrayLiteralExpression(list) ||
-      !list.elements.every(ts.isStringLiteralLike) ||
-      handler === undefined
-    ) {
-      problems.push(`${name}: ownerReads is not a list of plain texts`);
-      return;
-    }
-    const reads = list.elements.map((each) => /** @type {ts.StringLiteralLike} */ (each).text);
-    routes.push({ name, reads, handler });
-  };
-  let found = false;
-  /** @param {ts.Node} node @returns {void} */
-  const look = (node) => {
-    if (ts.isVariableDeclaration(node) && node.name.getText(file) === 'ROUTES') {
-      const value = node.initializer;
-      if (value !== undefined && ts.isArrayLiteralExpression(value)) {
-        found = true;
-        value.elements.forEach(readRoute);
-      }
-    }
-    ts.forEachChild(node, look);
-  };
-  look(file);
-  if (!found) problems.push('there is no list named ROUTES');
-  return { routes, problems };
-}
-
-/**
- * Lists every SQL statement that code uses: those written in it, and in every function and constant of
- * this repository that it names. Code that uses a whole list of statements uses all of them.
- *
- * @param {ts.TypeChecker} checker The types of the program.
- * @param {ts.Node} start The code.
- * @returns {string[]} The statements, each once.
- * @throws {Error} When an import cannot be followed: what is behind it would go unseen.
- */
-export function statementsOf(checker, start) {
-  /** @type {Set<ts.Node>} */
-  const seen = new Set();
-  /** @type {Set<string>} */
-  const statements = new Set();
-
-  /**
-   * Gives the code behind a name.
-   *
-   * @param {ts.Node} name The name.
-   * @returns {ts.Node[]} The functions and values; nothing for a type or a package's own code.
-   */
-  const behind = (name) => {
-    let symbol = ts.isShorthandPropertyAssignment(name.parent)
-      ? checker.getShorthandAssignmentValueSymbol(name.parent)
-      : checker.getSymbolAtLocation(name);
-    if (symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0) {
-      symbol = checker.getAliasedSymbol(symbol);
-      if (symbol.declarations === undefined)
-        throw new Error(`the import of ${name.getText()} leads nowhere`);
-    }
-    return (symbol?.declarations ?? []).filter((each) => {
-      const file = each.getSourceFile();
-      return (
-        !file.isDeclarationFile &&
-        !/[\\/]node_modules[\\/]/.test(file.fileName) &&
-        !ts.isInterfaceDeclaration(each) &&
-        !ts.isTypeAliasDeclaration(each) &&
-        !ts.isPropertySignature(each) &&
-        !ts.isMethodSignature(each) &&
-        !ts.isParameter(each)
-      );
-    });
-  };
-
-  /** @param {ts.Node} node @returns {void} */
-  const visit = (node) => {
-    if (seen.has(node) || ts.isTypeNode(node)) return;
-    seen.add(node);
-    if (ts.isStringLiteralLike(node) && isStatementText(node.text)) statements.add(node.text);
-    if (ts.isPropertyAccessExpression(node)) {
-      const own = behind(node.name);
-      if (own.length > 0) {
-        own.forEach(visit);
-        // Of an object that is only a list of values, the one that was asked for is all that is used.
-        const lists = behind(node.expression).filter(ts.isVariableDeclaration);
-        if (lists.length > 0 && own.every(ts.isPropertyAssignment)) return;
-      }
-      visit(node.expression);
-      return;
-    }
-    if (ts.isIdentifier(node)) behind(node).forEach(visit);
-    ts.forEachChild(node, visit);
-  };
-  visit(start);
-  return [...statements];
-}
-
-/**
- * Says what is wrong with a route's reads.
- *
- * @param {OwnerRoute} route The route.
- * @param {string[]} statements The statements that its handler uses.
+ * @param {Record<string, { sql: string, shows: readonly string[] }>} statements The list.
  * @param {SqlReader} reader Reads the statements.
  * @returns {string[]} Problems.
  */
-function problemsOf({ name, reads }, statements, reader) {
-  /** @param {string} pair @returns {boolean} */
-  const never = (pair) => NEVER_TABLES.has(pair.split('.')[0] ?? '') || NEVER_COLUMNS.has(pair);
-  const problems = reads.flatMap((pair) =>
-    never(pair)
-      ? [`${name}: ownerReads names ${pair}, which no owner route may read`]
-      : reader.knows(pair)
-        ? []
-        : [`${name}: ownerReads names ${pair}, which is not in the schema`],
-  );
-  for (const sql of statements) {
-    const shown = sql.replace(/\s+/g, ' ').trim().slice(0, 80);
-    /** @type {string[]} */
-    let pairs;
+export function statementProblems(statements, reader) {
+  return Object.entries(statements).flatMap(([name, { sql, shows }]) => {
+    /** @type {Reading} */
+    let reading;
     try {
-      pairs = reader.readsOf(sql);
+      reading = reader.read(sql);
     } catch (error) {
-      const why = error instanceof Error ? error.message : String(error);
-      problems.push(`${name}: a statement cannot be read (${why}): ${shown}`);
-      continue;
+      return [`${name}: cannot be read: ${error instanceof Error ? error.message : String(error)}`];
     }
-    for (const pair of pairs) {
-      if (never(pair)) problems.push(`${name}: reads ${pair}, which no owner route may: ${shown}`);
-      else if (!reads.includes(pair))
-        problems.push(`${name}: reads ${pair}, which ownerReads does not name: ${shown}`);
+    /** @type {string[]} */
+    const problems = [];
+    for (const pair of reading.shows) {
+      const form = NOT_AS_IT_IS.get(pair);
+      if (form !== undefined)
+        problems.push(`${name}: shows ${pair}, which may be shown only ${form}`);
+      else if (!mayShow(pair)) problems.push(`${name}: shows ${pair}, which the owner may not see`);
+      else if (!shows.includes(pair))
+        problems.push(`${name}: shows ${pair}, which it does not say`);
     }
-  }
-  return problems;
+    for (const pair of shows)
+      if (!reading.shows.includes(pair))
+        problems.push(`${name}: says ${pair}, which it does not show`);
+    for (const pair of reading.reads) {
+      const found = reading.changes.length > 0 && MAY_FIND.has(pair);
+      if (!reading.shows.includes(pair) && !mayShow(pair) && !MAY_CHOOSE.has(pair) && !found)
+        problems.push(`${name}: reads ${pair}, which no statement of the owner may`);
+    }
+    for (const table of reading.changes)
+      if (!MAY_CHANGE.has(table)) problems.push(`${name}: changes ${table}`);
+    return problems;
+  });
 }
 
 /**
- * Checks every owner route of a repository.
+ * The words with which code asks whether somebody is the owner, or opens a database, and how often each
+ * file of the Worker has them: a name as it is, a text in quotes. A handler that is not on this list does neither.
  *
- * @param {string} root The repository root, for the schema.
- * @param {string} [routesFile] The file that declares the routes.
- * @returns {{ routes: number, problems: string[] }} How many owner routes there are, and what is wrong.
+ * @type {Record<string, Record<string, number>>}
  */
-export function checkOwnerSql(root, routesFile = join(root, ROUTES)) {
-  if (!existsSync(routesFile))
-    return { routes: 0, problems: [`${relative(root, routesFile)} is missing`] };
-  const text = readFileSync(routesFile, 'utf8');
-  const plain = ts.createSourceFile(routesFile, text, ts.ScriptTarget.ES2022, true);
-  const first = ownerRoutes(plain);
-  if (first.routes.length === 0) return { routes: 0, problems: first.problems };
+const WORDS = {
+  "'owner'": {
+    'auth/invite.ts': 1,
+    'auth/session.ts': 3,
+    'auth/signup.ts': 1,
+    'handlers/auth.ts': 1,
+    'jobs/owner-alert.ts': 1,
+    'mw/level.ts': 3,
+    'mw/pipeline.ts': 1,
+    'route.ts': 1,
+  },
+  "'role'": {},
+  role: { 'auth/session.ts': 3, 'auth/signup.ts': 1, 'handlers/auth.ts': 1, 'mw/level.ts': 1 },
+  LEDGER: { 'deps.ts': 1 },
+  makeDeps: { 'deps.ts': 1, 'index.ts': 2, 'mw/pipeline.ts': 2 },
+  d1Db: { 'deps.ts': 2, 'ports/blob-store.ts': 2, 'ports/db.ts': 1 },
+  "'cloudflare:workers'": {},
+};
 
-  const config = join(root, 'apps', 'worker', 'tsconfig.json');
-  const { options, fileNames } = ts.parseJsonConfigFileContent(
-    ts.readConfigFile(config, ts.sys.readFile).config,
-    ts.sys,
-    dirname(config),
+/**
+ * Counts the words in a file, in names and in whole texts.
+ *
+ * @param {string} path The path of the file in the Worker's code.
+ * @param {string} text Its text.
+ * @returns {Map<string, number>} How often it has each word.
+ */
+function wordsOf(path, text) {
+  /** @type {Map<string, number>} */
+  const found = new Map();
+  /** @param {ts.Node} node @returns {void} */
+  const look = (node) => {
+    let word = ts.isIdentifier(node) ? node.text : '';
+    if (ts.isStringLiteralLike(node)) word = `'${node.text}'`;
+    const { parent } = node;
+    // The level of a route, in the list of the routes: the pipeline sees to those.
+    const level =
+      path === ROUTES &&
+      ts.isStringLiteral(node) &&
+      ts.isPropertyAssignment(parent) &&
+      parent.initializer === node &&
+      parent.name.getText() === 'auth';
+    if (Object.hasOwn(WORDS, word) && !level) found.set(word, (found.get(word) ?? 0) + 1);
+    ts.forEachChild(node, look);
+  };
+  look(ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, true));
+  return found;
+}
+
+/**
+ * Finds the files that ask who the owner is, or open a database, other than the check knows.
+ *
+ * @param {{ path: string, text: string }[]} files The code of the Worker.
+ * @param {Record<string, Record<string, number>>} [known] How often each file has each word.
+ * @returns {string[]} Problems.
+ */
+export function wordProblems(files, known = WORDS) {
+  const found = new Map(files.map(({ path, text }) => [path, wordsOf(path, text)]));
+  return Object.entries(known).flatMap(([word, counts]) =>
+    [...new Set([...found.keys(), ...Object.keys(counts)])].flatMap((path) => {
+      const [is, was] = [found.get(path)?.get(word) ?? 0, counts[path] ?? 0];
+      return is === was
+        ? []
+        : [
+            `${path} has ${word} ${is} times, not ${was}: see that no handler goes round the check of the owner or of its database, then write the number in WORDS`,
+          ];
+    }),
   );
-  const program = ts.createProgram(
-    [routesFile, ...fileNames.filter((file) => file.endsWith('.d.ts'))],
-    { ...options, noEmit: true, composite: false, emitDeclarationOnly: false },
-  );
-  const file = program.getSourceFile(routesFile);
-  if (file === undefined) throw new Error('the routes cannot be read');
-  const { routes, problems } = ownerRoutes(file);
-  const checker = program.getTypeChecker();
+}
+
+/**
+ * Checks the owner's statements of a repository, and the code of its Worker.
+ *
+ * @param {string} root The repository root.
+ * @returns {Promise<{ statements: number, problems: string[] }>} How many there are, and what is wrong.
+ */
+export async function checkOwnerSql(root) {
+  const list = join(root, STATEMENTS);
+  if (!existsSync(list)) return { statements: 0, problems: [`${STATEMENTS} is missing`] };
+  const { OWNER_STATEMENTS: statements } = await import(pathToFileURL(list).href);
   const reader = new SqlReader(
-    MIGRATION_SETS.flatMap((set) => migrationFiles(root, set).map(({ text: sql }) => sql)),
+    MIGRATION_SETS.flatMap((set) => migrationFiles(root, set).map(({ text }) => text)),
   );
+  const files = readdirSync(join(root, WORKER), { recursive: true, encoding: 'utf8' })
+    .map((path) => path.replaceAll('\\', '/'))
+    .filter((path) => /\.[cm]?tsx?$/.test(path))
+    .sort()
+    .map((path) => ({ path, text: readFileSync(join(root, WORKER, path), 'utf8') }));
   return {
-    routes: routes.length,
-    problems: [
-      ...problems,
-      ...routes.flatMap((route) => problemsOf(route, statementsOf(checker, route.handler), reader)),
-    ],
+    statements: Object.keys(statements).length,
+    problems: [...statementProblems(statements, reader), ...wordProblems(files)],
   };
 }
 
 if (isMain(import.meta.url)) {
-  const { routes, problems } = checkOwnerSql(repoRoot());
-  report('owner-sql', problems, ` (${routes} owner route${routes === 1 ? '' : 's'})`);
+  const { statements, problems } = await checkOwnerSql(repoRoot());
+  report('owner-sql', problems, ` (${statements} statement${statements === 1 ? '' : 's'})`);
 }

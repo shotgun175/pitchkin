@@ -8,7 +8,8 @@ import { toB64url } from '../../src/ports/b64';
 import { identityToolkit } from '../../src/ports/password-provider';
 import { memoryLogger } from '../helpers/fakes';
 import { emptyLedger, expectBudget, post, rowsOf } from '../helpers/signin';
-import { fakePasswords, withTokens } from '../helpers/tokens';
+import { fakePasswords, makeLink, withTokens } from '../helpers/tokens';
+import { makeAccount } from '../helpers/world';
 
 const ANA = 'ana@example.com';
 
@@ -52,6 +53,31 @@ describe('asking for a password reset', () => {
     for (const answer of answers) expect(answer).toEqual(answers[0]);
     expect(answers[0]).toMatchObject([200, expect.anything(), '{"ok":true}']);
     expect(passwords.sent.map(([email]) => email)).toEqual([ANA, ANA, ANA, 'nobody@example.com']);
+  });
+
+  it('asks the database as often for every address, or the time would tell what was asked before', async () => {
+    const account = await makeAccount();
+    await makeLink(account, 'login-ana');
+    const queriesOf = async (email: string): Promise<number | undefined> => {
+      expect((await ask(email)).status).toBe(200);
+      return log.requests.at(-1)?.q;
+    };
+    // The first request of an isolate asks for the version of the schema too.
+    await ask('first@example.com');
+    const known = await queriesOf(ANA);
+    const unknown = await queriesOf('nobody@example.com');
+    await ask();
+    await ask();
+    const pastItsEmails = await queriesOf(ANA);
+    for (let i = 0; i < 6; i += 1) await ask();
+    const pastItsTries = await queriesOf(ANA);
+    expect(passwords.sent.filter(([email]) => email === ANA)).toHaveLength(3);
+    expect({ known, unknown, pastItsEmails, pastItsTries }).toEqual({
+      known: 3,
+      unknown: 3,
+      pastItsEmails: 3,
+      pastItsTries: 3,
+    });
   });
 
   it('answers the same when Google fails, and before Google answers', async () => {

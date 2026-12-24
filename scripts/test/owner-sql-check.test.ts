@@ -1,191 +1,221 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { ownRoot } from '../lib/git.mjs';
-import { checkOwnerSql, SqlReader } from '../owner-sql-check.mjs';
+import { migrationFiles } from '../lib/sql.mjs';
+import {
+  checkOwnerSql,
+  MAY_SHOW,
+  SqlReader,
+  statementProblems,
+  wordProblems,
+} from '../owner-sql-check.mjs';
 
 const ROOT = ownRoot();
-/** A module of the repository, as a file elsewhere imports it. */
-const from = (path: string): string => JSON.stringify(join(ROOT, path).replaceAll('\\', '/'));
+const reader = new SqlReader(migrationFiles(ROOT, 'ledger').map(({ text }) => text));
 
-let folder = '';
-beforeEach(() => void (folder = mkdtempSync(join(tmpdir(), 'pitchkin owner '))));
-afterEach(() => rmSync(folder, { recursive: true, force: true }));
+/** The problems of one statement that says what it shows. */
+const problemsOf = (sql: string, ...shows: string[]): string[] =>
+  statementProblems({ x: { sql, shows } }, reader).map((problem) => problem.replace('x: ', ''));
 
-/** The problems of one owner route, whose handler and reads a test gives, and of what stands beside it. */
-function problemsWith(handler: string, reads: readonly string[], beside = ''): string[] {
-  const file = join(folder, 'routes.ts');
-  writeFileSync(
-    file,
-    `import { HOT_STATEMENTS } from ${from('packages/db/src/index')};
-import { defineRoute } from ${from('apps/worker/src/route')};
-import { health } from ${from('apps/worker/src/handlers/health')};
-type Ctx = { db: { all(sql: string): unknown } };
-${beside}
-export const used = [HOT_STATEMENTS, health];
-export const ROUTES = [
-  defineRoute({ method: 'GET', path: '/api/plain', auth: 'none', handler: (c: Ctx) => c.db.all('SELECT * FROM ops') }),
-  defineRoute({
-    method: 'GET',
-    path: '/api/owner/x',
-    auth: 'owner',
-    ownerReads: ${JSON.stringify(reads)},
-    handler: ${handler},
-  }),
-];
-`,
-  );
-  const { routes, problems } = checkOwnerSql(ROOT, file);
-  expect(routes).toBe(1);
-  return problems.map((problem) => problem.replace('GET /api/owner/x: ', ''));
-}
-/** A handler that runs one statement. */
-const runs = (sql: string): string => `(c: Ctx) => c.db.all(${JSON.stringify(sql)})`;
-
-describe('owner-sql-check', () => {
-  it('passes the routes of the repository', () => {
-    expect(checkOwnerSql(ROOT).problems).toEqual([]);
+describe('the statements of the owner', () => {
+  it('pass as they are, and so does the code of the Worker', async () => {
+    expect(await checkOwnerSql(ROOT)).toEqual({ statements: 0, problems: [] });
   });
 
-  it('allows a read of the columns that the route names, and any write', () => {
+  it('may show the columns of the list and what is worked out from them', () => {
     expect(
-      problemsWith(runs('SELECT id FROM accounts WHERE role = ?1 ORDER BY created_at'), [
+      problemsOf(
+        'SELECT id, display_name AS n FROM accounts WHERE role = ?1 ORDER BY created_at',
         'accounts.id',
-        'accounts.role',
-        'accounts.created_at',
-      ]),
-    ).toEqual([]);
-    const event =
-      "INSERT INTO account_events (account_id, seq, kind, created_at) SELECT id, 1, 'x', 2 FROM accounts";
-    expect(problemsWith(runs(event), ['accounts.id'])).toEqual([]);
-    expect(problemsWith('() => null', ['accounts.id'])).toEqual([]);
-  });
-
-  it('finds a column that the route does not name, wherever it stands in the statement', () => {
-    const statements = [
-      'SELECT id, email FROM accounts',
-      'SELECT id FROM accounts WHERE email = ?1',
-      'SELECT id FROM accounts ORDER BY email',
-      'SELECT id FROM (SELECT id, email FROM accounts)',
-      'WITH a AS (SELECT * FROM (SELECT id, email FROM accounts)) SELECT id FROM a',
-      "UPDATE accounts SET status = 'x' WHERE id = ?1 RETURNING email",
-    ];
-    const handler = `(c: Ctx) => ${JSON.stringify(statements)}.map((sql) => c.db.all(sql))`;
-    expect(problemsWith(handler, ['accounts.id'])).toEqual(
-      statements.map(
-        (sql) => `reads accounts.email, which ownerReads does not name: ${sql.slice(0, 80)}`,
+        'accounts.display_name',
       ),
+    ).toEqual([]);
+    expect(
+      problemsOf(
+        'WITH a AS (SELECT * FROM (SELECT id, status FROM accounts)) SELECT id FROM a',
+        'accounts.id',
+      ),
+    ).toEqual(['cannot be read: it takes all columns with *']);
+    expect(
+      problemsOf(
+        'WITH d AS (SELECT day, value FROM usage_daily) SELECT day, max(value) AS most FROM d GROUP BY day',
+        'usage_daily.day',
+        'usage_daily.value',
+      ),
+    ).toEqual([]);
+  });
+
+  it('may count what it may not show', () => {
+    const perGroup =
+      "SELECT g.id, count(*) FROM groups g JOIN seats s ON s.group_id = g.id AND s.status = 'active' GROUP BY g.id";
+    expect(problemsOf(perGroup, 'groups.id', 'seats.count')).toEqual([]);
+    expect(problemsOf('SELECT count(*) FROM seats', 'seats.count')).toEqual([]);
+    expect(
+      problemsOf('SELECT kind, count(*) FROM jobs GROUP BY kind', 'jobs.kind', 'jobs.count'),
+    ).toEqual([]);
+    const grants = 'SELECT count(*) FROM guest_grants WHERE group_id = ?1 AND revoked_at IS NULL';
+    expect(problemsOf(grants, 'guest_grants.count')).toEqual([]);
+    expect(problemsOf(grants)).toEqual(['shows guest_grants.count, which it does not say']);
+  });
+
+  it('may show nothing else of the schema: each column of each table is tried', () => {
+    const allowed = Object.entries(MAY_SHOW).flatMap(([table, columns]) =>
+      columns.map((column) => `${table}.${column}`),
     );
-  });
-
-  it('finds a join to a table that no owner route may read', () => {
-    const sql = 'SELECT g.id FROM groups g JOIN ops o ON o.group_id = g.id';
-    const why = `reads ops.group_id, which no owner route may: ${sql}`;
-    expect(problemsWith(runs(sql), ['groups.id'])).toEqual([why]);
-    // Naming it does not help.
-    expect(problemsWith(runs(sql), ['groups.id', 'ops.group_id'])).toEqual([
-      'ownerReads names ops.group_id, which no owner route may read',
-      why,
-    ]);
-  });
-
-  it('finds the name of a group and the address of a phone, though their tables may be read', () => {
-    const sql = 'SELECT g.name, d.push_endpoint FROM groups g, devices d';
-    expect(problemsWith(runs(sql), ['groups.name'])).toEqual([
-      'ownerReads names groups.name, which no owner route may read',
-      `reads groups.name, which no owner route may: ${sql}`,
-      `reads devices.push_endpoint, which no owner route may: ${sql}`,
-    ]);
-  });
-
-  it('counts every column of SELECT *', () => {
-    const problems = problemsWith(runs('SELECT * FROM jobs'), ['jobs.kind', 'jobs.due_at']);
-    expect(problems).toHaveLength(9);
-    expect(problems).toContain('reads jobs.payload, which no owner route may: SELECT * FROM jobs');
-    expect(problems).toContain(
-      'reads jobs.attempts, which ownerReads does not name: SELECT * FROM jobs',
+    const every = [...reader.tables].flatMap(([table, columns]) =>
+      columns.map((column) => [table, column] as const),
     );
+    const shown = every.filter(([table, column]) => {
+      const pair = `${table}.${column}`;
+      return problemsOf(`SELECT ${column} FROM ${table}`, pair).length === 0;
+    });
+    expect(shown.map((pair) => pair.join('.')).sort()).toEqual([...allowed].sort());
+    expect(every.length).toBeGreaterThan(allowed.length + 100);
+    // What the owner's screens may show, as the privacy notice promises it. A longer list is a new
+    // promise, never a repair of this test.
+    expect(MAY_SHOW).toEqual({
+      accounts: ['id', 'display_name', 'role', 'status', 'created_at', 'invited_by'],
+      devices: ['kind', 'ops_day', 'ops_n'],
+      groups: ['id', 'kind', 'created_at', 'last_activity_at', 'deleted_at', 'purge_after'],
+      invites: ['id', 'created_by', 'created_at', 'expires_at', 'used_at', 'used_by', 'revoked_at'],
+      jobs: ['kind'],
+      receipt_slots: [...(reader.tables.get('receipt_slots') ?? [])],
+      usage_daily: ['day', 'metric', 'value'],
+    });
   });
 
-  it('wants a count of rows named too', () => {
-    const sql = 'SELECT count(*) FROM seats';
-    expect(problemsWith(runs(sql), [])).toEqual([
-      `reads seats.count, which ownerReads does not name: ${sql}`,
-    ]);
-    expect(problemsWith(runs(sql), ['seats.count'])).toEqual([]);
-    expect(problemsWith(runs('SELECT count(*) FROM ops'), [])).toHaveLength(1);
-  });
-
-  it('follows the handler to a statement of the shared list, and to that one alone', () => {
-    const named = '(c: Ctx) => c.db.all(HOT_STATEMENTS.metaRead)';
-    expect(problemsWith(named, ['meta.key', 'meta.value'])).toEqual([]);
-    expect(problemsWith('health', ['meta.key', 'meta.value'])).toEqual([]);
-    expect(problemsWith('health', ['meta.key'])).toEqual([
-      expect.stringMatching(/^reads meta\.value, which ownerReads does not name/),
-    ]);
-  });
-
-  it('follows it through functions, constants and shorthand', () => {
-    const beside = `const SQL = 'SELECT email FROM accounts';
-const parts = { SQL };
-const inner = (c: Ctx) => c.db.all(parts.SQL);
-function handler(c: Ctx) { return inner(c); }`;
-    const why = 'reads accounts.email, which ownerReads does not name: SELECT email FROM accounts';
-    expect(problemsWith('handler', [], beside)).toEqual([why]);
-  });
-
-  it('takes all statements of a list that is used as a whole', () => {
-    const problems = problemsWith("(c: Ctx) => c.db.all(HOT_STATEMENTS['meta' + 'Read'])", []);
-    expect(problems.length).toBeGreaterThan(100);
-  });
-
-  it('refuses what it cannot read', () => {
-    expect(problemsWith(runs('SELECT nope FROM accounts'), [])).toEqual([
-      'a statement cannot be read (no such column: nope): SELECT nope FROM accounts',
-    ]);
-    expect(problemsWith(runs('SELECT id FROM accounts; SELECT 1'), ['accounts.id'])).toEqual([
-      'a statement cannot be read (not one statement): SELECT id FROM accounts; SELECT 1',
-    ]);
-    expect(problemsWith('() => null', ['accounts.nope', 'nope.id'])).toEqual([
-      'ownerReads names accounts.nope, which is not in the schema',
-      'ownerReads names nope.id, which is not in the schema',
-    ]);
-    expect(() => problemsWith('gone', [], "import { gone } from './gone';")).toThrow(
-      'the import of gone leads nowhere',
+  it('may count the rows of no other table, and read none on the way', () => {
+    const counted = [...reader.tables.keys()].filter(
+      (table) => problemsOf(`SELECT count(*) FROM ${table}`, `${table}.count`).length === 0,
     );
+    expect(counted.sort()).toEqual([...Object.keys(MAY_SHOW), 'guest_grants', 'seats'].sort());
+    const [first] = problemsOf('SELECT a.id FROM accounts a, ops', 'accounts.id');
+    expect(first).toBe('reads ops.count, which no statement of the owner may');
   });
 
-  it('refuses a route whose level it cannot see', () => {
-    const file = join(folder, 'routes.ts');
-    const problemsIn = (text: string): string[] => {
-      writeFileSync(file, text);
-      return checkOwnerSql(ROOT, file).problems;
-    };
-    expect(problemsIn('export const ROUTES = [other];')).toEqual([
-      'line 1: a route is not written out in the list, so it cannot be checked',
+  it.each<[string, string, string, ...string[]]>([
+    [
+      'a column under another name',
+      'SELECT email AS id FROM accounts',
+      'shows accounts.email, which may be shown only masked',
+      'accounts.email',
+    ],
+    [
+      'a column in an expression',
+      "SELECT 'x' || email AS mail FROM accounts",
+      'shows accounts.email, which may be shown only masked',
+    ],
+    [
+      'a column in a function',
+      'SELECT max(name) FROM groups',
+      'shows groups.name, which the owner may not see',
+    ],
+    [
+      'a column in a filter',
+      'SELECT id FROM groups WHERE name LIKE ?1',
+      'reads groups.name, which no statement of the owner may',
+      'groups.id',
+    ],
+    [
+      'the group of a seat, though it may choose what is counted',
+      'SELECT group_id, count(*) FROM seats GROUP BY group_id',
+      'shows seats.group_id, which the owner may not see',
+      'seats.count',
+    ],
+    [
+      'the group of a seat in an expression',
+      'SELECT max(group_id), count(*) FROM seats',
+      'shows seats.group_id, which the owner may not see',
+      'seats.count',
+    ],
+    [
+      'a column behind a join',
+      'SELECT g.id, o.state FROM groups g JOIN ops o ON o.group_id = g.id',
+      'shows ops.state, which the owner may not see',
+      'groups.id',
+    ],
+    [
+      'what a change gives back',
+      "UPDATE accounts SET status = 'x' WHERE id = ?1 RETURNING email",
+      'shows accounts.email, which may be shown only masked',
+    ],
+    [
+      'what a change copies from elsewhere',
+      'INSERT INTO account_events (account_id, seq, kind, payload, created_at) SELECT id, 1, ?1, email, 2 FROM accounts',
+      'reads accounts.email, which no statement of the owner may',
+    ],
+    ['a change of a group', 'DELETE FROM groups WHERE id = ?1', 'changes groups'],
+    [
+      'less than it says',
+      'SELECT id FROM accounts',
+      'says jobs.kind, which it does not show',
+      'accounts.id',
+      'jobs.kind',
+    ],
+    [
+      'the hidden key of a row',
+      'SELECT rowid FROM jobs',
+      'shows jobs.rowid, which the owner may not see',
+    ],
+  ])('refuses %s', (_, sql, problem, ...shows) => {
+    expect(problemsOf(sql, ...shows)).toContain(problem);
+  });
+
+  it.each([
+    ['SELECT * FROM jobs', 'it takes all columns with *'],
+    ['SELECT id, j.* FROM jobs j', 'it takes all columns with *'],
+    ['/* a */ SELECT id FROM accounts', 'it has a comment'],
+    ['SELECT id FROM accounts -- a', 'it has a comment'],
+    ['SELECT email AS "count(*)" FROM accounts', 'it has a name in quotes'],
+    ['SELECT id FROM groups UNION ALL SELECT group_id FROM seats', 'it joins two answers'],
+    ['SELECT name FROM sqlite_master', 'it reads sqlite_master'],
+    ['PRAGMA table_info(accounts)', 'it does more than read and change rows'],
+    ['DROP TABLE accounts', 'it reads sqlite_master'],
+    ['(SELECT id FROM accounts)', 'near "(": syntax error'],
+    ['SELECT nope FROM accounts', 'no such column: nope'],
+    ['SELECT id FROM accounts; SELECT 1', 'not one statement'],
+    ['', 'not one statement'],
+  ])('refuses what it cannot read: %s', (sql, why) => {
+    expect(problemsOf(sql)).toEqual([`cannot be read: ${why}`]);
+  });
+
+  it('reads lower case and VALUES as any other', () => {
+    expect(problemsOf('with a as (select email from accounts) select email from a')).toEqual([
+      'shows accounts.email, which may be shown only masked',
     ]);
-    const hidden = 'line 1: the level of a route is not written out, so it cannot be checked';
-    expect(problemsIn('const ROUTES = [defineRoute({ auth: LEVEL })];')).toEqual([hidden]);
-    expect(problemsIn("const ROUTES = [defineRoute({ auth: 'none', ...more })];")).toEqual([
-      hidden,
+    expect(problemsOf('VALUES ((SELECT name FROM groups))')).toEqual([
+      'shows groups.name, which the owner may not see',
     ]);
-    const owner = "method: 'GET', path: '/api/x', auth: 'owner', handler: h";
-    for (const reads of ['', ', ownerReads: READS', ', ownerReads: [READ]'])
-      expect(problemsIn(`const ROUTES = [defineRoute({ ${owner}${reads} })];`)).toEqual([
-        'GET /api/x: ownerReads is not a list of plain texts',
-      ]);
-    expect(problemsIn('export const OTHER = [];')).toEqual(['there is no list named ROUTES']);
-    rmSync(file);
-    expect(checkOwnerSql(ROOT, file).problems).toEqual([expect.stringMatching(/is missing$/)]);
+  });
+
+  it('may end a session and write that down', () => {
+    expect(problemsOf('UPDATE devices SET revoked_at = ?2 WHERE id = ?1')).toEqual([]);
+    expect(problemsOf('DELETE FROM devices WHERE account_id = ?1')).toEqual([]);
   });
 });
 
-describe('SqlReader', () => {
-  it('leaves out lists and names that a statement makes itself', () => {
-    const reader = new SqlReader(['CREATE TABLE a (id TEXT, n TEXT)']);
-    expect(
-      reader.readsOf('WITH x AS (SELECT value AS id FROM json_each(?1)) SELECT a.id FROM a JOIN x'),
-    ).toEqual(['a.id']);
+describe('the words that only some files have', () => {
+  const known = { "'owner'": { 'mw/level.ts': 1 }, role: {}, LEDGER: { 'deps.ts': 1 } };
+  const good = [
+    { path: 'deps.ts', text: 'const db = env.LEDGER;' },
+    { path: 'mw/level.ts', text: "// owner, role\nconst owner = level === 'owner';" },
+    { path: 'routes.ts', text: "export const ROUTES = [defineRoute({ auth: 'owner' })];" },
+  ];
+  const problemsWith = (path: string, text: string): string[] =>
+    wordProblems([...good.filter((file) => file.path !== path), { path, text }], known).map(
+      (problem) => problem.replace(/: see .*/, ''),
+    );
+
+  it('pass where they belong', () => {
+    expect(wordProblems(good, known)).toEqual([]);
+  });
+
+  it.each([
+    ['handlers/a.ts', "requireLevel(ctx, 'owner')", `handlers/a.ts has 'owner' 1 times, not 0`],
+    ['handlers/a.ts', 'const { role } = ctx.session;', 'handlers/a.ts has role 1 times, not 0'],
+    ['handlers/a.ts', 'env.LEDGER.prepare(q)', 'handlers/a.ts has LEDGER 1 times, not 0'],
+    ['mw/level.ts', '', `mw/level.ts has 'owner' 0 times, not 1`],
+    ['routes.ts', "const x = 'owner';", `routes.ts has 'owner' 1 times, not 0`],
+  ])('are found in %s: %s', (path, text, problem) => {
+    expect(problemsWith(path, text)).toEqual([problem]);
   });
 });

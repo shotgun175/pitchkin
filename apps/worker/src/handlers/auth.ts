@@ -177,6 +177,9 @@ export async function requestReset(ctx: Ctx, { email, locale }: Reset): Promise<
   if (await takeCap(ctx, 'reset', name)) {
     await requireCap(ctx, 'reset_all');
     ctx.wait(deps.passwords.sendReset(address, locale));
+  } else {
+    // The same number of trips to the database, or the time would tell that the address was asked for.
+    await requireLeft(ctx, 'reset_all');
   }
   return reply(ctx, { ok: true });
 }

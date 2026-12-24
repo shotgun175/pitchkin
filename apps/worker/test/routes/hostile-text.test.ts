@@ -2,15 +2,18 @@ import {
   CommentStateSchema,
   ExpenseStateSchema,
   GroupStateSchema,
+  KnownOpSchema,
   LIMITS,
   parseWith,
   PHONE_KINDS,
   SeatStateSchema,
+  SyncRequestSchema,
   type OpKind,
   type Result,
 } from '@pitchkin/engine';
 import { HOSTILE_TEXT, type HostileText } from '@pitchkin/testkit';
 import { beforeAll, describe, expect, it } from 'vitest';
+import * as v from 'valibot';
 import type { GenericSchema } from 'valibot';
 import { ROUTES } from '../../src/routes';
 import type { Actor } from '../authz/actors';
@@ -116,53 +119,132 @@ const STATES: Partial<Record<OpKind, { key: 's' | 'p'; schema: GenericSchema } |
   ...{ 'link.set': null, 'link.reset': null },
 };
 
-/** A number in a query, which its schema reads from the text. */
-const NUMBERS = ['GET /api/groups/:group/history before'];
-
 /** The names of the items of a bill. No bill with items is taken yet. */
 const LATER = ['expense.put s.items.lines[].name', 'expense.put s.fx.items0[].name'];
 
-/** A field that takes typed text, as a path, and what checks it. */
-type Found = [path: string, schema: GenericSchema];
+/** The places that take more than a fixed form without cleaning it, each with why that does no harm. */
+const OPEN: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(
+    ['signin', 'signup', 'fresh', 'password-changed'].map((route) => [
+      `POST /api/auth/${route} idToken`,
+      'a token that Google signed: it is checked, and not stored',
+    ]),
+  ),
+  'POST /api/auth/reset email': 'goes to Google as it is, and is stored only as a hash',
+  'POST /api/auth/recovery code': 'is compared by its hash, and not stored',
+  'POST /api/auth/passkey/verify response': 'the passkey library reads it',
+  'PUT /api/push/subscription endpoint': 'an address, whose host is on a list',
+  'PUT /api/push/subscription keys.p256dh': 'has to be the bytes of a key',
+  'PUT /api/push/subscription keys.auth': 'has to be the bytes of a key',
+  'POST /api/sync client_version': 'one line of ASCII, which nothing stores',
+  'POST /api/sync cursors': 'the keys have to be ids and the values whole numbers',
+  'POST /api/sync diag.dirs': 'only directives on a list are kept, with whole numbers',
+  'POST /api/sync ops[]': 'each kind of op has a schema, which this test reads by itself',
+  'undo e': 'has to be the id of what it names',
+  'version.restore e': 'has to be the id of what it names',
+};
 
-/** Finds the fields of a schema that take typed text: they are the ones that change what they get. */
-function textFields(schema: unknown, path = ''): Found[] {
-  if (typeof schema !== 'object' || schema === null) return [];
-  const each = schema as Json;
-  const { type, pipe, wrapped, item, entries, options, value } = each;
-  if (Array.isArray(pipe)) {
-    const [first, ...steps] = pipe as Json[];
-    if (first?.['type'] === 'string' && steps.some((step) => step['type'] === 'transform'))
-      return [[path, schema as GenericSchema]];
-    return [first, ...steps].flatMap((step) => textFields(step, path));
-  }
-  if (typeof entries === 'object' && entries !== null)
-    return Object.entries(entries).flatMap(([key, inner]) =>
-      textFields(inner, path === '' ? key : `${path}.${key}`),
-    );
-  if (Array.isArray(options)) return options.flatMap((option) => textFields(option, path));
-  if (type === 'array') return textFields(item, `${path}[]`);
-  if (type === 'record') return textFields(value, `${path}{}`);
-  return textFields(wrapped, path);
+/** A place in a request that holds what somebody chose, as a path, and what checks it. */
+type Found = { path: string; kind: 'cleaned' | 'open'; schema: GenericSchema };
+
+/** Characters that no id, code or word of a list has, and one that every free text takes. */
+const SHOWN = ['<', '"', '\u{202E}', '\u{200B}', '\u{D800}', '\u{0}', ' ', '\u{E9}'];
+/** Texts of every length up to that of an id, made of each of them, alone and between letters. */
+const PROBES = SHOWN.flatMap((each) =>
+  Array.from({ length: 48 }, (_, i) => [each.repeat(i + 1), `a${each.repeat(i + 1)}b`]).flat(),
+);
+
+/** The hostile texts that are more than a word, which an id or a language may look like. */
+const HARMFUL = HOSTILE_TEXT.map(({ text }) => text).filter((text) => !/^\w*$/.test(text));
+
+/** Says whether a schema takes a text that has not the form of an id, a code or a date. */
+const isOpen = (schema: GenericSchema): boolean =>
+  [...HARMFUL, ...PROBES, `${'<'.repeat(9)}@example.com`].some(
+    (text) => parseWith(schema, text).ok,
+  );
+
+/** What holds no text, whatever is sent. */
+const PLAIN = new Set(['number', 'boolean', 'picklist', 'literal', 'null']);
+
+/** The steps after the first of a schema that is a pipe, those of a pipe inside it among them. */
+function stepsOf({ pipe }: Json): Json[] {
+  if (!Array.isArray(pipe)) return [];
+  const [first, ...steps] = pipe as [Json, ...Json[]];
+  return [...stepsOf(first), ...steps];
 }
 
-/** Every field of the routes and of the ops that takes typed text, by the name it has in FIELDS. */
-function everyField(): Map<string, GenericSchema> {
-  const ofRoutes = ROUTES.flatMap((route) =>
-    textFields(route.schema?.()).map(([path, schema]): Found => [
-      `${nameOf(route)} ${path}`,
-      schema,
-    ]),
+/**
+ * Finds every place of a schema that takes text without a fixed form, and every one whose content the
+ * schema does not say. A kind of schema that this does not know fails, so nothing is passed over.
+ */
+function placesOf(schema: unknown, path = ''): Found[] {
+  const each = schema as Json;
+  const { type, wrapped, item, entries, options, key, value } = each;
+  const inside = (name: string): string => (path === '' ? name : `${path}.${name}`);
+  const steps = stepsOf(each);
+  if (type === 'string') {
+    // A step that changes the text cleans it. What it makes of a text is checked with each field.
+    const cleans = steps.some((step) => step['type'] === 'transform');
+    const isText = isOpen(schema as GenericSchema);
+    return isText
+      ? [{ path, kind: cleans ? 'cleaned' : 'open', schema: schema as GenericSchema }]
+      : [];
+  }
+  // What is only known to be a list or an object is often read by a further schema.
+  const further = steps.filter((step) => step['kind'] === 'schema' && step['type'] !== 'custom');
+  if (type === 'custom' || type === 'unknown' || type === 'any')
+    return further.length > 0
+      ? further.flatMap((step) => placesOf(step, path))
+      : [{ path, kind: 'open', schema: schema as GenericSchema }];
+  if (type === 'strict_object')
+    return Object.entries(entries as Json).flatMap(([name, inner]) =>
+      placesOf(inner, inside(name)),
+    );
+  if (type === 'variant' || type === 'union')
+    return (options as unknown[]).flatMap((option) => placesOf(option, path));
+  if (type === 'array') return placesOf(item, `${path}[]`);
+  if (type === 'record') return [...placesOf(key, `${path}{key}`), ...placesOf(value, `${path}{}`)];
+  if (wrapped !== undefined) return placesOf(wrapped, path);
+  if (!PLAIN.has(String(type))) throw new Error(`${path}: a schema of the kind ${String(type)}`);
+  return [];
+}
+
+/** The kinds of the ops that a schema of one op is for. */
+function kindsOf({ entries }: { entries: { k: unknown } }): string[] {
+  const { literal, options } = entries.k as { literal?: string; options?: string[] };
+  return options ?? [literal ?? ''];
+}
+
+/** The schemas of the bodies that a handler reads by itself. */
+const OWN_SCHEMAS: Readonly<Record<string, GenericSchema>> = {
+  'POST /api/sync': SyncRequestSchema,
+};
+
+/** Every such place of the routes and of the ops, by the name it has in the lists above. */
+function everyPlace(): Map<string, Found> {
+  const ofRoutes = ROUTES.flatMap((route) => {
+    const schema = route.schema?.() ?? OWN_SCHEMAS[nameOf(route)];
+    // What a route reads by itself has to be known here.
+    if (schema === undefined && route.body !== null) throw new Error(`${nameOf(route)} has a body`);
+    return schema === undefined
+      ? []
+      : placesOf(schema).map((found) => [`${nameOf(route)} ${found.path}`, found] as const);
+  });
+  const ofOps = KnownOpSchema.options.flatMap((option) =>
+    kindsOf(option).flatMap((kind) =>
+      placesOf(option).map((found) => [`${kind} ${found.path}`, found] as const),
+    ),
   );
-  const ofOps = Object.entries(STATES).flatMap(([kind, state]) =>
+  const ofStates = Object.entries(STATES).flatMap(([kind, state]) =>
     state === null
       ? []
-      : textFields(state.schema).map(([path, schema]): Found => [
-          `${kind} ${state.key}.${path}`,
-          schema,
-        ]),
+      : placesOf(state.schema, state.key).map((found) => [`${kind} ${found.path}`, found] as const),
   );
-  return new Map([...ofRoutes, ...ofOps]);
+  // The state in an op is any object to the schema of the op. The one of its kind stands for it.
+  const states = new Set(
+    Object.entries(STATES).flatMap(([kind, state]) => (state ? [`${kind} ${state.key}`] : [])),
+  );
+  return new Map([...ofRoutes, ...ofOps, ...ofStates].filter(([name]) => !states.has(name)));
 }
 
 let world: World;
@@ -171,6 +253,8 @@ beforeAll(async () => {
   world = await buildWorld();
   await keepLedger();
 }, 60_000);
+
+const PLACES = everyPlace();
 
 /** The key of a request: a plain name is an op of a sync. */
 const keyOf = ({ request }: Field): string =>
@@ -183,11 +267,11 @@ function put(target: Json, [key = '', ...rest]: readonly string[], text: string)
 }
 
 /** What a schema says of a text. */
-const checked = (name: string, text: string): Result<string> => {
-  // The name that comes with a new group is checked as the name of a seat is.
-  const field = name === 'group.create create.seat.name' ? 'seat.add s.name' : name;
-  return parseWith(everyField().get(field) as GenericSchema<string, string>, text);
-};
+const checked = (name: string, text: string): Result<string> =>
+  parseWith(PLACES.get(name)?.schema as GenericSchema<string, string>, text);
+
+/** What no stored text holds: control characters, turned directions, zero width and half a character. */
+const UNSEEN = /[\p{Cc}\p{Cs}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200B}\u{2060}\u{FEFF}]/u;
 
 /** Sends a text in a field. */
 async function sendText(field: Field, text: string): Promise<{ answer: Answer; bytes: number }> {
@@ -258,6 +342,9 @@ async function check(name: string, { what, text, line }: HostileText): Promise<v
   if (line === null) expect(wanted.ok, `${what} shows nothing`).toBe(false);
   if (wanted.ok) {
     if (lines !== true && line !== null) expect(wanted.value).toBe(line);
+    expect(lines === true ? wanted.value.replaceAll('\n', '') : wanted.value, what).not.toMatch(
+      UNSEEN,
+    );
     expect(outcomeOf(answer), what).toEqual([200, 'ok']);
     const texts = stored(field, changes);
     expect(texts.length, what).toBeGreaterThan(0);
@@ -272,12 +359,43 @@ async function check(name: string, { what, text, line }: HostileText): Promise<v
 }
 
 describe('a text field', () => {
-  it('is on the list when a route or an op of a phone has it', () => {
+  /** The names of the places of a kind. */
+  const namesOf = (kind: Found['kind']): string[] =>
+    [...PLACES].flatMap(([name, found]) => (found.kind === kind ? [name] : [])).sort();
+
+  it('is cleaned, whatever route or op of a phone has it, or is open for a reason', () => {
     expect(Object.keys(STATES).sort()).toEqual([...PHONE_KINDS].sort());
-    const known = [...Object.keys(FIELDS), ...NUMBERS, ...LATER];
-    // The sync checks its ops one by one, so the name in a create is not found in a schema.
-    const found = [...everyField().keys(), 'group.create create.seat.name'];
-    expect(found.sort()).toEqual(known.sort());
+    expect(namesOf('cleaned')).toEqual([...Object.keys(FIELDS), ...LATER].sort());
+    expect(namesOf('open')).toEqual(Object.keys(OPEN).sort());
+  });
+
+  it('is found when a schema has a new one, at any depth and in any form', () => {
+    const mood = v.pipe(v.string(), v.maxLength(3));
+    const found = placesOf(
+      v.pipe(
+        v.strictObject({
+          mood,
+          maybe: v.exactOptional(v.nullable(mood)),
+          list: v.pipe(
+            v.pipe(v.custom(Array.isArray), v.array(v.strictObject({ mood }))),
+            v.minLength(1),
+          ),
+          map: v.record(mood, v.variant('k', [v.strictObject({ k: v.literal('a'), mood })])),
+          any: v.unknown(),
+          clean: v.pipe(
+            v.string(),
+            v.transform((text) => text.trim()),
+          ),
+          id: v.pipe(v.string(), v.regex(/^[a-z0-9]{10}$/)),
+        }),
+        v.check(() => true),
+      ),
+    );
+    expect(found.map(({ path, kind }) => `${path} ${kind}`)).toEqual([
+      ...['mood open', 'maybe open', 'list[].mood open', 'map{key} open', 'map{}.mood open'],
+      ...['any open', 'clean cleaned'],
+    ]);
+    expect(() => placesOf(v.strictObject({ a: v.bigint() }))).toThrow('a: a schema of the kind');
   });
 
   it.each(Object.keys(FIELDS))(

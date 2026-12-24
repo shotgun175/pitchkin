@@ -1,6 +1,7 @@
 import { HOT_STATEMENTS } from '@pitchkin/db';
 import { parseWith, type ErrorCode, type Issue } from '@pitchkin/engine';
 import { DAY_MS } from '../day';
+import { ownerDeps } from '../db/owner';
 import { hostOf } from '../env';
 import { makeDeps, rememberWork, type Deps } from '../deps';
 import { SESSION_SECONDS, sessionCookie } from '../auth/cookies';
@@ -146,8 +147,14 @@ async function slide({ session, now, deps, setCookies, wait }: Ctx): Promise<voi
 /** Takes a request through the steps and the handler. */
 async function answer(run: Run): Promise<Response> {
   for (const step of STEPS) await step(run);
-  const response = await run.route.handler(run.ctx, inputOf(run));
-  if (run.route.auth !== 'none') await slide(run.ctx);
+  const { ctx, route } = run;
+  const input = inputOf(run);
+  const own =
+    route.auth === 'owner'
+      ? { ...ctx, deps: ownerDeps(ctx.deps, route.ownerStatements ?? []) }
+      : ctx;
+  const response = await route.handler(own, input);
+  if (route.auth !== 'none') await slide(ctx);
   return response;
 }
 
