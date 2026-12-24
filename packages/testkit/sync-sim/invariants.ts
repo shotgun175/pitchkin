@@ -247,12 +247,11 @@ function checkNothingLost(w: World, before: Snapshot, since: Since): void {
   const { groups, seats, entities, grants } = w.ledger;
   // A group whose time the story let run out may still wait for its turn, for the jobs do one step a run.
   // Restored, it is safe, and deleted anew it has all of its time again.
-  const isOver = ({ id, deleted_at, purge_after, purging_at }: GroupRow): boolean =>
-    purging_at !== null ||
-    (deleted_at !== null &&
-      w.overdue.get(id) === deleted_at &&
-      purge_after !== null &&
-      purge_after <= w.clock.now());
+  const isOver = ({ id, deleted_at, purge_after }: GroupRow): boolean =>
+    deleted_at !== null &&
+    w.overdue.get(id) === deleted_at &&
+    purge_after !== null &&
+    purge_after <= w.clock.now();
   const isErased = (g: string): boolean =>
     since.due.has(g) || before.groups.some((group) => group.id === g && isOver(group));
   const left = {

@@ -362,6 +362,8 @@ export async function purge(w: World, a: number, b: number): Promise<boolean> {
 export async function purgeGroup(w: World, g: string, times: number): Promise<void> {
   const now = w.clock.now();
   w.since.due.add(g);
+  const group = await w.server.ledger.first<GroupRow>(GROUP, g);
+  if (group !== null && group.deleted_at !== null) w.overdue.set(g, group.deleted_at);
   await w.server.ledger.batch([
     {
       sql: 'UPDATE groups SET purge_after = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL',
@@ -369,8 +371,6 @@ export async function purgeGroup(w: World, g: string, times: number): Promise<vo
     },
     { sql: "UPDATE jobs SET due_at = ?2 WHERE id = 'purge_group:' || ?1", params: [g, now] },
   ]);
-  const group = await w.server.ledger.first<GroupRow>(GROUP, g);
-  if (group !== null && group.deleted_at !== null) w.overdue.set(g, group.deleted_at);
   await runJobs(w, times);
 }
 
