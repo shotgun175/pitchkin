@@ -27,6 +27,10 @@ import { below, everything, isNode, readTree } from './lib/svelte-tree.mjs';
  * @type {Record<string, { uses: string[], why: string }>}
  */
 export const BY_HAND = {
+  'apps/web/src/lib/app/page.ts': {
+    uses: ['location'],
+    why: 'loads the page again for a new version of the app',
+  },
   'apps/web/src/lib/i18n/catalog-plugin.ts': {
     uses: ['node:'],
     why: 'runs in the build, where it reads the messages, and never on a phone',
