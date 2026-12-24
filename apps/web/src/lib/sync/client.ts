@@ -3,15 +3,17 @@ import {
   type Clock,
   type GoneReason,
   type GroupFold,
+  type JoinReply,
   type MembershipRow,
   type OpRecord,
   type OpResult,
   type PhoneOp,
   type Rng,
+  type SessionReply,
   type SyncReply,
   type SyncRequest,
 } from '@pitchkin/engine';
-import { addTo, agrees, canRead, foldOf, pull, typedEntity, typedSeats } from './apply';
+import { addTo, agrees, bareMember, canRead, foldOf, pull, typedEntity, typedSeats } from './apply';
 import { loadPage, pagePath, rowsOn } from './bootstrap';
 import { historyPath, lowestCached, olderPage } from './history';
 import { BATCH_LIMITS, isNobodys, nextBatch, readSeen } from './outbox';
@@ -84,6 +86,10 @@ const NOTHING: NonNullable<SyncRequest['diag']> = Object.freeze({ csp: 0, dirs: 
 /** Cuts a count to what the server takes. */
 const capped = (n: number): number => Math.min(Math.max(Math.trunc(n), 0), MOST_VIOLATIONS);
 
+/** Says whether all the phone knows of a group is its own name there, as after a join. */
+const isPlace = ({ group, loading, member }: LocalGroup): boolean =>
+  group === null && loading === '' && member.head_seq === 0;
+
 /** Says whether the server's next ops follow the rows of a group, whether or not it is to be loaded. */
 const isGoodCopy = ({ group, epoch, cursor, member }: LocalGroup): boolean =>
   group !== null && epoch === member.epoch && cursor <= member.head_seq;
@@ -149,6 +155,30 @@ export class SyncClient {
     const before = (await this.p.store.meta()).identity;
     const answer = await this.p.lock.run(SYNC_LOCK, () => this.sendAlone(op, before, signIns));
     return answer === 'taken' ? { problem: 'busy' } : answer;
+  }
+
+  /**
+   * Does what can change who is on the phone: a join, a sign-in, a sign-up, a sign-out. `ask` sends the
+   * request and, once the answer is in, raises the count of sign-ins. It gives the answer, null when the
+   * phone is signed out, or undefined when there is no answer or a refusal; then nothing changes here.
+   *
+   * Before this resolves nobody may type. By then who is here is stored, so what is typed next is theirs,
+   * and what was typed before stays with whoever made it. The lock of the sync is held from before the
+   * request, because the server ends the old secret before its answer arrives; so the caller must not
+   * hold it. After an answer that was lost, nobody may type until the same is asked again or a round is
+   * done, for only the server knows who the phone is by then.
+   */
+  async changeWho<T extends JoinReply | SessionReply | null | undefined>(
+    ask: () => Promise<T>,
+  ): Promise<T> {
+    const work = async (): Promise<T> => {
+      const answer = await ask();
+      if (answer === null) await this.wipe('all');
+      else if (answer !== undefined) await this.welcome(answer);
+      return answer;
+    };
+    // Whoever waits for a lock gets it, so this is never 'taken'.
+    return (await this.p.lock.run(SYNC_LOCK, work)) as T;
   }
 
   /** Brings the next older page of a group's ops; `more` says whether there are older ones still. */
@@ -450,6 +480,43 @@ export class SyncClient {
     this.forget();
   }
 
+  /**
+   * Stores who is here, and after a join the group and the phone's name in it, in one commit. When it is
+   * somebody new, what the last one had goes with it, as when an answer to a sync says so.
+   */
+  private async welcome(answer: JoinReply | SessionReply): Promise<void> {
+    const { tag, account } = answer.me;
+    const me: Identity = { tag, account };
+    const { identity, discarded } = await this.p.store.meta();
+    const isOther = identity !== null && !isSamePerson(identity, me);
+    const place = 'group' in answer ? await this.placeOf(answer, isOther) : {};
+    await this.withQueue((items) => ({
+      ...place,
+      ...(isOther ? { wipe: 'keepOutbox', outboxPut: unowned(items) } : {}),
+      meta: { identity: me, ...(isOther ? { discarded } : {}) },
+    }));
+  }
+
+  /**
+   * The group of a join under the name it gave. Whoever has the link may see all of the group, so a copy
+   * that is here can stay when the rest of the store goes. Without one there is only the name until the
+   * next round: enough to say whose a change is.
+   */
+  private async placeOf({ group: g, seat, me }: JoinReply, isWiped: boolean): Promise<Commit> {
+    const { store } = this.p;
+    const held = await store.group(g);
+    if (held === null) return { groups: [newGroup(bareMember(g, seat), true)] };
+    const via = me.account === null ? 'guest' : held.member.via;
+    const groups = [{ ...held, member: { ...held.member, seat, via } }];
+    if (!isWiped) return { groups };
+    const [rows, entities, ops] = await Promise.all([
+      store.seats(g),
+      store.entities(g),
+      store.ops(g, { limit: Number.MAX_SAFE_INTEGER }),
+    ]);
+    return { groups, seats: [{ g, rows }], entities, ops };
+  }
+
   /** Forgets what is of somebody who is no longer here, also when another tab found that out. */
   private async recall(): Promise<void> {
     this.remember((await this.p.store.meta()).identity);
@@ -554,7 +621,8 @@ export class SyncClient {
     let newOps = 0;
     let off = 0;
     for (const { boot, ...member } of reply.groups) {
-      const had = stored.get(member.g);
+      const held = stored.get(member.g);
+      const had = held === undefined || isPlace(held) ? undefined : held;
       const isAsked = had === undefined || Object.hasOwn(body.cursors, member.g);
       let group = had === undefined ? newGroup(member, boot === 1) : { ...had, member };
       if (had === undefined) back.add(member.g);
