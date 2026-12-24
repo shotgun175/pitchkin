@@ -37,13 +37,22 @@ export function negotiate(wanted: 'auto' | Locale, browser: readonly string[]): 
   return 'en';
 }
 
+/** Says whether Intl takes a name; a browser may give one that it does not, such as en-US@posix. */
+function isKnown(name: string): boolean {
+  try {
+    return Intl.getCanonicalLocales(name).length === 1;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Finds how to write numbers and dates: the way of the phone where it has the language that is shown, so
  * that a phone set to British English does not get American dates. Any other way would not go with the words.
  */
 function regionOf(shown: Locale, browser: readonly string[]): string {
   if (shown === 'en-XA') return 'en';
-  return browser.find((one) => one.toLowerCase().split('-')[0] === shown) ?? shown;
+  return browser.find((one) => one.toLowerCase().split('-')[0] === shown && isKnown(one)) ?? shown;
 }
 
 /** Changes the language, and stays with the old one when the new texts do not load. */

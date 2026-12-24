@@ -62,6 +62,9 @@ describe('the region', () => {
     // No texts in the language of the phone: its numbers would not go with the English words.
     [['de-DE'], 'en', 'March 8, 2026', '123,456', '$1.00'],
     [['fr-FR', 'en-GB', 'en-US'], 'en-GB', '8 March 2026', '123,456', 'US$1.00'],
+    // Chrome on Linux may give a name that Intl does not take.
+    [['en-US@posix'], 'en', 'March 8, 2026', '123,456', '$1.00'],
+    [['en-US@posix', 'en-GB'], 'en-GB', '8 March 2026', '123,456', 'US$1.00'],
     [[], 'en', 'March 8, 2026', '123,456', '$1.00'],
   ])('of a browser that wants %j is %s', async (browser, region, day, count, money) => {
     languages(...browser);
