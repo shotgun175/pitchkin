@@ -8,6 +8,7 @@ import { systemClock } from '../ports/clock';
 import { log } from '../ports/logger';
 import { SHELL_PREFIX, type PageMessage } from '../sw/cache';
 import type { App } from './app.svelte';
+import { giveBack, opened } from './links';
 import { shareLock, webLock, type Limit } from './lock';
 import { isPageSeen, reloadPage, watchHands, watchPage } from './page';
 import { TOO_SLOW, within } from './wipe';
@@ -45,6 +46,8 @@ export type UpdatePorts = {
   build: string;
   /** Asks the server which build it has; null when it does not say. */
   newest: () => Promise<string | null>;
+  /** Finds out which build this page would be from if it loaded again now; null when nobody says. */
+  next: () => Promise<string | null>;
 };
 
 /** The lock that every tab shares that has something to lose. */
@@ -60,7 +63,7 @@ const TAKEOVER = 10_000;
 /** How long the browser may take to look for a new worker, and that one to load its files. */
 const LOOK = 30_000;
 const INSTALL = 300_000;
-/** How often the page looks for a new version by itself. */
+/** How often a page that is seen looks for a new version by itself. */
 const HOUR = 3_600_000;
 /** When a page that has to be replaced tries again. */
 const RETRY = 300_000;
@@ -80,12 +83,11 @@ type Wish = (typeof WISHES)[number];
  */
 type Way = 'worker' | 'page' | 'gone';
 
-/** Asks the server which build it has. */
-async function askNewest(): Promise<string | null> {
+/** Asks for the version of a build: the server's, or that of the worker, if one serves this page. */
+async function askVersion(whose: '?server' | ''): Promise<string | null> {
   try {
     const signal = AbortSignal.timeout(LOOK);
-    // Without the query the worker would answer for the version that it has.
-    const answer = await fetch('/_app/version.json?server', { cache: 'no-store', signal });
+    const answer = await fetch(`/_app/version.json${whose}`, { cache: 'no-store', signal });
     const { version } = (await answer.json()) as { version?: unknown };
     return typeof version === 'string' ? version : null;
   } catch {
@@ -105,7 +107,8 @@ const realPorts = (): UpdatePorts => ({
   workers: navigator.serviceWorker as ServiceWorkerContainer | undefined,
   memory: sessionStorage,
   build: __PK_BUILD_ID__,
-  newest: askNewest,
+  newest: () => askVersion('?server'),
+  next: () => askVersion(''),
 });
 
 /** Waits until a worker has its files, or could not get them. */
@@ -152,6 +155,8 @@ export class Updates {
   private isReloading = false;
   /** Takes back the next try to get a newer version. */
   private retry: (() => void) | null = null;
+  /** Takes back the next look for one. */
+  private nextLook: (() => void) | null = null;
 
   private startedAt = 0;
   private lookedAt = 0;
@@ -167,8 +172,9 @@ export class Updates {
   /** What there is to say of a new version. */
   get state(): UpdateState {
     if (this.isNeeded()) {
-      if (this.wish === 'forced') return 'held';
       if (this.isStuck) return 'stuck';
+      if (this.wish === 'forced' || Object.values(this.holds).some((count) => count > 0))
+        return 'held';
     }
     return this.isReady ? 'ready' : 'none';
   }
@@ -194,20 +200,22 @@ export class Updates {
       watchPage((what) => {
         if (what === 'seen') this.see();
       }),
-      // The app says when it knows what it holds, and when all of it is sent.
+      // The app says when it knows what it holds, when all of it is sent, and when it is done with a link.
       $effect.root(() => {
         $effect(() => {
-          void [this.isReady, app.phase, app.unsent.waiting];
+          void [this.isReady, app.phase, app.unsent.waiting, opened.link];
           untrack(() => void this.consider());
         });
       }),
     );
+    this.lookLater(HOUR);
   }
 
   /** Lets go of everything, as when the page is closed. */
   stop(): void {
     for (const letGo of this.letGoOf.splice(0)) letGo();
     this.retry?.();
+    this.nextLook?.();
     // Whoever still holds something must not bring a version when that ends.
     this.app = this.wish = null;
     this.endTakeover?.();
@@ -265,10 +273,11 @@ export class Updates {
     return this.isFree() ? Promise.resolve() : new Promise((done) => this.waiters.push(done));
   }
 
-  /** Loads the page again, once, whoever asks. */
+  /** Loads the page again, once, whoever asks. A link that is open comes along. */
   reload(): void {
     if (this.isReloading) return;
     this.isReloading = true;
+    giveBack();
     this.p.reload();
   }
 
@@ -357,11 +366,24 @@ export class Updates {
     if (this.hiddenAt !== null && now - this.hiddenAt >= AWAY) this.chanceEnds = now + CHANCE;
     this.hiddenAt = null;
     // A clock that was set back says nothing.
-    if (now - this.lookedAt >= HOUR || now < this.lookedAt) {
-      this.lookedAt = now;
-      void this.registration?.update().catch(() => undefined);
-    }
+    if (now - this.lookedAt >= HOUR || now < this.lookedAt) this.lookNow();
     void this.consider();
+  }
+
+  /** Has the browser look for a newer worker. */
+  private lookNow(): void {
+    this.lookedAt = this.p.clock.now();
+    void this.registration?.update().catch(() => undefined);
+  }
+
+  /** Looks once an hour also while the page stays in sight, as on a desk; hidden it waits to be seen. */
+  private lookLater(ms: number): void {
+    this.nextLook = this.p.after(ms, () => {
+      const past = this.p.clock.now() - this.lookedAt;
+      const isDue = past >= HOUR || past < 0;
+      if (isDue && this.p.isVisible()) this.lookNow();
+      this.lookLater(isDue ? HOUR : HOUR - past);
+    });
   }
 
   /** Does what is to be done, as far as nothing stands in its way now. */
@@ -391,6 +413,8 @@ export class Updates {
   private mayComeAlone(): boolean {
     if (!this.isReady || this.app === null || this.waiting > 0 || this.wasLately('alone'))
       return false;
+    // Whoever opens a link looks at what it leads to.
+    if (opened.link !== null) return false;
     const { phase } = this.app;
     if (phase === 'booting') return this.p.clock.now() - this.startedAt >= STARTUP;
     // Where the app is broken, only a newer version may be able to start.
@@ -429,17 +453,22 @@ export class Updates {
 
   /** Brings a newer version whatever waits, or tries again later when there is none to be had. */
   private async force(): Promise<void> {
-    this.isStuck = false;
     const way = this.wasLately('forced') ? null : await this.find();
     if (way !== null && !this.isFree()) {
+      this.isStuck = false;
       this.want('forced');
       return;
     }
-    if (way !== null) {
-      this.stamp('forced');
-      if (way === 'gone') await this.dropWorker();
+    // A tab that cannot remember that it loaded again would do so without an end.
+    if (way !== null && this.stamp('forced')) {
+      this.isStuck = false;
       if (way === 'worker') await this.takeOver();
-      else this.reload();
+      else {
+        if (way === 'gone') await this.dropWorker();
+        // Something may have begun while the worker was taken off.
+        this.want('reload');
+        await this.consider();
+      }
     }
     if (this.isReloading || this.wish === 'reload') return;
     this.isStuck = true;
@@ -454,13 +483,17 @@ export class Updates {
   /** Finds what brings a newer version; null when nothing does now. */
   private async find(): Promise<Way | null> {
     const { registration } = this;
-    const { workers, newest, build } = this.p;
+    const { workers, newest, next, build } = this.p;
     if (registration !== null) {
       // One file that did not come fails the whole of it, so it gets a second try at once.
       const isFailed =
         (await this.fetchWorker(registration)) && (await this.fetchWorker(registration));
       if (this.isReady) return 'worker';
-      if (!isFailed) return null;
+      if (!isFailed) {
+        // This page may be older than the worker that it took for its own, as when it began in between.
+        const version = await next();
+        return version === null || version === build ? null : 'page';
+      }
     }
     const there = await newest();
     if (there === null || there === build) return null;
