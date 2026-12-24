@@ -1,5 +1,5 @@
-/** Files share the databases of a browser, and one may leave something behind. */
-const FILE = crypto.randomUUID();
+/** Files share the databases of a browser, and one may leave something behind. Each has a page of its own. */
+const FILE = performance.timeOrigin;
 let made = 0;
 
 /** A name for a database that no other test uses. */
