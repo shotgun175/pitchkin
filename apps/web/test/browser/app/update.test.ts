@@ -149,6 +149,21 @@ describe('a new version', () => {
     once(reload);
   });
 
+  it('has one try at each chance, and waits for the next one when another tab holds it up', async () => {
+    const free = hold((await page()).update);
+    const workers = new FakeWorkers();
+    workers.arrive();
+    const { reload } = await page({}, workers);
+    never(reload);
+    free();
+    await pass(SECOND);
+    app.phase = 'signed_out';
+    await calm();
+    never(reload);
+    await away(MINUTE);
+    once(reload);
+  });
+
   it('counts the time out of sight from its start, and each time anew', async () => {
     isVisible = false;
     const { workers, reload } = await page();
@@ -343,6 +358,21 @@ describe('a page that stays in sight', () => {
     await pass(120 * MINUTE);
     expect(workers.looks).toBe(2);
   });
+
+  it('goes on doing so when the clock is set back, and ends it with the page', async () => {
+    let back = 0;
+    const clock = { ...timers.clock, now: () => timers.clock.now() - back };
+    const { workers, update } = await page({ clock });
+    await pass(30 * MINUTE);
+    back = 24 * 60 * MINUTE;
+    await pass(30 * MINUTE);
+    expect(workers.looks).toBe(1);
+    await pass(60 * MINUTE);
+    expect(workers.looks).toBe(2);
+    update.stop();
+    await pass(120 * MINUTE);
+    expect(workers.looks).toBe(2);
+  });
 });
 
 describe('a link that was just opened', () => {
@@ -375,6 +405,17 @@ describe('a link that was just opened', () => {
     expect(update.state).toBe('ready');
     opened.clear();
     await away(MINUTE);
+    expect(at).toEqual([`/g/${G}`]);
+  });
+
+  it('lets the new version come at once when its screen is done within the first moments', async () => {
+    const { reload, at } = openLink(LINK);
+    const workers = new FakeWorkers();
+    workers.arrive();
+    await page({ reload }, workers);
+    expect(at).toEqual([]);
+    opened.clear();
+    await calm();
     expect(at).toEqual([`/g/${G}`]);
   });
 
@@ -744,6 +785,13 @@ describe('a version that the server refuses', () => {
     await refuse(here);
     expect(here.workers.isGone).toBe(false);
     once(here.reload);
+  });
+
+  it('does not take a version that it could not ask for as a newer one', async () => {
+    const here = await page({ next: () => Promise.resolve(null) });
+    await refuse(here);
+    never(here.reload);
+    expect(here.update.state).toBe('stuck');
   });
 
   it('does not load by itself where the tab cannot remember that it did', async () => {
