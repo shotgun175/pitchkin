@@ -7,6 +7,9 @@ export const reloadPage = (): void => location.reload();
 /** Leaves this page for the start of the app, which loads everything anew. */
 export const goHome = (): void => location.replace('/');
 
+/** Says whether the page shows a path now. */
+export const isAt = (path: string): boolean => location.pathname === path;
+
 /** Says whether somebody can see the page now. */
 export const isPageSeen = (): boolean => document.visibilityState === 'visible';
 
@@ -28,13 +31,27 @@ export function watchPage(tell: (what: PageEvent) => void): () => void {
   addEventListener('online', () => tell('online'), { signal });
   addEventListener('offline', () => tell('offline'), { signal });
   document.addEventListener('visibilitychange', () => tell('seen'), { signal });
+  hearWorker(({ t }) => {
+    if (t === 'pushed') tell('push');
+  }, signal);
+  return () => over.abort();
+}
+
+/** Hears what the service worker says. */
+function hearWorker(tell: (message: Partial<WorkerMessage>) => void, signal: AbortSignal): void {
   // A browser may have none, as in a private window of Firefox.
   (navigator.serviceWorker as ServiceWorkerContainer | undefined)?.addEventListener(
     'message',
-    ({ data }: MessageEvent<Partial<WorkerMessage> | null>) => {
-      if (data?.t === 'pushed') tell('push');
-    },
+    ({ data }: MessageEvent<Partial<WorkerMessage> | null>) => tell(data ?? {}),
     { signal },
   );
+}
+
+/** Tells where a notice leads that the person tapped while this page was open, until the function that it gives is called. */
+export function watchTaps(tell: (path: string) => void): () => void {
+  const over = new AbortController();
+  hearWorker((message) => {
+    if (message.t === 'open' && message.path !== undefined) tell(message.path);
+  }, over.signal);
   return () => over.abort();
 }

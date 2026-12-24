@@ -1,4 +1,20 @@
 {
+  "app.leave.body": {
+    "message": "What you haven't saved here will be lost.",
+    "note": "The text below app.leave.title. It may be a bill that is half typed, a sign-up, or recovery codes."
+  },
+  "app.leave.go": {
+    "message": "Leave",
+    "note": "A button below app.leave.body: the app goes where the notice leads, and what was not saved is lost."
+  },
+  "app.leave.stay": {
+    "message": "Stay here",
+    "note": "A button below app.leave.body: nothing changes, and what was typed is still there."
+  },
+  "app.leave.title": {
+    "message": "Leave this screen?",
+    "note": "The question when somebody taps a notice of the phone while the app is open on a screen that holds something they did not save."
+  },
   "auth.codes.unseen_passkey": {
     "message": "Your recovery codes were never shown. Making new ones comes in a later version. Keep this passkey safe.",
     "note": "Shown once after somebody signed in with a passkey, when the answer to their sign-up was lost and the ten recovery codes with it. A passkey is what the phone signs in with by face, finger or PIN: use the word your phone uses."

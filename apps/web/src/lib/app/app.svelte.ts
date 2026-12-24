@@ -2,12 +2,19 @@ import type { AccountSet, Clock, PhoneOp, Rng, SyncConfig } from '@pitchkin/engi
 import { liveQuery } from 'dexie';
 import { DB_NAME, openDb, type PitchkinDb } from '../db/schema';
 import { peekUnsent } from '../db/peek';
-import { SettingsStore, SignupStore } from '../db/settings';
+import { SettingsStore, SignupStore, type Settings } from '../db/settings';
 import { isFullError } from '../db/errors';
 import { DexieStore } from '../db/store';
 import { systemClock } from '../ports/clock';
 import { log } from '../ports/logger';
 import { systemRng } from '../ports/rng';
+import {
+  PushNotices,
+  pushOwner,
+  realBrowser,
+  type NoticesAnswer,
+  type PushBrowser,
+} from '../push/browser';
 import {
   enqueue,
   httpTransport,
@@ -82,6 +89,8 @@ export type AppPorts = {
   forceUpdate: () => Promise<void>;
   /** Keeps the page from loading again until the function that it gives is called. */
   hold: (why: 'session') => () => void;
+  /** The part of the browser that has to do with notices. */
+  push: PushBrowser;
 };
 
 /** How long a request may take, because a round lets nobody else start one until it has ended. */
@@ -114,6 +123,7 @@ function realPorts(): AppPorts {
     upgrade: () => update.free(),
     forceUpdate,
     hold,
+    push: realBrowser,
   };
 }
 
@@ -123,6 +133,7 @@ export class App {
   private readonly triggers: Triggers;
   private readonly question: Question;
   private readonly pendingOut: Pending;
+  private readonly push: PushNotices;
   private channel: BroadcastChannel | null = null;
   private readonly letGoOf: (() => void)[] = [];
 
@@ -160,6 +171,8 @@ export class App {
   /** Says that this tab has begun to use the database, so that a wipe is for it too. */
   private isUsing = false;
   private isClosed = false;
+  /** Says that the push subscription is to be looked at once the server has said what it knows of it. */
+  private isPushDue = true;
   private readonly counted = $derived.by((): Unsent => {
     const { seen } = this;
     const isIn = seen !== null && seen.meta.identity !== null;
@@ -220,6 +233,13 @@ export class App {
         await this.open();
       },
       broke: () => this.breakDown('storage'),
+    });
+    this.push = new PushNotices({
+      browser: this.p.push,
+      settings: () => this.settings,
+      send: (r) => this.send(r),
+      who: () => this.identity,
+      isOnline: () => this.p.isOnline(),
     });
   }
 
@@ -395,6 +415,35 @@ export class App {
   async dismissDiscarded(): Promise<void> {
     await this.withQueue(() => takeDiscarded(this.store));
     await this.look();
+  }
+
+  /**
+   * Turns the notices of this phone on. Call it from a tap and wait for nothing before it, or the browser
+   * does not ask the person. It rejects when the phone cannot store the choice.
+   */
+  async turnOnNotices(): Promise<NoticesAnswer> {
+    if (this.shownPhase !== 'ready' || this.asking) throw new AppError('not_ready');
+    const answer = await this.push.turnOn(this.config?.vapid.key ?? null);
+    if (answer === 'offline') this.isPushDue = true;
+    return answer;
+  }
+
+  /** Turns the notices of this phone off, for the server too as soon as it can be reached. */
+  async turnOffNotices(): Promise<void> {
+    if (this.shownPhase !== 'ready' || this.asking) throw new AppError('not_ready');
+    if (!(await this.push.turnOff())) this.isPushDue = true;
+  }
+
+  /** Says by the settings whether the person who is here gets notices on this phone. */
+  hasNotices(settings: Pick<Settings, 'notices' | 'pushFor'>): boolean {
+    return this.push.isOn(settings);
+  }
+
+  /** What the browser and the server say of the notices, for the diagnostics. */
+  async pushState(): Promise<
+    Awaited<ReturnType<PushNotices['state']>> & { server: SyncConfig['push'] | null }
+  > {
+    return { ...(await this.push.state()), server: this.config?.push ?? null };
   }
 
   /**
@@ -775,6 +824,8 @@ export class App {
       if (this.answers > answers) this.isSettled = true;
       if (outcome !== null && !this.isOver()) this.lastOutcome = outcome;
       await this.settle(before, outcome?.status ?? null, outcome ?? undefined);
+      // Only an answer from after the last sign-in says what the server knows of this session.
+      if (this.answers > answers) void this.settlePush();
       if (outcome === null) throw new AppError('busy');
       return outcome.status === 'busy' ? 'busy' : 'done';
     });
@@ -801,6 +852,7 @@ export class App {
     try {
       const now = await this.look();
       await this.keepList(before, now, gone);
+      await this.keepPush(before, now);
     } catch {
       // The store is gone or full, and what it held last is shown on.
     }
@@ -815,12 +867,40 @@ export class App {
     return keepGone(this.settings, before, after, gone, this.p.clock.now());
   }
 
+  /** Lets a guest who signed in on this phone keep the notices: to the server it is the same device. */
+  private async keepPush(before: Look, after: Look): Promise<void> {
+    const [was, is] = [before.meta.identity, after.meta.identity];
+    if (is === null || isSame(was, is)) return;
+    this.isPushDue = true;
+    if (was === null || was.account !== null || was.tag !== is.tag) return;
+    await this.settings.update(({ pushFor }) =>
+      pushFor === pushOwner(was) ? { pushFor: pushOwner(is) } : {},
+    );
+  }
+
+  /** Keeps the push subscription right, once after a start and once after everybody who came. */
+  private async settlePush(): Promise<void> {
+    const { config } = this;
+    if (!this.isPushDue || this.shownPhase !== 'ready' || config === null) return;
+    this.isPushDue = false;
+    try {
+      if (!(await this.push.settle(config))) this.isPushDue = true;
+    } catch {
+      // The next start tries again.
+      if (!this.isOver()) log('push_failed');
+    }
+  }
+
   /** Shows the app to whoever came. */
   private async welcome(before: Look): Promise<void> {
     this.isSignedOut = false;
     this.isSettled = false;
     await this.dropGivenUp();
-    await this.keepList(before, await this.look()).catch(() => undefined);
+    const now = await this.look();
+    await this.keepList(before, now).catch(() => undefined);
+    await this.keepPush(before, now).catch(() => undefined);
+    // Also for somebody who came back: a lost cookie makes a new device, which the server never writes to.
+    this.isPushDue = true;
     this.channel?.postMessage({ t: 'who' } satisfies Told);
     this.showWho(null);
   }
