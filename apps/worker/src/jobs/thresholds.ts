@@ -66,6 +66,8 @@ const [USUAL_JOINS, JOIN_FACTOR, JOIN_DAYS] = [30, 3, 7];
 const [CSP_LIMIT, DEPLOY_MS] = [20, DAY_MS];
 /** The size of the ledger, in bytes, and how late a job may be, in milliseconds. */
 const [LEDGER_BYTES, LAG_MS] = [300_000_000, 15 * 60_000];
+/** How long no run may have been for what the last one left to say something of now, in milliseconds. */
+const GAP_MS = 2 * 60_000;
 /** The meta row that says when the Worker was last deployed, in milliseconds. */
 const DEPLOYED = 'deployed_at';
 
@@ -121,8 +123,10 @@ export const sweepAlerts: JobDef = {
       passed(count, at, deployedAt).map((metric) => ({ metric, at })),
     );
     if (db.usage.sizeAfter > LEDGER_BYTES) alerts.push({ metric: 'ledger_size', at: now });
-    // As the run before this one left it.
-    if (readRun(meta.get(LAST_RUN), now).lag > LAG_MS) alerts.push({ metric: 'job_lag', at: now });
+    // As the run before this one left it. After a time without runs that is from before it, and the time
+    // itself is no lag of the jobs: the Worker was frozen, or the check from outside has told of it.
+    const { lag, stopped } = readRun(meta.get(LAST_RUN), now);
+    if (stopped <= GAP_MS && lag > LAG_MS) alerts.push({ metric: 'job_lag', at: now });
     return {
       result: { r: 'again', dueAt: nextHourly(now), payload: null },
       writes: alerts.length === 0 ? [] : [raise(alerts)],

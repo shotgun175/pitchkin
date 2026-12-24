@@ -169,17 +169,38 @@ describe('a limit of the day', () => {
     expect(Object.keys(await waiting())).not.toContain(`owner_alert:job_lag:${TODAY}`);
   });
 
-  it('is 15 minutes and those between two notes for runs that stopped', async () => {
-    await env.LEDGER.prepare('DELETE FROM jobs').run();
-    for (const [minutes, raised] of [
-      [20, []],
-      [21, ['job_lag']],
-    ] as const) {
-      await env.LEDGER.prepare("DELETE FROM meta WHERE key = 'last_run'").run();
-      await ledger().batch([noteRun(NOON - minutes * MINUTE)]);
-      expect(await look()).toEqual(raised);
-    }
+  it('is not the time without runs before the first run after it, as when the Worker was frozen', async () => {
+    const frozen = { env: { ...parseConfig(env), maintenance: true } };
+    // A job waits for 10 minutes when the freeze begins, and is still there when it ends.
+    await queue({ id: 'notify:0', kind: 'x', due_at: NOON - 10 * MINUTE });
+    await env.LEDGER.prepare('UPDATE jobs SET locked_until = ?1')
+      .bind(NOON + 2 * HOUR)
+      .run();
+    await runAt(NOON);
+    for (let minute = 1; minute < 40; minute += 1)
+      expect((await runAt(NOON + minute * MINUTE, undefined, frozen)).jobs).toEqual([]);
+    const after = (await look(NOON + 40 * MINUTE)).filter((id) => !id.startsWith('notify:'));
+    expect(after).toEqual([]);
+    // Runs that go on, and still leave the job where it is, are what the alert is for.
+    expect(await look(NOON + 41 * MINUTE)).toContain('job_lag');
   });
+
+  it.each([
+    [5, ['job_lag']],
+    [7, ['job_lag']],
+    [8, []],
+    [21, []],
+  ])(
+    'counts what a run left %i minutes ago, when runs go on, and not after a gap',
+    async (ago, raised) => {
+      await queue({ id: 'notify:0', kind: 'x', due_at: NOON - HOUR });
+      await env.LEDGER.prepare('UPDATE jobs SET locked_until = ?1')
+        .bind(NOON + 1)
+        .run();
+      await ledger().batch([noteRun(NOON - ago * MINUTE)]);
+      expect((await look()).filter((id) => !id.startsWith('notify:'))).toEqual(raised);
+    },
+  );
 
   it('raises each metric that passed, and each once a day', async () => {
     await totals({ join_fail: 21, recovery_fail: 21, requests: 50_001 });

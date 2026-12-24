@@ -13,12 +13,17 @@ type LastRun = { at: number; since: number | null; open: 0 | 1 };
 export const noteRun = (now: number): Stmt => ({ sql: HOT_STATEMENTS.noteRun, params: [now] });
 
 /**
- * What the row says at a time: how late the jobs are, in milliseconds, and whether an alert is open. The
- * jobs are as late as the one that waits longest, and also as late as runs stopped ago: a dispatcher that
- * is dead leaves a row that gets old. Without a row there was no run yet, and nothing is known.
+ * What the row says at a time: how late the jobs are, in milliseconds, for how long of that no run was,
+ * and whether an alert is open. The jobs are as late as the one that waits longest, and also as late as
+ * runs stopped ago: a dispatcher that is dead leaves a row that gets old. Without a row there was no run
+ * yet, and nothing is known.
  */
-export function readRun(row: unknown, now: number): { lag: number; open: boolean } {
-  if (typeof row !== 'string') return { lag: 0, open: false };
+export function readRun(
+  row: unknown,
+  now: number,
+): { lag: number; stopped: number; open: boolean } {
+  if (typeof row !== 'string') return { lag: 0, stopped: 0, open: false };
   const { at, since, open } = JSON.parse(row) as LastRun;
-  return { lag: Math.max(0, now - (since ?? now), now - at - WRITTEN_EVERY), open: open === 1 };
+  const stopped = Math.max(0, now - at - WRITTEN_EVERY);
+  return { lag: Math.max(now - (since ?? now), stopped), stopped, open: open === 1 };
 }
