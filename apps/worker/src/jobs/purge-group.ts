@@ -37,8 +37,11 @@ const next = ({ due_at: dueAt }: LeasedJob, payload: string | null = null): JobR
   payload,
 });
 
-/** The parts of a group that go by its key, the ones that depend on others first. */
-const CHILDREN = [
+/**
+ * The parts of a group that go by its key, the ones that depend on others first. purgeLeft counts each of
+ * them under the name of its table: one that it leaves out would never go.
+ */
+export const CHILDREN = [
   ['guest_grants', HOT_STATEMENTS.dropGrants],
   ['entities', HOT_STATEMENTS.dropEntities],
   ['ops', HOT_STATEMENTS.dropOps],
@@ -46,10 +49,10 @@ const CHILDREN = [
   ['files', HOT_STATEMENTS.dropFiles],
 ] as const;
 
-/** The tables that may name a group without a key that starts with it, and how those rows go. */
-const MENTIONS = [
-  [SWEEP_STATEMENTS.contactSeatsNaming, HOT_STATEMENTS.dropContactSeats],
-  [SWEEP_STATEMENTS.invitesNaming, HOT_STATEMENTS.dropInvites],
+/** The tables that may name a group without a key that starts with it, how it is found and how it goes. */
+export const MENTIONS = [
+  ['contact_seats', SWEEP_STATEMENTS.contactSeatsNaming, HOT_STATEMENTS.dropContactSeats],
+  ['invites', SWEEP_STATEMENTS.invitesNaming, HOT_STATEMENTS.dropInvites],
 ] as const;
 
 /**
@@ -158,7 +161,7 @@ async function dropMentions(run: Run, g: string, job: LeasedJob): Promise<Step> 
   }
   for (let pages = 0; pages < PAGES_PER_STEP && hits < ENOUGH_HITS; pages += 1) {
     const { table, after }: Place = place ?? { table: 0, after: START };
-    const [find, drop] = MENTIONS[table] ?? [];
+    const [, find, drop] = MENTIONS[table] ?? [];
     if (find === undefined || drop === undefined) break;
     const page = await run.deps.db.first<SweepPage>(find, after, g);
     if (page !== null && page.found > 0) {

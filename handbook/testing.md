@@ -152,6 +152,16 @@ npm run check:migrations
 npm run test:db
 ```
 
+A new table also has to be named in these places. A test or `npm run typecheck` fails until it is, so you can let them lead you:
+
+- `inventory.json`, with an entry for each column (above, "What is stored, and why").
+- `EVERY_TABLE` in `apps/worker/test/helpers/db.ts`, `KEYS` in `apps/worker/test/authz/ledger.ts` and `ADDED` in `packages/db/test/additive.test.ts`.
+- The purge, when the table has a column `group_id`, `owner_id` or `account_id`. A deleted group is erased completely, and the purge (`apps/worker/src/jobs/purge-group.ts`) knows its tables by name. A table whose key starts with the group goes into `CHILDREN`, and into the statement `purgeLeft`, which counts what is left of it; one that names a group in any other way goes into `MENTIONS`, with a statement that finds it page by page. `apps/worker/test/dispatcher/purge-schema.test.ts` fails for a table that is in neither. If the purge has no business with it, say why in `OTHERWISE` in that test. The test then wants a row of the table in the group that it erases: add one to `mentions` in `apps/worker/test/helpers/purge.ts`.
+
+Always call the column that holds the id of a group `group_id`, or `owner_id` when it may be an account as well: the test finds a table by these names. Nothing finds an id inside a text, such as the `payload` of a job.
+
+Three lists are not checked: the statements that empty and copy the database between tests, in `apps/worker/test/helpers/signin.ts`, `apps/worker/test/authz/ledger.ts` (`COPIES`) and `packages/testkit/sync-sim/ledger.ts`. Add the table there once requests write to it.
+
 Commit `packages/db/schema.snapshot.sql` in the same commit as the migration; never edit it by hand. `npm run test:db` checks the schema on local D1: column types and nullability, foreign keys, indexes, the query plans of the hot statements, and that every migration runs a second time without an error or a change.
 
 ## A release on the migrations of today
