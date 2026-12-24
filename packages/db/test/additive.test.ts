@@ -21,17 +21,48 @@ async function columnsOf(sql: string): Promise<string[] | null> {
   return names;
 }
 
+/** One more column for each table. */
+const ADDED = [
+  'ALTER TABLE meta ADD COLUMN added TEXT NULL',
+  'ALTER TABLE accounts ADD COLUMN added TEXT NULL',
+  'ALTER TABLE auth_links ADD COLUMN added TEXT NULL',
+  'ALTER TABLE passkeys ADD COLUMN added TEXT NULL',
+  'ALTER TABLE recovery_codes ADD COLUMN added TEXT NULL',
+  'ALTER TABLE devices ADD COLUMN added TEXT NULL',
+  'ALTER TABLE groups ADD COLUMN added TEXT NULL',
+  'ALTER TABLE guest_grants ADD COLUMN added TEXT NULL',
+  'ALTER TABLE invites ADD COLUMN added TEXT NULL',
+  'ALTER TABLE blocks ADD COLUMN added TEXT NULL',
+  'ALTER TABLE contacts ADD COLUMN added TEXT NULL',
+  'ALTER TABLE contact_seats ADD COLUMN added TEXT NULL',
+  'ALTER TABLE account_events ADD COLUMN added TEXT NULL',
+  'ALTER TABLE seats ADD COLUMN added TEXT NULL',
+  'ALTER TABLE ops ADD COLUMN added TEXT NULL',
+  'ALTER TABLE entities ADD COLUMN added TEXT NULL',
+  'ALTER TABLE files ADD COLUMN added TEXT NULL',
+  'ALTER TABLE receipt_slots ADD COLUMN added TEXT NULL',
+  'ALTER TABLE jobs ADD COLUMN added TEXT NULL',
+  'ALTER TABLE fx_rates ADD COLUMN added TEXT NULL',
+  'ALTER TABLE counters ADD COLUMN added TEXT NULL',
+  'ALTER TABLE usage_daily ADD COLUMN added TEXT NULL',
+  'ALTER TABLE batch_guard ADD COLUMN added TEXT NULL',
+];
+
 const before = new Map<string, string[] | null>();
 beforeAll(async () => {
   for (const [name, sql] of STATEMENTS) before.set(name, await columnsOf(sql));
-  for (const table of Object.keys(LEDGER_TABLES))
-    await env.LEDGER.prepare(`ALTER TABLE ${table} ADD COLUMN added TEXT NULL`).run();
+  await env.LEDGER.batch(ADDED.map((sql) => env.LEDGER.prepare(sql)));
 });
 
 describe('a column that a later migration adds to every table', () => {
   it.each(STATEMENTS)('leaves %s as it is', async (name, sql) => {
     await bound(`EXPLAIN ${sql}`).all();
     expect(await columnsOf(sql)).toEqual(before.get(name));
+  });
+
+  it('is added to each of them', () => {
+    const tables = ADDED.map((sql) => sql.split(' ')[2]);
+    expect(tables.sort()).toEqual(Object.keys(LEDGER_TABLES).sort());
   });
 
   it('is there, and most statements do read', async () => {
