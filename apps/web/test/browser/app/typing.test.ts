@@ -78,10 +78,11 @@ describe('a form', () => {
       if (field === null) throw new Error('no_field');
       await userEvent.fill(field, 'a');
     }
-    await screens[0].unmount();
+    // The other way round the field that loses the focus would look at its form once more.
+    await screens[1].unmount();
     await calm();
     expect(isTyping()).toBe(true);
-    await screens[1].unmount();
+    await screens[0].unmount();
     await until(() => !isTyping());
   });
 
