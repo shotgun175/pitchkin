@@ -71,6 +71,18 @@ describe('the letters', () => {
     }
   });
 
+  it('of a long name break in a row too, beside an amount', () => {
+    const row = add('div', '');
+    // Through the object of the style, which the policy lets pass.
+    Object.assign(row.style, { display: 'flex', width: '300px' });
+    const [name, amount] = [document.createElement('span'), document.createElement('span')];
+    name.textContent = 'a'.repeat(200);
+    amount.textContent = '$5.00';
+    row.append(name, amount);
+    expect(row.scrollWidth).toBe(300);
+    row.remove();
+  });
+
   it('grow with the size that the phone asks for', () => {
     const sizes = (): string[] =>
       [add('p'), add('small'), add('h2'), add('h1')].map((element) => style(element).fontSize);

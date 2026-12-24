@@ -25,9 +25,23 @@ describe('negotiate', () => {
     expect(negotiate('en-XA', ['en'])).toBe('en-XA');
     expect(negotiate('de' as 'en', ['en-XA'])).toBe('en-XA');
   });
+
+  it.each([null, undefined, 3, {}])('takes %j, a choice that is none, as auto', (wanted) => {
+    expect(negotiate(wanted as never, ['en-XA'])).toBe('en-XA');
+  });
+
+  it.each([undefined, null, [null, 3, 'en-XA']])('answers a browser that says %j', (browser) => {
+    expect(negotiate('auto', browser as never)).toBe(Array.isArray(browser) ? 'en-XA' : 'en');
+  });
 });
 
 describe('the language', () => {
+  it('stands when the browser tells none', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(undefined as never);
+    await i18n.use('auto');
+    expect([i18n.locale, i18n.region]).toEqual(['en', 'en']);
+  });
+
   it('starts in English', () => {
     expect(LOCALES).toEqual(['en', 'en-XA']);
     expect(i18n.locale).toBe('en');
@@ -39,6 +53,7 @@ describe('the language', () => {
     await i18n.use('auto');
     expect(i18n.locale).toBe('en-XA');
     expect(document.documentElement.lang).toBe('en-XA');
+    expect(document.documentElement.dir).toBe('ltr');
     expect(t('time.now')).toMatch(/^\[.*\]$/);
     await i18n.use('en');
     expect(document.documentElement.lang).toBe('en');

@@ -61,7 +61,10 @@ export const TOKENS = Object.fromEntries<Record<ThemeName, `#${string}`>>(
 type Pair = readonly [front: TokenName, back: TokenName];
 const on = (front: TokenName, ...backs: TokenName[]): Pair[] => backs.map((back) => [front, back]);
 
-/** Text and what it stands on. Each needs a contrast of 4.5 to 1. */
+/**
+ * Text and what it stands on. Each needs a contrast of 4.5 to 1. Never owe on tint or sunk, where it has
+ * 4.37 and 4.32 in the light theme.
+ */
 export const TEXT_PAIRS: readonly Pair[] = [
   ...on('text', 'bg', 'card', 'tint', 'warn', 'danger'),
   ...on('text2', 'bg', 'card', 'tint', 'warn', 'danger', 'sunk'),

@@ -12,6 +12,9 @@ const LOADERS: Partial<Record<Locale, () => Promise<{ default: Record<string, Co
 /** The languages of this build. */
 export const LOCALES: readonly Locale[] = ['en', ...(Object.keys(LOADERS) as Locale[])];
 
+/** Languages that run from right to left, and the made-up one that does. */
+const RIGHT_TO_LEFT = /^(?:ar|fa|he|ur)\b/;
+
 let locale = $state<Locale>('en');
 let region = $state('en');
 let catalog = $state.raw(ENGLISH);
@@ -26,8 +29,10 @@ let calls = 0;
  * @returns The first of them that the app has, exactly or by its first part, and otherwise English.
  */
 export function negotiate(wanted: 'auto' | Locale, browser: readonly string[]): Locale {
-  const wishes = wanted === 'auto' ? browser : [wanted, ...browser];
+  // A setting that was never made, or a browser that tells nothing, may give anything here.
+  const wishes: unknown[] = [wanted, ...((browser as readonly string[] | null | undefined) ?? [])];
   for (const wish of wishes) {
+    if (typeof wish !== 'string') continue;
     const whole = wish.toLowerCase();
     for (const name of [whole, whole.split('-')[0]]) {
       const found = LOCALES.find((one) => one.toLowerCase() === name);
@@ -50,7 +55,8 @@ function regionOf(shown: Locale, browser: readonly string[]): string {
 async function use(wanted: 'auto' | Locale): Promise<void> {
   calls += 1;
   const call = calls;
-  const next = negotiate(wanted, navigator.languages);
+  const browser = (navigator.languages as readonly string[] | undefined) ?? [];
+  const next = negotiate(wanted, browser);
   const load = LOADERS[next];
   let texts = ENGLISH;
   try {
@@ -60,9 +66,10 @@ async function use(wanted: 'auto' | Locale): Promise<void> {
   }
   if (call !== calls) return;
   locale = next;
-  region = regionOf(next, navigator.languages);
+  region = regionOf(next, browser);
   catalog = texts;
   document.documentElement.lang = next;
+  document.documentElement.dir = RIGHT_TO_LEFT.test(next) ? 'rtl' : 'ltr';
 }
 
 /** The language that is shown, the region whose numbers and dates go with it, and how to change them. */

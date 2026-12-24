@@ -25,7 +25,7 @@ const PEOPLE = '{n, plural, one {# person} other {# people}}';
 describe('a message', () => {
   it.each<[string, Compiled]>([
     ['Square up', 'Square up'],
-    ["Don't use '{name}'", "Don't use {name}"],
+    ["Don't use it", "Don't use it"],
     ['Hi {name}!', ['Hi ', { a: 'name' }, '!']],
     [
       PEOPLE,
@@ -58,6 +58,10 @@ describe('a message', () => {
     ['an exact case without other', '{n, plural, =0 {none}}', 'cannot be read'],
     ['a category that English has not', '{n, plural, few {#} other {#}}', 'few'],
     ['an ordinal category that English has not', '{n, selectordinal, many {#} other {#}}', 'many'],
+    ['an argument behind an apostrophe', "Delete '{name}'?", 'brace'],
+    ['one of two arguments behind an apostrophe', "{name}: l'{name}", 'brace'],
+    ['an empty branch', '{n, plural, one {# person} other {}}', 'other is empty'],
+    ['a branch of one space', '{n, plural, one { } other {#}}', 'one is empty'],
     ['an offset', '{n, plural, offset:1 one {#} other {#}}', 'offset'],
   ])('is refused with %s', (_, message, why) => {
     expect(() => compileMessage(message, 'en')).toThrow(why);
@@ -108,9 +112,42 @@ describe('the catalogs', () => {
     ['no note', '{"a.b": {"message": "a"}}', 'note'],
     ['a short note', '{"a.b": {"message": "a", "note": "    short    "}}', 'note'],
     ['a dash', file({ 'a.b': 'one \u{2014} two' }), 'dash'],
-    ['a short dash', file({ 'a.b': '1\u{2013}2' }), 'dash'],
+    ...[0x2012, 0x2013, 0x2015].map((code): [string, string, string] => [
+      `the dash ${code.toString(16)}`,
+      file({ 'a.b': `1${String.fromCodePoint(code)}2` }),
+      'dash',
+    ]),
+    ['a message of one space', file({ 'a.b': ' ' }), 'message'],
+    ['a message that nobody sees', file({ 'a.b': '\u{2060}\u{3000}' }), 'message'],
+    ['a space at the end', file({ 'a.b': 'Hi ' }), 'space'],
+    ['a space at the start', file({ 'a.b': ' Hi' }), 'space'],
+    ...[0xad, 0x200b, 0x200e, 0x202e, 0x2066, 0x2069, 0xfeff].map(
+      (code): [string, string, string] => [
+        `the sign ${code.toString(16)}, which nobody sees`,
+        file({ 'a.b': `Hi${String.fromCodePoint(code)} you` }),
+        'nobody sees',
+      ],
+    ),
+    ['an entity', file({ 'a.b': 'You &amp; me' }), 'entity'],
+    ['an entity by its number', file({ 'a.b': 'You &#x26; me' }), 'entity'],
+    [
+      'a key twice',
+      `{"a.b": {"message": "a", "note": "${NOTE}"}, "a.b": {"message": "b", "note": "${NOTE}"}}`,
+      'a.b: stands there twice',
+    ],
+    [
+      'a message twice',
+      `{"a.b": {"message": "a", "note": "${NOTE}", "message": "b"}}`,
+      'message: stands there twice',
+    ],
   ])('refuse %s', (_, text, why) => {
     expect(buildCatalogs({ en: text }, false).problems).toEqual([expect.stringContaining(why)]);
+  });
+
+  it('take the signs that a language needs inside its words', () => {
+    // A joiner of an emoji, and the one between the halves of a Persian word.
+    const text = file({ 'a.b': 'Hi \u{1F468}\u{200D}\u{1F373}', 'a.c': 'می\u{200C}روم, "a": {x}' });
+    expect(buildCatalogs({ en: text }, false).problems).toEqual([]);
   });
 
   it('take keys with an underscore, sorted by code unit', () => {
