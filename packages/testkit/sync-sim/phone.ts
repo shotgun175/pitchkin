@@ -105,12 +105,15 @@ export class SimPhone {
     if (this.commitsLeft !== null) this.commitsLeft -= 1;
   }
 
-  /** Opens another tab: a client that remembers nothing, on the same store. */
-  tab(): SyncClient {
+  /**
+   * Opens another tab: a client that remembers nothing, on the same store. A browser that shares no locks
+   * gives each tab its own.
+   */
+  tab(lock = this.lock): SyncClient {
     const { clock, rng, version = '1.0.0' } = this.o;
     return new SyncClient({
       store: this.store,
-      lock: this.lock,
+      lock,
       transport: this.transport,
       clock: this.clock,
       rng,

@@ -262,8 +262,8 @@ export async function change(w: World, phone: SimPhone, op: PhoneOp): Promise<vo
   expect(value).toMatchObject({ result: { status: 200 } });
 }
 
-/** The log of a group as the ledger has it. */
-export const logOf = (w: World, g: string): LogOp[] => w.books.get(g)?.ops ?? [];
+/** The log of a group as the ledger has it now. */
+export const logOf = (w: World, g: string): LogOp[] => [...(w.books.get(g)?.ops ?? [])];
 
 /** The ids of the ops of a log. */
 export const idsIn = (w: World, g: string): string[] => logOf(w, g).map(({ op_id }) => op_id);
