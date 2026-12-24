@@ -1,28 +1,28 @@
-/* Shows how to go on when the phone is too old for the app, which then never starts. */
+/* Shows how to go on when the phone is too old for the app, or blocks its storage. The app never starts then. */
 (function () {
   'use strict';
-  /* The title and the text in each language. The build writes the other languages in. */
+  /* In each language: title and text for an old phone, then for blocked storage. The build adds languages. */
   /* texts */
   /* prettier-ignore */
-  var texts = {"en": ["Please update your phone", "Pitchkin needs iOS 16.4 or later, or Chrome 111 or later. Update your phone or your browser, then open Pitchkin again."]};
+  var texts = {"en": ["Please update your phone", "Pitchkin needs iOS 16.4 or later, or Chrome 111 or later. Update your phone or your browser, then open Pitchkin again.", "Pitchkin can't store anything here", "This phone or browser blocks the storage Pitchkin needs. If Lockdown Mode is on, turn it off for this website, then open Pitchkin again."]};
   /* end of texts */
 
-  function isNewEnough() {
+  /* Gives where the texts for this phone start, or -1 when the app can run. */
+  function problem() {
+    var isNew = false;
     try {
-      return !!(
+      isNew = !!(
         window.CSS &&
         CSS.supports &&
         CSS.supports('color', 'color-mix(in srgb, red, blue)') &&
-        window.CompressionStream &&
-        navigator.locks &&
-        window.indexedDB &&
-        window.Intl &&
-        Intl.Segmenter &&
-        window.structuredClone
+        window.CompressionStream
       );
+      /* A new phone that lacks these is locked down. */
+      if (isNew && !(navigator.locks && window.indexedDB)) return 2;
+      return isNew && window.Intl && Intl.Segmenter && window.structuredClone ? -1 : 0;
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- browsers of that age need the name
     } catch (e) {
-      return false;
+      return isNew ? 2 : 0;
     }
   }
 
@@ -44,18 +44,25 @@
     var text = document.createElement('p');
     main.className = 'pk-floor';
     main.lang = key;
-    title.textContent = texts[key][0];
-    text.textContent = texts[key][1];
+    title.textContent = texts[key][first];
+    text.textContent = texts[key][first + 1];
     main.appendChild(title);
     main.appendChild(text);
     document.body.textContent = '';
     document.body.appendChild(main);
   }
 
-  if (isNewEnough()) return;
+  var first = problem();
+  if (first < 0) return;
   window.__pkFloor = false;
-  /* The app that would take the secret of a link out of the address never starts. */
-  if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
   else show();
+  /* The app that would take the secret of a link out of the address never starts. The whole address is used,
+     because a path that starts with two slashes would be read as another site. */
+  try {
+    if (location.hash) history.replaceState(history.state, '', location.href.split('#')[0]);
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- browsers of that age need the name
+  } catch (e) {
+    /* The page is worth more than a clean address. */
+  }
 })();

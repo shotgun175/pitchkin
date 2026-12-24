@@ -141,7 +141,7 @@ describe('check-build', () => {
 
   it('passes the texts of other languages in floor.js, and nothing else there', () => {
     const own = readFileSync(join(STATIC, 'floor.js'), 'utf8');
-    const texts = { en: ['a', 'b'], de: ['c', '*/ "d"'] } as const;
+    const texts = { en: ['a', 'b', 'c', 'd'], de: ['e', '*/ "f"', 'g', 'h'] } as const;
     write('floor.js', withFloorTexts(own, texts));
     expect(problems()).toEqual([]);
     write('floor.js', own.replace(/(var texts = .*);/, '$1, more = alert(1);'));

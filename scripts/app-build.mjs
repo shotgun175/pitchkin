@@ -83,7 +83,8 @@ const FLOOR_TEXTS = /(\/\* texts \*\/[^{]*?\bvar texts = )(\{.*\})(;\n\s*\/\* en
  * Reads the texts that a floor.js holds.
  *
  * @param {string} source The script.
- * @returns {Record<string, readonly [title: string, text: string]>} The title and the text by language.
+ * @returns {Record<string, readonly [oldTitle: string, oldText: string, blockedTitle: string, blockedText: string]>}
+ *   By language, the title and the text for an old phone, then those for blocked storage.
  * @throws {Error} When the marks are gone.
  */
 export function floorTexts(source) {
@@ -96,11 +97,13 @@ export function floorTexts(source) {
  * Writes the texts of every language into floor.js, which loads no other file.
  *
  * @param {string} source The script.
- * @param {ReturnType<typeof floorTexts>} texts The title and the text by language, English among them.
+ * @param {ReturnType<typeof floorTexts>} texts The four texts by language, English among them.
  * @returns {string} The script with these texts.
  */
 export function withFloorTexts(source, texts) {
   if (texts['en'] === undefined) throw new Error('floor.js needs the English texts');
+  for (const [language, four] of Object.entries(texts))
+    if (four.length !== 4) throw new Error(`floor.js needs four texts for ${language}`);
   floorTexts(source);
   // Browsers of that age end a line at these two, even inside a string.
   const json = JSON.stringify(texts).replace(

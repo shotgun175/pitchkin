@@ -19,6 +19,17 @@ describe('floor.js', () => {
     expect(frame.history.length).toBe(entries);
   });
 
+  it('says that storage is blocked, also at an address that looks like another site', async () => {
+    const frame = await openFrame();
+    Object.defineProperty(frame, 'indexedDB', { value: undefined });
+    frame.history.replaceState(null, '', `${frame.location.origin}//evil.example/x#secret`);
+    await runScript(frame, floor);
+    expect(frame.document.querySelector('h1')?.textContent).toBe(
+      "Pitchkin can't store anything here",
+    );
+    expect(frame.location.href).toBe(`${location.origin}//evil.example/x`);
+  });
+
   it('changes nothing on a phone of today, whose app still reads the secret', async () => {
     const frame = await openFrame('?a=1#secret');
     const before = frame.document.body.innerHTML;
