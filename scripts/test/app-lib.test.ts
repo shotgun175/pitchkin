@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest';
  * @returns What TypeScript says about it.
  */
 function typeErrors(path: string, text: string): string[] {
-  const config = resolve('apps/web/tsconfig.json');
+  const settings = path.includes('service-worker') ? 'tsconfig.sw.json' : 'tsconfig.json';
+  const config = resolve('apps/web', settings);
   const parsed = ts.getParsedCommandLineOfConfigFile(
     config,
     {},
@@ -21,7 +22,7 @@ function typeErrors(path: string, text: string): string[] {
       },
     },
   );
-  if (!parsed) throw new Error('apps/web/tsconfig.json cannot be read');
+  if (!parsed) throw new Error(`apps/web/${settings} cannot be read`);
   const file = join('apps', 'web', path).replaceAll('\\', '/');
   const host = ts.createCompilerHost(parsed.options);
   const read = host.getSourceFile.bind(host);
@@ -38,6 +39,13 @@ describe('the types of the app', () => {
     const text = 'export const last = [1].findLast((n) => n > 0) ?? document.title.length;';
     expect(typeErrors('src/probe.ts', text)).toEqual([]);
     expect(typeErrors('src/probe.ts', 'export const all = [...document.links];')).toEqual([]);
+  });
+
+  it('hold the page or the worker, and never both', () => {
+    const worker = 'export const a = (e: ExtendableEvent) => e.waitUntil(Promise.resolve());';
+    expect(typeErrors('src/service-worker.ts', worker)).toEqual([]);
+    expect(typeErrors('src/service-worker.ts', 'export const b = document.title;')).not.toEqual([]);
+    expect(typeErrors('src/probe.ts', worker)).not.toEqual([]);
   });
 
   it('do not hold what came later', () => {

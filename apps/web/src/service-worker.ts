@@ -1,0 +1,111 @@
+// The service worker: it keeps the files of one build on the phone, so that the app opens without a
+// network, and every page gets its scripts from the build that it is from. It answers for those files and
+// for nothing else: no request to the API passes through it, and nothing is stored outside the install.
+import { version } from '$app/env';
+import { assets, immutable } from '$app/manifest';
+import { self } from '$app/service-worker';
+import {
+  isHashed,
+  isPageOf,
+  isRightAnswer,
+  isWhole,
+  precacheList,
+  route,
+  SHELL_PREFIX,
+  shellName,
+  type PageMessage,
+} from './lib/sw/cache';
+
+const CACHE = shellName(version);
+const PRECACHE = new Set(precacheList(immutable, assets));
+/**
+ * How long one file may take. An install that hangs would keep every later worker from its turn, the one
+ * that takes the app off the phone included.
+ */
+const PATIENCE = 60_000;
+
+/** Asks the server for a file. */
+const load = (path: string, cache: RequestCache): Promise<Response> =>
+  fetch(path, { cache, signal: AbortSignal.timeout(PATIENCE) });
+
+/** Puts one file of this build into the cache, or fails. */
+async function keep(cache: Cache, path: string): Promise<void> {
+  let answer = await load(path, isHashed(path) ? 'default' : 'reload');
+  // What the browser has under a hashed name may be the page, which a server without the file gave it.
+  if (isHashed(path) && !isRightAnswer(path, answer)) answer = await load(path, 'reload');
+  if (!isRightAnswer(path, answer)) throw new Error('wrong_file');
+  if (path === '/' && !isPageOf(await answer.clone().text(), version))
+    throw new Error('other_build');
+  await cache.put(path, answer);
+}
+
+/** Fills the cache of this build. When one file fails, all of it does, and the worker before this one stays. */
+async function install(): Promise<void> {
+  const isNew = !(await caches.has(CACHE));
+  const cache = await caches.open(CACHE);
+  const files = await Promise.allSettled([...PRECACHE].map((path) => keep(cache, path)));
+  if (files.every(({ status }) => status === 'fulfilled')) return;
+  // A half is of no use and takes room. A cache that was there before may be the one that is in use.
+  if (isNew) await caches.delete(CACHE);
+  throw new Error('not_installed');
+}
+
+/** Deletes the files of the other builds, and no other cache. */
+async function dropOthers(): Promise<void> {
+  for (const name of await caches.keys())
+    if (name.startsWith(SHELL_PREFIX) && name !== CACHE) await caches.delete(name);
+}
+
+/** Gives the kept page, and whether everything that it needs is kept too; null when it is gone. */
+async function keptPage(): Promise<{ page: Response; isAll: boolean } | null> {
+  try {
+    // Opening a cache makes it, and a phone that was emptied has to stay so.
+    if (!(await caches.has(CACHE))) return null;
+    const cache = await caches.open(CACHE);
+    const [page, files] = await Promise.all([cache.match('/'), cache.keys()]);
+    const paths = files.map(({ url }) => new URL(url).pathname);
+    return page === undefined ? null : { page, isAll: isWhole(PRECACHE, paths) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Answers for every address of the app. A browser may have thrown away a part of the cache: then the page
+ * of the server comes first, because the kept one may name scripts that nobody has any more.
+ */
+async function givePage(request: Request): Promise<Response> {
+  const kept = await keptPage();
+  if (kept?.isAll === true) return kept.page;
+  try {
+    return await fetch(request);
+  } catch (error) {
+    if (kept !== null) return kept.page;
+    throw error;
+  }
+}
+
+/** Answers with a kept file, or with the server's when it is gone. */
+async function giveFile(request: Request): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  const kept = await caches.match(pathname, { cacheName: CACHE }).catch(() => undefined);
+  return kept ?? fetch(request);
+}
+
+self.addEventListener('install', (event) => event.waitUntil(install()));
+
+// It does not take over pages that are open: the first visit goes on as it began, the next one is the worker's.
+self.addEventListener('activate', (event) => event.waitUntil(dropOthers()));
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  const { origin } = self.location;
+  const who = route(request.method, new URL(request.url), request.mode, origin, PRECACHE);
+  if (who === 'shell') event.respondWith(givePage(request));
+  else if (who === 'cached') event.respondWith(giveFile(request));
+});
+
+self.addEventListener('message', (event) => {
+  const message = event.data as Partial<PageMessage> | null;
+  if (message?.t === 'skip') event.waitUntil(self.skipWaiting());
+});

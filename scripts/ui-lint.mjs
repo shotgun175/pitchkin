@@ -39,6 +39,10 @@ export const BY_HAND = {
     uses: ['location', 'document.visibilityState', 'document.addEventListener'],
     why: 'loads the page again or goes to the start of the app, and hears when it is hidden or seen',
   },
+  'apps/web/src/lib/app/typing.ts': {
+    uses: ['document.documentElement'],
+    why: 'sees that a form into which somebody typed has left the page; it changes nothing there',
+  },
   'apps/web/src/lib/i18n/catalog-plugin.ts': {
     uses: ['node:'],
     why: 'runs in the build, where it reads the messages, and never on a phone',
@@ -50,6 +54,14 @@ export const BY_HAND = {
   'apps/web/src/lib/ui/Sheet.svelte': {
     uses: ['bind:this', 'document.activeElement', 'activeElement'],
     why: 'opens and closes its own <dialog>, for which Svelte has no attribute, and gives the focus back',
+  },
+  'apps/web/src/service-worker-kill.ts': {
+    uses: ['navigate'],
+    why: 'loads the open pages again at the address that they have, without the secret of a link',
+  },
+  'apps/web/src/service-worker.ts': {
+    uses: ['location'],
+    why: 'compares the origin of a request with its own',
   },
 };
 

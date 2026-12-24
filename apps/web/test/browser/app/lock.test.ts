@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { hasLocks, isHeld, lockWithin, webLock } from '../../../src/lib/app/lock';
+import { hasLocks, isHeld, lockWithin, shareLock, webLock } from '../../../src/lib/app/lock';
 import { closeFrames, openFrame } from '../frame';
 
 let n = 0;
@@ -83,6 +83,29 @@ describe('the lock between tabs', () => {
     await vi.waitFor(async () => expect(await isHeld(name)).toBe(false));
   });
 
+  it('is shared by whoever only holds something up, and free once all have let go', async () => {
+    const name = newName();
+    const tryIt = (): Promise<unknown> =>
+      webLock.run(name, () => Promise.resolve(1), { ifFree: true });
+    const [one, two] = [shareLock(name), shareLock(name)];
+    await vi.waitFor(async () => expect(await tryIt()).toBe('taken'));
+    await one();
+    expect(await tryIt()).toBe('taken');
+    // Free as soon as it says so, and not a moment later.
+    await two();
+    expect(await tryIt()).toBe(1);
+  });
+
+  it('is not taken by a sharer who let go before the turn came', async () => {
+    const name = newName();
+    const first = hold(name);
+    await vi.waitFor(async () => expect(await isHeld(name)).toBe(true));
+    await shareLock(name)();
+    first.letGo();
+    await first.ended;
+    expect(await webLock.run(name, () => Promise.resolve(1), { ifFree: true })).toBe(1);
+  });
+
   it('runs nothing in a browser that has no locks', async () => {
     Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true });
     try {
@@ -92,6 +115,7 @@ describe('the lock between tabs', () => {
       await expect(webLock.run('any', work, { ifFree: true })).rejects.toThrow('no_locks');
       expect(await lockWithin('any', 10)).toBeNull();
       expect(work).not.toHaveBeenCalled();
+      await shareLock('any')();
     } finally {
       Reflect.deleteProperty(navigator, 'locks');
     }

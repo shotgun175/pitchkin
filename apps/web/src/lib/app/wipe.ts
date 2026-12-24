@@ -14,7 +14,7 @@ export type WipeStep =
 const PATIENCE = 3_000;
 
 /** The message of an error when something took too long. */
-const TOO_SLOW = 'too_slow';
+export const TOO_SLOW = 'too_slow';
 
 /** Says that a sign-out was begun on this phone. */
 export const hasMarker = (): boolean => localStorage.getItem(PENDING) !== null;

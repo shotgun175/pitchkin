@@ -6,7 +6,7 @@ import type { Reply } from '../../../src/lib/sync';
 import { addBill, G, uuid } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
 import { until } from '../db/names';
-import { problem, World, syncsGet } from './tab';
+import { edit, problem, World, syncsGet } from './tab';
 
 const SECOND = 1_000;
 
@@ -179,13 +179,35 @@ describe('a round', () => {
     await until(() => app.phase === 'ready');
   });
 
-  it('of an app that is too old gets the new one, once', async () => {
+  it('starts when the service worker says that a push came', async () => {
+    await world.started();
+    await world.pass(5 * SECOND);
+    const say = (data: unknown): boolean =>
+      navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data }));
+    for (const data of [null, 'pushed', { t: 'open', path: '/' }]) say(data);
+    await world.pass(5 * SECOND);
+    expect(world.requests).toHaveLength(1);
+    say({ t: 'pushed' });
+    await until(() => world.requests.length === 2);
+  });
+
+  it('of an app that is too old asks for the new one', async () => {
     const forceUpdate = vi.fn(() => Promise.resolve());
     world.server.config = { ...world.server.config, min_version: '2.0.0' };
     const app = await world.started({ forceUpdate });
     await world.pass(120 * SECOND);
     expect(app.last?.status).toBe('refresh');
-    expect(forceUpdate).toHaveBeenCalledTimes(1);
+    expect(forceUpdate).toHaveBeenCalled();
+  });
+
+  it('is not needed to learn that the app is too old: a single change does as well', async () => {
+    const forceUpdate = vi.fn(() => Promise.resolve());
+    const app = await world.started({ forceUpdate });
+    await world.pass(5 * SECOND);
+    world.server.config = { ...world.server.config, min_version: '2.0.0' };
+    expect((await app.change(edit(1, 20))).ok).toBe(false);
+    expect(app.last?.status).toBe('refresh');
+    expect(forceUpdate).toHaveBeenCalled();
   });
 
   it('while the server is closed leaves everything usable', async () => {

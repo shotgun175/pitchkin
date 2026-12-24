@@ -2,6 +2,8 @@ import { peekSetting } from '../db/peek';
 import { i18n } from '../i18n/index.svelte';
 import type { App } from './app.svelte';
 import { watchLinks } from './links';
+import { watchForms } from './typing';
+import { update } from './update.svelte';
 
 /**
  * Does what comes before the router. The secret of a link leaves the address first, so that nothing of the
@@ -14,6 +16,10 @@ import { watchLinks } from './links';
 export async function begin(go: (path: string) => void, app: () => App): Promise<void> {
   if (window.__pkFloor === false) await new Promise(() => undefined);
   watchLinks(go);
+  watchForms();
+  const running = app();
+  // First of all: whatever goes wrong after this, a newer version can still reach the page.
+  update.start(running);
   await i18n.use(await peekSetting('language'));
-  void app().start();
+  void running.start();
 }

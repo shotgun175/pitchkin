@@ -33,11 +33,12 @@ import { beginLeaving, isCertain, isLeaving, leavePhone, type ExitPorts, type Lo
 import { opened } from './links';
 import { hasLocks, realLimit, webLock, type Limit } from './lock';
 import { keepGone, readLook, type Look } from './look';
-import { goHome, isPageSeen, reloadPage, watchPage, type PageEvent } from './page';
+import { goHome, isPageSeen, watchPage, type PageEvent } from './page';
 import { Pending } from './pending.svelte';
 import { Question, type Entry } from './question.svelte';
 import { Triggers, type Ended } from './triggers';
 import { dropItem, dropNobodys, unsentOf, type Taken, type Unsent } from './unsent';
+import { forceUpdate, hold, update } from './update.svelte';
 
 import { dropReceipts, hasMarker, setMarker, wipePhone } from './wipe';
 
@@ -108,11 +109,11 @@ function realPorts(): AppPorts {
     diag: cspDiag((window.__pkCsp as Record<string, number> | undefined) ?? {}),
     isOnline: () => navigator.onLine,
     isVisible: isPageSeen,
-    reload: reloadPage,
+    reload: () => update.reload(),
     home: goHome,
-    upgrade: () => Promise.resolve(),
-    forceUpdate: () => Promise.resolve(),
-    hold: () => () => undefined,
+    upgrade: () => update.free(),
+    forceUpdate,
+    hold,
   };
 }
 
@@ -158,7 +159,6 @@ export class App {
   private isRevoking = false;
   /** Says that this tab has begun to use the database, so that a wipe is for it too. */
   private isUsing = false;
-  private isUpdating = false;
   private isClosed = false;
   private readonly counted = $derived.by((): Unsent => {
     const { seen } = this;
@@ -767,7 +767,8 @@ export class App {
       this.isSignedOut = true;
       void dropReceipts().catch(() => log('receipts_failed'));
     }
-    if (status === 'maintenance' && this.lastOutcome?.status !== status)
+    // A single request can learn this as well as a round.
+    if ((status === 'maintenance' || status === 'refresh') && this.lastOutcome?.status !== status)
       this.lastOutcome = { status, discarded: 0, newOps: 0, gone: [] };
     try {
       const now = await this.look();
@@ -776,10 +777,7 @@ export class App {
       // The store is gone or full, and what it held last is shown on.
     }
     if (this.isOver()) return;
-    if (status === 'refresh' && !this.isUpdating) {
-      this.isUpdating = true;
-      void this.p.forceUpdate().catch(() => log('update_failed'));
-    }
+    if (status === 'refresh') void this.p.forceUpdate().catch(() => log('update_failed'));
     // Another tab is at it, and will know who is here.
     if (status !== 'busy' || this.shownPhase !== 'booting') this.showWho(status);
   }
