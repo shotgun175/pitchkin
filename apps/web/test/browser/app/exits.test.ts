@@ -500,6 +500,60 @@ describe('a sign-out that was not finished', () => {
     expect(app.phase).toBe('ended');
   });
 
+  describe('is finished for a screen that asks for it', () => {
+    /** What a sign-up keeps between its steps. */
+    const works = async (app: App): Promise<void> => {
+      await app.settings.update(() => ({ theme: 'dark' }));
+      expect((await app.settings.all()).theme).toBe('dark');
+      expect(await app.signup.get(world.timers.clock.now())).toBeNull();
+    };
+
+    it('once the server can be reached, and then the stores work', async () => {
+      await world.stop(await world.started());
+      setMarker();
+      world.isOnline = false;
+      const app = await world.started();
+      expect(await app.finishSignOut()).toBe(false);
+      expect(hasMarker()).toBe(true);
+      expect(app).toMatchObject({ phase: 'signed_out', reason: 'offline', pending: true });
+
+      // The network is back, and no event has said so.
+      world.isOnline = true;
+      world.before = signsOut;
+      const { length } = world.requests;
+      expect(await Promise.all([app.finishSignOut(), app.finishSignOut()])).toEqual([true, true]);
+      expect(world.requests.slice(length).filter(({ path }) => path === SIGN_OUT)).toHaveLength(1);
+      expect(hasMarker()).toBe(false);
+      expect(app.pending).toBe(false);
+      await works(app);
+      await app.enter(asks(world, BRUNO));
+      expect(app).toMatchObject({ phase: 'ready', identity: BRUNO });
+      await works(app);
+    });
+
+    it('also while the start is at it', async () => {
+      await world.stop(await world.started());
+      setMarker();
+      world.before = signsOut;
+      const app = world.tab();
+      const start = app.start();
+      expect(await app.finishSignOut()).toBe(true);
+      expect(hasMarker()).toBe(false);
+      await works(app);
+      await start;
+    });
+
+    it('without a request or a lock when none waits', async () => {
+      const app = await world.started();
+      const { length } = world.requests;
+      const locks = vi.spyOn(navigator.locks, 'request');
+      expect(await app.finishSignOut()).toBe(true);
+      expect(locks).not.toHaveBeenCalled();
+      expect(world.requests).toHaveLength(length);
+      await works(app);
+    });
+  });
+
   it('is finished by the next sign-in when the server can be reached by then', async () => {
     setMarker();
     world.isOnline = false;

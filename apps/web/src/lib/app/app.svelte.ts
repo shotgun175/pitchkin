@@ -2,7 +2,7 @@ import type { AccountSet, Clock, PhoneOp, Rng, SyncConfig } from '@pitchkin/engi
 import { liveQuery } from 'dexie';
 import { DB_NAME, openDb, type PitchkinDb } from '../db/schema';
 import { peekUnsent } from '../db/peek';
-import { SettingsStore } from '../db/settings';
+import { SettingsStore, SignupStore } from '../db/settings';
 import { isFullError } from '../db/errors';
 import { DexieStore } from '../db/store';
 import { systemClock } from '../ports/clock';
@@ -296,6 +296,10 @@ export class App {
   get settings(): SettingsStore {
     return this.now.settings;
   }
+  /** The sign-up that was begun on this phone. Like the settings, it can be read when no sign-out waits. */
+  get signup(): SignupStore {
+    return this.now.signup;
+  }
 
   /** Opens the database, shows what is there, and starts the first round. */
   start(): Promise<void> {
@@ -409,9 +413,22 @@ export class App {
     if (!['booting', 'signed_out', 'ready'].includes(this.shownPhase))
       throw new AppError('not_ready');
     // A sign-out that was begun comes before anybody new.
-    if (this.pending && !(await this.pendingOut.resume()))
+    if (this.pending && !(await this.finishSignOut()))
       return { ok: false, code: 'signing_out' } as R;
     return this.question.enter(ask, givenUp);
+  }
+
+  /**
+   * Finishes a sign-out that waits, if there is one, for a screen that has something to do before `enter`.
+   * After true the settings and the sign-up can be read, unless the app is broken or its page has ended.
+   * When nothing waits it asks nobody and takes no lock, so what follows a tap stays close to it.
+   *
+   * @returns Whether none waits any more.
+   */
+  async finishSignOut(): Promise<boolean> {
+    // The start may still be finding out whether there is one.
+    await this.started;
+    return this.pendingOut.resume();
   }
 
   /**
@@ -480,6 +497,7 @@ export class App {
     db: PitchkinDb;
     store: DexieStore;
     settings: SettingsStore;
+    signup: SignupStore;
     client: SyncClient;
   } {
     const { name, clock, rng, version, diag, reload, upgrade, pause } = this.p;
@@ -497,7 +515,7 @@ export class App {
       pause,
       givenUp: { ids: () => this.gaveUp.all, decide: (me) => this.hearGivenUp(me) },
     });
-    return { db, store, settings: new SettingsStore(db), client };
+    return { db, store, settings: new SettingsStore(db), signup: new SignupStore(db), client };
   }
 
   /** Sends a request, and takes note of what matters beyond the round that asked. */
