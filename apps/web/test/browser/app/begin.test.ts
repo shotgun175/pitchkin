@@ -1,19 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../../src/lib/app/app.svelte';
 import { begin } from '../../../src/lib/app/begin';
-import { newName, until } from '../db/names';
+import { deleteDatabase, newName, until } from '../db/names';
 
 const apps: App[] = [];
-afterEach(() => {
+const names: string[] = [];
+afterEach(async () => {
   vi.restoreAllMocks();
   delete window.__pkFloor;
   for (const app of apps.splice(0)) app.close();
+  for (const name of names.splice(0)) await deleteDatabase(name);
 });
 /** Opens the app of a page, which nothing answers. */
 const open = (): App => {
   const send = (): Promise<{ kind: 'offline' }> => Promise.resolve({ kind: 'offline' });
-  const app = new App({ name: newName(), transport: { send } });
+  const name = newName();
+  const app = new App({ name, transport: { send } });
   apps.push(app);
+  names.push(name);
   return app;
 };
 const refuse = (): never => {

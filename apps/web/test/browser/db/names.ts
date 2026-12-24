@@ -1,9 +1,11 @@
+/** Files share the databases of a browser, and one may leave something behind. */
+const FILE = crypto.randomUUID();
 let made = 0;
 
 /** A name for a database that no other test uses. */
 export const newName = (): string => {
   made += 1;
-  return `test-${made}`;
+  return `test-${FILE}-${made}`;
 };
 
 /** The names of all databases there are. */
