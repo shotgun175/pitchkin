@@ -172,10 +172,12 @@ export async function requestReset(ctx: Ctx, { email, locale }: Reset): Promise<
   const address = email.trim().toLowerCase();
   const key = await serverSubkey(deps.env.serverKey, 'email');
   const name = toB64url(await hmacSha256(key, address));
+  // Before the address gets a counter: a refused request must leave no row, whoever sends how many.
+  await requireLeft(ctx, 'reset_all');
   if (await takeCap(ctx, 'reset', name)) {
     await requireCap(ctx, 'reset_all');
     ctx.wait(deps.passwords.sendReset(address, locale));
-  } else await requireLeft(ctx, 'reset_all');
+  }
   return reply(ctx, { ok: true });
 }
 
