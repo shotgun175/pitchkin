@@ -14,8 +14,9 @@ import { DAILY, hasReadAll } from '../limits';
 import type { Membership } from '../mw/member';
 import type { Stmt } from '../ports/db';
 import type { Ctx } from '../route';
-import type { EntityHead, PlanInput } from './input';
-import { isWayOut } from './plan';
+import { sinceKey, type EntityHead, type PlanInput, type ReadSoFar, type SinceItem } from './input';
+import { InternalError } from './internal';
+import { isWayOut, type WantedPart } from './plan';
 import { isDeviceSpent, isGroupFull, limitOf } from './quota';
 import { keyOf } from './working';
 
@@ -99,6 +100,11 @@ class Wanted {
     this.#lists.set(sql, [...(this.#lists.get(sql) ?? []), item]);
   }
 
+  /** The items on the list of a statement. */
+  listOf<T>(sql: string): T[] {
+    return (this.#lists.get(sql) ?? []) as T[];
+  }
+
   /** Reads everything in one batch, each statement only when something is on its list. */
   async read(ctx: Ctx, order: readonly string[]): Promise<<T>(sql: string) => T[]> {
     const wanted = order.filter((sql) => this.#lists.has(sql));
@@ -114,31 +120,12 @@ class Wanted {
 
 const H = HOT_STATEMENTS;
 
-/** Reads the chains asked for, oldest op first, the ops at some seqs, and the bills of comments. */
-async function readChains(
-  ctx: Ctx,
-  wanted: Wanted,
-): Promise<{ chains: Map<string, OpRecord[]>; at: OpRecord[]; bills: WriteEntityRow[] }> {
-  const rowsOf = await wanted.read(ctx, [H.sinceBase, H.opsAt, H.writeEntities]);
-  const chains = new Map<string, OpRecord[]>();
-  for (const row of rowsOf<OpRow>(H.sinceBase)) {
-    const key = keyOf(row.group_id, row.entity_id);
-    chains.set(key, [...(chains.get(key) ?? []), toOpRecord(row)]);
-  }
-  for (const chain of chains.values()) chain.sort((a, b) => a.rev - b.rev);
-  return {
-    chains,
-    at: rowsOf<OpRow>(H.opsAt).map(toOpRecord),
-    bills: rowsOf<WriteEntityRow>(H.writeEntities),
-  };
-}
-
 /**
  * The ops of a request that are refused whatever they are about, since their device or their group has
  * no room for them today, or their group is deleted and stays so. The session and the rows of the
- * groups say that before anything is read, and nothing that a request does makes room again. So of what
- * such an op is about only so much is read as tells whether it is there, and whether it landed before:
- * a few rows, however large or old its group is.
+ * groups say that before anything is read, and nothing that a request does makes room again. It only
+ * spares reads for an op that waits behind another one: what an op needs it asks for anyway, so an op
+ * that is wrongly taken for one of these is planned a round later, and never on less than it needs.
  */
 function withoutRoom(
   ops: readonly PhoneOp[],
@@ -161,15 +148,10 @@ function withoutRoom(
 }
 
 /**
- * The first read: what the ops are about. Nothing is read of a group the caller is not in.
- *
- * @param noRoom - The ops that are refused anyway, of which only what tells a replay is read.
+ * The first read: what the ops are about, each a row or two. Nothing is read of a group the caller is
+ * not in, and nothing that grows with a group: that waits until planning asks for it.
  */
-function firstReads(
-  ops: readonly PhoneOp[],
-  members: ReadonlyMap<string, Membership>,
-  noRoom: ReadonlySet<PhoneOp>,
-): Wanted {
+function firstReads(ops: readonly PhoneOp[], members: ReadonlyMap<string, Membership>): Wanted {
   const wanted = new Wanted();
   for (const op of ops) {
     if (op.k === 'group.create') {
@@ -179,21 +161,15 @@ function firstReads(
     const row = members.get(op.g)?.row;
     const reads = readsOf(op);
     if (row === undefined || reads === null) continue;
-    const refused = noRoom.has(op);
-    if (needsSeats(op) && !refused) wanted.add(H.writeSeats, op.g);
-    else if (reads === 'seat' && 'e' in op) wanted.add(H.writeSeatsAt, { g: op.g, e: op.e });
+    if (reads === 'seat' && 'e' in op) wanted.add(H.writeSeatsAt, { g: op.g, e: op.e });
     if (reads === 'group' && op.k !== 'group.create')
       wanted.add(H.writeGroups, { g: op.g, s: row.last_seq });
     if (reads === 'entity' && 'e' in op) wanted.add(H.writeEntities, { g: op.g, e: op.e });
-    // The rest is what an op needs to land, or to show what it ran into.
-    if (refused) continue;
     if (op.k === 'comment.add') {
       const { on } = (op.s ?? {}) as { on?: unknown };
       if (typeof on === 'string' && UUID.test(on)) wanted.add(H.writeEntities, { g: op.g, e: on });
     }
     if ('u' in op) wanted.add(H.opsAt, { g: op.g, s: op.u });
-    // One that names another link than there is changes nothing, so nobody has to be counted for it.
-    if (op.k === 'link.reset' && op.link.from === row.link_secret) wanted.add(H.grantCounts, op.g);
   }
   return wanted;
 }
@@ -201,40 +177,46 @@ function firstReads(
 /** Where a thing is now: its revision, the seq of its last op, and that op's id when it is known. */
 type Place = { rev: number; seq: number; opId?: string; parentId?: string | null };
 
-/**
- * The second read: what happened since the revisions that are behind, and the ops of names.
- *
- * @param noRoom - The ops that are refused anyway, which never get as far as a conflict.
- * @param isBrief - Leaves out what happened, for a device that may read no more today.
- */
+/** What was read of the things that ops are about. */
+type Things = Pick<PlanInput, 'seats' | 'entities' | 'groupOps'>;
+
+/** Finds where the thing of an op is, as it was read. */
+function placeOf({ seats, entities, groupOps }: Things, op: PhoneOp): Place | undefined {
+  const reads = readsOf(op);
+  if (reads === 'group') {
+    const head = groupOps.get(op.g);
+    return head && { rev: head.rev, seq: head.seq, opId: head.op_id };
+  }
+  if (reads === null || reads === 'link' || !('e' in op)) return undefined;
+  if (reads === 'seat') {
+    const seat = seats.get(op.g)?.find(({ id }) => id === op.e);
+    return seat && { rev: seat.rev, seq: seat.last_seq };
+  }
+  const head = entities.get(keyOf(op.g, op.e));
+  return head && { rev: head.rev, seq: head.lastSeq, opId: head.lastOpId, parentId: head.parentId };
+}
+
+/** The place of the thing an op changes, unless the op is the one that put it there or makes it. */
+function placeBehind(things: Things, op: PhoneOp): Place | undefined {
+  const place = placeOf(things, op);
+  const isNew = op.k === 'expense.put' && op.b === 0;
+  return !('b' in op) || place?.opId === op.id || isNew ? undefined : place;
+}
+
+/** The second read: the ops of names, and what an undo or a comment that comes back points to. */
 function laterReads(
   ops: readonly PhoneOp[],
   members: ReadonlyMap<string, Membership>,
-  placeOf: (op: PhoneOp, reads: string) => Place | undefined,
+  things: Things,
   targets: ReadonlyMap<string, OpRecord>,
-  noRoom: ReadonlySet<PhoneOp>,
-  isBrief: boolean,
 ): Wanted {
   const wanted = new Wanted();
   for (const op of ops) {
-    const row = members.get(op.g)?.row;
-    const reads = readsOf(op);
-    if (row === undefined || reads === null || reads === 'link') continue;
-    const place = placeOf(op, reads);
+    const place = members.has(op.g) ? placeBehind(things, op) : undefined;
     if (place === undefined) continue;
     const { g } = op;
-    if (!('b' in op) || place.opId === op.id || (op.k === 'expense.put' && op.b === 0)) continue;
-    if (noRoom.has(op)) {
-      // Whether it is the op that made a name what it is, only that op tells.
-      if (reads === 'seat') wanted.add(H.opsAt, { g, s: place.seq });
-      continue;
-    }
-    const current = op.ep === row.epoch;
-    if (current && op.b < place.rev) {
-      if (!isBrief) wanted.add(H.sinceBase, { g, s: place.seq, b: op.b });
-    }
-    // A name's row does not hold its op, whose state the new one is made from.
-    else if (reads === 'seat') wanted.add(H.opsAt, { g, s: place.seq });
+    // A name's row does not hold its op, which tells a replay, and whose state the new one is made from.
+    if (readsOf(op) === 'seat') wanted.add(H.opsAt, { g, s: place.seq });
     if (!('u' in op)) continue;
     const before = targets.get(keyOf(g, op.u))?.prev_seq ?? null;
     if (op.k === 'undo' && before !== null) wanted.add(H.opsAt, { g, s: before });
@@ -242,6 +224,95 @@ function laterReads(
     if (place.parentId) wanted.add(H.writeEntities, { g, e: place.parentId });
   }
   return wanted;
+}
+
+/**
+ * What happened to the thing of an op since the revision the op was made on, as a question to the
+ * ledger, or null when nothing did or the revisions of the phone's copy mean nothing here.
+ */
+function sinceOf(input: PlanInput, op: PhoneOp): SinceItem | null {
+  const row = input.members.get(op.g)?.row;
+  const place = row === undefined ? undefined : placeBehind(input, op);
+  if (row === undefined || place === undefined || !('b' in op)) return null;
+  return op.ep === row.epoch && op.b < place.rev ? { g: op.g, s: place.seq, b: op.b } : null;
+}
+
+/**
+ * The parts that grow with a group, for the ops that planning could not decide without them. The op
+ * that asked gets what it asked for. Those after it in its group were not looked at, so they get what
+ * an op of their kind may need, but never the number of guests: that is counted only for a reset which
+ * asks for it.
+ */
+function moreReads(ctx: Ctx, input: PlanInput, wants: readonly WantedPart[]): Wanted {
+  const wanted = new Wanted();
+  const { names, counted, since } = input.read as ReadSoFar;
+  const noRoom = withoutRoom(input.ops, input.members, ctx.session as Session, input.caps, ctx.now);
+  const addNames = (g: string): void => {
+    if (!names.has(g)) wanted.add(H.writeSeats, g);
+  };
+  const addSince = (item: SinceItem | null): void => {
+    if (item !== null && since !== null && !since.has(sinceKey(item)))
+      wanted.add(H.sinceBase, item);
+  };
+  for (const { op, want } of wants) {
+    if (want === null) {
+      if (noRoom.has(op)) continue;
+      if (needsSeats(op)) addNames(op.g);
+      addSince(sinceOf(input, op));
+    } else if ('names' in want) addNames(want.names);
+    else if ('guests' in want) {
+      if (!counted.has(want.guests)) wanted.add(H.grantCounts, want.guests);
+    } else addSince(want.since);
+  }
+  return wanted;
+}
+
+/**
+ * Reads the parts that planning asked for and gives what was read with them. Planning then starts again.
+ *
+ * @throws {InternalError} When all of it was read before: then planning asks for what is not there.
+ */
+export async function readMore(
+  ctx: Ctx,
+  input: PlanInput,
+  wants: readonly WantedPart[],
+): Promise<PlanInput> {
+  const read = input.read as ReadSoFar;
+  const wanted = moreReads(ctx, input, wants);
+  const groupsOf = (sql: string): string[] => wanted.listOf<string>(sql);
+  const asked = wanted.listOf<SinceItem>(H.sinceBase);
+  if (groupsOf(H.writeSeats).length + groupsOf(H.grantCounts).length + asked.length === 0)
+    throw new InternalError('read_short');
+  const rowsOf = await wanted.read(ctx, [H.writeSeats, H.grantCounts, H.sinceBase]);
+
+  const seats = new Map(input.seats);
+  for (const g of groupsOf(H.writeSeats)) seats.set(g, []);
+  for (const seat of rowsOf<SeatRow>(H.writeSeats)) seats.get(seat.group_id)?.push(seat);
+  const chains = new Map(input.chains);
+  for (const row of rowsOf<OpRow>(H.sinceBase)) {
+    const key = keyOf(row.group_id, row.entity_id);
+    chains.set(key, [...(chains.get(key) ?? []), toOpRecord(row)]);
+  }
+  for (const [key, chain] of chains)
+    chains.set(
+      key,
+      [...chain].sort((a, b) => a.rev - b.rev),
+    );
+  const grants = new Map(input.grants);
+  for (const { group_id, n } of rowsOf<{ group_id: string; n: number }>(H.grantCounts))
+    grants.set(group_id, n);
+  return {
+    ...input,
+    seats,
+    chains,
+    grants,
+    read: {
+      ...read,
+      names: new Set([...read.names, ...groupsOf(H.writeSeats)]),
+      counted: new Set([...read.counted, ...groupsOf(H.grantCounts)]),
+      since: read.since && new Set([...read.since, ...asked.map(sinceKey)]),
+    },
+  };
 }
 
 /** What a device of a kind and a group may do, with the settings of this environment. */
@@ -263,8 +334,8 @@ export function capsOf({ env, limits }: Ctx['deps'], kind: Session['kind']): Pla
 }
 
 /**
- * Reads what planning some ops needs. The memberships must have been read before: their heads guard
- * the write, so whatever changes after them is noticed.
+ * Reads what planning some ops needs, as far as it is a row or two for each op. The memberships must
+ * have been read before: their heads guard the write, so whatever changes after them is noticed.
  */
 export async function readInput(
   ctx: Ctx,
@@ -275,65 +346,37 @@ export async function readInput(
   const session = ctx.session as Session;
   const members = new Map(memberships.map((member) => [member.g, member]));
   const caps = capsOf(deps, session.kind);
-  const noRoom = withoutRoom(ops, members, session, caps, now);
-  const rowsOf = await firstReads(ops, members, noRoom).read(ctx, [
-    H.writeSeats,
+  const first = firstReads(ops, members);
+  const rowsOf = await first.read(ctx, [
     H.writeSeatsAt,
     H.writeEntities,
     H.writeGroups,
     H.opsAt,
     H.groupsByIds,
     H.accountsByIds,
-    H.grantCounts,
   ]);
 
   const seats = new Map<string, SeatRow[]>();
-  for (const seat of rowsOf<SeatRow>(H.writeSeats))
+  for (const seat of rowsOf<SeatRow>(H.writeSeatsAt))
     seats.set(seat.group_id, [...(seats.get(seat.group_id) ?? []), seat]);
-  for (const seat of rowsOf<SeatRow>(H.writeSeatsAt)) {
-    const known = seats.get(seat.group_id) ?? [];
-    if (!known.some(({ id }) => id === seat.id)) seats.set(seat.group_id, [...known, seat]);
-  }
   const entities = new Map<string, EntityHead>();
   const putHeads = (rows: readonly WriteEntityRow[]): void => {
     for (const row of rows) entities.set(keyOf(row.group_id, row.id), toHead(row));
   };
   putHeads(rowsOf<WriteEntityRow>(H.writeEntities));
   const targets = new Map<string, OpRecord>();
-  const putTargets = (ops: readonly OpRecord[]): void => {
-    for (const each of ops) targets.set(keyOf(each.group_id, each.seq), each);
+  const putTargets = (rows: readonly OpRow[]): void => {
+    for (const each of rows.map(toOpRecord)) targets.set(keyOf(each.group_id, each.seq), each);
   };
-  putTargets(rowsOf<OpRow>(H.opsAt).map(toOpRecord));
+  putTargets(rowsOf<OpRow>(H.opsAt));
   const groupOps = new Map(
     rowsOf<OpRow>(H.writeGroups).map((row) => [row.group_id, toOpRecord(row)]),
   );
 
-  const placeOf = (op: PhoneOp, reads: string): Place | undefined => {
-    if (reads === 'group') {
-      const head = groupOps.get(op.g);
-      return head && { rev: head.rev, seq: head.seq, opId: head.op_id };
-    }
-    if (!('e' in op)) return undefined;
-    if (reads === 'seat') {
-      const seat = seats.get(op.g)?.find(({ id }) => id === op.e);
-      return seat && { rev: seat.rev, seq: seat.last_seq };
-    }
-    const head = entities.get(keyOf(op.g, op.e));
-    return (
-      head && {
-        rev: head.rev,
-        seq: head.lastSeq,
-        opId: head.lastOpId,
-        parentId: head.parentId,
-      }
-    );
-  };
-  const { chains, at, bills } = await readChains(
-    ctx,
-    laterReads(ops, members, placeOf, targets, noRoom, hasReadAll(ctx)),
-  );
-  putHeads(bills);
-  putTargets(at);
+  const later = laterReads(ops, members, { seats, entities, groupOps }, targets);
+  const laterOf = await later.read(ctx, [H.opsAt, H.writeEntities]);
+  putHeads(laterOf<WriteEntityRow>(H.writeEntities));
+  putTargets(laterOf<OpRow>(H.opsAt));
 
   const groups = [...new Set(ops.map(({ g }) => g))];
   const aliases = await Promise.all(
@@ -364,11 +407,18 @@ export async function readInput(
     seats,
     entities,
     groupOps,
-    chains,
-    grants: new Map(
-      rowsOf<{ group_id: string; n: number }>(H.grantCounts).map((row) => [row.group_id, row.n]),
-    ),
+    chains: new Map(),
+    grants: new Map(),
     targets,
+    read: {
+      names: new Set(),
+      asked: new Set(
+        first.listOf<{ g: string; e: string }>(H.writeSeatsAt).map(({ g, e }) => keyOf(g, e)),
+      ),
+      counted: new Set(),
+      // A device that may read no more today sees what a thing is, and none of what happened to it.
+      since: hasReadAll(ctx) ? null : new Set(),
+    },
     caps,
     ops,
   };

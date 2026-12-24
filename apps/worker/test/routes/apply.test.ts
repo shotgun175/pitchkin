@@ -40,7 +40,7 @@ const namesOf = (calls: readonly (readonly Stmt[])[]): string[][] => {
 };
 
 describe('applying ops', () => {
-  it('reads the heads first, then what the ops need, then writes', async () => {
+  it('reads the heads first, then what the ops are about, then the names, then writes', async () => {
     const { g, e, ana } = await started();
     const db = recordingDb(ledger());
     const c = newId();
@@ -51,10 +51,12 @@ describe('applying ops', () => {
     ];
     const { results, heads } = await apply(ana, ops, { db });
     expect(statuses(results)).toEqual([200, 200, 200]);
-    const [first, second, third, ...others] = namesOf(db.calls);
+    const [first, second, third, fourth, ...others] = namesOf(db.calls);
     expect(first).toEqual(['membership']);
-    expect(second).toEqual(['writeSeats', 'writeEntities', 'writeGroups']);
-    expect(third?.[0]).toBe('guardHeads');
+    expect(second).toEqual(['writeEntities', 'writeGroups']);
+    // The names of a group are read only for an op that nothing else refuses.
+    expect(third).toEqual(['writeSeats']);
+    expect(fourth?.[0]).toBe('guardHeads');
     expect(others).toEqual([]);
     expect(heads.get(g)).toMatchObject({ head_seq: 8, deleted_at: TEST_EPOCH });
     const { group, entities, ops: log } = await stored(g);
@@ -224,9 +226,11 @@ describe('two phones at once', () => {
     // The memberships are read again too, heads first.
     expect(names.map(([name]) => name)).toEqual([
       'membership',
+      'writeEntities',
       'writeSeats',
       'guardHeads',
       'membership',
+      'writeEntities',
       'writeSeats',
       'guardHeads',
     ]);

@@ -336,3 +336,5 @@ CREATE INDEX jobs_light ON jobs (due_at) WHERE kind NOT IN ('alert', 'purge_grou
 CREATE INDEX passkeys_account ON passkeys (account_id);
 
 CREATE INDEX seats_account ON seats (account_id, group_id) WHERE account_id IS NOT NULL;
+
+CREATE INDEX seats_active ON seats (group_id, account_id, id, name) WHERE status = 'active';

@@ -5,7 +5,7 @@ import { commitWrites, type Committed } from './commit';
 import { InternalError } from './internal';
 import { omit } from './omit';
 import { planOps } from './plan';
-import { readInput } from './read';
+import { readInput, readMore } from './read';
 import type { GroupAfter, WriteSet } from './types';
 
 /** The queries a request keeps back: what a sync reads after its ops, and what planning anew may add. */
@@ -28,7 +28,14 @@ async function attempt(
   members: readonly Membership[],
   ops: readonly PhoneOp[],
 ): Promise<{ results: OpResult[]; writes: WriteSet; committed: Committed }> {
-  const plan = planOps(await readInput(ctx, members, ops));
+  let input = await readInput(ctx, members, ops);
+  let plan = planOps(input);
+  // An op that got as far as to need all the names of its group, or what happened to a thing, has them
+  // read now, and everything is planned once more: at most a few times, since the parts are few.
+  while (plan.wants.length > 0) {
+    input = await readMore(ctx, input, plan.wants);
+    plan = planOps(input);
+  }
   return { ...plan, committed: await commitWrites(ctx.deps.db, ctx.now, plan.writes) };
 }
 

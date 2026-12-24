@@ -75,10 +75,10 @@ export async function bootstrap(
   const { text, count } = opsText(rows.slice(0, limits.bootstrapRows), limits.pageBytes);
   // The page goes from one thing to the next by their ops, so it ends early where an op is missing.
   // Whatever comes after the last thing of the last page was left out, and the phone must not be told
-  // that it has the whole group.
+  // that it has the whole group. What was made after the head of this load comes with the next pull.
   const isLast = count === rows.length;
   const end = rows.at(-1)?.entity_id ?? after ?? '';
-  const left = isLast ? await db.first(HOT_STATEMENTS.entityAfter, g, end) : null;
+  const left = isLast ? await db.first(HOT_STATEMENTS.entityAfter, g, end, row.head_seq) : null;
   addRowsRead(ctx, db.usage.rowsRead);
   if (left !== null) throw new InternalError('pull_order');
   const head = {

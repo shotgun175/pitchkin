@@ -10,13 +10,34 @@ import { InternalError } from './internal';
 import type { WriteSet } from './types';
 import { Working } from './working';
 
+/** A name that is in use, as far as a join looks at it. */
+export type ActiveName = Pick<SeatRow, 'id' | 'name' | 'account_id'>;
+
+/** The row of such a name as planning takes it. A join reads none of the rest, and changes no name. */
+const rowOf = (g: string, { id, name, account_id }: ActiveName): SeatRow => ({
+  group_id: g,
+  id,
+  name,
+  account_id,
+  household: null,
+  status: 'active',
+  merged_into: null,
+  rev: 0,
+  last_seq: 0,
+  created_seq: 0,
+  created_op_id: '',
+  claimed_at: null,
+  created_at: 0,
+});
+
 /** A phone that joins: as whom, in what group, and what else its join does. */
 export type Joining = Pick<PlanInput, 'now' | 'actor' | 'caps'> & {
   /** Its place once it is in; an account's when it only brings the group back. */
   member: Membership;
   /** What the members see in place of its id. */
   alias: string;
-  seats: SeatRow[];
+  /** The names of the group that are in use. Those that left are not needed: see countsOf. */
+  seats: readonly ActiveName[];
   /** The current op of the group's settings. */
   settings: OpRecord;
   /** The name to add for it, whose id is the member's; null when it picked one that is there. */
@@ -39,7 +60,7 @@ export function planJoin(joining: Joining): { writes: WriteSet } | { refused: An
     ...rest,
     members: new Map([[g, member]]),
     aliases: new Map([[g, alias]]),
-    seats: new Map([[g, seats]]),
+    seats: new Map([[g, seats.map((seat) => rowOf(g, seat))]]),
     groupOps: new Map([[g, settings]]),
     taken: new Map(),
     entities: new Map(),

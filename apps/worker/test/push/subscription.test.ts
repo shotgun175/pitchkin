@@ -15,7 +15,13 @@ import {
   rowsOf,
   withDb,
 } from '../helpers/signin';
-import { makeAccount, makeDevice } from '../helpers/world';
+import {
+  makeAccount,
+  makeDevice as makeBareDevice,
+  makeGrant,
+  makeGroup,
+  makeSeat,
+} from '../helpers/world';
 import { HOT_STATEMENTS } from '@pitchkin/db';
 
 const PATH = '/api/push/subscription';
@@ -34,6 +40,17 @@ beforeEach(async () => {
   given();
 });
 afterEach(() => overrideDeps(null));
+
+/** A device as the helper makes it, and a guest's one with a place in a group, which an address needs. */
+async function makeDevice(
+  options: Parameters<typeof makeBareDevice>[0] = {},
+): Promise<{ id: string; cookie: string }> {
+  const device = await makeBareDevice(options);
+  if (options.account !== undefined) return device;
+  const g = await makeGroup();
+  await makeGrant(device.id, g, await makeSeat(g));
+  return device;
+}
 
 /** Sends a subscription. */
 const put = (cookie: string, endpoint: string, keys: object = KEYS): Promise<Response> =>
@@ -250,6 +267,58 @@ describe('PUT /api/push/subscription', () => {
     given(withDb(beforeBatch(HOT_STATEMENTS.storePush, bump)));
     expect(await problemOf(await put(cookie, APPLE))).toEqual([401, 'signed_out']);
     expect(await deviceRow(id)).toMatchObject({ push_endpoint: null });
+  });
+
+  it.each([
+    ['was never in a group', async () => undefined],
+    [
+      'was signed out of its group',
+      async (id: string) => {
+        const g = await makeGroup();
+        await makeGrant(id, g, await makeSeat(g), { revokedAt: 5 });
+      },
+    ],
+    [
+      'came in by a link that was reset',
+      async (id: string) => {
+        const g = await makeGroup({ linkEpoch: 2 });
+        await makeGrant(id, g, await makeSeat(g));
+      },
+    ],
+    [
+      'has a name that an account claimed',
+      async (id: string) => {
+        const g = await makeGroup();
+        await makeGrant(id, g, await makeSeat(g, { account: await makeAccount() }));
+      },
+    ],
+    [
+      'has a name that was removed',
+      async (id: string) => {
+        const g = await makeGroup();
+        await makeGrant(id, g, await makeSeat(g, { status: 'removed' }));
+      },
+    ],
+    [
+      'is in a group that is being erased',
+      async (id: string) => {
+        const g = await makeGroup({ purgingAt: 5, deletedAt: 1 });
+        await makeGrant(id, g, await makeSeat(g));
+      },
+    ],
+  ])('stores nothing for a guest that %s, as for a phone that is nobody', async (_name, place) => {
+    const { id, cookie } = await makeBareDevice();
+    await place(id);
+    const response = await put(cookie, APPLE);
+    // The session stays: the phone may join again.
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(await problemOf(response)).toEqual([401, 'signed_out']);
+    expect(await deviceRow(id)).toMatchObject({ push_endpoint: null });
+    // One place that lives is enough.
+    const g = await makeGroup();
+    await makeGrant(id, g, await makeSeat(g));
+    expect((await put(cookie, APPLE)).status).toBe(200);
+    expect(await deviceRow(id)).toMatchObject({ push_endpoint: APPLE });
   });
 
   it('stays in its budget', async () => {

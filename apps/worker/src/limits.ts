@@ -87,6 +87,13 @@ export const DAILY = {
 /** The ops on a page of a device that has read all of them: it goes on, but slowly. */
 export const SLOW_PAGE_ROWS = 10;
 
+/**
+ * The groups without a place of the caller's that one sync says the reason for, and those of a device
+ * that has read all its rows. A phone drops a group when it hears the reason, so it never holds many.
+ */
+export const GONE_GROUPS = 50;
+export const SLOW_GONE_GROUPS = 10;
+
 /** The counter of a cap for some ids; the caps everyone shares take none. */
 export function bucketName(cap: CapName, ...ids: string[]): string {
   return cap.endsWith('_all') ? `${cap.slice(0, -4)}:*` : [cap, ...ids].join(':');

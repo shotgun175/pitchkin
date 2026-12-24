@@ -49,6 +49,8 @@ export type PlanInput = {
   grants: ReadonlyMap<string, number>;
   /** Ops at the seqs that were asked for. */
   targets: ReadonlyMap<string, OpRecord>;
+  /** How far the parts that grow with a group were read; without it, everything there is was read. */
+  read?: ReadSoFar;
   caps: {
     deviceOps: number;
     groupOps: number;
@@ -69,3 +71,40 @@ export type PlanInput = {
   };
   ops: readonly PhoneOp[];
 };
+
+/** What happened to a thing since a revision, as it is asked for: the group, the seq of the thing's last op, the revision. */
+export type SinceItem = { g: string; s: number; b: number };
+
+/** The key of such a question. */
+export const sinceKey = ({ g, s, b }: SinceItem): string => `${g}/${s}/${b}`;
+
+/**
+ * How far the parts of a group were read that grow with it: all its names, the number of its guests, and
+ * what happened to a thing since a revision. They are read only for an op that got past every refusal
+ * which needs none of them, so an op that is refused costs a few rows however large or old its group is.
+ */
+export type ReadSoFar = {
+  /** The groups all of whose names were read. Of the others, only the names that ops are about. */
+  names: ReadonlySet<string>;
+  /** The names that were looked for one by one, by '<group>/<name>', whether they are there or not. */
+  asked: ReadonlySet<string>;
+  /** The groups whose guests were counted. */
+  counted: ReadonlySet<string>;
+  /** The questions about what happened since that were read, by key; null when none is read today. */
+  since: ReadonlySet<string> | null;
+};
+
+/** One of those parts, which an op turned out to need. */
+export type Want = { names: string } | { guests: string } | { since: SinceItem };
+
+/** Says that planning an op needs a part which was not read. Nothing has changed when it is thrown. */
+export class Missing extends Error {
+  readonly want: Want;
+
+  /** Creates it for the part that is missing. */
+  constructor(want: Want) {
+    super('missing');
+    this.name = 'Missing';
+    this.want = want;
+  }
+}

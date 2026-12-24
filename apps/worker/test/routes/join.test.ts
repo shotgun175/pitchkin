@@ -722,6 +722,53 @@ describe('what a join costs', () => {
     expect(read()).toBeLessThanOrEqual(4);
   });
 
+  it('reads none of the names that left, however many: neither a peek nor a join that is refused', async () => {
+    const { g } = await shared();
+    await run(
+      `WITH RECURSIVE n (i) AS (SELECT 4 UNION ALL SELECT i + 1 FROM n WHERE i < 1203)
+      INSERT INTO seats (group_id, id, name, status, last_seq, created_seq, created_op_id, created_at)
+      SELECT ?1, printf('s%09d', i), 'Name ' || i, CASE WHEN i < 200 THEN 'active' ELSE 'removed' END,
+        1, 1, 'made-' || i, 1 FROM n`,
+      g,
+    );
+    const read = (): number => (log.requests.at(-1)?.rr ?? 999) - (log.requests.at(-1)?.rw ?? 0);
+    const reply = (await (
+      await call('/api/join/peek', { method: 'POST', body: { group: g, secret: SECRET } })
+    ).json()) as {
+      seats: unknown[];
+    };
+    // Ana has an account, so her name is not one to pick.
+    expect([reply.seats.length, read() <= 200 + 12 ? 'few' : read()]).toEqual([199, 'few']);
+    await setCounter(`join:${g}:0`, 30);
+    expect(await refusal(await askJoin(g, { seat: BO }))).toEqual([429, 'rate_limited']);
+    const full = read();
+    expect(await refusal(await askJoin(g, { seat: ANA }))).toEqual(no('seat_taken'));
+    const taken = read();
+    expect(await refusal(await askJoin(g, { seat: seatNo(900) }))).toEqual(no('seat_inactive'));
+    const left = read();
+    expect(await refusal(await askJoin(g, { newSeatName: 'Eve' }))).toEqual(no('seat_cap'));
+    expect([full, taken, left, read()].filter((rows) => rows > 200 + 12)).toEqual([]);
+  });
+
+  it('counts for a new name those who left and still owe or are owed', async () => {
+    const { g } = await shared();
+    // 140 names are active, and 10 that were removed have a balance: 150 count, which is all a guest may fill.
+    await run(
+      `WITH RECURSIVE n (i) AS (SELECT 4 UNION ALL SELECT i + 1 FROM n WHERE i < 149)
+      INSERT INTO seats (group_id, id, name, status, last_seq, created_seq, created_op_id, created_at)
+      SELECT ?1, printf('s%09d', i), 'Name ' || i, CASE WHEN i < 140 THEN 'active' ELSE 'removed' END,
+        1, 1, 'made-' || i, 1 FROM n`,
+      g,
+    );
+    const owing = Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => [seatNo(140 + i), i % 2 === 0 ? 5 : -5]),
+    );
+    await run('UPDATE groups SET balances = ?2 WHERE id = ?1', g, JSON.stringify({ USD: owing }));
+    expect(await refusal(await askJoin(g, { newSeatName: 'Eve' }))).toEqual(no('seat_cap'));
+    await run("UPDATE groups SET balances = '{}' WHERE id = ?1", g);
+    expect((await askJoin(g, { newSeatName: 'Eve' })).status).toBe(200);
+  });
+
   it('stays in its budget, new and again', async () => {
     const { g } = await shared();
     await call('/api/health');

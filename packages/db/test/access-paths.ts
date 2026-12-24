@@ -53,10 +53,10 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   ],
   membershipOne: [
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
-    'SEARCH s USING INDEX seats_account (account_id=? AND group_id=?)',
+    'SEARCH s USING INDEX seats_active (group_id=? AND account_id=?)',
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
     'SEARCH gg USING INDEX sqlite_autoindex_guest_grants_1 (device_id=? AND group_id=?)',
-    'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)',
+    'SEARCH s USING INDEX seats_active (group_id=? AND account_id=? AND id=?)',
   ],
   goneReasons: [
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?) LEFT-JOIN',
@@ -86,6 +86,8 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   ],
   entityAfter: ['SEARCH entities USING INDEX sqlite_autoindex_entities_1 (group_id=? AND id>?)'],
   writeSeats: ['SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=?)'],
+  activeSeats: ['SEARCH seats USING INDEX seats_active (group_id=?)'],
+  openSeats: ['SEARCH seats USING INDEX seats_active (group_id=? AND account_id=?)'],
   writeSeatsAt: ['SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)'],
   writeGroups: ['SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],
   opsAt: ['SEARCH o USING INDEX sqlite_autoindex_ops_1 (group_id=? AND seq=?)'],
@@ -235,6 +237,9 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
   pushKeys: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
   storePush: [
     'SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)',
+    'SEARCH live USING INDEX sqlite_autoindex_guest_grants_1 (device_id=?)',
+    'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)',
+    'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id=?)',
     'SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)',
   ],
   clearSamePush: [
@@ -361,7 +366,7 @@ export const SWEEP_PATHS: Readonly<Record<SweepStatement, readonly string[]>> = 
   groupsPageEnd: ['SEARCH groups USING INDEX sqlite_autoindex_groups_1 (id>?)'],
   dormantGroups: [
     'SEARCH g USING INDEX sqlite_autoindex_groups_1 (id>? AND id<?)',
-    'SEARCH s USING INDEX sqlite_autoindex_seats_1 (group_id=?)',
+    'SEARCH s USING INDEX seats_active (group_id=? AND account_id>?)',
     'SEARCH gg USING INDEX guest_grants_group (group_id=? AND link_epoch=?)',
     'SEARCH own USING INDEX sqlite_autoindex_seats_1 (group_id=? AND id=?)',
     'SEARCH d USING INDEX sqlite_autoindex_devices_1 (id=?)',
