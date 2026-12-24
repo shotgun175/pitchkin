@@ -275,6 +275,18 @@ describe('app-build', () => {
     ).toBe(0);
   });
 
+  it('ends with a word about the kill switch, which nobody should build by accident', async () => {
+    const run = (...more: string[]) =>
+      appBuild(['--env', 'staging', ...more], { root, print, warn: print, check });
+    expect(await run('--kill-switch')).toBe(0);
+    expect(lines.at(-1)).toBe(
+      'warning: this build has the kill switch: its worker takes the offline app off every phone that opens it',
+    );
+    lines = [];
+    expect(await run()).toBe(0);
+    expect(lines.join('\n')).not.toContain('kill switch');
+  });
+
   it('fails when Vite fails', async () => {
     expect(
       await appBuild(['--env', 'e2e', '--build-id', 'broken'], { root, print, warn: print, check }),

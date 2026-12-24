@@ -20,7 +20,7 @@ import {
 } from '../../apps/web/config/csp.ts';
 import { flavorFrom, flavorOf } from '../../apps/web/config/flavor.ts';
 import type { Flavor, FlavorName } from '../../apps/web/config/flavor.ts';
-import { readFlavor, withFloorTexts } from '../app-build.mjs';
+import { readFloorTexts, readFlavor, withFloorTexts } from '../app-build.mjs';
 import {
   announcerProblems,
   announcerSource,
@@ -114,9 +114,8 @@ function writeBuild(flavor: Flavor, { worker = false } = {}): void {
   write(APP, 'export const a = `app`;');
   write(NODE, `const o=\`${JSON.stringify(flavor)}\`;export{o as _flavor};`);
   if (flavor.name !== 'production') {
-    const four = ['a', 'b', 'c', 'd'] as const;
     const own = readFileSync(join(STATIC, 'floor.js'), 'utf8');
-    write('floor.js', withFloorTexts(own, { en: four, 'en-XA': four }));
+    write('floor.js', withFloorTexts(own, readFloorTexts('.', flavor)));
   }
   // Dexie asks in this way whether the page runs on the developer's computer.
   write(CHUNK, 'export const a = /^(http|https):\\/\\/(localhost|127\\.0\\.0\\.1)/.test("a");');
@@ -125,6 +124,18 @@ function writeBuild(flavor: Flavor, { worker = false } = {}): void {
 }
 const flavor = (env: string, more = {}): Flavor => readFlavor('.', { env, ...more });
 const problems = (name: FlavorName = 'production'): string[] => buildProblems(folder, name);
+const MESSAGES = join('apps', 'web', 'src', 'lib', 'i18n', 'messages');
+/** Runs a check with a copy of the sources, which it may change. */
+function withSources(check: (root: string) => void): void {
+  const root = mkdtempSync(join(tmpdir(), 'pitchkin source '));
+  try {
+    for (const path of ['wrangler.jsonc', 'apps/web/src/app.html', MESSAGES, STATIC])
+      cpSync(path, join(root, path), { recursive: true });
+    check(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
 
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'pitchkin build '));
@@ -143,15 +154,107 @@ describe('check-build', () => {
     expect(problems(name)).toEqual([]);
   });
 
-  it('passes the texts of other languages in floor.js, and nothing else there', () => {
+  it('wants the texts of the catalog in floor.js, in every language, and nothing else there', () => {
     const own = readFileSync(join(STATIC, 'floor.js'), 'utf8');
-    const texts = { en: ['a', 'b', 'c', 'd'], de: ['e', '*/ "f"', 'g', 'h'] } as const;
-    write('floor.js', withFloorTexts(own, texts));
-    expect(problems()).toEqual([]);
+    const texts = readFloorTexts('.', flavor('production'));
+    const [title, ...others] = texts['en'] ?? [];
+    withSources((root) => {
+      cpSync(join(root, MESSAGES, 'en.json'), join(root, MESSAGES, 'de.json'));
+      const wrong = 'floor.js: has other texts than the catalog; build again';
+      expect(buildProblems(folder, 'production', { root })).toEqual([wrong]);
+      write('floor.js', withFloorTexts(own, readFloorTexts(root, flavor('production'))));
+      expect(buildProblems(folder, 'production', { root })).toEqual([]);
+      expect(problems()).toEqual([wrong]);
+    });
+    for (const broken of [{ en: ['Other', ...others] }, { en: [title] }, { ...texts, de: ['a'] }]) {
+      write(
+        'floor.js',
+        own.replace(/(var texts = ).*;/, () => `var texts = ${JSON.stringify(broken)};`),
+      );
+      expect(problems()).toEqual(['floor.js: has other texts than the catalog; build again']);
+    }
     write('floor.js', own.replace(/(var texts = .*);/, '$1, more = alert(1);'));
     expect(problems()).toEqual(['floor.js: differs from apps/web/static/floor.js']);
     write('floor.js', own.replace('window.structuredClone', 'true'));
     expect(problems()).toEqual(['floor.js: differs from apps/web/static/floor.js']);
+  });
+
+  it('wants every hashed script to be reached from the page', () => {
+    const [one, two] = ['_app/immutable/chunks/AAAAAAA1.js', '_app/immutable/chunks/AAAAAAA2.js'];
+    const unnamed = (path: string): string => `${path}: nothing that the page loads names it`;
+    write(one, `import './AAAAAAA2.js';`);
+    write(two, `import './AAAAAAA1.js';`);
+    expect(problems()).toEqual([unnamed(one), unnamed(two)]);
+    // A service worker lists every file of the build, which says nothing.
+    writeBuild(flavor('production'), { worker: true });
+    write(one, '');
+    write('service-worker.js', `self.a = ['/${one}'];`);
+    expect(problems()).toEqual([unnamed(one)]);
+    add(CHUNK, `;import('./AAAAAAA1.js');`)();
+    expect(problems()).toEqual([]);
+  });
+
+  const CUT = 'app.html: must begin as APP_START in scripts/check-build.mjs does, or the policy';
+  it.each<[string, string, string, string]>([
+    ['a tag that ends the head', '<meta name="robots"', '<p hidden></p><meta name="robots"', CUT],
+    ['a script before the policy', '<title>', '<script>alert(1)</script><title>', CUT],
+    [
+      'a policy in <noscript>',
+      '%sveltekit.head%',
+      '<noscript><p>%sveltekit.head%</p></noscript>',
+      CUT,
+    ],
+    ['a comment left open', '<title>', '<!-- <title>', CUT],
+    ['no title', '<title>Pitchkin</title>', '', CUT],
+    [
+      'one more script',
+      '</head>',
+      '<script src="/more.js"></script></head>',
+      'app.html: has "<script src=',
+    ],
+    [
+      'an inline script',
+      '</head>',
+      '<script>alert(1)</script></head>',
+      'app.html: has "<script>alert',
+    ],
+    [
+      'tt.js that comes second',
+      '<script src="/tt.js"></script>\n    <script src="/floor.js">',
+      '<script src="/floor.js"></script>\n    <script src="/tt.js">',
+      'app.html: has "<script src=\\"/floor.js',
+    ],
+    [
+      'a refresh',
+      '</head>',
+      '<meta http-equiv="refresh" content="0;url=/a" /></head>',
+      'app.html: has "<meta http-equiv=',
+    ],
+    ['a page inside another element', '<body>', '<body><template>', 'app.html: has "<template>'],
+    ['a text in the head', '</head>', 'Hello</head>', 'app.html: has "Hello</head>"'],
+    ['more after the app', '%</div>', '%</div><p>Hello</p>', 'app.html: has "<p>Hello</p>'],
+  ])('refuses %s in app.html, which the page follows', (_, from, to, problem) => {
+    withSources((root) => {
+      const path = join(root, 'apps', 'web', 'src', 'app.html');
+      const [before, page] = [path, join(folder, 'index.html')].map((file) =>
+        readFileSync(file, 'utf8'),
+      );
+      if (before === undefined || page === undefined) throw new Error('no page');
+      const after = before.replace(from, () => to);
+      expect(after).not.toBe(before);
+      writeFileSync(path, after);
+      // The build follows the source, so the two agree and only the source is wrong.
+      const [, head = ''] =
+        /(<meta http-equiv[^]*stylesheet">)/.exec(page.split('<script src="/tt.js">')[0] ?? '') ??
+        [];
+      const [, body = ''] = /<div class="pk-root">([^]*)<\/div>/.exec(page) ?? [];
+      write(
+        'index.html',
+        after.replace('%sveltekit.head%', () => head).replace('%sveltekit.body%', () => body),
+      );
+      const found = buildProblems(folder, 'production', { root }).join('\n');
+      expect(found).toContain(problem);
+    });
   });
 
   it('knows a build for another environment, whatever the folder it is in', () => {
@@ -208,11 +311,15 @@ describe('check-build', () => {
       const withIt = readFileSync(join(folder, 'floor.js'), 'utf8');
       cpSync(join(STATIC, 'floor.js'), join(folder, 'floor.js'));
       expect(problems(name)).toEqual([
+        'floor.js: has other texts than the catalog; build again',
         'floor.js: en-XA is not there, so its ban in production proves nothing',
       ]);
       writeBuild(flavor('production'));
       write('floor.js', withIt);
-      expect(problems()).toEqual(['floor.js: holds en-xa']);
+      expect(problems()).toEqual([
+        'floor.js: has other texts than the catalog; build again',
+        'floor.js: holds en-xa',
+      ]);
     }
   });
 
@@ -589,10 +696,7 @@ describe('check-build', () => {
     ['an entity', '<path d="&a;"/>', 'has "<path d='],
     ['a doctype', '<!DOCTYPE svg [<!ENTITY a "b">]>', 'has "<!DOCTYPE svg'],
   ])('refuses %s in an SVG file, also in one of the sources', (_, piece, problem) => {
-    const root = mkdtempSync(join(tmpdir(), 'pitchkin source '));
-    try {
-      for (const path of ['wrangler.jsonc', 'apps/web/src/app.html', STATIC])
-        cpSync(path, join(root, path), { recursive: true });
+    withSources((root) => {
       const svg = (text: string): string =>
         `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><!-- a --><path fill="url(#a)" d="M0 0"/>\n${text}</svg>\n`;
       const both = (text: string): void => {
@@ -606,9 +710,7 @@ describe('check-build', () => {
       const [found = '', ...others] = buildProblems(folder, 'production', { root });
       expect(found).toContain(`icons/a.svg: ${problem}`);
       expect(others).toEqual([]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    });
   });
 
   it('says so when there is no build', () => {
