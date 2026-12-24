@@ -1,4 +1,4 @@
-import type { PhoneOp, SyncReply } from '@pitchkin/engine';
+import type { PhoneOp, SignupReply, SyncReply } from '@pitchkin/engine';
 import { viewGroups, type GroupView } from '../../../apps/web/src/lib/sync/view';
 import { billState } from '../src/bill';
 import { bringBack, keep } from './ledger';
@@ -351,24 +351,33 @@ const join =
     const seat = pick(names, s.b)?.id;
     if (!isNew && seat === undefined) return false;
     const as = isNew ? { newSeatName: w.text(g, 'Joined') } : { seat: seat ?? '' };
-    const { device } = phone;
-    const { identity } = await phone.memory.meta();
     await phone.join({
       group: g,
       secret: secret ?? '',
       ...as,
       ...(deleted_at === null ? {} : { restore: true }),
     });
-    if (identity !== null && phone.device !== device) w.newDevice.set(phone.name, identity.tag);
     return true;
   };
 
 /** Signs in: mostly the person whose phone it is, now and then somebody else. */
 const signIn: Act = async (w, s) => {
   const phone = w.phone(s.p);
-  if ((await w.shownLogin(phone)) !== null || (await w.wouldLose(phone))) return false;
+  if ((await w.shownLogin(phone)) !== null) return false;
   const login = s.a % 4 === 0 ? w.phone(s.b).name : phone.name;
   if ((await phone.signIn(login)).kind === 'ok') w.signedIn.set(phone.name, login);
+  return true;
+};
+
+/** Makes an account by an invite, on the phone of a guest or on one that nobody uses. */
+const signUp: Act = async (w, s) => {
+  const phone = w.phone(s.p);
+  if ((await w.shownLogin(phone)) !== null || w.accounts.size > w.phones.length + 2) return false;
+  const login = `n${w.accounts.size}`;
+  const reply = await phone.signUp(await staff.invite(w), login);
+  if (reply.kind !== 'ok') return true;
+  w.accounts.set(login, (reply.body as SignupReply).account.id);
+  w.signedIn.set(phone.name, login);
   return true;
 };
 
@@ -573,6 +582,7 @@ export const COMMANDS: Record<string, Command> = {
   join: { weight: 6, run: join(false), beside: true },
   joinNew: { weight: 3, run: join(true), beside: true },
   signIn: { weight: 5, run: signIn, beside: true },
+  signUp: { weight: 2, run: signUp, beside: true },
   handOver: { weight: 2, run: handOver, beside: true },
   expire: { weight: 2, run: (w, s) => staff.expire(w, w.phone(s.p)), beside: true },
   signOut: { weight: 2, run: signOut, beside: true },

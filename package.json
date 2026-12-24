@@ -22,7 +22,7 @@
     "test:scripts": "vitest run --project scripts",
     "test:engine": "vitest run --project engine-node --coverage && vitest run --project engine-workerd --project engine-webkit",
     "test:worker": "vitest run --project worker",
-    "test:sim:nightly": "vitest run --project worker apps/worker/test/sim/model.test.ts",
+    "test:sim:nightly": "vitest run --project worker apps/worker/test/sim/model.test.ts apps/worker/test/sim/stories.test.ts",
     "test:app": "vitest run --project app-node",
     "test:windows": "vitest run --project scripts --project engine-node --project app-node",
     "lint": "eslint . --max-warnings=0",

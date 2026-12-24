@@ -1,0 +1,77 @@
+import {
+  Broken,
+  shorten,
+  storyArb,
+  tell,
+  type Story,
+  type World,
+} from '@pitchkin/testkit/sync-sim';
+import fc from 'fast-check';
+import { inject } from 'vitest';
+import { SimServer, type ServerOptions } from './server';
+
+/** The most steps of a story after its opening. */
+const MOST_STEPS = 40;
+/** The seeds that every run tells stories from. The last share of the stories is new each time. */
+export const SEEDS = [1, 2, 3, 4];
+/** A server on which no story runs into the limits of a day. */
+export const WIDE: ServerOptions = { capScale: 1_000 };
+/** The time a story gets on a slow machine, and how often a story that failed is told again to shorten it. */
+export const [PER_STORY, MOST_TRIES] = [5_000, 400];
+
+const [runs, phones] = [inject('simRuns'), inject('simPhones')];
+/** How many stories each seed tells. */
+export const share = Math.ceil(runs / (SEEDS.length + 1));
+
+/** How often each command did something in the stories of a file, and the most it took. */
+export const tally = new Map<string, number>();
+export const peak = { queries: 0, requests: 0 };
+
+/** Tells a story and counts what happened in it. */
+export async function hear(story: Story, count: number, options = WIDE): Promise<World> {
+  const w = await tell((stage) => new SimServer(stage, options), { phones: count }, story);
+  for (const [name, n] of w.tally) tally.set(name, (tally.get(name) ?? 0) + n);
+  peak.queries = Math.max(peak.queries, w.peak.queries);
+  peak.requests = Math.max(peak.requests, w.peak.requests);
+  return w;
+}
+
+/** Any story, with any number of phones. */
+export const stories = (options = WIDE, most = phones): fc.IAsyncProperty<[Story, number]> =>
+  fc.asyncProperty(
+    storyArb(MOST_STEPS),
+    fc.integer({ min: 3, max: most }),
+    async (story, count) => {
+      await hear(story, count, options);
+    },
+  );
+
+/** The rule that a story breaks, or null; what is no broken rule is named as it is. */
+async function ruleOf(story: Story, count: number): Promise<string | null> {
+  try {
+    await hear(story, count);
+    return null;
+  } catch (error) {
+    return error instanceof Broken ? error.rule : String(error);
+  }
+}
+
+/** Tells the stories of a seed. One that fails is made shorter and printed, ready to be told again. */
+export async function tellAll(seed: number, numRuns: number): Promise<void> {
+  const { counterexample, errorInstance, counterexamplePath } = await fc.check(stories(), {
+    seed,
+    numRuns,
+    endOnFailure: true,
+  });
+  if (counterexample === null) return;
+  const [story, count] = counterexample;
+  const rule = await ruleOf(story, count);
+  const isStillWrong = async (next: Story): Promise<boolean> =>
+    rule !== null && (await ruleOf(next, count)) === rule;
+  const shortest = await shorten(story, isStillWrong, MOST_TRIES);
+  const again = `SIM_SEED=${seed} SIM_PHONES=${phones}, story ${counterexamplePath ?? ''}`;
+  const { message } = errorInstance as Error;
+  throw new Error(`${message}\n${again}\n[${count}, ${JSON.stringify(shortest)}]`, {
+    cause: errorInstance,
+  });
+}

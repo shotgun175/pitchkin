@@ -1,5 +1,6 @@
 import { deriveId } from '@pitchkin/engine';
 import { epochBump } from '../../db/src/epoch';
+import { newDevice } from '../../../apps/worker/src/auth/mint';
 import { runDispatcher } from '../../../apps/worker/src/jobs/dispatcher';
 import { commitWrites } from '../../../apps/worker/src/write/commit';
 import { omit } from '../../../apps/worker/src/write/omit';
@@ -14,6 +15,9 @@ const [MINUTE, DAY] = [60_000, 86_400_000];
 const pick = <T>(list: readonly T[], n: number): T | undefined =>
   list.length === 0 ? undefined : list[n % list.length];
 
+const ACCOUNT = 'SELECT id FROM accounts WHERE id = ?1';
+const INVITE = `INSERT INTO invites (id, secret_hash, created_by, created_at, expires_at)
+  VALUES (?1, ?2, ?3, ?4, ?5)`;
 const GROUP = 'SELECT * FROM groups WHERE id = ?1 AND purging_at IS NULL';
 const SEAT = 'SELECT * FROM seats WHERE group_id = ?1 AND id = ?2';
 const MARKED = 'SELECT id, head_seq FROM groups WHERE purging_at IS NOT NULL';
@@ -86,6 +90,15 @@ async function changeSeat(w: World, g: string, e: string, change: SeatChange): P
   return committed === 'ok';
 }
 
+/** Makes an invite of the first person, good for a day. */
+export async function invite(w: World): Promise<{ id: string; secret: string }> {
+  const { id, secret, hash } = await newDevice(w.rng);
+  const now = w.clock.now();
+  const creator = w.accounts.get(w.phone(0).name) ?? '';
+  await w.server.ledger.run(INVITE, id, hash, creator, now, now + DAY);
+  return { id, secret };
+}
+
 /** Links a name to an account that has none in the group. Its guests are signed out of it. */
 export async function claim(w: World, a: number, b: number): Promise<boolean> {
   const { seats } = w.ledger;
@@ -100,7 +113,9 @@ export async function claim(w: World, a: number, b: number): Promise<boolean> {
       ),
   );
   const seat = pick(free, a);
-  if (seat === undefined) return false;
+  // An account may be gone with everything else that an older ledger does not have.
+  const isThere = (await w.server.ledger.first(ACCOUNT, account)) !== null;
+  if (seat === undefined || !isThere) return false;
   return changeSeat(w, seat.group_id, seat.id, {
     kind: 'seat.claim',
     state: (before) => ({ ...before, acct: account }),

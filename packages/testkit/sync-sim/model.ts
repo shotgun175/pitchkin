@@ -193,20 +193,11 @@ const nothingYet = (): Since => ({
   due: new Set(),
 });
 
-/**
- * The ways that are known to go wrong. A story keeps off them unless it is told to take them.
- * - join: a join on a phone whose session is over makes a new device, and its answer does not say so.
- *   What is typed before the next round counts as the old device's, and a sign-in before that round
- *   gives it up.
- */
-export type Gap = 'join';
-
 /** How a story starts. */
 export type WorldOptions = {
   phones: number;
   seed?: number;
   version?: string;
-  gaps?: readonly Gap[];
 };
 
 /** The longest wait of a phone that a story sits out. After that the phone asks when it is due again. */
@@ -254,8 +245,6 @@ export class World {
   hasBackup = false;
   /** Says that an older ledger came back since the model last looked. */
   isForgotten = false;
-  /** The phones whose last join made a new device, each with the tag of the old one. */
-  readonly newDevice = new Map<string, string>();
   private count = 0;
 
   /** Builds a world around a server; use makeWorld. */
@@ -263,7 +252,6 @@ export class World {
     readonly server: Server,
     stage: Stage,
     seed: number,
-    readonly gaps: readonly Gap[],
   ) {
     this.stage = stage;
     this.net = makeNetwork(server.fetch, stage);
@@ -321,13 +309,6 @@ export class World {
     return identity === null
       ? (this.signedIn.get(phone.name) ?? null)
       : this.loginOf(identity.account);
-  }
-
-  /** Says whether a sign-in on a phone would give up what was typed there since its last join. */
-  async wouldLose(phone: SimPhone): Promise<boolean> {
-    const { identity } = await phone.memory.meta();
-    const isOld = identity !== null && this.newDevice.get(phone.name) === identity.tag;
-    return isOld && !this.gaps.includes('join');
   }
 
   /** Takes note when a phone hears that its session is over: signed out from elsewhere it keeps nothing. */
@@ -431,12 +412,12 @@ export async function onPhone(phone: SimPhone, work: () => Promise<unknown>): Pr
 /** Builds an empty world: a server without rows, and phones that nobody has touched. */
 export async function makeWorld(
   makeServer: (stage: Stage) => Server,
-  { phones, seed = 1, version, gaps = [] }: WorldOptions,
+  { phones, seed = 1, version }: WorldOptions,
 ): Promise<World> {
   const stage = new Stage();
   const server = makeServer(stage);
   await emptyAll(server.ledger);
-  const world = new World(server, stage, seed, gaps);
+  const world = new World(server, stage, seed);
   for (let p = 0; p < phones; p += 1) {
     const name = `p${p}`;
     const [account, now] = [world.newId(), server.clock.now()];

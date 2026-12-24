@@ -86,10 +86,11 @@ export async function comeToRest(w: World): Promise<void> {
   w.trouble.clear();
   for (const phone of w.phones) {
     // Whoever has an account signs in again, for what they typed waits for them alone.
-    const waits = (await phone.memory.outbox()).some(({ by }) => by.account !== null);
+    const waits = (await phone.memory.outbox()).find(({ by }) => by.account !== null);
     await w.sync(phone, { isPatient: true });
-    if (waits && (await w.shownLogin(phone)) === null && phone.jar.cookie === null) {
-      if ((await phone.signIn(phone.name)).kind === 'ok') w.signedIn.set(phone.name, phone.name);
+    if (waits !== undefined && (await w.shownLogin(phone)) === null && phone.jar.cookie === null) {
+      const login = w.loginOf(waits.by.account) ?? phone.name;
+      if ((await phone.signIn(login)).kind === 'ok') w.signedIn.set(phone.name, login);
     }
     await checkInvariants(w);
   }

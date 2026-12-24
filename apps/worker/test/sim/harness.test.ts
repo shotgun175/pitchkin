@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import type { PhoneOp, SyncReply } from '@pitchkin/engine';
+import type { JoinReply, PhoneOp, SyncReply } from '@pitchkin/engine';
 import { seededRng } from '@pitchkin/testkit';
 import {
   errorPage,
@@ -141,6 +141,29 @@ describe('the network', () => {
     expect(await billsStored()).toBe(1);
     expect(net.exchanges.map(({ heard }) => heard)).toEqual(['nothing', 'answer']);
     expect(await ana.memory.outbox()).toEqual([]);
+  });
+
+  it.each([
+    ['with the cookie, asks as the same device', true],
+    ['and the cookie too, asks as a new one', false],
+  ])('loses the answer to a join, and a phone that lost it %s', async (_what, hasCookie) => {
+    const { net, bo } = await world();
+    const link = { group: G, secret: SECRET, seat: seatNo(1) };
+    net.loseNext('bo');
+    expect(await bo.join(link)).toEqual({ kind: 'offline' });
+    // The Worker did its part, and nothing of it is on the phone.
+    const [lost] = net.exchanges;
+    const { me: first } = JSON.parse(lost?.answer?.text ?? '') as JoinReply;
+    expect((await bo.memory.meta()).identity).toBeNull();
+    // A browser keeps a cookie before it gives the answer to the app, which may be closed by then.
+    if (hasCookie) bo.jar.cookie = lost?.answer?.cookie ?? null;
+    expect(await bo.join(link)).toMatchObject({ kind: 'ok' });
+    const { identity } = await bo.memory.meta();
+    expect(identity?.tag === first.tag).toBe(hasCookie);
+    await bo.type(newBill(1_000));
+    expect(await bo.sync()).toMatchObject({ status: 'done', discarded: 0 });
+    expect((await bo.memory.meta()).identity).toEqual(identity);
+    expect(await billsStored()).toBe(1);
   });
 
   it('takes a request there twice, and the answer of one back', async () => {

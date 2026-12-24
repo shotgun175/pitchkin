@@ -2,12 +2,7 @@ import type { Clock, Join, JoinReply, PhoneOp, Rng, SessionReply } from '@pitchk
 import { SyncClient, type SendAnswer } from '../../../apps/web/src/lib/sync/client';
 import { MemoryStore } from '../../../apps/web/src/lib/sync/memory-store';
 import { dropQueued, enqueue, type Dropped } from '../../../apps/web/src/lib/sync/outbox';
-import {
-  OUTBOX_LOCK,
-  SYNC_LOCK,
-  type Reply,
-  type Transport,
-} from '../../../apps/web/src/lib/sync/ports';
+import { OUTBOX_LOCK, type Reply, type Transport } from '../../../apps/web/src/lib/sync/ports';
 import type { SyncOutcome } from '../../../apps/web/src/lib/sync/round';
 import { httpTransport } from '../../../apps/web/src/lib/sync/transport';
 import type {
@@ -44,8 +39,8 @@ export type Left = { item: OutboxItem; me: Identity | null; seats: Map<string, s
 
 /**
  * A phone: the real client over a store in memory, a browser's cookies, and tabs that share both. What
- * the app does around the client is done here as its rules say: it holds the lock of the sync for every
- * request that changes the session, counts the sign-ins, and writes down who is here before anybody types.
+ * the app does around the client is done here as its rules say: every request that can change who is here
+ * goes through the client, which stores that before anybody types, and the sign-ins are counted.
  */
 export class SimPhone {
   readonly name: string;
@@ -167,45 +162,37 @@ export class SimPhone {
     return this.client.history(g);
   }
 
-  /** Asks for something that changes the session, while no round is under way. */
-  private async session(
-    path: string,
-    body: object | undefined,
-    then: (reply: unknown) => Promise<void>,
-  ): Promise<Reply> {
-    const reply = await this.lock.run(SYNC_LOCK, async () => {
-      const answer = await this.transport.send({ method: 'POST', path, body });
-      if (answer.kind !== 'ok') return answer;
+  /** Asks for something that changes who is here. The client stores what the answer says of it. */
+  private async session(path: string, body?: object): Promise<Reply> {
+    let reply: Reply = { kind: 'offline' };
+    await this.client.changeWho(async () => {
+      reply = await this.transport.send({ method: 'POST', path, body });
+      if (reply.kind !== 'ok') return undefined;
       this.signIns += 1;
-      await then(answer.body);
-      return answer;
+      return body === undefined ? null : (reply.body as JoinReply | SessionReply);
     });
-    return reply as Reply;
+    return reply;
   }
 
   /** Signs in to the account of a login. Who types from now on is that person. */
   signIn(login: string): Promise<Reply> {
-    return this.session('/api/auth/signin', { idToken: login, locale: 'en' }, async (reply) => {
-      const { identity } = await this.memory.meta();
-      const account = (reply as SessionReply).account.id;
-      if (identity !== null)
-        await this.store.commit({ meta: { identity: { ...identity, account } } });
-    });
+    return this.session('/api/auth/signin', { idToken: login, locale: 'en' });
+  }
+
+  /** Makes an account for a new login by an invite, and signs in to it. */
+  signUp(invite: { id: string; secret: string }, login: string): Promise<Reply> {
+    const body = { invite, idToken: login, displayName: `Person ${login}`, locale: 'en' };
+    return this.session('/api/auth/signup', body);
   }
 
   /** Signs out by hand, which leaves nothing on the phone. */
   signOut(): Promise<Reply> {
-    return this.session('/api/auth/signout', undefined, () => this.store.commit({ wipe: 'all' }));
+    return this.session('/api/auth/signout');
   }
 
-  /** Joins a group by its link. A name that is another one than before is stored before anybody types. */
+  /** Joins a group by its link. */
   join(input: Omit<Join, 'locale'>): Promise<Reply> {
-    return this.session('/api/join', { ...input, locale: 'en' }, async (reply) => {
-      const { group: g, seat } = reply as JoinReply;
-      const group = await this.memory.group(g);
-      if (group !== null)
-        await this.store.commit({ groups: [{ ...group, member: { ...group.member, seat } }] });
-    });
+    return this.session('/api/join', { ...input, locale: 'en' });
   }
 }
 

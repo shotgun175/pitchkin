@@ -137,6 +137,8 @@ const EMPTY = [
   'DELETE FROM seats',
   'DELETE FROM groups',
   'DELETE FROM devices',
+  'DELETE FROM recovery_codes',
+  'DELETE FROM invites',
   'DELETE FROM auth_links',
   'DELETE FROM accounts',
 ] as const;
@@ -145,6 +147,8 @@ const EMPTY = [
 const SHELVES = [
   'CREATE TABLE IF NOT EXISTS kept_accounts AS SELECT * FROM accounts WHERE 0',
   'CREATE TABLE IF NOT EXISTS kept_auth_links AS SELECT * FROM auth_links WHERE 0',
+  'CREATE TABLE IF NOT EXISTS kept_invites AS SELECT * FROM invites WHERE 0',
+  'CREATE TABLE IF NOT EXISTS kept_recovery_codes AS SELECT * FROM recovery_codes WHERE 0',
   'CREATE TABLE IF NOT EXISTS kept_devices AS SELECT * FROM devices WHERE 0',
   'CREATE TABLE IF NOT EXISTS kept_groups AS SELECT * FROM groups WHERE 0',
   'CREATE TABLE IF NOT EXISTS kept_seats AS SELECT * FROM seats WHERE 0',
@@ -159,6 +163,8 @@ const SHELVES = [
 const KEEP = [
   'DELETE FROM kept_accounts',
   'DELETE FROM kept_auth_links',
+  'DELETE FROM kept_invites',
+  'DELETE FROM kept_recovery_codes',
   'DELETE FROM kept_devices',
   'DELETE FROM kept_groups',
   'DELETE FROM kept_seats',
@@ -170,6 +176,8 @@ const KEEP = [
   'DELETE FROM kept_jobs',
   'INSERT INTO kept_accounts SELECT * FROM accounts',
   'INSERT INTO kept_auth_links SELECT * FROM auth_links',
+  'INSERT INTO kept_invites SELECT * FROM invites',
+  'INSERT INTO kept_recovery_codes SELECT * FROM recovery_codes',
   'INSERT INTO kept_devices SELECT * FROM devices',
   'INSERT INTO kept_groups SELECT * FROM groups',
   'INSERT INTO kept_seats SELECT * FROM seats',
@@ -184,6 +192,8 @@ const KEEP = [
 const BRING_BACK = [
   'INSERT INTO accounts SELECT * FROM kept_accounts',
   'INSERT INTO auth_links SELECT * FROM kept_auth_links',
+  'INSERT INTO invites SELECT * FROM kept_invites',
+  'INSERT INTO recovery_codes SELECT * FROM kept_recovery_codes',
   'INSERT INTO devices SELECT * FROM kept_devices',
   'INSERT INTO groups SELECT * FROM kept_groups',
   'INSERT INTO seats SELECT * FROM kept_seats',

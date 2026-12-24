@@ -1,0 +1,154 @@
+import { HOT_STATEMENTS } from '@pitchkin/db';
+import {
+  Broken,
+  checkInvariants,
+  checkQuiescent,
+  comeToRest,
+  doStep,
+  makeWorld,
+  opening,
+  type Step,
+  type Story,
+} from '@pitchkin/testkit/sync-sim';
+import fc from 'fast-check';
+import { describe, expect, inject, it } from 'vitest';
+import { DAILY } from '../../src/limits';
+import type { Db } from '../../src/ports/db';
+import { hear, PER_STORY, SEEDS, share, stories, tellAll, WIDE } from './hear';
+import { SimServer, type ServerOptions } from './server';
+
+const fresh = inject('simSeed');
+
+/** Steps of a story, each as its command, its phone and the two numbers that choose the rest. */
+const steps = (...list: [name: string, p?: number, a?: number, b?: number][]): Step[] =>
+  list.map(([name, p = 0, a = 0, b = 0]) => ({ do: name, p, a, b }));
+
+/** Rounds of a phone, enough for it to be used to what is wrong. */
+const rounds = (p: number, n = 6): Step[] =>
+  Array.from({ length: n }, () => steps(['sync', p])).flat();
+
+/** What a phone does while something about it stays wrong, and what the others do meanwhile. */
+const whileBroken = (kind: number): Story => [
+  ...steps(['group', 2], ['sync', 2], ['bill', 2, 1], ['bill', 2, 2], ['break', 2, kind]),
+  ...rounds(2),
+  ...steps(['bill', 0, 1, 1], ['person', 0], ['sync'], ['edit', 0, 0, 0], ['bill', 2, 3]),
+  ...rounds(2),
+  ...steps(['mend'], ['sync', 2], ['sync', 2]),
+];
+
+/** Stories that are always told: what random ones rarely come to, and each that once found a fault. */
+const STORIES: Record<string, [phones: number, story: Story]> = {
+  'a phone whose writes never arrive': [3, whileBroken(0)],
+  'a phone for which one group always fails': [3, whileBroken(1)],
+  'a phone that gets an answer it cannot read': [3, whileBroken(2)],
+  'a phone whose balances never agree': [3, whileBroken(3)],
+  'a group that was erased comes back with an older ledger, while a phone still has it': [
+    3,
+    [
+      ...steps(['sync', 0], ['sync', 1], ['sync', 2], ['groupDelete', 2], ['purge', 0, 0, 3]),
+      ...steps(['travel'], ['person', 1], ['person', 1, 1], ['sync', 1], ['sync', 2]),
+    ],
+  ],
+  'a bill that lands while its phone loses the answer, and then the group': [
+    3,
+    steps(['bill'], ['stop', 0, 1], ['unclaim']),
+  ],
+};
+
+describe('phones against the real server', () => {
+  it.each(Object.entries(STORIES))('%s', { timeout: 60_000 }, async (_name, [count, story]) => {
+    await hear(story, count);
+  });
+
+  it('a guest who types a group and signs in before the next round', async () => {
+    await hear(steps(['group', 1], ['signIn', 1, 1]), 3);
+  });
+
+  // A join on a phone whose session is over makes a new device, and what is typed next is that one's.
+  it.each([
+    ['signs in', 'signIn'],
+    ['signs up', 'signUp'],
+  ])('a guest who joins anew, types and %s before the next round', async (_what, enter) => {
+    const story = steps(['revoke', 1], ['join', 1, 0, 1], ['bill', 1], [enter, 1, 1]);
+    const w = await hear(story, 3);
+    const typed = [...w.typed].filter(([, { phone }]) => phone === 'p1');
+    expect(typed.map(([id, { op, login }]) => [op.k, login, w.landed.has(id)])).toEqual([
+      ['expense.put', null, true],
+    ]);
+  });
+
+  it(`new stories, of seed ${fresh}`, { timeout: 600_000 + share * PER_STORY }, () =>
+    tellAll(fresh, share),
+  );
+});
+
+/** A server whose batches have some statements changed. */
+const spoiled = (changes: Record<string, string>): ServerOptions => ({
+  db: (inner: Db): Db => ({
+    ...inner,
+    batch: (stmts) =>
+      inner.batch(stmts.map(({ sql, params }) => ({ sql: changes[sql] ?? sql, params }))),
+  }),
+});
+
+/** The guard of a group without its head: it refuses only what is being erased. */
+const ERASED_ALONE = `INSERT INTO batch_guard (ok)
+SELECT 0 FROM json_each(?1) AS c JOIN groups g ON g.id = c.value->>'g'
+WHERE g.purging_at IS NOT NULL`;
+
+const { guardHeads, insertOps, dropGrants } = HOT_STATEMENTS;
+
+describe('a fault that is put there on purpose', () => {
+  const faults: [string, ServerOptions][] = [
+    // The key of the log refuses most of what this guard is for, but not a write to a group that the
+    // job began to erase meanwhile.
+    ['nothing checks that a group is as it was read', spoiled({ [guardHeads]: 'SELECT ?1' })],
+    [
+      'an op takes the place of another one',
+      spoiled({
+        [guardHeads]: ERASED_ALONE,
+        [insertOps]: insertOps.replace('INSERT INTO', 'INSERT OR REPLACE INTO'),
+      }),
+    ],
+    [
+      'the end of a group takes the places of phones in others',
+      spoiled({ [dropGrants]: 'DELETE FROM guest_grants WHERE ?1 IS NOT NULL AND ?2 > 0' }),
+    ],
+  ];
+
+  it.for(faults)('is found when %s', { timeout: 300_000 }, async ([, fault], { annotate }) => {
+    const options = { ...WIDE, ...fault };
+    const found = await fc.check(stories(options, 6), {
+      seed: SEEDS[0] ?? 1,
+      numRuns: 100,
+      endOnFailure: true,
+    });
+    expect(found.errorInstance).toBeInstanceOf(Broken);
+    // How many stories it took, and what gave it away.
+    await annotate(`${found.numRuns}: ${(found.errorInstance as Broken).rule}`);
+  });
+});
+
+describe('the limits of a day', () => {
+  it('stop a phone for the day and lose nothing', { timeout: 120_000 }, async () => {
+    const w = await makeWorld((stage) => new SimServer(stage), { phones: 3 });
+    for (const step of opening(3)) {
+      await doStep(w, step);
+      await checkInvariants(w);
+    }
+    // A guest types more than a guest may send in a day.
+    for (let n = 0; n < 320; n += 1) await doStep(w, { do: 'bill', p: 1, a: n, b: 0 });
+    await checkInvariants(w);
+    for (const step of rounds(1, 12)) {
+      await doStep(w, step);
+      await checkInvariants(w);
+    }
+    const guest = w.phone(1);
+    expect((await guest.memory.outbox()).length).toBe(320 - DAILY.guestOps);
+    // The day turns, and what waited lands.
+    await comeToRest(w);
+    await checkQuiescent(w);
+    expect(await guest.memory.outbox()).toEqual([]);
+    expect([...w.typed.keys()].filter((id) => !w.landed.has(id))).toEqual([]);
+  });
+});
