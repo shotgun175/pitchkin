@@ -41,12 +41,14 @@ beforeEach(async () => {
   await caches.open('app-1');
   setMarker();
   localStorage.setItem('other', '1');
+  sessionStorage.setItem('scroll', '1');
 });
 afterEach(async () => {
   vi.restoreAllMocks();
   db.close();
   channel.close();
   localStorage.clear();
+  sessionStorage.clear();
   await deleteDatabase(name);
   for (const key of await caches.keys()) await caches.delete(key);
 });
@@ -54,7 +56,14 @@ afterEach(async () => {
 describe('the wipe', () => {
   it('leaves the marker alone, also with another tab that has the database open', async () => {
     expect((await leftovers(name)).sort()).toEqual(
-      [`database:${name}`, 'cache:receipts', 'cache:app-1', MARK, 'storage:other'].sort(),
+      [
+        `database:${name}`,
+        'cache:receipts',
+        'cache:app-1',
+        MARK,
+        'storage:other',
+        'session:scroll',
+      ].sort(),
     );
     expect(await wipePhone(name)).toEqual([]);
     expect(await leftovers(name)).toEqual([MARK]);
@@ -66,6 +75,7 @@ describe('the wipe', () => {
   it('is clean on a phone that has nothing', async () => {
     await wipePhone(name);
     localStorage.clear();
+    sessionStorage.clear();
     expect(await wipePhone(name)).toEqual([]);
     expect(await leftovers(name)).toEqual([]);
   });
@@ -79,6 +89,7 @@ describe('the wipe', () => {
   /** Everything that is stored goes at once, as when the server tells the browser to clear it. */
   const vanish = async (): Promise<void> => {
     localStorage.clear();
+    sessionStorage.clear();
     await deleteDatabase(name);
     for (const key of await caches.keys()) await caches.delete(key);
   };
@@ -126,6 +137,7 @@ describe('the wipe', () => {
       broken.mockRestore();
       const left = await leftovers(name);
       expect(left).not.toContain('storage:other');
+      expect(left).not.toContain('session:scroll');
       expect(left.some((what) => what.startsWith('cache:'))).toBe(step === 'caches');
       expect(left.includes(`database:${name}`)).toBe(step === 'database');
     },

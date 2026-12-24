@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '../../../src/lib/app/app.svelte';
+import { opened } from '../../../src/lib/app/links';
 import { webLock } from '../../../src/lib/app/lock';
 import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
 import { DexieStore } from '../../../src/lib/db/store';
@@ -145,6 +146,21 @@ describe('a sign-out', () => {
     expect(app).toMatchObject({ phase: 'ended', reason: 'offline' });
     expect(went).toBe(0);
     expect(await leftovers(world.name)).toEqual([MARK]);
+  });
+
+  it('leaves nothing of the person in the page that stays open', async () => {
+    const [app, other] = [await world.started(), await world.started()];
+    await typed(app, 1);
+    await until(() => other.unsent.waiting === 1);
+    opened.put({ kind: 'group', id: G, secret: 's'.repeat(22) });
+    await app.signOut(SURE);
+    await until(() => other.phase === 'ended');
+    for (const each of [app, other]) {
+      expect(each).toMatchObject({ phase: 'ended', identity: null, profile: null });
+      expect(each.unsent).toMatchObject({ waiting: 0, blocked: 0, kept: 0 });
+      expect(each['seen']).toBeNull();
+    }
+    expect(opened.link).toBeNull();
   });
 
   it('is repeated once when the server is busy with another request of the phone', async () => {
@@ -342,9 +358,12 @@ describe('a sign-out', () => {
 
   it('is over in the other tab as soon as that is told, before the database goes', async () => {
     const app = await world.started();
+    // Each tab has a storage of this kind of its own, which no other can empty.
+    sessionStorage.setItem('scroll', '1');
     const channel = new BroadcastChannel('pitchkin');
     channel.postMessage({ t: 'wipe', why: 'other_tab' });
     await until(() => app.phase === 'ended');
+    expect(sessionStorage.length).toBe(0);
     expect(app.reason).toBe('other_tab');
     channel.close();
     await expect(app.store.groups()).rejects.toThrow();

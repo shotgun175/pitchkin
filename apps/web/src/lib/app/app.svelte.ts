@@ -43,6 +43,7 @@ import {
   type ExitPorts,
   type Loss,
 } from './exits';
+import { opened } from './links';
 import { hasLocks, isHeld, lockWithin, realLimit, webLock, type Limit } from './lock';
 import { keepGone, readLook, type Look } from './look';
 import { goHome, isPageSeen, reloadPage, watchPage, type PageEvent } from './page';
@@ -681,7 +682,8 @@ export class App {
   /** Shows what was read, unless something newer is shown. */
   private take(look: Look): void {
     const { seen } = this;
-    if (look.n <= (seen?.n ?? 0)) return;
+    // A page that has ended shows nothing of the person any more.
+    if (this.isOver() || look.n <= (seen?.n ?? 0)) return;
     // Nobody and nothing where there was somebody is not the end of a session, which keeps what waits.
     this.isEmptied =
       look.meta.identity === null &&
@@ -917,12 +919,15 @@ export class App {
     this.triggers.stop();
     this.closeQuestion();
     this.show(phase, reason);
+    this.seen = null;
+    opened.clear();
   }
 
   /** Ends this page, because the phone was signed out, or its database is gone. */
   private gone(why: WhyWiped | 'emptied' = hasMarker() ? 'other_tab' : 'emptied'): void {
     if (this.isOver()) return;
     this.lostCount = this.held;
+    sessionStorage.clear();
     // When the server signed the phone out, the round that heard it does the rest.
     if (this.isRevoked) this.stopFor('ending');
     else this.stopFor('ended', why);

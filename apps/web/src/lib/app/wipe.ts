@@ -85,6 +85,8 @@ const stepsFor = (
     for (const worker of await workers()) await worker.unregister();
   },
   storage: async () => {
+    // The router keeps where each page was scrolled to for as long as the tab is open.
+    sessionStorage.clear();
     for (const key of Object.keys(localStorage)) if (key !== PENDING) localStorage.removeItem(key);
     await Promise.resolve();
   },
@@ -132,7 +134,9 @@ async function isLeft(step: WipeStep, name: string, limit?: Limit): Promise<bool
       case 'database':
         return (await indexedDB.databases()).some((each) => each.name === name);
       case 'storage':
-        return Object.keys(localStorage).some((key) => key !== PENDING);
+        return (
+          sessionStorage.length > 0 || Object.keys(localStorage).some((key) => key !== PENDING)
+        );
       default:
         return false;
     }
@@ -152,6 +156,7 @@ export async function leftovers(name: string = DB_NAME): Promise<string[]> {
     ...(await caches.keys()).map((key) => `cache:${key}`),
     ...(await workers()).map(({ scope }) => `worker:${scope}`),
     ...Object.keys(localStorage).map((key) => `storage:${key}`),
+    ...Object.keys(sessionStorage).map((key) => `session:${key}`),
   ];
 }
 
