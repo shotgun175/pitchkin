@@ -27,20 +27,22 @@ Some words that the code uses:
 
 `apps/worker/src/routes.ts` lists every route with what it needs. `src/mw/pipeline.ts` reads that and takes each request through the same steps, so a handler cannot forget one. The first step that refuses ends the request.
 
-| Step               | What it refuses                                                             | Answer                             |
-| ------------------ | --------------------------------------------------------------------------- | ---------------------------------- |
-| Match              | A path or a method that no route has                                        | 404 `not_found`, 405               |
-| `pinHost`          | A host other than that of `APP_ORIGIN`, such as a preview address           | 421 `misdirected`                  |
-| `checkFreeze`      | Everything but health while `MAINTENANCE` is on                             | 503 `maintenance`                  |
-| `checkOrigin`      | A write that another site made the browser send; a body of the wrong type   | 403 `bad_origin`, 415              |
-| `readBody`         | A body over the cap of the route                                            | 413                                |
-| `preFilter`        | Too many requests a minute from one address, on routes that need no session | 429 `rate_limited`                 |
-| `checkEnvironment` | Settings that do not fit the database, such as staging's with dev's         | 503 `misconfigured`                |
-| `checkSession`     | No live session, where the route needs one                                  | 401 `signed_out`                   |
-| `checkRouteLevel`  | A session that is not enough: a guest, an old sign-in, not the owner        | 403, or 404 for the owner's routes |
-| `checkMember`      | A caller who is not in the group of the path, whatever the reason           | 404 `not_found`                    |
-| The schema         | A body or a query of the wrong shape                                        | 400 `invalid`                      |
-| The handler        | What only it can know                                                       | its own                            |
+| Step               | What it refuses                                                             | Answer                               |
+| ------------------ | --------------------------------------------------------------------------- | ------------------------------------ |
+| Match              | A path or a method that no route has                                        | 404 `not_found`, 405                 |
+| `pinHost`          | A host other than that of `APP_ORIGIN`, such as a preview address           | 421 `misdirected`                    |
+| `checkFreeze`      | Everything but health while `MAINTENANCE` is on                             | 503 `maintenance`                    |
+| `checkOrigin`      | A write that another site made the browser send; a body of the wrong type   | 403 `bad_origin`, 415                |
+| `readBody`         | A body over the cap of the route                                            | 413                                  |
+| `preFilter`        | Too many requests a minute from one address, on routes that need no session | 429 `rate_limited`                   |
+| `checkEnvironment` | Settings that do not fit the database, such as staging's with dev's         | 503 `misconfigured`                  |
+| `checkSession`     | No live session, where the route needs one                                  | 401 `signed_out` or `device_revoked` |
+| `checkRouteLevel`  | A session that is not enough: a guest, an old sign-in, not the owner        | 403, or 404 for the owner's routes   |
+| `checkMember`      | A caller who is not in the group of the path, whatever the reason           | 404 `not_found`                      |
+| The schema         | A body or a query of the wrong shape                                        | 400 `invalid`                        |
+| The handler        | What only it can know                                                       | its own                              |
+
+The two answers of `checkSession` are not the same to a phone. On `signed_out`, for a session that ran out or is not known, it deletes its copies of the groups and keeps the changes that were not sent yet, for when the person signs in again. On `device_revoked`, for a phone that was signed out from another one, it deletes everything, the unsent changes too.
 
 After the answer the pipeline writes one line to the log. It holds the route, the status, a code and counts, and never a name, an amount, an email, a body or the message of an error.
 
@@ -92,7 +94,6 @@ D1 has no transaction that reads, decides and then writes. So each batch starts 
 | `guardRevs`                               | An entity has another revision                                                                         |
 | `guardSeatRevs`                           | A seat has another revision                                                                            |
 | `guardNewGroups`, `guardNewAccount`       | The id of a new group is that of an account, or the other way round                                    |
-| `guardOnce`                               | Something that happens only once has happened                                                          |
 | `guardInvite`, `guardCode`, `guardDevice` | An invite or recovery code was used, or a device changed, in the meantime                              |
 | `guardEventSeq`                           | An account got another event since it was read                                                         |
 | `guardPurgeStart`                         | A group is not as the purge read it: changed, brought back, not over its days, or being erased already |
@@ -143,7 +144,7 @@ Jobs of the clock start 5 minutes past the hour, in UTC. A job stores its writes
 1. Write a `JobDef` (`src/jobs/types.ts`) in `src/jobs/`. `run` returns its result (`done`, `again` at a time, `retry`, or `final`) and its writes; it does not store them itself. `worst` is the most that one run costs; the dispatcher starts a job only while its budget covers that. `apps/worker/test/dispatcher/budget.test.ts` fails when not even a fresh run covers it.
 2. Split long work into steps: do some, store where you are in `payload`, and return `again`. A step that runs twice must do no harm.
 3. Add it to `JOBS` in `src/jobs/registry.ts`. One that the clock starts also goes into a list of `src/jobs/seed.ts`; any other is inserted by the write that causes it, in the same batch.
-4. If it can wait on a day with many writes, set `pausable`. A heavy kind also goes into the lists of heavy kinds in `src/jobs/lease.ts`, and in `leaseJobs` and `noteRun` of `packages/db/src/statements.ts`. Left out of the last, a heavy job that waits its turn raises a false alert about late jobs.
+4. If it can wait on a day with many writes, set `pausable`. A heavy kind (`heavy: true`), of which a run takes only one, is in `HEAVY_KINDS` in `packages/db/src/statements.ts`. The same list is written out in `leaseJobs`, in `noteRun` and in the indexes `jobs_heavy` and `jobs_light`, because SQLite uses an index with a condition only for the very same words. `heavy-schema.test.ts` fails when one of them differs. A new heavy kind so needs new indexes, in a migration.
 5. Test it in `apps/worker/test/dispatcher/`, also with a second run that takes over in the middle.
 
 ## How to add a row to the authorization matrix

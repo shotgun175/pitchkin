@@ -10,8 +10,7 @@ export type Budget = { queries: number; read: number; written: number };
 /**
  * What each scenario of each route may cost, by "<METHOD> <path>#<scenario>", and of each job, by
  * "job <kind or id>#<scenario>". A job's figures are the most that one whole run of the dispatcher costs
- * while it does the job. The figures of a route that is not built yet come from the design; building it
- * makes them exact.
+ * while it does the job. Each figure is measured by a test.
  */
 export const BUDGETS: Record<string, Budget> = {
   'GET /api/health#ok': { queries: 1, read: 8, written: 0 },

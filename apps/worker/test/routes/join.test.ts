@@ -442,7 +442,8 @@ describe('how many may join', () => {
     await join(g, { seat: BO }, phone);
     await join(g, { seat: BO }, ana);
     expect(usage.take()).not.toHaveProperty('join');
-    // The refusal wrote nothing but the alert to the owner.
+    // The refusal wrote nothing but the alert to the owner. This counts on the order of the file: no test
+    // before this one may leave such an alert, or it is in what was there before.
     const { jobs, ...others } = await dumpAll();
     expect({ ...others, jobs: jobs.filter(({ kind }) => kind !== 'owner_alert') }).toEqual(before);
     given({}, TEST_EPOCH + DAY);

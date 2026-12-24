@@ -100,7 +100,8 @@ function isTaken(port) {
  *
  * @param {string} root The repository root.
  * @param {(path: string) => boolean} [exists] Says whether a file or folder is there.
- * @param {number[]} [ports] The ports that must be free.
+ * @param {number[]} [ports] The ports that must be free. The emulator also uses 4400 and 4500, but takes the
+ *   next free one when they are not, so they are no reason to stop.
  * @returns {Promise<string | null>} What to do, or null when they can start.
  */
 export async function missing(root, exists = existsSync, ports = [EMULATOR_PORT, WORKER_PORT]) {

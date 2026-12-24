@@ -120,6 +120,47 @@ The answer names the account, and `scratch/cookies.txt` holds the session. Git i
 curl -s -b scratch/cookies.txt http://localhost:8787/api/sync -H "Origin: http://localhost:5173" -H "Content-Type: application/json" -d '{"tag":null,"account":null,"cursors":{},"account_seq":null,"account_rev":null,"client_version":"0.0.0","ops":[],"diag":null}'
 ```
 
+That sync brings nothing yet. Now make a group with two people and a bill of 10 dollars that Robin paid for both. A phone makes the ids itself, sends the bill with what each person owes, and names the account and the device tag (`me`) that the first sync told it. This script does the same and writes the body of the request:
+
+```bash
+curl -s -b scratch/cookies.txt http://localhost:8787/api/sync -H "Origin: http://localhost:5173" -H "Content-Type: application/json" -d '{"tag":null,"account":null,"cursors":{},"account_seq":null,"account_rev":null,"client_version":"0.0.0","ops":[],"diag":null}' > scratch/first.json
+cat > scratch/bill.mjs <<'EOF'
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+const { me } = JSON.parse(readFileSync('scratch/first.json', 'utf8'));
+const at = Date.now();
+// The id of a person in a group is 10 letters and digits, every other id is a UUID.
+const [g, bill] = [randomUUID(), randomUUID()];
+const [robin, bo] = [randomBytes(5).toString('hex'), randomBytes(5).toString('hex')];
+const link = randomBytes(16).toString('base64url');
+const op = (k, more) => ({ id: randomUUID(), g, at, k, ...more });
+const ops = [
+  op('group.create', {
+    s: { name: 'Lake trip', t: 'trip', cur: 'USD', simp: 0 },
+    create: { kind: 'group', seat: { id: robin, name: 'Robin' }, link },
+  }),
+  op('seat.add', { e: bo, s: { name: 'Bo', st: 'active' } }),
+  op('expense.put', {
+    e: bill,
+    b: 0,
+    s: {
+      ...{ d: 'Boat', date: '2026-10-15', cat: 'other.general', cur: 'USD', exp: 2, tot: 1000, ref: 0 },
+      pay: [{ s: robin, a: 1000 }],
+      split: { m: 'equal', in: { seats: [robin, bo] } },
+      owed: { [robin]: 500, [bo]: 500 },
+      eng: 1,
+    },
+  }),
+];
+const rest = { cursors: {}, account_seq: null, account_rev: null, client_version: '0.0.0', diag: null };
+console.log(JSON.stringify({ tag: me.tag, account: me.account, ...rest, ops }));
+EOF
+node scratch/bill.mjs > scratch/bill.json
+curl -s -b scratch/cookies.txt http://localhost:8787/api/sync -H "Origin: http://localhost:5173" -H "Content-Type: application/json" -d @scratch/bill.json
+```
+
+In the answer, `results` has a `"status":200` for each of the three changes, and `groups` holds the new group with its balances: plus 500 cents for Robin and minus 500 for Bo. Send the same file again: nothing is stored twice, and every change gets its old answer with `"replay":1`.
+
 Every request that writes needs the `Origin` header: the Worker takes writes only from the app's own address, which is `http://localhost:5173` here.
 
 The emulator forgets its logins when it stops, while the database keeps the accounts. So after a restart, make a new account with `npm run dev:account`.
