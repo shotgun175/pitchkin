@@ -56,6 +56,15 @@ async function ruleOf(story: Story, count: number): Promise<string | null> {
   }
 }
 
+/**
+ * The command that tells a story again, by its seed, the most phones of its run and its place among the
+ * stories of the seed. A seed has the same stories in every run, so it needs only the ones before it.
+ */
+export function replayOf(seed: number, most: number, path: string | null): string {
+  const least = (Number.parseInt(path ?? '0', 10) + 1) * (SEEDS.length + 1);
+  return `SIM_SEED=${seed} SIM_PHONES=${most} SIM_RUNS=${least} npm run test:worker -- apps/worker/test/sim/stories.test.ts -t "new stories"`;
+}
+
 /** Tells the stories of a seed. One that fails is made shorter and printed, ready to be told again. */
 export async function tellAll(seed: number, numRuns: number): Promise<void> {
   const { counterexample, errorInstance, counterexamplePath } = await fc.check(stories(), {
@@ -69,9 +78,12 @@ export async function tellAll(seed: number, numRuns: number): Promise<void> {
   const isStillWrong = async (next: Story): Promise<boolean> =>
     rule !== null && (await ruleOf(next, count)) === rule;
   const shortest = await shorten(story, isStillWrong, MOST_TRIES);
-  const again = `SIM_SEED=${seed} SIM_PHONES=${phones}, story ${counterexamplePath ?? ''}`;
   const { message } = errorInstance as Error;
-  throw new Error(`${message}\n${again}\n[${count}, ${JSON.stringify(shortest)}]`, {
-    cause: errorInstance,
-  });
+  throw new Error(
+    `${message}
+To tell this story again: ${replayOf(seed, phones, counterexamplePath)}
+The shortest story that breaks the same rule, ready for STORIES in stories.test.ts:
+[${count}, ${JSON.stringify(shortest)}]`,
+    { cause: errorInstance },
+  );
 }
