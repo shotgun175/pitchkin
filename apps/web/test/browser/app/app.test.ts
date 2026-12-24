@@ -658,10 +658,14 @@ describe('the way in', () => {
   });
 
   it('holds the lock of the sync while it asks', async () => {
-    const app = await welcome();
+    const app = await world.started();
+    await world.pass(5 * SECOND);
+    expect(world.timers.count).toBe(1);
     let outcome: unknown;
     await app.enter(async () => {
       outcome = await webLock.run(SYNC_LOCK, () => Promise.resolve('free'), { ifFree: true });
+      // Nor does the clock ask for a round until it is known who is here.
+      expect(world.timers.count).toBe(0);
       return asks(world, ANA)();
     });
     expect(outcome).toBe('taken');
@@ -793,6 +797,17 @@ describe('the way in', () => {
     expect(sleeper).toMatchObject({ phase: 'ready', identity: ANA });
   });
 
+  it('is no matter for another tab once it was answered, though the one that asked sleeps', async () => {
+    const app = await world.started();
+    await world.pass(5 * SECOND);
+    let letGo = (): void => undefined;
+    void webLock.run('pitchkin-asking', () => new Promise<void>((done) => (letGo = done)));
+    await app.create(addBill(1));
+    await world.pass(5 * SECOND);
+    expect(world.sent).toEqual([uuid('op', 1)]);
+    letGo();
+  });
+
   it('gives each question of another tab two minutes of its own', async () => {
     await world.started();
     const sleeper = await world.started({ after: () => () => undefined });
@@ -861,7 +876,11 @@ describe('the way in', () => {
   });
 
   it("hides what is nobody's until the server has answered, and lets it be removed", async () => {
-    const app = await welcome();
+    // The server has answered this page before, but not the one who comes.
+    const app = await world.started();
+    world.session = null;
+    await world.pass(31 * SECOND);
+    expect(app.phase).toBe('signed_out');
     await app.store.commit({
       outboxPut: [
         queued(addBill(1), 1, { by: { tag: null, account: null, seat: null }, reason: 'identity' }),

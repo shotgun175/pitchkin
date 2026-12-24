@@ -88,7 +88,10 @@ describe('a sign-out', () => {
     const app = await world.started();
     let answer: (() => void) | undefined;
     const entering = app.enter(
-      () => new Promise((done) => (answer = () => done(asks(world, BRUNO)()))),
+      () =>
+        new Promise<Awaited<ReturnType<ReturnType<typeof asks>>>>(
+          (done) => (answer = () => void asks(world, BRUNO)().then(done)),
+        ),
     );
     await until(() => answer !== undefined);
     await expect(app.signOut(SURE)).rejects.toThrow('not_ready');
@@ -213,6 +216,7 @@ describe('a sign-out', () => {
     await until(hasMarker);
     // A round of the other tab, and one that is opened now, wait to hear whether that is meant.
     world.isOnline = true;
+    world.timers.clock.advance(60 * SECOND);
     const round = two.syncNow('change');
     const three = world.tab();
     const opening = three.start();
@@ -251,6 +255,15 @@ describe('a sign-out', () => {
     await expect(app.signOut(null)).rejects.toThrow('no');
     expect(hasMarker()).toBe(false);
     expect(app.phase).toBe('ready');
+    expect(outs()).toBe(0);
+  });
+
+  it('is not begun over one that another tab began and did not finish', async () => {
+    const app = await world.started();
+    setMarker();
+    await expect(app.signOut(SURE)).rejects.toThrow('signing_out');
+    await expect(app.create(addBill(1))).rejects.toThrow('signing_out');
+    expect(hasMarker()).toBe(true);
     expect(outs()).toBe(0);
   });
 
@@ -474,6 +487,13 @@ describe('a sign-out that was not finished', () => {
       await world.show(true);
       await until(() => outs() === from + 1 && world.timers.count === 1);
     }
+    // Nor however often the network comes back.
+    for (let n = 0; n < 3; n += 1) {
+      const from = outs();
+      await world.network(true);
+      await until(() => outs() === from + 1 && app['resuming'] === null);
+    }
+    expect(world.timers.count).toBe(1);
     const seen = outs();
     for (let n = 1; n <= 3; n += 1) {
       await world.pass(61 * SECOND);

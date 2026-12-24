@@ -1,5 +1,5 @@
 import { TEST_EPOCH } from '@pitchkin/testkit';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { peekSetting } from '../../../src/lib/db/peek';
 import { DB_NAME, openDb, type PitchkinDb } from '../../../src/lib/db/schema';
 import {
@@ -71,7 +71,11 @@ describe('a look at one setting without Dexie', () => {
 
   it('gives what is set, and the default of what is not', async () => {
     await new SettingsStore(connect()).set({ language: 'en-XA' });
+    const closed = vi.spyOn(IDBDatabase.prototype, 'close');
     expect(await peekSetting('language')).toBe('en-XA');
+    // It keeps no connection, which could be in the way of an upgrade.
+    expect(closed).toHaveBeenCalledTimes(1);
+    closed.mockRestore();
     expect(await peekSetting('notices')).toBe('unasked');
   });
 

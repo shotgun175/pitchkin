@@ -118,9 +118,11 @@ describe('another tab', () => {
     const upgrade = vi.fn(() => new Promise<void>(() => undefined));
     const db = connect({ name, deleted, upgrade, reload });
     await new DexieStore(db).meta();
-    db.backendDB().dispatchEvent(
-      new IDBVersionChangeEvent('versionchange', { oldVersion: 10, newVersion: 20 }),
-    );
+    // Two tabs may want it, and the forms that are open here are asked once.
+    for (let n = 0; n < 2; n += 1)
+      db.backendDB().dispatchEvent(
+        new IDBVersionChangeEvent('versionchange', { oldVersion: 10, newVersion: 20 }),
+      );
     expect(upgrade).toHaveBeenCalledTimes(1);
     await deleteDatabase(name);
     expect(deleted).toHaveBeenCalledTimes(1);
