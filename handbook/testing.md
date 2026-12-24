@@ -69,6 +69,7 @@ Counterexample: [...]
 
 - **Other services** are fakes, put in with `overrideDeps`. `test/helpers/fakes.ts` has them.
 - **Cost.** `apps/worker/src/budgets.ts` says how many queries, rows read and rows written each scenario of each route may cost, and tests measure them. When you raise a number, say why in your pull request: the free plan of D1 has 5 million rows read and 100,000 written a day for everybody together.
+- **A whole day.** `npm run test:cost` plays the days of 30 and of 300 people with the real phone client and the dispatcher in every minute, and holds the rows they cost; it takes about 3 minutes. `COST_FULL=1` does the same in any other run of the `worker` project. Every ordinary run plays a tenth of a day. When a limit fails, the message lists what each kind of request, run and statement cost. Find the statement that costs more; do not make the day smaller.
 - **Routes.** `test/routes/table.test.ts` fails when a route lacks an auth level, a cap for its body or a budget.
 
 ## Golden cases and frozen fixtures

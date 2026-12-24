@@ -42,6 +42,8 @@ const SEED = fromEnvironment('PITCHKIN_FC_SEED', 20_261_016, 0);
 
 /** Whether this is the long run of the simulator, which npm starts by its script's name in any shell. */
 const IS_LONG_SIM = process.env['npm_lifecycle_event'] === 'test:sim:nightly';
+/** Whether this is the run that plays the whole days of the cost model, started in the same way. */
+const IS_COST_RUN = process.env['npm_lifecycle_event'] === 'test:cost';
 
 /** The engine tests every runtime runs (spec 12.2): golden cases, upcasters, regressions, vectors, the runtime probe. */
 const ENGINE_EVERYWHERE = ['golden', 'upcast', 'regressions', 'vectors', 'runtime'].map(
@@ -170,7 +172,7 @@ export default defineConfig({
             simPhones: fromEnvironment('SIM_PHONES', IS_LONG_SIM ? 12 : 6, 3),
             simSeed: fromEnvironment('SIM_SEED', randomInt(2 ** 31 - 1), 0),
             // 1 also plays the two whole days of the cost model, which takes minutes.
-            costFull: fromEnvironment('COST_FULL', 0, 0),
+            costFull: fromEnvironment('COST_FULL', IS_COST_RUN ? 1 : 0, 0),
           },
         },
       },

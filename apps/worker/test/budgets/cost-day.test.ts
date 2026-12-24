@@ -31,7 +31,7 @@ const DAYS: Record<string, Day> = {
       ...LATER,
     },
     share: 5,
-    read: 17_159,
+    read: 17_163,
     written: 802,
   },
   'the day of 30 people': {
@@ -47,7 +47,7 @@ const DAYS: Record<string, Day> = {
       ...LATER,
     },
     share: 5,
-    read: 157_343,
+    read: 157_347,
     written: 4_877,
   },
   'the day of 300 people': {
@@ -63,7 +63,7 @@ const DAYS: Record<string, Day> = {
       ...LATER,
     },
     share: 30,
-    read: 346_350,
+    read: 346_388,
     written: 11_229,
   },
 };
