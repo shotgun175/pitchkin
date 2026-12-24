@@ -32,6 +32,8 @@ export default defineConfig<PitchkinOptions>({
     url: `${APP}/api/health`,
     timeout: 120_000,
     reuseExistingServer: false,
+    // A Playwright that is killed can stop nothing, so the stack looks whether this process is still there.
+    env: { E2E_PARENT: String(process.pid) },
     // Windows has no such signal: Playwright kills the stack there, and what is left cleans up by itself.
     gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
   },

@@ -194,7 +194,7 @@ Stop `npm run dev`, delete the folder `.wrangler/state` and run `npm run db:loca
 
 ## End-to-end tests
 
-These run in the browsers installed above, against the built app, the real Worker and the emulator, which has to be installed too (see above). Build the app first, and again after every change to it:
+These run in the browsers installed above, against the built app, the real Worker and the emulator, which has to be installed too (see above). Build the app first, and again after every change to it; the run refuses an app that is older than its code:
 
 ```bash
 npm run build:e2e
@@ -202,7 +202,9 @@ npm run test:e2e
 npm run test:e2e -- --project=iphone-webkit
 ```
 
-The run starts its own servers and stops them at the end. Their databases are new each time and live under `.wrangler/e2e-state`, so your data of `npm run dev` stays as it is; stop `npm run dev` first, because both need the ports 5173 and 9099. When only 5173 is taken by another program, `E2E_PORT=6200 npm run test:e2e` uses another port; the emulator's cannot be changed. To look at the same app by hand, start the servers alone with `node scripts/e2e-stack.mjs`.
+The run starts its own servers and stops them at the end. Their databases are new each time and live under `.wrangler/e2e-state`, so your data of `npm run dev` stays as it is; stop `npm run dev` first, because both need the ports 5173 and 9099. When only 5173 is taken by another program, `E2E_PORT=6200 npm run test:e2e` uses another port; the emulator's cannot be changed. Only one run at a time can use the databases; a second one says which process has them. What the servers said is in `e2e/test-results/stack.log` afterwards.
+
+To look at the same app by hand, start the servers alone with `node scripts/e2e-stack.mjs`. `--assets <folder>` serves another built app, for example `--assets apps/web/build`, and `--env dev` takes the development environment of `wrangler.jsonc`.
 
 Each test makes its own people and groups with the helpers of `e2e/people.ts`: `account`, `guest`, `group`, `invite`, `sendOps`, `api` and `mailLink`.
 
@@ -236,7 +238,7 @@ End-to-end tests reach `localhost` only. A proxy setting that leads nowhere bloc
 - `apps/worker/test/inventory` says that a column has no entry: read "What is stored, and why" in [testing.md](testing.md).
 - `check:append-only` names a golden case: read "Adding a golden case" in CONTRIBUTING.md. When it names a file under `apps/worker/test/authz/rows`, read "The authorization matrix" in `handbook/testing.md`.
 - `npm run dev` says that a port is taken: another `npm run dev` or a run of the end-to-end tests may still go on, or another program uses 5173, 8787 or 9099. Stop it first.
-- `npm run test:e2e` says that a port or an address is used already: the same. When it says only that the server exited early or did not start in time, run `node scripts/e2e-stack.mjs` to see why.
+- `npm run test:e2e` says that a port or an address is used already: the same. The line that starts with `[WebServer]` says why it did not start, and `e2e/test-results/stack.log` holds everything the servers said. When a job on GitHub failed, that file is in its `e2e-traces` download.
 - `npm run check:bundle` says `Run npm run build first.`: it uploads nothing, but reads the built app beside the Worker.
 - The Worker answers 503 `misconfigured`: `.dev.vars` or the database is missing, damaged or does not fit. Run `npm run dev:keys -- --force`, then `npm run db:local`, and start `npm run dev` again.
 - The Worker answers 403 `bad_origin`: add the header `Origin: http://localhost:5173`.

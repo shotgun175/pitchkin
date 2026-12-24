@@ -1,7 +1,16 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,14 +25,19 @@ import {
   OWNER_INVITE,
   takeBlock,
 } from '../../e2e/stack.ts';
-import { runStack, seedStatements } from '../e2e-stack.mjs';
+import { clock } from '../../e2e/ports/clock.ts';
+import { lacksApp, parentOf, readArgs, runStack, seedStatements, workerOf } from '../e2e-stack.mjs';
 
 let folder = '';
+/** What the servers say, and what the stack itself has to complain about. */
 let lines: string[] = [];
+let complaints: string[] = [];
 const print = (line: string): void => void lines.push(line);
+const complain = (line: string): void => void complaints.push(line);
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'pitchkin stack '));
   lines = [];
+  complaints = [];
   gone.clear();
 });
 afterEach(async () => {
@@ -119,6 +133,104 @@ describe('the port of the app', () => {
   });
 });
 
+describe('the command', () => {
+  const root = join(import.meta.dirname, '..', '..');
+
+  it('serves the end-to-end build in the end-to-end environment, or what it is told', () => {
+    expect(readArgs([])).toEqual({ folder: join(root, 'apps', 'web', 'build-e2e'), env: 'e2e' });
+    expect(readArgs(['--assets', 'apps/web/build', '--env', 'dev'])).toEqual({
+      folder: join(root, 'apps', 'web', 'build'),
+      env: 'dev',
+    });
+    // Production and staging are on Cloudflare, and nothing here goes there.
+    for (const wrong of [
+      ['--env', 'production'],
+      ['--env', 'staging'],
+      ['--env', ''],
+      ['--assets', ''],
+      ['build'],
+      ['--remote'],
+    ])
+      expect(readArgs(wrong), wrong.join(' ')).toBeNull();
+  });
+
+  it('gives the Worker the folder, the environment, the port and the keys', () => {
+    const { args } = workerOf({ folder: '/some/build', env: 'dev', port: 6200 })('/keys/file');
+    expect(args).toEqual(
+      expect.arrayContaining([
+        'dev',
+        '--local',
+        '--env=dev',
+        '--port=6200',
+        '--assets=/some/build',
+        '--env-file=/keys/file',
+        '--var=APP_ORIGIN:http://localhost:6200',
+        expect.stringMatching(/^--persist-to=.*e2e-state$/),
+      ]),
+    );
+  });
+
+  it('knows the process that it must not outlive, when it is told one', () => {
+    expect(parentOf('123')).toBe(123);
+    for (const none of ['', '0', '-1', '1x']) expect(parentOf(none), none).toBeNull();
+  });
+
+  describe('the built app', () => {
+    const BUILD = ['apps', 'web', 'build-e2e'];
+    /** Writes a file of a made-up repository, as old as it is told, in seconds. */
+    const write = (path: string, age: number): void => {
+      const file = join(folder, path);
+      mkdirSync(join(file, '..'), { recursive: true });
+      writeFileSync(file, 'x');
+      const time = clock.now() / 1000 - age;
+      utimesSync(file, time, time);
+      // A folder changes with each file that comes or goes.
+      for (let up = join(file, '..'); up !== folder; up = join(up, '..'))
+        utimesSync(up, time, time);
+    };
+    const SOURCES = [
+      ...['apps/web/src/lib/a/b.ts', 'apps/web/static/floor.js', 'packages/engine/src/index.ts'],
+      ...['apps/web/config/flavor.ts', 'apps/web/vite.config.ts'],
+    ];
+    beforeEach(() => {
+      for (const source of SOURCES) write(source, 100);
+      write('apps/web/build-e2e/index.html', 50);
+    });
+
+    it('is good when it is newer than what it is made of', () => {
+      expect(lacksApp(folder, join(folder, ...BUILD))).toBeNull();
+    });
+
+    it('has to be there', () => {
+      rmSync(join(folder, ...BUILD, 'index.html'));
+      expect(lacksApp(folder, join(folder, ...BUILD))).toBe(
+        'The app is not built. Run: npm run build:e2e',
+      );
+    });
+
+    it.each(SOURCES)('is refused when %s changed after it was built', (source) => {
+      write(source, 10);
+      expect(lacksApp(folder, join(folder, ...BUILD))).toBe(
+        'The built app is older than its code. Run: npm run build:e2e',
+      );
+    });
+
+    it('is refused when a file of its code was deleted since', () => {
+      write('apps/web/src/lib/a/old.ts', 100);
+      rmSync(join(folder, 'apps/web/src/lib/a/old.ts'));
+      expect(lacksApp(folder, join(folder, ...BUILD))).toContain('older than its code');
+    });
+
+    it('of another folder names the command for that one', () => {
+      expect(lacksApp(folder, join(folder, 'apps', 'web', 'build'))).toContain(
+        'Run: npm run build',
+      );
+      expect(lacksApp(folder, join(folder, 'apps', 'web', 'build'))).not.toContain('e2e');
+      expect(lacksApp(folder, join(folder, 'mine'))).toContain(`Build it into ${folder}`);
+    });
+  });
+});
+
 describe('the blocks', () => {
   it('are taken one after another, each once, and handed out invite by invite', () => {
     const [one, two] = [handOut(folder), handOut(folder)];
@@ -190,6 +302,7 @@ describe('the settings of Playwright', () => {
       timeout: 120_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
+      env: { E2E_PARENT: String(process.pid) },
     });
     expect(use).toMatchObject({ baseURL: 'http://localhost:5173' });
     expect((await settings({ E2E_PORT: '6200' })).use).toMatchObject({
@@ -231,7 +344,9 @@ async function freePort(): Promise<number> {
 describe('running the stack', () => {
   let file = '';
   let ports = { app: 0, emulator: 0 };
+  let [lock, log] = ['', ''];
   beforeEach(async () => {
+    [lock, log] = [join(folder, 'state', 'lock'), join(folder, 'results', 'stack.log')];
     file = join(folder, 'server.cjs');
     writeFileSync(file, SERVER);
     ports = { app: await freePort(), emulator: await freePort() };
@@ -249,6 +364,9 @@ describe('running the stack', () => {
     worker: (keys: string) => part('worker', String(ports.app), keys),
     prepare: (): Promise<void> => Promise.resolve(),
     print,
+    complain,
+    lock,
+    log,
     terminal: new EventEmitter(),
     ...more,
   });
@@ -266,6 +384,8 @@ describe('running the stack', () => {
       await until(() => !pids().some(alive));
       expect(existsSync(join(keys, '..'))).toBe(false);
       expect(terminal.listenerCount(signal)).toBe(0);
+      expect(existsSync(lock)).toBe(false);
+      expect(complaints).toEqual([]);
     },
   );
 
@@ -276,8 +396,11 @@ describe('running the stack', () => {
       await new Promise<void>((done) => server.listen(ports[name], '127.0.0.1', done));
       const prepare = vi.fn(() => Promise.resolve());
       expect(await runStack(stack({ prepare }))).toBe(1);
-      expect(lines).toHaveLength(1);
-      expect(lines[0]).toContain(`Port ${ports[name]} is taken`);
+      expect(lines).toEqual([]);
+      expect(complaints).toHaveLength(1);
+      expect(complaints[0]).toContain(`Port ${ports[name]} is taken`);
+      // The next one can start.
+      expect(existsSync(lock)).toBe(false);
       expect(prepare).not.toHaveBeenCalled();
       await new Promise((done) => server.close(done));
     },
@@ -304,7 +427,7 @@ describe('running the stack', () => {
       throw new Error('no database');
     };
     expect(await runStack(stack({ prepare }))).toBe(1);
-    expect(lines).toContain('no database');
+    expect(complaints).toEqual(['no database']);
     expect(keyFiles()).toEqual([]);
     await until(() => !pids().some(alive));
   });
@@ -312,7 +435,7 @@ describe('running the stack', () => {
   it('stops waiting for an emulator that ended', async () => {
     const gone = { ...part('emulator'), args: ['-e', 'process.exit(3)'] };
     expect(await runStack(stack({ emulator: gone }))).toBe(1);
-    expect(lines).toContain('emulator stopped (exit code 3), so everything stops.');
+    expect(complaints).toEqual(['emulator stopped (exit code 3), so everything stops.']);
     expect(keyFiles()).toEqual([]);
   });
 
@@ -327,18 +450,27 @@ describe('running the stack', () => {
     await until(() => !pids().some(alive));
   });
 
-  it('leaves nothing behind when it is killed and can do nothing itself', async () => {
+  /** Writes a program that runs the stack, for a process of its own. */
+  function writeStack(): string {
     const script = join(folder, 'stack.mjs');
     const url = new URL('../e2e-stack.mjs', import.meta.url).href;
     const { emulator } = stack();
     writeFileSync(
       script,
-      `import { runStack } from ${JSON.stringify(url)};
+      `import { parentOf, runStack } from ${JSON.stringify(url)};
        const emulator = ${JSON.stringify(emulator)};
        const worker = (keys) => ({ ...emulator, name: 'worker', args: [emulator.args[0], '${ports.app}', keys] });
        const print = (line) => console.log(line);
-       await runStack({ ports: ${JSON.stringify(ports)}, emulator, worker, prepare: async () => {}, print });`,
+       await runStack({
+         ports: ${JSON.stringify(ports)}, emulator, worker, prepare: async () => {}, print, complain: print,
+         lock: ${JSON.stringify(lock)}, log: ${JSON.stringify(log)}, parent: parentOf(),
+       });`,
     );
+    return script;
+  }
+
+  it('leaves nothing behind when it is killed and can do nothing itself', async () => {
+    const script = writeStack();
     const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] });
     let rest = '';
     child.stdout.setEncoding('utf8').on('data', (text: string) => {
@@ -349,7 +481,128 @@ describe('running the stack', () => {
     await until(() => pids().length === 4);
     const [keys = ''] = keyFiles();
     expect(existsSync(keys)).toBe(true);
+    const ended = new Promise((done) => child.once('close', done));
     child.kill('SIGKILL');
+    await ended;
     await until(() => !pids().some(alive) && !existsSync(join(keys, '..')));
+    // What it held is no reason for the next one not to start.
+    const terminal = new EventEmitter();
+    lines = [];
+    const next = runStack(stack({ terminal }));
+    await until(() => pids().length === 4);
+    terminal.emit('SIGINT');
+    expect(await next).toBe(0);
+    await until(() => !pids().some(alive));
+  });
+
+  it('ends when the process that wanted it is killed, also while nobody writes a line', async () => {
+    const script = writeStack();
+    const file = join(folder, 'parent.cjs');
+    // As Playwright starts it: through a shell, with pipes, and told who asks.
+    writeFileSync(
+      file,
+      `require('node:child_process').spawn('node "' + process.argv[2] + '"', {
+         shell: true, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+         detached: process.platform !== 'win32',
+         env: { ...process.env, E2E_PARENT: String(process.pid) },
+       });`,
+    );
+    // Not in the folder, or Windows would not delete it for a moment.
+    const parent = spawn(process.execPath, [file, script], { cwd: tmpdir(), stdio: 'ignore' });
+    const read = (): void => {
+      if (existsSync(log)) lines = readFileSync(log, 'utf8').split('\n');
+    };
+    await until(() => (read(), pids().length === 4));
+    const [keys = ''] = keyFiles();
+    // Longer than it takes to look, so that it is the end of the parent that ends it.
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(pids().every(alive)).toBe(true);
+    parent.kill('SIGKILL');
+    await until(() => !pids().some(alive) && !existsSync(join(keys, '..')) && !existsSync(lock));
+    read();
+    expect(lines).toContain('The process that started this is gone, so everything stops.');
+  });
+
+  it('refuses a second run of the same databases, from the first moment to the last', async () => {
+    const terminal = new EventEmitter();
+    let ready = (): void => undefined;
+    const prepare = (): Promise<void> => new Promise((done) => (ready = done));
+    const first = runStack(stack({ prepare, terminal }));
+    const other = { app: await freePort(), emulator: await freePort() };
+    const second = vi.fn(() => Promise.resolve());
+    expect(await runStack(stack({ ports: other, prepare: second }))).toBe(1);
+    expect(second).not.toHaveBeenCalled();
+    expect(complaints).toHaveLength(1);
+    expect(complaints[0]).toContain(`process ${process.pid}`);
+    await until(() => pids().length === 2);
+    terminal.emit('SIGINT');
+    // The databases are still being made, so they are still the first one's.
+    expect(await runStack(stack({ ports: other, prepare: second }))).toBe(1);
+    ready();
+    expect(await first).toBe(0);
+    expect(existsSync(lock)).toBe(false);
+    await until(() => !pids().some(alive));
+  });
+
+  it('tells whoever makes the databases to stop, and does not call that a failure', async () => {
+    const terminal = new EventEmitter();
+    let steps = 0;
+    const prepare = async (signal: AbortSignal): Promise<void> => {
+      await until(() => pids().length === 2);
+      terminal.emit('SIGTERM');
+      signal.throwIfAborted();
+      steps += 1;
+    };
+    expect(await runStack(stack({ prepare, terminal }))).toBe(0);
+    expect(steps).toBe(0);
+    expect(complaints).toEqual([]);
+    await until(() => !pids().some(alive));
+  });
+
+  it('keeps what the servers and the stack say in a file, but no key', async () => {
+    const tell = join(folder, 'tell.cjs');
+    writeFileSync(
+      tell,
+      `const keys = require('node:fs').readFileSync(process.argv[2], 'utf8');
+       console.log('it says ' + keys.split('\\n').join(' | '));
+       console.error('and that it fails');
+       process.exit(7);`,
+    );
+    let made: string[] = [];
+    const worker = (keys: string) => {
+      const values = readFileSync(keys, 'utf8').matchAll(/^\w+=(.+)$/gm);
+      made = Array.from(values, ([, value = '']) => value.replaceAll("'", ''));
+      return { ...part('worker', keys), args: [tell, keys] };
+    };
+    const prepare = (_: AbortSignal, say: (line: string) => void): Promise<void> =>
+      Promise.resolve(say('the databases are ready'));
+    mkdirSync(join(log, '..'));
+    writeFileSync(log, 'of the run before');
+    expect(await runStack(stack({ worker, prepare }))).toBe(1);
+    const text = readFileSync(log, 'utf8');
+    expect(text).not.toContain('of the run before');
+    expect(text).toMatch(/^\[emulator\] pid \d+$/m);
+    expect(text).toContain('the databases are ready');
+    expect(text).toContain('[worker] it says ');
+    expect(text).toContain('SERVER_KEY=(hidden)');
+    expect(text).toContain('[worker] and that it fails');
+    expect(text).toContain('worker stopped (exit code 7), so everything stops.');
+    expect(made).toHaveLength(3);
+    // Compared to a plain yes or no, so that a failure shows no key either.
+    for (const key of made) {
+      expect(key.length > 20).toBe(true);
+      expect([text, ...lines, ...complaints].some((each) => each.includes(key))).toBe(false);
+    }
+    await until(() => !pids().some(alive));
+  });
+
+  it('goes on when the file cannot be written', async () => {
+    writeFileSync(join(folder, 'results'), 'a file where the folder should be');
+    const terminal = new EventEmitter();
+    const done = runStack(stack({ terminal }));
+    await until(() => pids().length === 4);
+    terminal.emit('SIGINT');
+    expect(await done).toBe(0);
+    await until(() => !pids().some(alive));
   });
 });

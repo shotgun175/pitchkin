@@ -94,8 +94,8 @@ async function askEmulator<T>(path: string, body?: object): Promise<T> {
   return (await answer.json()) as T;
 }
 
-/** Makes a login with a verified address, and gives a token of it. */
-async function makeLogin(email: string, password: string): Promise<string> {
+/** Makes a login with a verified address and no account of Pitchkin, and gives a token of it. */
+export async function makeLogin(email: string, password: string): Promise<string> {
   const accounts = '/identitytoolkit.googleapis.com/v1';
   const login = { email, password, returnSecureToken: true };
   const { localId } = await askEmulator<{ localId: string }>(

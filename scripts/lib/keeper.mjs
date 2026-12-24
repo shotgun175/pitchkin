@@ -16,7 +16,7 @@ const PREFIX = 'pitchkin-keys-';
 /** The file with one process id a line, each the first of a group. */
 const GROUPS = 'groups';
 /** How long to wait between two looks at the process, in milliseconds. */
-const LOOK_MS = 500;
+export const LOOK_MS = 500;
 
 /**
  * Makes a folder that is gone soon after this process, whatever ends it.
@@ -42,7 +42,7 @@ const removeFolder = (folder) =>
   rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 
 /** @param {number} pid @returns {boolean} Whether there is such a process. */
-function isAlive(pid) {
+export function isAlive(pid) {
   try {
     return process.kill(pid, 0);
   } catch (error) {

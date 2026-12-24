@@ -227,10 +227,11 @@ export async function end(child, { platform = process.platform, group = endGroup
  * @param {(line: string) => void} print Writes a line.
  * @param {(child: import('node:child_process').ChildProcess) => Promise<void>} [endOne] What ends one of
  *   them, for a test.
+ * @param {(line: string) => void} [complain] Writes the line that says which one ended by itself.
  * @returns {{ stop: () => void, done: Promise<number>, pids: number[] }} What ends them all, the exit code
  *   once none is left (0 when they were stopped, 1 when one ended by itself), and their process ids.
  */
-export function startAll(list, print, endOne = end) {
+export function startAll(list, print, endOne = end, complain = print) {
   let stopping = false;
   let code = 0;
   /** @type {Promise<void>[]} */
@@ -262,7 +263,7 @@ export function startAll(list, print, endOne = end) {
         const ended = (how) => {
           if (!stopping) {
             code = 1;
-            print(`${name} stopped (${how}), so everything stops.`);
+            complain(`${name} stopped (${how}), so everything stops.`);
             stop();
           }
           done(undefined);

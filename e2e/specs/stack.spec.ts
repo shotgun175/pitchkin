@@ -2,6 +2,7 @@ import { newEntityId, type PhoneOp, type SyncReply } from '@pitchkin/engine';
 import { expect, test } from '../fixtures';
 import { clock } from '../ports/clock';
 import { rng } from '../ports/rng';
+import { OWNER_INVITE } from '../stack';
 
 test.skip(
   () => !['iphone-webkit', 'iphone-chromium'].includes(test.info().project.name),
@@ -56,6 +57,25 @@ test('a new account is signed in on its phone, in the page too', async ({ accoun
   expect(await robin.page.evaluate(pull, PULL)).toBe(200);
   await page.goto('/');
   expect(await page.evaluate(pull, PULL)).toBe(401);
+});
+
+test('what the pages of people ask for beyond this machine is refused and recorded', async ({
+  account,
+  group,
+  guest,
+  offsite,
+}) => {
+  const robin = await account('Robin');
+  const bo = await guest((await group(robin, { name: 'Trip', seats: ['Bo'] })).path, 'Bo');
+  for (const [{ page }, path] of [
+    [robin, 'account'],
+    [bo, 'guest'],
+  ] as const) {
+    // The policy of the app would stop a request of its page before anybody hears of it.
+    await expect(page.goto(`https://example.com/${path}`)).rejects.toThrow();
+  }
+  expect(offsite.urls).toEqual(['https://example.com/account', 'https://example.com/guest']);
+  offsite.urls.length = 0;
 });
 
 test('what one phone does, another one reads', async ({ account, group, guest, api, sendOps }) => {
@@ -127,6 +147,10 @@ test('an invite is good, and each is another one', async ({ invite, api, context
     const answer = await api(context, 'POST', '/api/invites/check', { id, secret });
     expect(await answer.json()).toEqual({ state: 'valid' });
   }
+  // Looking at the owner's does not use it up. Once a test of this run made the owner, it is used.
+  const { id, secret } = OWNER_INVITE;
+  const answer = await api(context, 'POST', '/api/invites/check', { id, secret });
+  expect(await answer.json()).toEqual({ state: 'valid' });
 });
 
 test('the emulator hands over the link of an email', async ({ account, mailLink, api, page }) => {

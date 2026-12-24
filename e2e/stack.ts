@@ -9,6 +9,10 @@ export const ROOT = join(import.meta.dirname, '..');
 /** The databases of the running stack, new at each start, and beside them the blocks that are taken. */
 export const STATE = join(ROOT, '.wrangler', 'e2e-state');
 export const TAKEN = join(STATE, 'invites');
+/** Says which process works with these databases. */
+export const LOCK = join(ROOT, '.wrangler', 'e2e-lock');
+/** What the servers of the last run said. CI keeps the folder when a test fails. */
+export const LOG = join(ROOT, 'e2e', 'test-results', 'stack.log');
 
 /** Where the sign-in emulator answers. The Worker and the build name this address, so it is fixed. */
 export const EMULATOR = 'http://127.0.0.1:9099';
