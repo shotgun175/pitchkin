@@ -151,7 +151,7 @@ describe('changes made under another name', () => {
     for (let n = from; n < from + 2; n += 1) await app.create(addBill(n));
   }
 
-  it('are counted until the person says that they know, also after a restart', async () => {
+  it('are counted, also after a restart', async () => {
     const app = await world.started();
     await given(app, 1);
     world.session = BRUNO;
@@ -160,17 +160,21 @@ describe('changes made under another name', () => {
     await until(() => app.discarded === 2);
     expect(app.identity).toEqual(BRUNO);
     await world.stop(app);
-    const next = await world.started();
-    expect(next.discarded).toBe(2);
+    expect((await world.started()).discarded).toBe(2);
+  });
+
+  it('add to those from before until the person says that they know', async () => {
+    const app = await world.started();
+    await app.store.commit({ meta: { discarded: 2 } });
     await world.network(false);
-    await next.create(addBill(9));
-    world.session = ANA;
+    await app.create(addBill(9));
+    world.session = BRUNO;
     await world.network(true);
     await world.pass(5 * SECOND);
-    await until(() => next.discarded === 3);
-    await next.dismissDiscarded();
-    expect(next.discarded).toBe(0);
-    await world.stop(next);
+    await until(() => app.discarded === 3);
+    await app.dismissDiscarded();
+    expect(app.discarded).toBe(0);
+    await world.stop(app);
     expect((await world.started()).discarded).toBe(0);
   });
 });

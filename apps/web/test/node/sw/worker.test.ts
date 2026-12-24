@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The worker loads this, and with it the whole engine. Read here, that is not a part of the first test's time.
+import '../../../src/lib/sw/notice';
 
 const HASHED = '_app/immutable/entry/app.pCG5HrZ7.js';
 const APP = `/${HASHED}`;
