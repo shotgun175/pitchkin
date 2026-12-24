@@ -143,6 +143,24 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       ...steps(['comment', 0, 798, 182]),
     ],
   ],
+  'a guest whom an older ledger gives an earlier name back': [
+    6,
+    steps(['join', 3], ['bill', 3], ['travel', 2], ['sync', 3]),
+  ],
+  'a doubt about one group that a page of another one does not settle': [
+    6,
+    [
+      ...steps(['travel', 6, 5, 9], ['claim', 10, 7, 6], ['unheard', 9, 992, 958]),
+      ...steps(['edit', 3, 138, 945], ['join', 9, 343, 107]),
+    ],
+  ],
+  'two copies of the ledger with as many changes, and not the same ones': [
+    3,
+    [
+      ...steps(['settings', 0, 0, 1], ['backup', 0, 0, 1], ['travel', 0, 1, 0], ['sync', 0]),
+      ...steps(['settings', 0, 0, 3], ['sync', 0], ['travel', 0, 0, 1]),
+    ],
+  ],
   'a group whose time ran out, and whose turn comes when another one is due': [
     4,
     [

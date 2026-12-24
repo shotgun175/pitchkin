@@ -116,13 +116,9 @@ const person: Act = async (w, s) => {
   return true;
 };
 
-/** Starts a group. */
-const group: Act = async (w, s) => {
+/** Puts a new group in the queue, whose first name is blank when an app with a fault let it through. */
+async function start(w: World, s: Step, isBlank: boolean): Promise<void> {
   const phone = w.phone(s.p);
-  // A guest may not, which only the server can say; now and then one tries.
-  const mayStart = (await w.shownLogin(phone)) !== null;
-  const isGuest = (await phone.memory.groups()).length > 0;
-  if (w.words.size > 4 || (!mayStart && (!isGuest || s.b % 3 > 0))) return false;
   const g = w.newId();
   w.nameGroup(g);
   const op: PhoneOp = {
@@ -131,19 +127,29 @@ const group: Act = async (w, s) => {
     s: { name: w.text(g, 'Group'), t: 'trip', cur: 'USD', simp: 0 },
     create: {
       kind: 'group',
-      seat: { id: w.newSeat(), name: w.text(g, 'First') },
+      seat: { id: w.newSeat(), name: isBlank ? ' ' : w.text(g, 'First') },
       link: w.newLink(),
     },
   };
   await w.type(phone, op, null);
   // Every other time the first bill of the group follows at once, before anybody else knows of it.
   const view = s.a % 2 === 0 ? (await openGroups(w, phone)).find(({ id }) => id === g) : undefined;
-  if (view === undefined) return true;
+  if (view === undefined) return;
   const e = w.newId();
   const first: PhoneOp = {
     ...{ ...base(w, s, g), k: 'expense.put', e, b: 0, s: billOf(w, view, s, e) },
   };
   await w.type(phone, first, view.member.seat);
+}
+
+/** Starts a group. */
+const group: Act = async (w, s) => {
+  const phone = w.phone(s.p);
+  // A guest may not, which only the server can say; now and then one tries.
+  const mayStart = (await w.shownLogin(phone)) !== null;
+  const isGuest = (await phone.memory.groups()).length > 0;
+  if (w.words.size > 4 || (!mayStart && (!isGuest || s.b % 3 > 0))) return false;
+  await start(w, s, false);
   return true;
 };
 
@@ -321,12 +327,13 @@ const resend: Act = async (w, s) => {
 };
 
 /**
- * An app with a fault asks for what no good one does: it makes a bill with the id of another one, or it
- * says how far it is in a group that it could not start. Neither may do any harm.
+ * An app with a fault asks for what no good one does: it makes a bill with the id of another one, it says
+ * how far it is in a group that it could not start, or it starts one with a blank name, and what is typed
+ * in that group stays with it. None of it may do any harm.
  */
 const faulty: Act = async (w, s) => {
   const phone = w.phone(s.p);
-  if (s.b % 2 === 0) {
+  if (s.b % 3 === 0) {
     const found = await thing(w, s, (kind) => kind === 'expense');
     if (found === null) return false;
     const { view, e } = found;
@@ -336,8 +343,15 @@ const faulty: Act = async (w, s) => {
     await w.send(phone, op, view.member.seat);
     return true;
   }
+  const isGuest = (await w.shownLogin(phone)) === null;
+  if (s.b % 3 === 1) {
+    if (isGuest || w.words.size > 4) return false;
+    await start(w, s, true);
+    return true;
+  }
   const { identity } = await phone.memory.meta();
-  if (identity === null || (await w.shownLogin(phone)) !== null) return false;
+  if (identity === null || !isGuest) return false;
+
   const g = w.newId();
   const state = { name: w.text(g, 'Group'), t: 'trip', cur: 'USD', simp: 0 } as const;
   const seat = { id: w.newSeat(), name: w.text(g, 'First') };

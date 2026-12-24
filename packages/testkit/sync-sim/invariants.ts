@@ -792,6 +792,9 @@ function isRightReason(
     // Only somebody without an account may not do something new, and that is to start a group.
     case 'forbidden':
       return op.k === 'group.create' && typed?.login === null;
+    // Only the blank name of an app with a fault.
+    case 'name_invalid':
+      return op.k === 'group.create' && op.create.seat.name === ' ';
     // A group that never was, or in which the phone is, is not one that it left.
     case 'not_found':
     case 'unknown':

@@ -416,8 +416,8 @@ export class World {
    * Takes note of an answer to a sync that a phone heard. What was typed there while nobody could say who
    * was here is of whoever the answer shows, if they are the person and the name that typed it. If it shows
    * somebody else it is nobody's, and so is all that a guest typed under the name on the screen when the
-   * answer shows another one, whatever the reason: they had no way to know. It says nothing yet of a group the phone is out of, nor when an older
-   * ledger has forgotten the account of the very device.
+   * answer shows another one, whatever the reason: they had no way to know. It says nothing yet of a group
+   * the phone is out of, nor when an older ledger has forgotten the account of the very device.
    */
   async heard(phone: SimPhone, { me, groups }: SyncReply): Promise<void> {
     const login = this.loginOf(me.account);
