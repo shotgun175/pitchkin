@@ -240,7 +240,7 @@
         "statements": []
       },
       "label": {
-        "purpose": "What the passkey is called; the browser and the system it was made on, until the person names it",
+        "purpose": "What the person or their phone called it; empty when neither did",
         "seen_by": "The person, in the list of their passkeys, with piece 4; never the owner",
         "kept": "Until the passkey is removed or the account is deleted, both with piece 4",
         "deleted_by": "Removal of the passkey, which also tells the password manager where it listens, or account deletion, both with piece 4; then backups",
