@@ -3,8 +3,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
+import { compileTime, flavorFrom } from './apps/web/config/flavor.ts';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -234,6 +236,23 @@ export default defineConfig({
           setupFiles: ['packages/db/test/setup.ts'],
           // As for the Worker.
           testTimeout: 30_000,
+        },
+      },
+      {
+        extends: true,
+        // Components run without SvelteKit, so nothing they import may need it; ESLint sees to that.
+        plugins: [svelte({ configFile: false })],
+        define: compileTime(flavorFrom({})),
+        test: {
+          name: 'app-browser',
+          include: ['apps/web/test/browser/**/*.test.ts'],
+          browser: {
+            enabled: true,
+            provider: playwright(),
+            headless: true,
+            screenshotFailures: false,
+            instances: [{ browser: 'chromium' }, { browser: 'webkit' }],
+          },
         },
       },
     ],

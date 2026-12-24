@@ -1,13 +1,5 @@
 {
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "composite": true,
-    "emitDeclarationOnly": true,
-    "rootDir": ".",
-    "outDir": "dist",
-    "lib": ["es2023"],
-    "types": []
-  },
-  "include": ["src/**/*.ts", "package.json"],
-  "references": [{ "path": "../../packages/engine" }]
+  "extends": ["../../tsconfig.base.json", "$app/tsconfig"],
+  "include": ["src", "test/browser", "config", "vite.config.ts"],
+  "references": [{ "path": "./tsconfig.lib.json" }, { "path": "./test" }]
 }

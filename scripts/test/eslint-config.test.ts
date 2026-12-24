@@ -448,4 +448,54 @@ describe('eslint.config.js (spec 12.2)', () => {
       expect(await ruleIds(path, "export const x = import('./process');"), path).toEqual([]);
     }
   });
+
+  it('keeps SvelteKit in the routes, the client hook and the service worker', async () => {
+    const codes = ['$app/state', '$app/navigation', '$app/env/public', '$service-worker'].flatMap(
+      (name) => [
+        [`export { x } from '${name}';`, 'no-restricted-imports'],
+        [`export const x = import('${name}');`, 'no-restricted-syntax'],
+      ],
+    );
+    for (const [code = '', rule] of codes) {
+      for (const path of ['lib/ui/Button.svelte', 'lib/x.svelte.ts', 'lib/ports/clock.ts', 'x.ts'])
+        expect(await ruleIds(`apps/web/src/${path}`, code), `${path}: ${code}`).toEqual([rule]);
+      for (const path of ['routes/+page.svelte', 'hooks.client.ts', 'service-worker.ts'])
+        expect(await ruleIds(`apps/web/src/${path}`, code), `${path}: ${code}`).toEqual([]);
+    }
+    for (const path of ['lib/x.ts', 'routes/+page.ts', 'hooks.client.ts', 'service-worker-kill.ts'])
+      expect(
+        await ruleIds(`apps/web/src/${path}`, "export { a } from '@pitchkin/testkit';"),
+        path,
+      ).toEqual(['no-restricted-imports']);
+    expect(await ruleIds('apps/web/src/lib/x.ts', "export { x } from './$app/x';")).toEqual([]);
+  });
+
+  it('holds Svelte files to every rule, with types', async () => {
+    // The text stands in for a file of the app, because typed linting needs one that a tsconfig includes.
+    const lint = async (code: string): Promise<(string | null)[]> => {
+      const [result] = await eslint.lintText(code, {
+        filePath: 'apps/web/src/routes/+page.svelte',
+      });
+      return result?.messages.map((message) => message.ruleId ?? message.message) ?? [];
+    };
+    const script = (code: string): string => `<script lang="ts">\n  ${code}\n</script>\n`;
+    expect(await lint(`${script("const name: string = 'a';")}<p>{name}</p>\n`)).toEqual([]);
+    expect(await lint(`${script("const name = 'a';")}{@html name}\n`)).toEqual([
+      'svelte/no-at-html-tags',
+    ]);
+    expect(await lint('<p style="color: red">a</p>\n')).toEqual(['svelte/no-inline-styles']);
+    expect(await lint(`${script('const at = Date.now();')}<p>{at}</p>\n`)).toEqual([
+      'no-restricted-properties',
+    ]);
+    expect(await lint(script("console.log('a');"))).toEqual(['no-console']);
+    expect(await lint(script('const send = async (): Promise<void> => {};\n  send();'))).toEqual([
+      '@typescript-eslint/no-floating-promises',
+    ]);
+    expect(await lint(script('export const pick = new EyeDropper();'))).toContain('compat/compat');
+  }, 60_000);
+
+  it('leaves both builds of the app alone', async () => {
+    for (const folder of ['build', 'build-e2e'])
+      expect(await eslint.isPathIgnored(`apps/web/${folder}/x.js`), folder).toBe(true);
+  });
 });

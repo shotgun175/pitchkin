@@ -47,6 +47,7 @@ describe('vitest.config.ts', () => {
       'engine-workerd',
       'engine-webkit',
       'db',
+      'app-browser',
     ]);
   });
 
@@ -86,6 +87,18 @@ describe('vitest.config.ts', () => {
     expect(provided('engine-node')).toMatchObject({ runtime: 'node', fcRuns: 1000 });
     expect(provided('engine-workerd')).toMatchObject({ runtime: 'workerd', fcRuns: 100 });
     expect(provided('engine-webkit')).toMatchObject({ runtime: 'webkit', fcRuns: 100 });
+  });
+
+  it('runs app-browser in both engines of the phones, headless', () => {
+    const app = (config.test?.projects ?? []).at(-1) as unknown as {
+      test?: { name?: string; browser?: Record<string, unknown> };
+    };
+    expect(app.test?.name).toBe('app-browser');
+    expect(app.test?.browser).toMatchObject({
+      enabled: true,
+      headless: true,
+      instances: [{ browser: 'chromium' }, { browser: 'webkit' }],
+    });
   });
 
   it('runs engine-webkit in WebKit through Playwright, headless', () => {

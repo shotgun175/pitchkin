@@ -66,6 +66,33 @@ describe('workspace manifests (spec 13.3, 15.2)', () => {
     expect(scripts['typecheck']).toMatch(/^npm run types:worker && tsc -b && /);
   });
 
+  it('writes the types of SvelteKit before every type check and lint, because git ignores them', () => {
+    const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      scripts: Record<string, string>;
+    };
+    expect(scripts['sync:app']).toBe('npm run sync --workspace apps/web');
+    expect(scripts['typecheck']).toMatch(
+      / && npm run sync:app && npm run typecheck --workspace apps\/web$/,
+    );
+    expect(scripts['lint']).toMatch(/^npm run sync:app && eslint /);
+  });
+
+  it('types the sync without the names of the page, although the app has them', () => {
+    const lib = JSON.parse(readFileSync('apps/web/tsconfig.lib.json', 'utf8')) as {
+      include: string[];
+      compilerOptions: { lib: string[]; types: string[]; composite: boolean };
+    };
+    expect(lib.compilerOptions).toMatchObject({ composite: true, lib: ['es2023'], types: [] });
+    expect(lib.include).toContain('src/lib/sync/**/*.ts');
+    // The app's own config emits nothing, so tsc -b stops at any reference to it.
+    for (const [path, reference] of [
+      ['tsconfig.json', './apps/web/tsconfig.lib.json'],
+      ['apps/web/test/tsconfig.json', '../tsconfig.lib.json'],
+      ['packages/testkit/sync-sim/tsconfig.json', '../../../apps/web/tsconfig.lib.json'],
+    ] as const)
+      expect(readFileSync(path, 'utf8'), path).toContain(`{ "path": "${reference}" }`);
+  });
+
   it('keeps the db workspace private, MIT and free of run-time dependencies', () => {
     const db = manifest('packages/db');
     expect(db).toMatchObject({

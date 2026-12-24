@@ -1,0 +1,33 @@
+import process from 'node:process';
+import adapter from '@sveltejs/adapter-static';
+import { sveltekit } from '@sveltejs/kit/vite';
+import { defineConfig } from 'vite';
+import { compileTime, flavorFrom } from './config/flavor.ts';
+
+const flavor = flavorFrom(process.env);
+
+export default defineConfig({
+  // A data: address would need a hole in the content policy, so every asset stays a file.
+  build: { assetsInlineLimit: 0, target: ['safari16.4', 'chrome111'] },
+  define: compileTime(flavor),
+  // Passkeys and the Worker know the app by this one address. The proxy leaves Host and Origin alone.
+  server: {
+    host: 'localhost',
+    port: 5173,
+    strictPort: true,
+    proxy: { '/api': 'http://localhost:8787' },
+  },
+  plugins: [
+    sveltekit({
+      adapter: adapter({
+        pages: flavor.outDir,
+        assets: flavor.outDir,
+        fallback: 'index.html',
+        strict: true,
+      }),
+      paths: { relative: false },
+      serviceWorker: { register: !flavor.killSwitch },
+      version: { name: flavor.buildId },
+    }),
+  ],
+});

@@ -7,9 +7,9 @@
     "outDir": "../dist/test",
     "types": ["node"]
   },
-  "include": ["**/*.ts", "../package.json"],
+  "include": ["node/**/*.ts", "../package.json"],
   "references": [
-    { "path": ".." },
+    { "path": "../tsconfig.lib.json" },
     { "path": "../../../packages/engine" },
     { "path": "../../../packages/testkit" }
   ]

@@ -12,7 +12,7 @@
   "references": [
     { "path": ".." },
     { "path": "../../engine" },
-    { "path": "../../../apps/web" },
+    { "path": "../../../apps/web/tsconfig.lib.json" },
     { "path": "../../../apps/worker" }
   ]
 }

@@ -5,10 +5,12 @@
 import { builtinModules } from 'node:module';
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
+import compat from 'eslint-plugin-compat';
+import svelte from 'eslint-plugin-svelte';
 import tseslint from 'typescript-eslint';
 import { noJoinedSql } from './scripts/lib/no-joined-sql.mjs';
 
-const SOURCE = '**/*.{js,mjs,cjs,ts,mts,cts}';
+const SOURCE = '**/*.{js,mjs,cjs,ts,mts,cts,svelte}';
 
 const CLOCK_MESSAGE = 'Read the time through the Clock port.';
 const RANDOM_MESSAGE = 'Draw randomness through the Rng port.';
@@ -149,6 +151,15 @@ const importCalls = (pattern, message) => [
 /** The test kit behind import(), by its package name or by a path. */
 const TESTKIT_CALLS = importCalls('(^|\\W)testkit(\\W|$)', TESTKIT.message);
 
+const APP_MESSAGE =
+  'Only routes, hooks.client.ts and the service worker use SvelteKit; components get what they need as props.';
+
+/** SvelteKit's own modules stay out of the components, which tests run without it. */
+const APP_MODULES = { regex: '^\\$(?:app/|service-worker)', message: APP_MESSAGE };
+
+/** The same modules behind import(). */
+const APP_CALLS = importCalls('^\\$(app\\W|service-worker)', APP_MESSAGE);
+
 /**
  * Node built-ins by their whole names, which the engine and the db package never use: they run on
  * phones and in the Worker (spec 7.11). A file of the same name, such as ./process, is not one.
@@ -188,6 +199,7 @@ export default defineConfig([
     '**/node_modules/',
     '**/dist/',
     'apps/web/build/',
+    'apps/web/build-e2e/',
     'apps/web/.svelte-kit/',
     'coverage/',
     '**/test-results/',
@@ -210,10 +222,20 @@ export default defineConfig([
       'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM],
     },
   },
+  svelte.configs.recommended,
   {
-    files: ['packages/**/*.ts', 'apps/**/*.ts', 'e2e/**/*.ts'],
+    files: ['**/*.svelte', '**/*.svelte.ts'],
+    languageOptions: { parserOptions: { parser: tseslint.parser } },
+    rules: { 'svelte/no-at-html-tags': 'error', 'svelte/no-inline-styles': 'error' },
+  },
+  {
+    files: ['packages/**/*.ts', 'apps/**/*.{ts,svelte}', 'e2e/**/*.ts'],
     languageOptions: {
-      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+        extraFileExtensions: ['.svelte'],
+      },
     },
     rules: { '@typescript-eslint/no-floating-promises': 'error' },
   },
@@ -241,7 +263,21 @@ export default defineConfig([
   {
     // The Worker refuses every import() already.
     files: [`apps/web/src/${SOURCE}`],
-    rules: { 'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...TESTKIT_CALLS] },
+    ...compat.configs['flat/recommended'],
+    rules: {
+      'compat/compat': 'error',
+      'no-restricted-imports': ['error', { patterns: [TESTKIT, APP_MODULES] }],
+      'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...TESTKIT_CALLS, ...APP_CALLS],
+    },
+  },
+  {
+    files: ['routes/**', 'hooks.client.ts', 'service-worker*.ts'].map(
+      (path) => `apps/web/src/${path}`,
+    ),
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [TESTKIT] }],
+      'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...TESTKIT_CALLS],
+    },
   },
   {
     files: [
@@ -289,14 +325,14 @@ export default defineConfig([
     files: ['apps/web/src/**/ports/clock*.ts'],
     rules: {
       'no-restricted-properties': ['error', ...RANDOM_PROPERTIES],
-      'no-restricted-syntax': ['error', ...RANDOM, ...TESTKIT_CALLS],
+      'no-restricted-syntax': ['error', ...RANDOM, ...TESTKIT_CALLS, ...APP_CALLS],
     },
   },
   {
     files: ['apps/web/src/**/ports/rng*.ts'],
     rules: {
       'no-restricted-properties': ['error', ...CLOCK_PROPERTIES],
-      'no-restricted-syntax': ['error', ...CLOCK, ...TESTKIT_CALLS],
+      'no-restricted-syntax': ['error', ...CLOCK, ...TESTKIT_CALLS, ...APP_CALLS],
     },
   },
   {
