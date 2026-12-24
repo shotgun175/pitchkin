@@ -1,10 +1,12 @@
 // The service worker: it keeps the files of one build on the phone, so that the app opens without a
 // network, and every page gets its scripts from the build that it is from. It answers for those files and
 // its version, and for nothing else: no request to the API passes through it, and nothing is stored
-// outside the install.
+// outside the install. It also shows a notice for every push message, and brings the app when it is tapped.
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self } from '$app/service-worker';
+import { peekSetting } from './lib/db/peek';
+import { pickLocale } from './lib/i18n/locale';
 import {
   isHashed,
   isPageOf,
@@ -15,7 +17,9 @@ import {
   SHELL_PREFIX,
   shellName,
   type PageMessage,
+  type WorkerMessage,
 } from './lib/sw/cache';
+import { NOTICE_LOCALES, noticeFor } from './lib/sw/notice';
 
 const CACHE = shellName(version);
 const PRECACHE = new Set(precacheList(immutable, assets));
@@ -99,6 +103,54 @@ async function giveVersion(request: Request): Promise<Response> {
   return kept?.isAll === true ? Response.json({ version }) : fetch(request);
 }
 
+/** Reads a push message; one that is no JSON, or that the browser gives nothing of, is undefined. */
+function readPush(data: PushMessageData | null): unknown {
+  try {
+    return data?.json();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Shows the notice of a push message, whatever it holds. */
+async function showNotice(payload: unknown): Promise<void> {
+  const locale = pickLocale(await peekSetting('language'), navigator.languages, NOTICE_LOCALES);
+  const { title, body, tag, path } = noticeFor(payload, locale);
+  await self.registration.showNotification(title, {
+    body,
+    tag,
+    lang: locale,
+    icon: '/icons/icon-192.png',
+    data: { path },
+    // A second notice of a kind makes itself heard as the first one did. The types do not know it.
+    ...{ renotify: true },
+  });
+}
+
+/** Lists the open pages of the app, the one that somebody used last first. */
+const openPages = (): Promise<readonly WindowClient[]> =>
+  self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+
+/** Tells the open pages that there is something new, so that they fetch it. */
+async function tellPages(): Promise<void> {
+  for (const page of await openPages()) page.postMessage({ t: 'pushed' } satisfies WorkerMessage);
+}
+
+/**
+ * Brings the app to where a notice leads. A page that is open is only told: it may hold a text that is not
+ * saved, and asks before it goes there.
+ */
+async function openApp(path: string): Promise<void> {
+  const [page] = await openPages();
+  if (page === undefined) {
+    await self.clients.openWindow(path);
+    return;
+  }
+  // First, because a browser may refuse to bring the page to the front.
+  page.postMessage({ t: 'open', path } satisfies WorkerMessage);
+  await page.focus();
+}
+
 self.addEventListener('install', (event) => event.waitUntil(install()));
 
 // It does not take over pages that are open: the first visit goes on as it began, the next one is the worker's.
@@ -116,4 +168,14 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('message', (event) => {
   const message = event.data as Partial<PageMessage> | null;
   if (message?.t === 'skip') event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(Promise.all([showNotice(readPush(event.data)), tellPages()]));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  const { notification } = event;
+  notification.close();
+  event.waitUntil(openApp((notification.data as { path: string }).path));
 });

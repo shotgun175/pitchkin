@@ -48,8 +48,16 @@ async function start(file: 'service-worker' | 'service-worker-kill') {
     location: new URL(`${HERE}/service-worker.js`),
     addEventListener: (what: string, fn: (event: object) => void) => void heard.set(what, fn),
     skipWaiting: vi.fn(() => Promise.resolve()),
-    registration: { unregister: vi.fn(() => Promise.resolve(true)) },
-    clients: { matchAll: vi.fn((): Promise<object[]> => Promise.resolve([])) },
+    registration: {
+      unregister: vi.fn(() => Promise.resolve(true)),
+      showNotification: vi.fn<(title: string, more: object) => Promise<void>>(() =>
+        Promise.resolve(),
+      ),
+    },
+    clients: {
+      matchAll: vi.fn<(which: object) => Promise<object[]>>(() => Promise.resolve([])),
+      openWindow: vi.fn<(path: string) => Promise<null>>(() => Promise.resolve(null)),
+    },
   };
   vi.resetModules();
   vi.doMock('$app/env', () => ({ version: 'b' }));
@@ -58,6 +66,7 @@ async function start(file: 'service-worker' | 'service-worker-kill') {
     assets: [{ path: 'tt.js' }, { path: 'robots.txt' }],
   }));
   vi.doMock(SELF, () => ({ self: scope }));
+  vi.doMock('../../../src/lib/db/peek', () => ({ peekSetting: () => Promise.resolve(language) }));
   // By its path, since its types are those of a worker and not of this test.
   const path = fileURLToPath(new URL(`../../../src/${file}.ts`, import.meta.url));
   await import(/* @vite-ignore */ path);
@@ -81,6 +90,8 @@ async function start(file: 'service-worker' | 'service-worker-kill') {
   return { scope, send, ask };
 }
 
+/** The language that the person chose. */
+let language = 'auto';
 let caches: FakeCaches;
 /** What the server has, by path; what is not here is answered with the page, as a success. */
 let server: Map<string, () => Response | Promise<Response>>;
@@ -90,6 +101,7 @@ const text = (body: string, type = 'text/javascript'): Response =>
 const page = (build: string): Response => text(`page ${build} version: "${build}"`, 'text/html');
 
 beforeEach(() => {
+  language = 'auto';
   caches = new FakeCaches();
   server = new Map([
     ['/', () => page('b')],
@@ -248,7 +260,113 @@ describe('the worker', () => {
   });
 });
 
+describe('a push message', () => {
+  const alert = { v: 1, k: 'security', e: 'passkey.added', l: 'Edge on Windows' };
+  /** A page of the app, which writes down what happens to it. */
+  const openPage = (log: string[], name = 'page', focus = () => Promise.resolve()) => ({
+    postMessage: (message: object) => void log.push(`${name} ${JSON.stringify(message)}`),
+    focus: () => {
+      log.push(`${name} focus`);
+      return focus();
+    },
+  });
+
+  it('shows a notice and has the open pages fetch what is new', async () => {
+    const { send, scope } = await start('service-worker');
+    const log: string[] = [];
+    scope.clients.matchAll.mockResolvedValue([openPage(log, 'one'), openPage(log, 'two')]);
+    await send('push', { data: { json: () => alert } });
+    expect(scope.registration.showNotification.mock.calls).toEqual([
+      [
+        'Pitchkin',
+        {
+          body: 'A passkey was added on \u2068Edge on Windows\u2069. Not you? Open Pitchkin and check.',
+          tag: 'security-passkey.added',
+          renotify: true,
+          lang: 'en',
+          icon: '/icons/icon-192.png',
+          data: { path: '/activity' },
+        },
+      ],
+    ]);
+    expect(log).toEqual(['one {"t":"pushed"}', 'two {"t":"pushed"}']);
+    // A page of the first visit is not the worker's yet, and shows the app all the same.
+    expect(scope.clients.matchAll).toHaveBeenCalledWith({
+      type: 'window',
+      includeUncontrolled: true,
+    });
+    expect(asked).not.toHaveBeenCalled();
+    expect(caches.kept).toEqual({});
+  });
+
+  it.each([
+    ['holds nothing', null],
+    [
+      'is no JSON',
+      {
+        json: () => {
+          throw new SyntaxError('no');
+        },
+      },
+    ],
+    ['is of a kind that nobody knows', { json: () => ({ v: 9 }) }],
+  ])('that %s shows a notice too', async (_what, data) => {
+    const { send, scope } = await start('service-worker');
+    await send('push', { data });
+    expect(scope.registration.showNotification.mock.calls).toEqual([
+      ['Pitchkin', expect.objectContaining({ body: 'New activity in Pitchkin', tag: 'activity' })],
+    ]);
+  });
+
+  it('shows its notice also when the pages cannot be listed', async () => {
+    const { send, scope } = await start('service-worker');
+    scope.clients.matchAll.mockRejectedValue(new Error('no'));
+    await send('push', { data: null }).catch(() => undefined);
+    expect(scope.registration.showNotification).toHaveBeenCalledOnce();
+  });
+
+  it('speaks the language that the person chose', async () => {
+    language = 'en-XA';
+    const { send, scope } = await start('service-worker');
+    await send('push', { data: { json: () => alert } });
+    const [, more] = scope.registration.showNotification.mock.calls[0] ?? [];
+    expect(more).toMatchObject({ lang: 'en-XA' });
+    expect((more as { body: string }).body).not.toContain('passkey');
+  });
+
+  /** Taps a notice, and gives whether it was closed. */
+  const tap = async (send: (what: string, more: object) => Promise<void>): Promise<void> => {
+    const close = vi.fn();
+    await send('notificationclick', { notification: { close, data: { path: '/activity' } } });
+    expect(close).toHaveBeenCalledOnce();
+  };
+
+  it('that is tapped opens the app where it leads when no page is open', async () => {
+    const { send, scope } = await start('service-worker');
+    await tap(send);
+    expect(scope.clients.openWindow.mock.calls).toEqual([['/activity']]);
+  });
+
+  it.each([
+    ['', () => Promise.resolve()],
+    [', also when it stays in the back', () => Promise.reject(new Error('InvalidAccessError'))],
+  ])('that is tapped tells the page used last, and opens no other%s', async (_what, focus) => {
+    const { send, scope } = await start('service-worker');
+    const log: string[] = [];
+    scope.clients.matchAll.mockResolvedValue([openPage(log, 'one', focus), openPage(log, 'two')]);
+    await tap(send).catch(() => undefined);
+    expect(log).toEqual(['one {"t":"open","path":"/activity"}', 'one focus']);
+    expect(scope.clients.openWindow).not.toHaveBeenCalled();
+  });
+});
+
 describe('the kill switch', () => {
+  it('leaves push messages alone', async () => {
+    const { send, scope } = await start('service-worker-kill');
+    await send('push', { data: null });
+    expect(scope.registration.showNotification).not.toHaveBeenCalled();
+  });
+
   /** An open page. */
   const tab = (url: string) => ({ url, navigate: vi.fn(() => Promise.resolve(null)) });
 

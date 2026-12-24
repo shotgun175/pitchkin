@@ -187,6 +187,66 @@
     "message": "Please update your phone",
     "note": "The heading of the page that a phone shows when it is too old for the app."
   },
+  "push.activity": {
+    "message": "New activity in Pitchkin",
+    "note": "Shown in a notice of the phone, also while it is locked, when there is nothing more exact to say. Below the name of the app."
+  },
+  "push.owner": {
+    "message": "Pitchkin needs a look: {code}",
+    "note": "Shown in a notice on the phone of the person who runs this Pitchkin, when something is wrong with it. code is the short name of the fault, which is not translated."
+  },
+  "push.security.code.used": {
+    "message": "A recovery code was used on {device}. Not you? Open Pitchkin and check.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. Somebody signed in with one of the ten recovery codes of the account."
+  },
+  "push.security.codes.regenerated": {
+    "message": "New recovery codes were made on {device}. Not you? Open Pitchkin and check.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. The old recovery codes of the account no longer work."
+  },
+  "push.security.deactivated": {
+    "message": "Your account was turned off on {device}. Not you? Ask the person who runs Pitchkin.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. Nobody can sign in to the account until the owner of this Pitchkin turns it on."
+  },
+  "push.security.delete.started": {
+    "message": "Deleting your account was started on {device}. Not you? Open Pitchkin and stop it.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. The account goes after some days, and until then the person can stop it."
+  },
+  "push.security.device.signin": {
+    "message": "New sign-in on {device}. Not you? Open Pitchkin and check.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. Somebody signed in to the person's account."
+  },
+  "push.security.devices.signout_all": {
+    "message": "Your other phones were signed out on {device}. Not you? Sign in to Pitchkin and check.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. Somebody signed the account out everywhere else, so this phone is signed out as well."
+  },
+  "push.security.email.changed": {
+    "message": "Your email was changed on {device}. Not you? Open Pitchkin and check.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. The email that the account signs in with is another one."
+  },
+  "push.security.email.removed": {
+    "message": "Your email was removed on {device}. Not you? Open Pitchkin and check.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. The account no longer has an email to sign in with."
+  },
+  "push.security.email.revealed": {
+    "message": "The person who runs Pitchkin looked at your email address.",
+    "note": "Shown in a notice of the phone, also while it is locked. The owner of this Pitchkin sees addresses only in part, until they ask for a whole one."
+  },
+  "push.security.merge": {
+    "message": "Another account was merged into yours on {device}. Not you? Open Pitchkin and check.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. Two accounts of one person became one."
+  },
+  "push.security.passkey.added": {
+    "message": "A passkey was added on {device}. Not you? Open Pitchkin and check.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. The account can be opened with one more passkey."
+  },
+  "push.security.passkey.removed": {
+    "message": "A passkey was removed on {device}. Not you? Open Pitchkin and check.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. One passkey no longer opens the account."
+  },
+  "push.security.password.changed": {
+    "message": "Your password was changed on {device}. Not you? Open Pitchkin and check.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. It may also have been reset by email."
+  },
   "time.now": {
     "message": "just now",
     "note": "Stands where a time stands, for something that happened less than a minute ago, such as a change in the activity list."

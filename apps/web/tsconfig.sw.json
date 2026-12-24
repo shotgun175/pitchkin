@@ -8,5 +8,19 @@
     "outDir": "dist/sw",
     "lib": ["es2023", "WebWorker"]
   },
-  "include": ["src/service-worker*.ts", "src/lib/sw/**/*.ts"]
+  "include": [
+    "src/service-worker*.ts",
+    "src/lib/sw/**/*.ts",
+    "src/app.d.ts",
+    "config/flavor.ts",
+    "../../package.json",
+    "src/lib/db/defaults.ts",
+    "src/lib/db/peek.ts",
+    "src/lib/i18n/format.ts",
+    "src/lib/i18n/intl.ts",
+    "src/lib/i18n/locale.ts",
+    "src/lib/i18n/messages/en.json",
+    "src/lib/i18n/virtual.d.ts"
+  ],
+  "references": [{ "path": "../../packages/engine" }, { "path": "./tsconfig.lib.json" }]
 }
