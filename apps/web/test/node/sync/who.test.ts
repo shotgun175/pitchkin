@@ -117,6 +117,17 @@ describe('a join on a phone whose session is over', () => {
     expect((await phone.memory.group(G))?.member.seat).toBe(mom);
   });
 
+  it('makes an account a guest where it joins under another name', async () => {
+    const { server, phone } = world();
+    server.addName(G, mom, 'Mom');
+    await phone.client.sync();
+    expect((await phone.memory.group(G))?.member).toMatchObject({ via: 'account' });
+    await phone.client.changeWho(() => Promise.resolve({ group: G, seat: seat(1), me: ANA }));
+    expect((await phone.memory.group(G))?.member).toMatchObject({ seat: seat(1), via: 'account' });
+    await phone.client.changeWho(() => Promise.resolve({ group: G, seat: mom, me: ANA }));
+    expect((await phone.memory.group(G))?.member).toMatchObject({ seat: mom, via: 'guest' });
+  });
+
   it('leaves what was typed before it to whoever typed it', async () => {
     const { server, phone } = await momsPhone();
     await type(phone, addBill(1));

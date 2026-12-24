@@ -1,10 +1,10 @@
 import type { JoinReply, PhoneOp, SessionReply } from '@pitchkin/engine';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
-import { reviewList } from '../../../src/lib/sync/outbox';
+import { reviewList, takeDiscarded } from '../../../src/lib/sync/outbox';
 import { addBill, addSeat, G, G2, seat, uuid } from './helpers/make';
-import { addShared, ANA, BRUNO, GUEST, Killed, Phone, type, world } from './helpers/phone';
-import type { LedgerServer, Session } from './helpers/server';
+import { addShared, ANA, answers, BRUNO, GUEST, Killed, Phone, type, world } from './helpers/phone';
+import { problem, type LedgerServer, type Session } from './helpers/server';
 
 const [mom, dad] = [seat(3), seat(4)];
 /** The same phone as the new device that a join makes of it when its session is over. */
@@ -197,6 +197,16 @@ describe('the mark of a question without an answer', () => {
     await expectNobodys(server, phone);
   });
 
+  it('stays when the answer does not say who is here', async () => {
+    const { server, phone } = await momsPhone();
+    server.enter(G, `d:${GUEST.tag}`, dad);
+    const cut = { group: G, seat: dad } as unknown as JoinReply;
+    await phone.client.changeWho(() => Promise.resolve(cut));
+    expect((await phone.memory.meta()).identity).toEqual(GUEST);
+    await type(phone, addBill(1));
+    await expectNobodys(server, phone);
+  });
+
   it('stays while no round gets through', async () => {
     const { server, phone } = await momsPhone();
     await joinUnheard(server, phone);
@@ -245,6 +255,22 @@ describe('a change typed after a sign-in or a sign-out whose answer was lost', (
     await signIn(phone, again);
     expect(await phone.client.sync()).toMatchObject({ status: 'done', discarded: 0 });
     expect(server.landed.get(uuid('op', 1))).toEqual({ ...again, seat: seat(1) });
+  });
+});
+
+describe('a sign-out whose answer was lost, on a phone that is signed out from then on', () => {
+  it('leaves nothing, and says how many changes were typed since', async () => {
+    const { phone } = world();
+    await phone.client.sync();
+    await type(phone, addBill(1));
+    await askInVain(phone);
+    await type(phone, addBill(2), addBill(3));
+    phone.before = answers(problem(401, 'device_revoked'));
+    const outcome = await phone.client.sync();
+    // The first bill was there when the person signed out, and the app told them so.
+    expect(outcome).toMatchObject({ status: 'device_revoked', discarded: 2 });
+    expect(await phone.memory.outbox()).toEqual([]);
+    expect(await takeDiscarded(phone.memory)).toBe(2);
   });
 });
 
