@@ -232,6 +232,43 @@ describe('a sign-out', () => {
     return go;
   };
 
+  it('takes no more bills in the other tab either when the phone cannot store the marker', async () => {
+    const [one, two] = [await world.started(), await world.started()];
+    await world.pass(5 * SECOND);
+    let answer = (): void => undefined;
+    world.before = (r) =>
+      r.path === SIGN_OUT
+        ? new Promise((done) => (answer = () => done({ kind: 'ok', body: {} })))
+        : null;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const out = one.signOut(null);
+    await until(() => outs() === 1);
+    await expect(two.create(addBill(1))).rejects.toThrow('signing_out');
+    answer();
+    expect(await out).toEqual({ ended: 'online' });
+    await until(() => two.phase === 'ended');
+    expect(two.lost).toBe(0);
+  });
+
+  it('ends in order in two tabs at the same moment, each with an error that the app knows', async () => {
+    world.before = signsOut;
+    const [one, two] = [await world.started(), await world.started()];
+    await typed(one, 1);
+    await until(() => two.unsent.waiting === 1);
+    world.isOnline = true;
+    const ends = await Promise.allSettled([one.signOut(SURE), two.signOut(SURE)]);
+    const isDone = ({ status }: { status: string }): boolean => status === 'fulfilled';
+    expect(ends.filter(isDone)).toMatchObject([{ value: { ended: 'online' } }]);
+    expect(ends.filter((end) => !isDone(end))).toMatchObject([
+      { reason: { name: 'AppError', message: 'signing_out' } },
+    ]);
+    await until(() => one.phase !== 'ready' && two.phase !== 'ready');
+    expect(outs()).toBe(1);
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
   it('asks again when more would be lost than the person knows, and does nothing', async () => {
     const [one, two] = [await world.started(), await world.started()];
     await typed(one, 1);
@@ -461,6 +498,60 @@ describe('a sign-out that was not finished', () => {
       indexedDB.deleteDatabase(world.name).onsuccess = () => done();
     });
     expect(app.phase).toBe('ended');
+  });
+
+  describe('is finished for a screen that asks for it', () => {
+    /** What a sign-up keeps between its steps. */
+    const works = async (app: App): Promise<void> => {
+      await app.settings.update(() => ({ theme: 'dark' }));
+      expect((await app.settings.all()).theme).toBe('dark');
+      expect(await app.signup.get(world.timers.clock.now())).toBeNull();
+    };
+
+    it('once the server can be reached, and then the stores work', async () => {
+      await world.stop(await world.started());
+      setMarker();
+      world.isOnline = false;
+      const app = await world.started();
+      expect(await app.finishSignOut()).toBe(false);
+      expect(hasMarker()).toBe(true);
+      expect(app).toMatchObject({ phase: 'signed_out', reason: 'offline', pending: true });
+
+      // The network is back, and no event has said so.
+      world.isOnline = true;
+      world.before = signsOut;
+      const { length } = world.requests;
+      expect(await Promise.all([app.finishSignOut(), app.finishSignOut()])).toEqual([true, true]);
+      expect(world.requests.slice(length).filter(({ path }) => path === SIGN_OUT)).toHaveLength(1);
+      expect(hasMarker()).toBe(false);
+      expect(app.pending).toBe(false);
+      await works(app);
+      await app.enter(asks(world, BRUNO));
+      expect(app).toMatchObject({ phase: 'ready', identity: BRUNO });
+      await works(app);
+    });
+
+    it('also while the start is at it', async () => {
+      await world.stop(await world.started());
+      setMarker();
+      world.before = signsOut;
+      const app = world.tab();
+      const start = app.start();
+      expect(await app.finishSignOut()).toBe(true);
+      expect(hasMarker()).toBe(false);
+      await works(app);
+      await start;
+    });
+
+    it('without a request or a lock when none waits', async () => {
+      const app = await world.started();
+      const { length } = world.requests;
+      const locks = vi.spyOn(navigator.locks, 'request');
+      expect(await app.finishSignOut()).toBe(true);
+      expect(locks).not.toHaveBeenCalled();
+      expect(world.requests).toHaveLength(length);
+      await works(app);
+    });
   });
 
   it('is finished by the next sign-in when the server can be reached by then', async () => {

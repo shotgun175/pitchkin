@@ -1,13 +1,14 @@
 import type { JoinReply, SessionReply } from '@pitchkin/engine';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MemoryStore } from '../../../src/lib/sync/memory-store';
 import { reviewList, takeDiscarded } from '../../../src/lib/sync/outbox';
 import type { Identity } from '../../../src/lib/sync/types';
 import { viewGroup } from '../../../src/lib/sync/view';
-import { addBill, bill, G, G2, queued, seat, uuid } from './helpers/make';
+import { addBill, addComment, bill, G, G2, queued, seat, uuid } from './helpers/make';
 import {
   addShared,
   ANA,
+  answers,
   BRUNO,
   copyOf,
   GUEST,
@@ -17,8 +18,9 @@ import {
   type,
   world,
 } from './helpers/phone';
-import { LedgerServer, type Session } from './helpers/server';
+import { LedgerServer, problem, type Session } from './helpers/server';
 
+const { commit } = MemoryStore.prototype;
 const mom = seat(3);
 /** Mom as a guest on the device that a join made for her phone, and with an account on the same one. */
 const NEXT: Session = { tag: BRUNO.tag, account: null };
@@ -342,4 +344,89 @@ describe('the lock around a change of who is here', () => {
     expect(answer).toEqual({ problem: 'identity' });
     expect(server.landed.size).toBe(0);
   });
+});
+
+describe('what somebody gave up for a sign-in without an answer', () => {
+  /** Who the app was told is here, and how things stood on the phone then. */
+  type Said = { me: Identity | null; stored: Identity | null; sent: number; waiting: number };
+  /** Ana's phone with three bills, of which the app says that the first two were given up. */
+  async function given(): Promise<{
+    phone: Phone;
+    said: Said[];
+    drop: { ids: string[]; isOn: boolean };
+  }> {
+    const said: Said[] = [];
+    const drop: { ids: string[]; isOn: boolean } = { ids: [], isOn: true };
+    const { phone } = world({
+      givenUp: {
+        ids: () => drop.ids,
+        decide: async (me) => {
+          const waiting = (await phone.memory.outbox()).length;
+          const { identity: stored } = await phone.memory.meta();
+          said.push({ me, stored, sent: phone.syncs.flatMap(({ ops }) => ops).length, waiting });
+          if (!drop.isOn) return;
+          await phone.memory.commit({ outboxDel: drop.ids });
+          drop.ids = [];
+        },
+      },
+    });
+    await phone.client.sync();
+    await type(phone, addBill(1), addBill(2), addBill(3));
+    drop.ids = [uuid('op', 1), uuid('op', 2)];
+    said.length = 0;
+    phone.requests.length = 0;
+    return { phone, said, drop };
+  }
+  const opsOf = (phone: Phone): string[][] => phone.syncs.map(({ ops }) => ops.map(({ id }) => id));
+
+  it('is in no request before the server said who is here, and the app decides at once then', async () => {
+    const { phone, said } = await given();
+    await phone.client.sync();
+    expect(opsOf(phone)[0]).toEqual([uuid('op', 3)]);
+    expect(said[0]).toEqual({ me: ANA, stored: ANA, sent: 1, waiting: 2 });
+    expect(opsOf(phone).flat()).toEqual([uuid('op', 3)]);
+  });
+
+  it('is decided on before anything is given up or sent for the next person', async () => {
+    const { phone, said } = await given();
+    phone.session = MOM;
+    expect(await phone.client.sync()).toMatchObject({ status: 'done', discarded: 1 });
+    expect(said[0]).toMatchObject({ me: MOM, waiting: 3 });
+    expect((await phone.memory.meta()).discarded).toBe(1);
+  });
+
+  it('is not sent for as long as the app holds it back, nor what needs it', async () => {
+    const { phone, drop } = await given();
+    drop.isOn = false;
+    drop.ids = [uuid('op', 1)];
+    await type(phone, addComment(4, uuid('thing', 1)));
+    await phone.client.sync();
+    await phone.client.sync();
+    expect(opsOf(phone).flat()).toEqual([uuid('op', 2), uuid('op', 3)]);
+    expect((await phone.memory.outbox()).map(({ id, reason }) => [id, reason])).toEqual([
+      [uuid('op', 1), null],
+      [uuid('op', 4), null],
+    ]);
+  });
+
+  it('goes nowhere when the app cannot delete it', async () => {
+    const { phone, drop } = await given();
+    const error = new Error('no');
+    vi.spyOn(phone.memory, 'commit').mockImplementation((c) =>
+      c.outboxDel?.length === 2 ? Promise.reject(error) : Reflect.apply(commit, phone.memory, [c]),
+    );
+    await expect(phone.client.sync()).rejects.toBe(error);
+    expect(drop.ids).toHaveLength(2);
+    expect(opsOf(phone).flat()).toEqual([uuid('op', 3)]);
+  });
+
+  it.each(['signed_out', 'device_revoked'])(
+    'is decided on before the store changes when nobody is here any more (%s)',
+    async (code) => {
+      const { phone, said } = await given();
+      phone.before = answers(problem(401, code));
+      await phone.client.sync();
+      expect(said).toEqual([{ me: null, stored: ANA, sent: 1, waiting: 3 }]);
+    },
+  );
 });
