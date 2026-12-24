@@ -32,8 +32,8 @@ export const BY_HAND = {
     why: 'runs in the build, where it reads the messages, and never on a phone',
   },
   'apps/web/src/lib/i18n/index.svelte.ts': {
-    uses: ['document'],
-    why: 'sets the language of the page, which is one of LOCALES',
+    uses: ['document.documentElement'],
+    why: 'sets the language of the page, which is one of LOCALES, and its direction',
   },
   'apps/web/src/lib/ui/Sheet.svelte': {
     uses: ['bind:this'],
@@ -59,13 +59,15 @@ const PAGE_NAMES = words(`
   trustedTypes createPolicy DOMParser parseFromString createContextualFragment setHTML setHTMLUnsafe parseHTMLUnsafe
   setAttribute setAttributeNS setAttributeNode setAttributeNodeNS toggleAttribute createAttribute setNamedItem
   setNamedItemNS classList attributeStyleMap CSSStyleSheet styleSheets adoptedStyleSheets insertRule replaceSync
-  setProperty animate KeyframeEffect Worker SharedWorker importScripts openWindow navigate Reflect constructor
+  attributes getAttributeNode setProperty animate KeyframeEffect Worker SharedWorker importScripts openWindow navigate Reflect constructor
 `);
 /** Names of the window that other things have too: refused as they stand, or as a property of the window. */
 const WINDOW_NAMES = words('location history navigation open');
 const WINDOWS = words('window globalThis self top parent frames');
 /** Properties that no code sets: an address, a name that scripts find, or a look. */
-const NOT_SET = words('href src srcset className id style cssText formAction poster');
+const NOT_SET = words('href src srcset className id style cssText action formAction poster');
+/** How code names the element that an event is about. */
+const EVENT_ELEMENTS = words('currentTarget target srcElement');
 /** What Object does to an object that it is given. */
 const OBJECT_WRITERS = words('assign defineProperty defineProperties setPrototypeOf');
 
@@ -75,8 +77,9 @@ const SVELTE_NAMES = words(`
   getAbortSignal fork
 `);
 const SVELTE_MODULES = words(
-  'svelte svelte/reactivity svelte/transition svelte/easing svelte/motion',
+  'svelte svelte/reactivity svelte/transition svelte/animate svelte/easing svelte/motion',
 );
+const MOVES = words('svelte/transition svelte/animate');
 const PAGE_MODULES = new Set(['$app/state', '$app/navigation']);
 /** What goes to another page: its name, and which argument is the address. */
 const GOES = new Map([
@@ -88,6 +91,8 @@ const GOES = new Map([
   ['redirect', 1],
 ]);
 const URL_PARTS = words('pathname search searchParams');
+/** The files that SvelteKit gives the address to. */
+const GETS_URL = /\/(?:\+|hooks\.)[^/]*$/;
 const HASH_MESSAGE =
   "the page's address may hold the secret of a link in its .hash; only its pathname, search and searchParams are read";
 
@@ -262,9 +267,10 @@ function isRoute(node, resolvers) {
  *
  * @param {Node[]} nodes The nodes of the file.
  * @param {Map<Node, Node>} parents The node above each node.
+ * @param {boolean} getsUrl Whether SvelteKit gives this file the address.
  * @param {Refuse} refuse Takes a problem.
  */
-function checkCode(nodes, parents, refuse) {
+function checkCode(nodes, parents, getsUrl, refuse) {
   const imports = importsOf(nodes);
   checkImports(imports, refuse);
   /** @param {string} module @returns {Map<string, string>} The names here, with the names there. */
@@ -279,7 +285,9 @@ function checkCode(nodes, parents, refuse) {
     ),
   );
   const pages = localsOf('$app/state');
-  const readsPage = imports.some(({ from }) => PAGE_MODULES.has(from));
+  const importsPage = imports.some(({ from }) => PAGE_MODULES.has(from));
+  const readsPage = importsPage || getsUrl;
+  const moves = new Set(imports.filter(({ from }) => MOVES.has(from)).map(({ local }) => local));
   const declared = declaredNames(nodes);
 
   /** Gives the node above, past what leaves a value as it is. @param {Node} node @returns {Node | undefined} */
@@ -295,6 +303,15 @@ function checkCode(nodes, parents, refuse) {
       `${name} touches the page by hand, which only the files in BY_HAND of scripts/ui-lint.mjs do`,
       name,
     );
+  /** Says whether an address is only asked for a part that holds no secret. @param {Node} node */
+  const isAskedForPart = (node) => {
+    const parent = above(node);
+    return (
+      parent?.type === 'MemberExpression' &&
+      bare(parent['object']) === node &&
+      URL_PARTS.has(nameOf(parent))
+    );
+  };
 
   for (const node of nodes) {
     const name = nameOf(node);
@@ -304,9 +321,26 @@ function checkCode(nodes, parents, refuse) {
         if (!isReference(node, parents.get(node))) break;
         if (name === 'eval') refuse(node, 'eval turns a text into code');
         if (name === 'Function') refuse(node, 'Function turns a text into code');
-        if (PAGE_NAMES.has(name) || name === 'location') refusePage(node, name);
-        else if (WINDOW_NAMES.has(name) && !declared.has(name)) refusePage(node, name);
         const isObject = parent?.type === 'MemberExpression' && bare(parent['object']) === node;
+        // An entry in BY_HAND names one member of the document, not all of it.
+        const member = isObject && name === 'document' ? nameOf(parent) : '';
+        if (/^write(?:ln)?$/.test(member)) break;
+        if (PAGE_NAMES.has(name) || name === 'location')
+          refusePage(node, member === '' ? name : `${name}.${member}`);
+        else if (WINDOW_NAMES.has(name) && !declared.has(name)) refusePage(node, name);
+        if (
+          WINDOWS.has(name) &&
+          !declared.has(name) &&
+          !isObject &&
+          parent?.['operator'] !== 'typeof'
+        )
+          refuse(node, `${name} is only used for a property that is named, not given on`);
+        if (getsUrl && !importsPage && name === 'url' && !isAskedForPart(node)) {
+          const holder = parents.get(node);
+          const isTaken =
+            holder?.type === 'Property' && parents.get(holder)?.type === 'ObjectPattern';
+          if (!isTaken) refuse(node, HASH_MESSAGE);
+        }
         if (pages.has(name) && !isObject) refuse(node, HASH_MESSAGE);
         if (name === 'Object' && !isObject) refusePage(node, name);
         const goesTo = goes.get(name);
@@ -326,22 +360,24 @@ function checkCode(nodes, parents, refuse) {
         const object = nameOf(bare(node['object']));
         if (HTML_NAMES.has(name)) refuse(node, `${name} turns a text into HTML`);
         if (/^write(?:ln)?$/.test(name) && /document$/i.test(object))
-          refuse(node, 'document.write turns a text into HTML', 'document');
+          refuse(node, 'document.write turns a text into HTML');
         if (name === 'eval' || name === 'Function') refuse(node, `${name} turns a text into code`);
-        if (PAGE_NAMES.has(name)) refusePage(node, name);
+        if (PAGE_NAMES.has(name) || name === 'location') refusePage(node, name);
+        if (name === 'style')
+          refuse(node, '.style changes a look by hand; a class or style: does that', '.style');
+        // An event has the window as its view.
+        if (object === 'view' && WINDOW_NAMES.has(name)) refusePage(node, name);
+        if (/^(?:hash|href)$/.test(name) && isNamedUrl(node['object'])) refuse(node, HASH_MESSAGE);
         if (WINDOWS.has(object)) {
+          const isObject = parent?.type === 'MemberExpression' && bare(parent['object']) === node;
+          if (WINDOWS.has(name) && !isObject)
+            refuse(node, `${name} is only used for a property that is named, not given on`);
           if (WINDOW_NAMES.has(name)) refusePage(node, name);
           if (name === '') refuse(node, `${object}[...] with a name that is not written here`);
         }
         if (object === 'Object' && OBJECT_WRITERS.has(name) && !writesNew(node, parent))
           refusePage(node, `Object.${name}`);
-        if (readsPage && name === 'url') {
-          const isPart =
-            parent?.type === 'MemberExpression' &&
-            bare(parent['object']) === node &&
-            URL_PARTS.has(nameOf(parent));
-          if (!isPart) refuse(node, HASH_MESSAGE);
-        }
+        if (readsPage && name === 'url' && !isAskedForPart(node)) refuse(node, HASH_MESSAGE);
         break;
       }
       case 'AssignmentExpression':
@@ -365,10 +401,26 @@ function checkCode(nodes, parents, refuse) {
           takesFromWindow(node, parents, text)
         )
           refusePage(key, text);
-        if (isPattern && readsPage && (text === 'url' || text === 'hash'))
+        if (isPattern && text === 'style')
+          refuse(key, '.style changes a look by hand; a class or style: does that', '.style');
+        if (!isPattern) break;
+        // Under its own name each use of the address is checked.
+        const keepsName = !importsPage && nameOf(node['value']) === 'url';
+        if (readsPage && (text === 'hash' || (text === 'url' && !keepsName)))
+          refuse(key, HASH_MESSAGE);
+        else if (/^(?:hash|href)$/.test(text) && isNamedUrl(ownerOf(node, parents)))
           refuse(key, HASH_MESSAGE);
         break;
       }
+      case 'TransitionDirective':
+      case 'AnimateDirective':
+        if (!moves.has(String(node['name'])))
+          refuse(
+            node,
+            `${wordOf(node)}${node['name']} gives an element to code; take a movement of svelte/transition or svelte/animate`,
+            wordOf(node),
+          );
+        break;
       case 'Literal':
         if (typeof node['value'] === 'string' && HTML_NAMES.has(node['value']))
           refuse(node, `${node['value']} turns a text into HTML`);
@@ -389,6 +441,19 @@ function checkCode(nodes, parents, refuse) {
       }
     }
   }
+}
+
+/** Says whether a value is what a file calls url. @param {unknown} node @returns {boolean} */
+function isNamedUrl(node) {
+  const value = bare(node);
+  return isNode(value) && value.type === 'Identifier' && nameOf(value) === 'url';
+}
+
+/** Gives the word before the name of a movement. @param {Node} node @returns {string} */
+function wordOf(node) {
+  if (node.type === 'AnimateDirective') return 'animate:';
+  if (node['intro'] === true && node['outro'] === true) return 'transition:';
+  return node['intro'] === true ? 'in:' : 'out:';
 }
 
 /**
@@ -448,10 +513,21 @@ function declaredNames(nodes) {
  * @returns {boolean} True when it does.
  */
 function takesFromWindow(property, parents, name) {
-  if (!WINDOW_NAMES.has(name)) return true;
+  if (!WINDOW_NAMES.has(name) || name === 'location') return true;
+  return WINDOWS.has(nameOf(ownerOf(property, parents)));
+}
+
+/**
+ * Finds what a pattern takes its properties out of.
+ *
+ * @param {Node} property A property of the pattern.
+ * @param {Map<Node, Node>} parents The node above each node.
+ * @returns {unknown} The value, or nothing.
+ */
+function ownerOf(property, parents) {
   const pattern = parents.get(property);
   const owner = pattern && parents.get(pattern);
-  return WINDOWS.has(nameOf(bare(owner?.['init'] ?? owner?.['right'])));
+  return bare(owner?.['init'] ?? owner?.['right']);
 }
 
 /**
@@ -490,6 +566,9 @@ function targetsOf(left) {
  * @param {Refuse} refuse Takes a problem.
  */
 function checkTarget(target, refuse) {
+  const element = nameOf(bare(target['object']));
+  if (nameOf(target) === '' && EVENT_ELEMENTS.has(element))
+    refuse(target, `${element}[...] is set by a name that is not written here`);
   for (let at = /** @type {unknown} */ (target); isNode(at); at = bare(at['object'])) {
     if (at.type !== 'MemberExpression') return;
     const name = nameOf(at);
@@ -656,7 +735,7 @@ export function uiProblems(path, source, byHand = BY_HAND) {
   // The attributes of the script and the style of a component are Svelte's own, and it has no fragment there.
   for (const element of elements)
     checkElement(element, reasons.get(element) ?? new Set(), safe, refuse);
-  checkCode(nodes, parents, refuse);
+  checkCode(nodes, parents, GETS_URL.test(path), refuse);
   for (const name of unused)
     problems.add(`${path}: BY_HAND lets it use ${name}, which it does not`);
   return [...problems];
