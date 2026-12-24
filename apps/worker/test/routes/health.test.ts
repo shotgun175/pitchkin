@@ -35,7 +35,7 @@ const CALM = {
   ok: true,
   version,
   build: 'unset',
-  schema_version: 1,
+  schema_version: env.LEDGER_MIGRATIONS.length,
   env: 'ok',
   lag_s: 0,
   maintenance: false,

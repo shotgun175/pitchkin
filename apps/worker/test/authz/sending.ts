@@ -2,6 +2,7 @@ import type { SyncReply } from '@pitchkin/engine';
 import { TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { expect } from 'vitest';
 import type { Config } from '../../src/env';
+import type { Logger } from '../../src/ports/logger';
 import { fakeRateLimit, keepingUsage, memoryLogger } from '../helpers/fakes';
 import { fakeSender } from '../helpers/push';
 import { call } from '../helpers/request';
@@ -18,9 +19,9 @@ export type Answer = {
 };
 
 /** Puts in the parts of the requests that follow, all of them here and none outside. */
-export const prepare = (passwordAt = PASSWORD_AT): Config =>
+export const prepare = (passwordAt = PASSWORD_AT, log: Logger = memoryLogger()): Config =>
   withTokens({
-    ...{ log: memoryLogger(), clock: testClock(TEST_EPOCH), usage: keepingUsage() },
+    ...{ log, clock: testClock(TEST_EPOCH), usage: keepingUsage() },
     ...{ rate: fakeRateLimit(true), push: fakeSender(), pwned: fakePwned('00000:1') },
     passwords: fakePasswords(passwordAt),
   });

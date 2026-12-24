@@ -176,7 +176,9 @@ CROSS JOIN entities e ON e.group_id = c.value->>'g' AND e.id = c.value->>'e'
 CROSS JOIN ops o ON o.group_id = e.group_id AND o.seq = e.last_seq
 CROSS JOIN ops f ON f.group_id = e.group_id AND f.seq = e.created_seq`,
   /** Every seat of some groups. */
-  writeSeats: 'SELECT s.* FROM json_each(?1) AS c CROSS JOIN seats s ON s.group_id = c.value',
+  writeSeats: `SELECT s.group_id, s.id, s.name, s.account_id, s.household, s.status, s.merged_into, s.rev,
+  s.last_seq, s.created_seq, s.created_op_id, s.claimed_at, s.created_at
+FROM json_each(?1) AS c CROSS JOIN seats s ON s.group_id = c.value`,
   /**
    * The names of a group that are in use, and of them those that no account claimed: what a join and a
    * peek need of a group, however many names have left it. Both are read from the index alone.
@@ -185,13 +187,21 @@ CROSS JOIN ops f ON f.group_id = e.group_id AND f.seq = e.created_seq`,
   openSeats: `SELECT id, name FROM seats
 WHERE group_id = ?1 AND status = 'active' AND account_id IS NULL`,
   /** Single seats, [{g, e}], for an op that needs to know of its own name only. */
-  writeSeatsAt: `SELECT s.* FROM json_each(?1) AS c
+  writeSeatsAt: `SELECT s.group_id, s.id, s.name, s.account_id, s.household, s.status, s.merged_into, s.rev,
+  s.last_seq, s.created_seq, s.created_op_id, s.claimed_at, s.created_at
+FROM json_each(?1) AS c
 CROSS JOIN seats s ON s.group_id = c.value->>'g' AND s.id = c.value->>'e'`,
   /** The current op of some groups, [{g, s}] with s the group's last_seq. */
-  writeGroups: `SELECT o.* FROM json_each(?1) AS c
+  writeGroups: `SELECT o.group_id, o.seq, o.op_id, o.bundle_id, o.kind, o.entity_kind, o.entity_id, o.rev,
+  o.prev_seq, o.undoes_seq, o.actor_seat_id, o.actor_kind, o.device_id, o.state, o.patch,
+  o.delta, o.client_at, o.created_at, o.schema_v, o.redacted_at
+FROM json_each(?1) AS c
 CROSS JOIN ops o ON o.group_id = c.value->>'g' AND o.seq = c.value->>'s' AND o.entity_kind = 'group'`,
   /** Whole ops at exact seqs, [{g, s}], for undo and restore. */
-  opsAt: `SELECT o.* FROM json_each(?1) AS c
+  opsAt: `SELECT o.group_id, o.seq, o.op_id, o.bundle_id, o.kind, o.entity_kind, o.entity_id, o.rev,
+  o.prev_seq, o.undoes_seq, o.actor_seat_id, o.actor_kind, o.device_id, o.state, o.patch,
+  o.delta, o.client_at, o.created_at, o.schema_v, o.redacted_at
+FROM json_each(?1) AS c
 CROSS JOIN ops o ON o.group_id = c.value->>'g' AND o.seq = c.value->>'s'`,
   /**
    * The ops of some entities since a revision, [{g, s, b}]: the prev_seq chain from seq s down to
@@ -213,7 +223,10 @@ sized (g, seq, own, before) AS (
     SELECT chain.g, chain.seq, chain.own, o.rev - chain.b AS steps, octet_length(o.state)
       + coalesce(octet_length(o.patch), 0) + coalesce(octet_length(o.delta), 0) AS bytes
     FROM chain CROSS JOIN ops o ON o.group_id = chain.g AND o.seq = chain.seq WHERE o.rev > chain.b))
-SELECT p.* FROM sized CROSS JOIN ops p ON p.group_id = sized.g AND p.seq = sized.seq
+SELECT p.group_id, p.seq, p.op_id, p.bundle_id, p.kind, p.entity_kind, p.entity_id, p.rev,
+  p.prev_seq, p.undoes_seq, p.actor_seat_id, p.actor_kind, p.device_id, p.state, p.patch,
+  p.delta, p.client_at, p.created_at, p.schema_v, p.redacted_at
+FROM sized CROSS JOIN ops p ON p.group_id = sized.g AND p.seq = sized.seq
 WHERE sized.own = 1 OR coalesce(sized.before, 0) <= ?2`,
   /**
    * The four guards insert a 0, which the table's CHECK refuses, only when what the write was planned
@@ -393,7 +406,8 @@ ON CONFLICT (bucket, window_start) DO UPDATE SET n = n + 1 WHERE counters.n < ?4
 SELECT value, 0, 1, ?2 FROM json_each(?1) WHERE true
 ON CONFLICT (bucket, window_start) DO UPDATE SET expires_at = excluded.expires_at`,
   /** The place of a device in a group, also one that is over. */
-  grantOf: 'SELECT * FROM guest_grants WHERE device_id = ?1 AND group_id = ?2',
+  grantOf: `SELECT device_id, group_id, seat_id, link_epoch, notify, created_at, revoked_at
+FROM guest_grants WHERE device_id = ?1 AND group_id = ?2`,
   /** A new device of a guest: ?1 id, ?2 hash of its secret, ?3 label, ?4 locale, ?5 now, ?6 its expiry. */
   insertDevice: `INSERT INTO devices (id, secret_hash, kind, label, locale, created_at, last_seen_at, expires_at)
 VALUES (?1, ?2, 'guest', ?3, ?4, ?5, ?5, ?6)`,
@@ -453,7 +467,10 @@ SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_
   actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at, schema_v, redacted_at
 FROM page
 UNION ALL
-SELECT * FROM ops WHERE group_id = ?1 AND seq = ?3`,
+SELECT group_id, seq, op_id, bundle_id, kind, entity_kind, entity_id, rev, prev_seq, undoes_seq,
+  actor_seat_id, actor_kind, device_id, state, patch, delta, client_at, created_at,
+  schema_v, redacted_at
+FROM ops WHERE group_id = ?1 AND seq = ?3`,
   /**
    * The names of a group and what is known of its files, as phones keep them: t says which, j holds the
    * row as JSON. Where the bytes are and what a scan read stay here.
