@@ -80,7 +80,7 @@ sequenceDiagram
 7. **Pull.** `pullPage` (`src/sync/pull.ts`) reads the ops above the cursors, one page over all groups. `more: true` asks the phone to come again. A group for which the phone has no cursor, or one that is too far behind, is marked `boot`: the phone loads it with `GET /api/groups/:group/bootstrap`.
 8. **The answer** also names the groups that are gone and why, and brings what changed in the account and in the settings. One sync says so for 50 groups at most, and for 10 once the device has read all the rows of its day. A group without an answer is asked for again in the next round.
 
-A result is 200 for an op that is saved, or the reason why not: 404 `not_found` for a group the caller is not in, 403 `forbidden`, 409 `conflict` with the newer version of the thing, 422 `rejected` with a reason, 429 when a limit of the day is reached.
+A result is 200 for an op that is saved, or the reason why not: 404 `not_found` for a group the caller is not in, 403 `forbidden`, 409 `conflict` with the newer version of the thing, 422 `rejected` with a reason, 429 when a limit of the day is reached. A deleted group refuses with `group_deleted` before it looks at anything else, also an edit that landed earlier and is sent again after somebody changed the same thing. The pull then shows that it landed.
 
 The [simulator](testing.md#the-simulator) plays all of this with several phones, lost answers and writes at the same moment, and checks after every step that nothing is lost.
 

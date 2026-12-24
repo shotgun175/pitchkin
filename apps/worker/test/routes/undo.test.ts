@@ -143,6 +143,20 @@ describe('an undo', () => {
     matchLog(tables);
   });
 
+  it('is not what a rename needs that landed before somebody claimed the name', () => {
+    const tables = startedGroup();
+    const rename = renames(S1, 1, { name: 'Zoe' });
+    tables.send(ana, [rename, renames(S1, 2, { hh: 'x' })]);
+    tables.changeSeat(S1, { account_id: uuid(7, 0xc) });
+    expect(refused(tables, rename)).toMatchObject({
+      ...{ status: 409, code: 'conflict' },
+      since: [{ op_id: rename.id }, { rev: 3 }],
+    });
+    // Nobody else renames them, on whatever revision.
+    for (const b of [1, 3])
+      expect(refused(tables, renames(S1, b, { name: 'Zed' }))).toMatchObject({ status: 403 });
+  });
+
   it('never brings back the old name of somebody who has claimed it since', () => {
     const tables = startedGroup();
     tables.one(ana, renames(S1, 1, { name: 'Zoe' }));

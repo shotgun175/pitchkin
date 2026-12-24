@@ -13,6 +13,7 @@ import {
   NOT_FOUND,
   rejected,
   replayed,
+  sinceOf,
   type Answer,
 } from './answers';
 import { changeThing, moveGroup } from './changes';
@@ -89,6 +90,20 @@ function donePreviously(
   return editedBefore(work, group, subject, op);
 }
 
+/**
+ * Says whether an edit landed before, and the thing changed since. The revision it names tells nothing once
+ * an older ledger came back.
+ */
+function landedSince(
+  work: Working,
+  group: GroupWork,
+  { kind, e, base }: Subject,
+  op: GroupOp,
+): boolean {
+  if (base === null || op.ep !== group.row.epoch) return false;
+  return sinceOf(work, group, kind, e, base).ops.some(({ op_id }) => op_id === op.id);
+}
+
 /** Says whether the thing an edit is about is there, and of the kind the op says. */
 function isThere(work: Working, { g, seats }: GroupWork, { kind, e }: Subject): boolean {
   if (kind === 'group') return e === g;
@@ -147,8 +162,15 @@ function decide(work: Working, op: PhoneOp): Answer {
   if (group.row.deleted_at !== null && !isWayOut(op)) return rejected('group_deleted');
   const full = capAnswer(work, group, limitOf(op));
   if (full !== null) return full;
-  // Whatever revision it is made on: nobody renames somebody who has an account.
-  if (op.k === 'seat.set' && Object.hasOwn(op.p, 'name') && isClaimed(group, e)) return FORBIDDEN;
+  // Whatever revision it is made on: nobody renames somebody who has an account. Whoever did so before the
+  // claim, and heard no answer, is told that it landed: planOne shows the ops since then.
+  if (
+    op.k === 'seat.set' &&
+    Object.hasOwn(op.p, 'name') &&
+    isClaimed(group, e) &&
+    !landedSince(work, group, subject, op)
+  )
+    return FORBIDDEN;
   // The copy the phone read was replaced by a restored one, so its revisions mean nothing here.
   if (base !== null && op.ep !== group.row.epoch)
     return conflictAt(work, work.headOf(group, kind, e));

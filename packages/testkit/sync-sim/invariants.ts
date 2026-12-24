@@ -645,8 +645,13 @@ function checkAnswers(w: World, since: Since): void {
       result.since.some(({ op_id }) => op_id === op.id);
     // To a phone that is out of the group by now, everything there is as if it never was.
     const isOut = result.status === 404 && w.places.get(phone.name)?.includes(op.g) !== true;
+    // A deleted group refuses without a look at what happened to the thing since. The pull tells the phone.
+    const isUnseen =
+      result.status === 422 &&
+      result.reason === 'group_deleted' &&
+      w.books.get(op.g)?.last('e' in op ? op.e : op.g)?.op_id !== op.id;
     must(
-      place === undefined || mayBeThere || isOut,
+      place === undefined || mayBeThere || isOut || isUnseen,
       'what a person is told was refused is not there',
       () => [phone.name, op.k, result],
     );

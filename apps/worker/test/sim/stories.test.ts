@@ -43,6 +43,14 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
   'a phone for which one group always fails': [3, whileBroken(1)],
   'a phone that gets an answer it cannot read': [3, whileBroken(2)],
   'a phone whose balances never agree': [3, whileBroken(3)],
+  'a new name whose answer was lost, and then somebody claims that person': [
+    3,
+    steps(['rename', 0, 950, 538], ['claim', 2, 9, 715], ['resend', 0, 0, 1]),
+  ],
+  'a bill that somebody else changed since, sent again once its group is deleted': [
+    3,
+    steps(['sync', 1], ['edit', 1], ['resend', 1, 0, 3], ['groupDelete'], ['resend', 1, 0, 1]),
+  ],
   'a group that was erased comes back with an older ledger, while a phone still has it': [
     3,
     [
