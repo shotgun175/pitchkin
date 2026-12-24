@@ -141,6 +141,8 @@ export type Typed = {
   login: string | null;
   /** The name they had in the group; null for one who starts it. */
   seat: string | null;
+  /** The bill or comment that was on the screen when it was changed, as text; null for anything else. */
+  saw: string | null;
   /** Whether it waited in the queue or was sent at once. */
   how: 'queue' | 'now';
 };
@@ -313,7 +315,7 @@ export class World {
   /** Has a phone put something new in its queue. */
   async type(phone: SimPhone, op: PhoneOp, seat: string | null): Promise<void> {
     const login = await this.shownLogin(phone);
-    this.typed.set(op.id, { op, phone: phone.name, login, seat, how: 'queue' });
+    this.typed.set(op.id, { op, phone: phone.name, login, seat, saw: null, how: 'queue' });
     try {
       await phone.type(op);
     } catch (error) {
@@ -327,7 +329,9 @@ export class World {
   /** Has a phone send a change at once. */
   async send(phone: SimPhone, op: PhoneOp, seat: string | null): Promise<SendAnswer> {
     const login = await this.shownLogin(phone);
-    this.typed.set(op.id, { op, phone: phone.name, login, seat, how: 'now' });
+    const shown = 'e' in op ? await phone.memory.entity(op.g, op.e) : null;
+    const saw = shown === null || shown.deleted ? null : flat(shown.state);
+    this.typed.set(op.id, { op, phone: phone.name, login, seat, saw, how: 'now' });
     const answer = await phone.send(op);
     if ('problem' in answer) this.heardOf(phone, answer.problem);
     this.since.answers.push({ phone, op, answer });

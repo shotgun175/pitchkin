@@ -156,6 +156,18 @@ export async function revoke(w: World, phone: SimPhone): Promise<boolean> {
   return changes > 0;
 }
 
+/** Lets the session of a phone run out, which nobody tells it until it asks. */
+export async function expire(w: World, phone: SimPhone): Promise<boolean> {
+  const id = phone.jar.cookie?.split('.')[0];
+  if (id === undefined) return false;
+  const { changes } = await w.server.ledger.run(
+    'UPDATE devices SET expires_at = ?2 WHERE id = ?1 AND expires_at > ?2',
+    id,
+    w.clock.now(),
+  );
+  return changes > 0;
+}
+
 /** Runs the jobs that are due, as the cron does each minute, some times. */
 export async function runJobs(w: World, times: number): Promise<void> {
   const { clock, deps } = w.server;
@@ -236,6 +248,8 @@ export async function travel(w: World, bringBack: () => Promise<void>): Promise<
   const before = await ledger.all<GroupRow>('SELECT * FROM groups');
   const heads = before.map(({ id, head_seq, epoch }) => ({ g: id, h: head_seq, ep: epoch }));
   await bringBack();
+  // Nobody does this twice in a moment, and the time is the new epoch.
+  clock.advance(MINUTE);
   await ledger.run(epochBump, JSON.stringify(heads), clock.now());
   w.forget();
 }

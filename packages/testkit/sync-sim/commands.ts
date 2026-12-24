@@ -366,6 +366,18 @@ const signIn: Act = async (w, s) => {
   return true;
 };
 
+/** A phone whose session ran out with something in its queue goes to somebody else, who signs in. */
+const handOver: Act = async (w, s) => {
+  const phone = w.phone(s.p);
+  if (!(await staff.expire(w, phone))) return false;
+  await w.sync(phone);
+  if ((await w.shownLogin(phone)) !== null || phone.jar.cookie !== null) return true;
+  const { name } = w.phone(s.p + 1 + (s.b % (w.phones.length - 1)));
+  if ((await phone.signIn(name)).kind === 'ok') w.signedIn.set(phone.name, name);
+  await w.sync(phone);
+  return true;
+};
+
 /** Signs out by hand, after which nothing is left on the phone. */
 const signOut: Act = async (w, s) => {
   const phone = w.phone(s.p);
@@ -555,6 +567,8 @@ export const COMMANDS: Record<string, Command> = {
   join: { weight: 6, run: join(false), beside: true },
   joinNew: { weight: 3, run: join(true), beside: true },
   signIn: { weight: 5, run: signIn, beside: true },
+  handOver: { weight: 2, run: handOver, beside: true },
+  expire: { weight: 2, run: (w, s) => staff.expire(w, w.phone(s.p)), beside: true },
   signOut: { weight: 2, run: signOut, beside: true },
   break: { weight: 3, run: breaks },
   mend: { weight: 2, run: mend },

@@ -18,6 +18,7 @@ export { Book, Broken, makeWorld, must, World, type Server, type WorldOptions } 
 export {
   claim,
   dormant,
+  expire,
   purge,
   removeSeat,
   revoke,

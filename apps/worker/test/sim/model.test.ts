@@ -109,6 +109,13 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
   'a phone for which one group always fails': [3, whileBroken(1)],
   'a phone that gets an answer it cannot read': [3, whileBroken(2)],
   'a phone whose balances never agree': [3, whileBroken(3)],
+  'a group that was erased comes back with an older ledger, while a phone still has it': [
+    3,
+    [
+      ...steps(['sync', 0], ['sync', 1], ['sync', 2], ['groupDelete', 2], ['purge', 0, 0, 3]),
+      ...steps(['travel'], ['person', 1], ['person', 1, 1], ['sync', 1], ['sync', 2]),
+    ],
+  ],
   'a bill that lands while its phone loses the answer, and then the group': [
     3,
     steps(['bill'], ['stop', 0, 1], ['unclaim']),

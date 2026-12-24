@@ -69,6 +69,8 @@ export function opening(phones: number): Step[] {
     steps.push({ do: 'sync', p, a: 0, b: 0 });
   }
   steps.push({ do: 'joinNew', p: 1, a: 1, b: 0 }, { do: 'sync', p: 1, a: 0, b: 0 });
+  // So that an older ledger can come back at any time.
+  steps.push({ do: 'backup', p: 0, a: 0, b: 0 });
   return steps;
 }
 

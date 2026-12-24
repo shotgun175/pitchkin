@@ -115,8 +115,16 @@ function checkLanded(w: World, book: Book, op: LogOp, typed: Typed): void {
   if (sent.k === 'expense.put' || sent.k === 'comment.add') {
     must(flat(op.state) === flat(sent.s), 'what lands is what was typed, whole', () => story);
   }
-  if ('b' in sent && sent.k !== 'group.set' && sent.k !== 'seat.set')
+  if ('b' in sent && sent.k !== 'group.set' && sent.k !== 'seat.set') {
     must(op.rev === sent.b + 1, 'a change lands on what the person saw', () => revs);
+    const isSame = typed.saw === null || flat(before?.state) === typed.saw;
+    must(isSame, 'a change lands on the very state the person saw', () => revs);
+  }
+  if ('b' in sent && sent.b > 0) {
+    // Revisions of a copy that an older ledger replaced mean nothing, also when they happen to fit.
+    const epoch = w.ledger.groups.find(({ id }) => id === sent.g)?.epoch;
+    must(sent.ep === epoch, 'a change lands in the epoch it was made in', () => [sent.k, sent.ep]);
+  }
   if ((sent.k === 'group.set' || sent.k === 'seat.set') && before !== undefined) {
     must(op.rev > sent.b, 'a patch lands after what the person saw', () => revs);
     must(
