@@ -8,7 +8,7 @@ The name Pitchkin and the files under [assets/icon/](assets/icon/) are not cover
 
 ## Font
 
-Bricolage Grotesque, Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage), will be used under the SIL Open Font License 1.1. Its license text will ship beside the font files as `OFL.txt`. The font's license declares no Reserved Font Name, so the subset files will keep the name.
+Bricolage Grotesque, Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage), is used for headings and amounts under the SIL Open Font License 1.1. The app ships two of the variable font files of the npm package `@fontsource-variable/bricolage-grotesque`, `latin` and `latin-ext`, unchanged. The license text ships with the app as `/fonts/OFL.txt` ([apps/web/static/fonts/OFL.txt](apps/web/static/fonts/OFL.txt)).
 
 ## Packages that ship
 

@@ -1,11 +1,16 @@
 // Builds the app, in the flavor of one environment, into apps/web/build or apps/web/build-e2e.
 import { spawn } from 'node:child_process';
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import ts from 'typescript';
 import { flavorOf } from '../apps/web/config/flavor.ts';
+import {
+  buildCatalogs,
+  floorTextsOf,
+  readMessages,
+} from '../apps/web/src/lib/i18n/catalog-plugin.ts';
 import { checkBuild } from './check-build.mjs';
 import { isMain } from './lib/cli.mjs';
 import { git, ownRoot } from './lib/git.mjs';
@@ -114,6 +119,21 @@ export function withFloorTexts(source, texts) {
 }
 
 /**
+ * Reads the texts of floor.js in every language of a build.
+ *
+ * @param {string} root The repository root.
+ * @param {Flavor} flavor The build.
+ * @returns {ReturnType<typeof floorTexts>} The title and the text by language.
+ * @throws {Error} When a text of the catalog cannot be read.
+ */
+function readFloorTexts(root, flavor) {
+  const folder = join(root, 'apps', 'web', 'src', 'lib', 'i18n', 'messages');
+  const { catalogs, problems } = buildCatalogs(readMessages(folder), flavor.pseudo);
+  if (problems.length > 0) throw new Error(problems.join('\n'));
+  return floorTextsOf(catalogs);
+}
+
+/**
  * Runs Vite's own entry file, without a shell, so a path with a space stays one path.
  *
  * @param {string} root The repository root.
@@ -164,6 +184,7 @@ export async function appBuild(
       warn(noKey);
       if (wanted.requireConfig) return 1;
     }
+    const texts = readFloorTexts(root, flavor);
     const folder = join(root, 'apps', 'web', flavor.outDir);
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     const code = await runVite(root, flavor);
@@ -171,6 +192,8 @@ export async function appBuild(
       warn(`build: Vite failed with exit code ${code}`);
       return 1;
     }
+    const floor = join(folder, 'floor.js');
+    writeFileSync(floor, withFloorTexts(readFileSync(floor, 'utf8'), texts));
     const problems = check(folder, flavor.name);
     for (const problem of problems) warn(`check-build: ${problem}`);
     if (problems.length > 0) return 1;

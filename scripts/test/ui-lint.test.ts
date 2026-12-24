@@ -287,6 +287,7 @@ const CLOSED: [string, string, string][] = [
   ['svelte by import()', script("import('svelte');"), 'all of svelte'],
   ['an unknown part of svelte', script("import { a } from 'svelte/legacy';"), 'svelte/legacy'],
   ['a script from elsewhere', script("import 'https://evil.example/x.js';"), 'https:'],
+  ['a module of Node', script("import { readFileSync } from 'node:fs';"), 'node:fs'],
   ['import() of a data: script', script("import('data:text/javascript,1');"), 'data:'],
   ['bind:this', '<div bind:this={el}></div>', 'bind:this'],
   ['bind:this of a component', '<Card bind:this={card} />', 'bind:this'],

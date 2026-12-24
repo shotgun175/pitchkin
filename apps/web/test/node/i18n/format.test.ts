@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { compileMessage } from '../../../src/lib/i18n/catalog-plugin.ts';
+import {
+  format,
+  formatParts,
+  textFor,
+  type Args,
+  type Compiled,
+} from '../../../src/lib/i18n/format.ts';
+
+const show = (message: string, args: Args = {}, locale = 'en'): string =>
+  format(compileMessage(message, locale), args, locale);
+const PEOPLE = '{n, plural, =0 {nobody} one {# person} other {# people}}';
+
+/** Makes this the build that people use, which never stops at a text. */
+const asProduction = (env = 'prod'): void =>
+  void vi.stubGlobal('__PK_CONFIG__', { ...__PK_CONFIG__, env });
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('format', () => {
+  it('picks the plural of English', () => {
+    expect(show(PEOPLE, { n: 1 })).toBe('1 person');
+    expect(show(PEOPLE, { n: 2 })).toBe('2 people');
+    expect(show(PEOPLE, { n: 0 })).toBe('nobody');
+    expect(show(PEOPLE, { n: 1234 })).toBe('1,234 people');
+    expect(show('the {n, selectordinal, two {#nd} other {#th}}', { n: 22 })).toBe('the 22nd');
+  });
+
+  it('picks the plural of Polish', () => {
+    const message = '{n, plural, one {# osoba} few {# osoby} many {# os\u{F3}b} other {# osoby}}';
+    const shown = [1, 3, 5, 22].map((n) => show(message, { n }, 'pl'));
+    expect(shown).toEqual(['1 osoba', '3 osoby', '5 os\u{F3}b', '22 osoby']);
+  });
+
+  it('writes a number the way of the language', () => {
+    expect(show('{n}', { n: 12345 }, 'de')).toBe('12.345');
+  });
+
+  it('gives a number inside a choice inside a plural', () => {
+    const message = '{n, plural, other {{who, select, you {you} other {{who}}} and #}}';
+    expect(show(message, { n: 3, who: 'you' })).toBe('you and 3');
+    expect(show(message, { n: 3, who: 'Bo' })).toBe('Bo and 3');
+  });
+
+  it('takes the other branch for a value that has none, also one that every object has', () => {
+    const message = '{who, select, you {You} other {They}}';
+    expect(show(message, { who: 'you' })).toBe('You');
+    for (const who of ['x', 'constructor', '__proto__'])
+      expect(show(message, { who })).toBe('They');
+    expect(show(message, { who: { raw: 'you' } })).toBe('They');
+  });
+
+  it.each(['{x}', '<b>x</b>', '{n, plural, other {#}}', "it's", '#'])(
+    'leaves %s that a person typed as it is',
+    (raw) => {
+      const parts = formatParts(compileMessage('Hi {name}!', 'en'), { name: { raw } }, 'en');
+      expect(parts).toEqual([
+        { text: 'Hi ', raw: false },
+        { text: raw, raw: true },
+        { text: '!', raw: false },
+      ]);
+    },
+  );
+
+  it('keeps the direction of a name to the name', () => {
+    const name = '\u{5D3}\u{5E0}\u{5D4}';
+    expect(show('{name}: 3', { name: { raw: name } })).toBe(`\u{2068}${name}\u{2069}: 3`);
+  });
+
+  it('stops at a missing argument while the app is being made', () => {
+    expect(() => show('Hi {name}')).toThrow('name');
+    expect(() => show('Hi {constructor}')).toThrow('constructor');
+    expect(() => show(PEOPLE)).toThrow('n');
+    expect(() => show(PEOPLE, { n: 'two' })).toThrow('n');
+    expect(() => show('{who, select, other {x}}')).toThrow('who');
+  });
+
+  it.each(['prod', 'staging'])('shows nothing for a missing argument in %s', (env) => {
+    asProduction(env);
+    expect(show('Hi {name}!')).toBe('Hi !');
+    expect(show(PEOPLE)).toBe(' people');
+    expect(show('{who, select, other {x}}')).toBe('x');
+  });
+});
+
+describe('the text of a key', () => {
+  const english: Record<string, Compiled> = { 'a.b': 'yes' };
+  const german: Record<string, Compiled> = { 'a.c': 'ja' };
+
+  it('comes from the language', () => {
+    expect(textFor('a.c', german, english)).toBe('ja');
+  });
+
+  it('that is missing throws while the app is being made', () => {
+    expect(() => textFor('a.b', german, english)).toThrow('a.b');
+    expect(() => textFor('constructor', german, english)).toThrow('constructor');
+  });
+
+  it.each(['prod', 'staging'])('is the English one in %s, and nothing without one', (env) => {
+    asProduction(env);
+    expect(textFor('a.b', german, english)).toBe('yes');
+    expect(textFor('a.d', german, english)).toBe('');
+    expect(textFor('constructor', german, english)).toBe('');
+  });
+});

@@ -31,6 +31,10 @@ import { ownRoot } from './lib/git.mjs';
  * @type {Record<string, { uses: string[], why: string }>}
  */
 export const BY_HAND = {
+  'apps/web/src/lib/i18n/catalog-plugin.ts': {
+    uses: ['node:'],
+    why: 'runs in the build, where it reads the messages, and never on a phone',
+  },
   'apps/web/src/lib/i18n/index.svelte.ts': {
     uses: ['document'],
     why: 'sets the language of the page, which is one of LOCALES',
@@ -261,7 +265,7 @@ function importsOf(nodes) {
 function checkImports(imports, refuse) {
   for (const { node, from, name } of imports) {
     if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(from) && !from.startsWith('virtual:'))
-      refuse(node, `${from} is not a file of the app`);
+      refuse(node, `${from} is not a file of the app`, from.startsWith('node:') ? 'node:' : '');
     if (from === '$app/stores') refuse(node, `$app/stores is the old $app/state; ${HASH_MESSAGE}`);
     if (PAGE_MODULES.has(from) && name === '*')
       refuse(node, `${from} is imported by name, so that this lint sees what is used`);

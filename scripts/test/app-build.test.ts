@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Flavor } from '../../apps/web/config/flavor.ts';
 import { compileTime, flavorFrom } from '../../apps/web/config/flavor.ts';
-import { appBuild, readFlavor, USAGE } from '../app-build.mjs';
+import { appBuild, floorTexts, readFlavor, USAGE } from '../app-build.mjs';
 
 /** Settings of an environment, as wrangler.jsonc names them. */
 const vars = (environment: string, origin: string, key: string) => ({
@@ -28,9 +28,27 @@ const FAKE_VITE = `
 const fs = require('node:fs');
 const flavor = JSON.parse(process.env.PK_FLAVOR);
 fs.mkdirSync(flavor.outDir, { recursive: true });
+fs.writeFileSync(flavor.outDir + '/floor.js', fs.readFileSync('floor.js'));
 fs.writeFileSync('started.json', JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), flavor, node: process.env.NODE_ENV, vitest: process.env.VITEST ?? null }));
 if (flavor.buildId === 'broken') process.exit(3);
 `;
+
+const FLOOR = readFileSync('apps/web/static/floor.js', 'utf8');
+/** Writes the texts of the page for old phones into the catalog. */
+function writeMessages(title: string): void {
+  const folder = join(root, 'apps', 'web', 'src', 'lib', 'i18n', 'messages');
+  mkdirSync(folder, { recursive: true });
+  const entry = (message: string) => ({ message, note: 'The page for old phones.' });
+  writeFileSync(
+    join(folder, 'en.json'),
+    JSON.stringify({
+      'floor.blocked.body': entry('It is locked.'),
+      'floor.blocked.title': entry('Unlock it'),
+      'floor.body': entry('It is old.'),
+      'floor.title': entry(title),
+    }),
+  );
+}
 
 let base = '';
 let root = '';
@@ -45,6 +63,8 @@ beforeEach(() => {
   mkdirSync(join(root, 'apps', 'web'), { recursive: true });
   mkdirSync(join(root, 'node_modules', 'vite', 'bin'), { recursive: true });
   writeFileSync(join(root, 'package.json'), '{ "version": "1.2.3" }');
+  writeFileSync(join(root, 'apps', 'web', 'floor.js'), FLOOR);
+  writeMessages('Update it');
   writeFileSync(join(root, 'wrangler.jsonc'), sample('a-key'));
   writeFileSync(join(root, 'node_modules', 'vite', 'package.json'), '{ "name": "vite" }');
   writeFileSync(join(root, 'node_modules', 'vite', 'bin', 'vite.js'), FAKE_VITE);
@@ -260,6 +280,26 @@ describe('app-build', () => {
       await appBuild(['--env', 'e2e', '--build-id', 'broken'], { root, print, warn: print, check }),
     ).toBe(1);
     expect(lines.at(-1)).toBe('build: Vite failed with exit code 3');
+  });
+
+  it('writes the texts of the catalog into floor.js, with the test language where a build has it', async () => {
+    const texts = (outDir: string) =>
+      floorTexts(readFileSync(join(root, 'apps', 'web', outDir, 'floor.js'), 'utf8'));
+    expect(await appBuild(['--env', 'production'], { root, print, warn: print, check })).toBe(0);
+    const en = ['Update it', 'It is old.', 'Unlock it', 'It is locked.'];
+    expect(texts('build')).toEqual({ en });
+    expect(await appBuild(['--env', 'e2e'], { root, print, warn: print, check })).toBe(0);
+    expect(texts('build-e2e')).toEqual({
+      en,
+      'en-XA': en.map((): unknown => expect.stringMatching(/^\[.+\]$/)),
+    });
+  });
+
+  it('stops before Vite when a text cannot be read', async () => {
+    writeMessages('Update {it');
+    expect(await appBuild(['--env', 'e2e'], { root, print, warn: print, check })).toBe(1);
+    expect(lines.join('\n')).toContain('floor.title');
+    expect(() => readFileSync(join(root, 'apps', 'web', 'started.json'))).toThrow();
   });
 
   it('fails when the build is not as it must be', async () => {

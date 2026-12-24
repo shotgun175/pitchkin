@@ -4,6 +4,8 @@ import { sveltekit, type Config } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 import { cspDirectives } from './config/csp.ts';
 import { compileTime, flavorFrom } from './config/flavor.ts';
+import { tokensPlugin } from './config/tokens-plugin.ts';
+import { catalogPlugin } from './src/lib/i18n/catalog-plugin.ts';
 
 const flavor = flavorFrom(process.env);
 type Directives = NonNullable<NonNullable<Config['csp']>['directives']>;
@@ -20,6 +22,8 @@ export default defineConfig({
     proxy: { '/api': 'http://localhost:8787' },
   },
   plugins: [
+    catalogPlugin({ pseudo: flavor.pseudo }),
+    tokensPlugin(),
     sveltekit({
       adapter: adapter({
         pages: flavor.outDir,

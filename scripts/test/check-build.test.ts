@@ -27,6 +27,7 @@ import {
   announcerSource,
   buildProblems,
   NOT_YET,
+  PROVEN,
   startScript,
 } from '../check-build.mjs';
 
@@ -114,6 +115,11 @@ function writeBuild(flavor: Flavor, { worker = false } = {}): void {
   write(START, 'export const a = "start";');
   write(APP, 'export const a = `app`;');
   write(NODE, `const o=\`${JSON.stringify(flavor)}\`;export{o as _flavor};`);
+  if (flavor.name !== 'production') {
+    const four = ['a', 'b', 'c', 'd'] as const;
+    const own = readFileSync(join(STATIC, 'floor.js'), 'utf8');
+    write('floor.js', withFloorTexts(own, { en: four, 'en-XA': four }));
+  }
   // Dexie asks in this way whether the page runs on the developer's computer.
   write(CHUNK, 'export const a = /^(http|https):\\/\\/(localhost|127\\.0\\.0\\.1)/.test("a");');
   write(STYLE, '.a { color: red; background: url(/fonts/a.woff2); }');
@@ -129,7 +135,7 @@ beforeEach(() => {
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
 const HAS = 'index.html: line';
-const PROVED = ['en-XA', 'pk-diagnostics'];
+const PROVED = [...PROVEN, '_app: en-XA', '_app: pk-diagnostics'];
 
 describe('check-build', () => {
   it.each(['production', 'staging', 'e2e'] as const)('passes a build for %s', (name) => {
@@ -198,18 +204,31 @@ describe('check-build', () => {
     expect(problems()).toEqual(['index.html: registers the worker that is to go']);
   });
 
+  it('wants the test language in a test build of today, and refuses it in production', () => {
+    for (const name of ['staging', 'e2e'] as const) {
+      writeBuild(flavor(name));
+      const withIt = readFileSync(join(folder, 'floor.js'), 'utf8');
+      cpSync(join(STATIC, 'floor.js'), join(folder, 'floor.js'));
+      expect(problems(name)).toEqual([
+        'floor.js: en-XA is not there, so its ban in production proves nothing',
+      ]);
+      writeBuild(flavor('production'));
+      write('floor.js', withIt);
+      expect(problems()).toEqual(['floor.js: holds en-xa']);
+    }
+  });
+
   it('wants test builds to hold what production must not, once they have it', () => {
     for (const name of ['staging', 'e2e'] as const) {
       writeBuild(flavor(name));
+      const inApp = PROVED.filter((mark) => mark.startsWith('_app'));
       expect(buildProblems(folder, name, { proven: PROVED })).toEqual(
-        PROVED.map((mark) => `_app: lacks ${mark}, so its ban in production proves nothing`),
+        inApp.map((mark) => `${mark} is not there, so its ban in production proves nothing`),
       );
       write(CHUNK, "export const a = ['en-XA', 'pk-diagnostics'];");
       expect(buildProblems(folder, name, { proven: PROVED })).toEqual([]);
-      expect(buildProblems(folder, name, { proven: [] })).toEqual(
-        PROVED.map(
-          (mark) => `_app: holds ${mark} now; add it to PROVEN in scripts/check-build.mjs`,
-        ),
+      expect(problems(name)).toEqual(
+        inApp.map((mark) => `${mark} is there now; add it to PROVEN in scripts/check-build.mjs`),
       );
     }
   });

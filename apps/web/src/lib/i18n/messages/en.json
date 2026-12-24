@@ -1,0 +1,22 @@
+{
+  "floor.blocked.body": {
+    "message": "This phone or browser blocks the storage Pitchkin needs. If Lockdown Mode is on, turn it off for this website, then open Pitchkin again.",
+    "note": "The text of the page that a phone shows when it blocks the app's storage. Below floor.blocked.title. Lockdown Mode is a setting of the iPhone: use Apple's name for it in your language."
+  },
+  "floor.blocked.title": {
+    "message": "Pitchkin can't store anything here",
+    "note": "The heading of the page that a phone shows when it is new enough for the app but blocks its storage."
+  },
+  "floor.body": {
+    "message": "Pitchkin needs iOS 16.4 or later, or Chrome 111 or later. Update your phone or your browser, then open Pitchkin again.",
+    "note": "The text of the page that a phone shows when it is too old for the app. Below floor.title."
+  },
+  "floor.title": {
+    "message": "Please update your phone",
+    "note": "The heading of the page that a phone shows when it is too old for the app."
+  },
+  "time.now": {
+    "message": "just now",
+    "note": "Stands where a time stands, for something that happened less than a minute ago, such as a change in the activity list."
+  }
+}

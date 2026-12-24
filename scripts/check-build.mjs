@@ -59,12 +59,11 @@ const TEST_ONLY = {
 /** An address that is a file of its own, or a script. */
 const INLINE_ADDRESS = /^\s*(?:data:[\w+.-]*(?:\/[\w+.-]+)?[;,]|javascript:)/;
 /**
- * The marks of TEST_ONLY that staging and e2e builds must hold, because the ban for production proves nothing
- * once a mark has another name. The check asks for a name here as soon as a build holds its mark.
- *
- * @type {(keyof typeof TEST_ONLY)[]}
+ * The marks of TEST_ONLY that staging and e2e builds must hold, and where, because the ban for production
+ * proves nothing once a mark has another name. The check asks for a line here as soon as a build holds a mark
+ * in a new place; _app stands for all the hashed scripts.
  */
-const PROVEN = [];
+export const PROVEN = ['floor.js: en-XA'];
 
 /** What an SVG file may hold: shapes and colors. */
 const SVG_TAGS = new Set(
@@ -338,7 +337,7 @@ function readBuiltFlavor(codes, name, root) {
  * @param {Code[]} codes Every script of the build.
  * @param {FlavorName} name The build.
  * @param {string} root The repository root.
- * @param {readonly string[]} proven The marks that a test build must hold.
+ * @param {readonly string[]} proven The marks that a test build must hold, as in PROVEN.
  * @returns {string[]} Problems.
  */
 function codeProblems(codes, name, root, proven) {
@@ -369,16 +368,16 @@ function codeProblems(codes, name, root, proven) {
         const [match] = pattern.exec(text) ?? [];
         if (match === undefined) continue;
         if (name === 'production') problems.push(`${path}: holds ${match}`);
-        else if (path.startsWith('_app/')) seen.add(mark);
+        else seen.add(`${path.startsWith('_app/') ? '_app' : path}: ${mark}`);
       }
     }
   if (name !== 'production') {
     for (const mark of proven)
       if (!seen.has(mark))
-        problems.push(`_app: lacks ${mark}, so its ban in production proves nothing`);
+        problems.push(`${mark} is not there, so its ban in production proves nothing`);
     for (const mark of seen)
       if (!proven.includes(mark))
-        problems.push(`_app: holds ${mark} now; add it to PROVEN in scripts/check-build.mjs`);
+        problems.push(`${mark} is there now; add it to PROVEN in scripts/check-build.mjs`);
   }
   return [...new Set(problems)];
 }
