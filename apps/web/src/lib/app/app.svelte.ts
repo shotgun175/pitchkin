@@ -1,12 +1,4 @@
-import type {
-  AccountSet,
-  Clock,
-  JoinReply,
-  PhoneOp,
-  Rng,
-  SessionReply,
-  SyncConfig,
-} from '@pitchkin/engine';
+import type { AccountSet, Clock, PhoneOp, Rng, SyncConfig } from '@pitchkin/engine';
 import { liveQuery } from 'dexie';
 import { DB_NAME, openDb, type PitchkinDb } from '../db/schema';
 import { peekUnsent } from '../db/peek';
@@ -35,26 +27,21 @@ import {
 import { answerOf, type ChangeAnswer } from './change';
 import { CHANNEL, type Told, type WhyWiped } from './channel';
 import { cspDiag } from './diag';
+import { AppError } from './error';
 import { GaveUp } from './gave-up';
-import {
-  beginLeaving,
-  finishLeaving,
-  isCertain,
-  isLeaving,
-  leavePhone,
-  type ExitPorts,
-  type Loss,
-} from './exits';
+import { beginLeaving, isCertain, isLeaving, leavePhone, type ExitPorts, type Loss } from './exits';
 import { opened } from './links';
-import { hasLocks, isHeld, lockWithin, realLimit, webLock, type Limit } from './lock';
+import { hasLocks, realLimit, webLock, type Limit } from './lock';
 import { keepGone, readLook, type Look } from './look';
 import { goHome, isPageSeen, reloadPage, watchPage, type PageEvent } from './page';
+import { Pending } from './pending.svelte';
+import { Question, type Entry } from './question.svelte';
 import { Triggers, type Ended } from './triggers';
 import { dropItem, dropNobodys, unsentOf, type Taken, type Unsent } from './unsent';
 
 import { dropReceipts, hasMarker, setMarker, wipePhone } from './wipe';
 
-export type { ChangeAnswer };
+export { AppError, type ChangeAnswer };
 
 /** Where the app is: which screens there are to show. */
 export type Phase = 'booting' | 'signed_out' | 'ready' | 'ending' | 'ended' | 'broken';
@@ -67,9 +54,6 @@ export type Phase = 'booting' | 'signed_out' | 'ready' | 'ending' | 'ended' | 'b
  */
 type Reason =
   'expired' | WhyWiped | 'emptied' | 'offline' | 'unfinished' | 'storage' | 'locks' | null;
-
-/** What a request that can change who is here came back with. */
-type Entry = { ok: true; body: JoinReply | SessionReply } | { ok: false; code: string };
 
 /** What the app needs of the page around it; each has the real one as its default. */
 export type AppPorts = {
@@ -99,34 +83,8 @@ export type AppPorts = {
   hold: (why: 'session') => () => void;
 };
 
-/** Thrown when the app cannot take a change; the message is a code, never what was typed. */
-export class AppError extends Error {
-  /** Creates the error. */
-  constructor(code: 'not_ready' | 'guest' | 'identity' | 'busy' | 'signing_out') {
-    super(code);
-    this.name = 'AppError';
-  }
-}
-
-/**
- * The lock of a tab that asked for something that can change who is here and has no answer to go by. No
- * other tab starts a round for a while then: the old session may be over, and a round would empty the phone.
- */
-const ASKING = 'pitchkin-asking';
-/** How long the server keeps the old session's place for an answer that was lost. */
-const PLACE = 600_000;
-/**
- * How long another tab waits for the answer to that question. The tab that asked may sleep for days, and
- * what is typed here must not wait for it.
- */
-const HEED = 120_000;
-/** How often a sign-out that the server does not know of yet is tried again. */
-const AGAIN = 60_000;
 /** How long a request may take, because a round lets nobody else start one until it has ended. */
 const PATIENCE = 30_000;
-/** After these answers nobody can say whether the request did its work. */
-const LOST: readonly string[] = ['offline', 'blocked', 'internal', 'unknown', 'quota_exhausted'];
-
 const isSame = (a: Identity | null, b: Identity | null): boolean =>
   a?.tag === b?.tag && a?.account === b?.account;
 
@@ -162,6 +120,8 @@ function realPorts(): AppPorts {
 export class App {
   private readonly p: AppPorts;
   private readonly triggers: Triggers;
+  private readonly question: Question;
+  private readonly pendingOut: Pending;
   private channel: BroadcastChannel | null = null;
   private readonly letGoOf: (() => void)[] = [];
 
@@ -170,13 +130,10 @@ export class App {
   private isOnline = $state(true);
   private lastOutcome = $state.raw<SyncOutcome | null>(null);
   private isFull = $state(false);
-  private isPending = $state(false);
   private lostCount = $state(0);
   private strandedCount = $state<number | null>(null);
   private readonly gaveUp = new GaveUp();
   private undroppedCount = $state(0);
-  /** Says that a request that can change who is here is on its way, or that its answer was lost. */
-  private isAsking = $state(false);
   /** Says that the server has answered since somebody came, so what is nobody's by now stays so. */
   private isSettled = $state(false);
   private seen = $state.raw<Look | null>(null);
@@ -201,21 +158,8 @@ export class App {
   private isRevoking = false;
   /** Says that this tab has begun to use the database, so that a wipe is for it too. */
   private isUsing = false;
-  private resuming: Promise<boolean> | null = null;
-  /** Takes the timer back that tries again to finish a sign-out; there is one at most. */
-  private dropAgain = (): void => undefined;
   private isUpdating = false;
   private isClosed = false;
-  /** Ends the question of who is here for the other tabs. */
-  private endQuestion: (() => void) | null = null;
-  /** Takes the end back that a question has by itself. */
-  private keepQuestion: (() => void) | null = null;
-  private isEntering = false;
-  /** Since when another tab has had a question open, as far as this one saw. */
-  private heedsSince: number | null = null;
-  /** Says that the person left the screen that asks while the answer was on its way. */
-  private hasLeft = false;
-
   private readonly counted = $derived.by((): Unsent => {
     const { seen } = this;
     const isIn = seen !== null && seen.meta.identity !== null;
@@ -240,6 +184,41 @@ export class App {
       meta: () => this.store.meta(),
       round: () => this.round(),
       who: () => (this.identity !== null ? 'here' : this.isSignedOut ? 'nobody' : 'unknown'),
+    });
+    this.question = new Question({
+      ...this.p,
+      client: () => this.now.client,
+      asked: async () => (await this.store.meta()).asked,
+      look: () => this.look(),
+      work: (fn) => this.work(fn),
+      stop: () => this.triggers.stop(),
+      goOn: (isNews) => this.goOn(isNews),
+      came: (givenUp) => {
+        this.signIns += 1;
+        // Before it is stored who is here: from then on another tab could send them.
+        this.gaveUp.add(givenUp);
+      },
+      welcome: (before) => this.welcome(before),
+      left: () => (this.isSignedOut = false),
+      failed: (error) => {
+        if (!this.isOver()) this.noteFull(error);
+      },
+    });
+    this.pendingOut = new Pending({
+      ...this.p,
+      exits: () => this.exits(),
+      isOver: () => this.isOver(),
+      waits: (why) => {
+        // Nothing may be stored on a phone that is about to be emptied.
+        this.now.db.close();
+        this.show('signed_out', why);
+      },
+      restart: async () => {
+        this.show('signed_out');
+        this.opened = this.connect();
+        await this.open();
+      },
+      broke: () => this.breakDown('storage'),
     });
   }
 
@@ -285,7 +264,7 @@ export class App {
   }
   /** Says that a sign-out was begun that the server does not know of yet; until then nobody can come in. */
   get pending(): boolean {
-    return this.isPending;
+    return this.pendingOut.isOn;
   }
   /** How many changes were deleted unsent, as far as this tab knows, when the page ended by itself. */
   get lost(): number {
@@ -304,7 +283,7 @@ export class App {
   }
   /** Says that nobody can type now, because a question about who is here is open. */
   get asking(): boolean {
-    return this.isAsking;
+    return this.question.isHere;
   }
   /** The phone's copy. */
   get store(): DexieStore {
@@ -331,7 +310,7 @@ export class App {
    * is on the disk, and rejects when it is not: the form then keeps what was typed.
    */
   async create(op: PhoneOp): Promise<void> {
-    if (this.shownPhase !== 'ready' || this.isAsking) throw new AppError('not_ready');
+    if (this.shownPhase !== 'ready' || this.asking) throw new AppError('not_ready');
     const me = this.identity;
     if (op.k === 'group.create' && me?.account == null) throw new AppError('guest');
     const plain = $state.snapshot(op) as PhoneOp;
@@ -350,7 +329,7 @@ export class App {
 
   /** Makes a change that only the server can take, and says what came of it. */
   async change(op: PhoneOp): Promise<ChangeAnswer> {
-    if (this.shownPhase !== 'ready' || (await this.isOpenQuestion()))
+    if (this.shownPhase !== 'ready' || (await this.question.isOpen()))
       return { ok: false, why: 'later' };
     if (!this.p.isOnline()) return { ok: false, why: 'offline' };
     const me = this.identity;
@@ -368,7 +347,7 @@ export class App {
 
   /** Brings older changes of a group; `more` says whether there are still older ones. */
   async history(g: string): Promise<{ more: boolean } | { problem: string }> {
-    if (this.shownPhase !== 'ready' || (await this.isOpenQuestion())) return { problem: 'busy' };
+    if (this.shownPhase !== 'ready' || (await this.question.isOpen())) return { problem: 'busy' };
     return this.work(async (before) => {
       const answer = await this.tryTo(() => this.now.client.history(g));
       const problem = answer !== null && 'problem' in answer ? answer.problem : null;
@@ -422,37 +401,9 @@ export class App {
     if (!['booting', 'signed_out', 'ready'].includes(this.shownPhase))
       throw new AppError('not_ready');
     // A sign-out that was begun comes before anybody new.
-    if (this.isPending && !(await this.resume())) return { ok: false, code: 'signing_out' } as R;
-    if (this.isEntering) throw new AppError('busy');
-    this.isEntering = true;
-    this.isAsking = true;
-    this.hasLeft = false;
-    this.keepQuestion?.();
-    this.triggers.stop();
-    const letGo = this.p.hold('session');
-    let hasEntered = false;
-    try {
-      this.endQuestion ??=
-        (await lockWithin(ASKING, 1_000, this.p.limit)) ?? ((): void => undefined);
-      return await this.work(async (before) => {
-        const answer = await this.ask(ask, givenUp);
-        if (answer.ok) {
-          hasEntered = true;
-          await this.welcome(before);
-        }
-        const isOpen = !answer.ok && (await this.look()).meta.asked;
-        if (!isOpen || this.hasLeft) this.closeQuestion();
-        else this.keepQuestion = this.p.after(PLACE, () => this.askWho());
-        return answer;
-      });
-    } catch (error) {
-      this.closeQuestion();
-      throw error;
-    } finally {
-      letGo();
-      this.isEntering = false;
-      if (!this.isAsking) this.goOn(hasEntered || this.hasLeft);
-    }
+    if (this.pending && !(await this.pendingOut.resume()))
+      return { ok: false, code: 'signing_out' } as R;
+    return this.question.enter(ask, givenUp);
   }
 
   /**
@@ -464,7 +415,7 @@ export class App {
   async signOut(
     known: Loss | null,
   ): Promise<{ ask: Loss } | { ended: 'online' | 'offline' | 'unfinished' }> {
-    if (this.isOver() || this.isPending || this.isEntering) throw new AppError('not_ready');
+    if (this.isOver() || this.pending || this.question.isUnderWay) throw new AppError('not_ready');
     const begun = await beginLeaving(
       known ?? { waiting: 0, blocked: 0 },
       () => this.countLoss(),
@@ -493,19 +444,15 @@ export class App {
 
   /** Asks the server who is here, because the person left the screen on which a request had no answer. */
   askWho(): void {
-    this.hasLeft = true;
-    if (!this.isAsking || this.isEntering) return;
-    this.closeQuestion();
-    this.isSignedOut = false;
-    this.goOn(true);
+    this.question.leave();
   }
 
   /** Lets go of everything, as when the page is closed. */
   close(): void {
     this.isClosed = true;
     this.triggers.stop();
-    this.closeQuestion();
-    this.dropAgain();
+    this.question.close();
+    this.pendingOut.rest();
     for (const letGo of this.letGoOf.splice(0)) letGo();
     this.channel?.close();
     this.now.db.close();
@@ -565,7 +512,7 @@ export class App {
     }
     this.listen();
     try {
-      if (await this.finish()) await this.open();
+      if (await this.pendingOut.finish()) await this.open();
     } catch {
       await this.breakDown('storage');
     }
@@ -576,40 +523,6 @@ export class App {
     if (this.isOver()) return;
     this.stopFor('broken', why);
     this.strandedCount = await peekUnsent(this.p.name);
-  }
-
-  /** Finishes a sign-out that was begun, if there is one; false when that has to wait. */
-  private async finish(): Promise<boolean> {
-    const end = await finishLeaving(this.exits());
-    if (end === 'none' || end === 'done') return true;
-    if (this.isOver()) return false;
-    // Nothing may be stored on a phone that is about to be emptied.
-    this.now.db.close();
-    this.isPending = true;
-    this.show('signed_out', end);
-    this.dropAgain();
-    // Whoever looks again starts it anew.
-    if (this.p.isVisible()) this.dropAgain = this.p.after(AGAIN, () => void this.resume());
-    return false;
-  }
-
-  /** Tries again to finish a sign-out, and starts the app anew when it is finished. */
-  private resume(): Promise<boolean> {
-    this.resuming ??= (async () => {
-      if (!this.isPending) return true;
-      if (this.isOver() || !(await this.finish())) return false;
-      this.show('signed_out');
-      this.opened = this.connect();
-      await this.open();
-      this.isPending = false;
-      return true;
-    })()
-      .catch(async () => {
-        await this.breakDown('storage');
-        return false;
-      })
-      .finally(() => (this.resuming = null));
-    return this.resuming;
   }
 
   /** Opens the database, shows what is there, and starts the first round. */
@@ -665,9 +578,9 @@ export class App {
   /** Does what an event of the page asks for. */
   private hear(what: PageEvent): void {
     this.isOnline = this.p.isOnline();
-    if (this.isPending) {
-      if (!this.p.isVisible()) this.dropAgain();
-      else if (what !== 'offline') void this.resume();
+    if (this.pending) {
+      if (!this.p.isVisible()) this.pendingOut.rest();
+      else if (what !== 'offline') void this.pendingOut.resume();
       return;
     }
     if (what === 'online' || what === 'push') void this.triggers.fire(what);
@@ -678,8 +591,8 @@ export class App {
   /** Takes note that somebody came or went in another tab. */
   private async hearWho(): Promise<void> {
     if (this.isOver()) return;
-    if (this.isPending) {
-      await this.resume();
+    if (this.pending) {
+      await this.pendingOut.resume();
       return;
     }
     // An answer to what was asked before that is void.
@@ -687,15 +600,8 @@ export class App {
     this.isSignedOut = false;
     this.isSettled = false;
     await this.look().catch(() => undefined);
-    this.endOwnQuestion();
+    this.question.endByOther();
     this.follow();
-  }
-
-  /** Ends the question of this tab because another one had an answer, unless a request is on its way. */
-  private endOwnQuestion(): void {
-    if (!this.isAsking || this.isEntering) return;
-    this.closeQuestion();
-    this.goOn(true);
   }
 
   /** Reads all that the app shows of itself, in one transaction. */
@@ -721,7 +627,7 @@ export class App {
       this.undroppedCount = look.items.filter(({ id }) => ids.includes(id)).length;
     }
     if (!this.isEmptied) this.held = look.items.length;
-    this.heedsSince = look.meta.asked ? (this.heedsSince ?? this.p.clock.now()) : null;
+    this.question.note(look.meta.asked);
     this.seen = look;
   }
 
@@ -735,8 +641,8 @@ export class App {
   /** Follows what another tab found out about who is here. */
   private follow(): void {
     // Whichever tab got a good answer stored that nothing is asked any more.
-    if (this.seen?.meta.asked === false) this.endOwnQuestion();
-    if (this.working > 0 || this.isAsking || this.isOver()) return;
+    if (this.seen?.meta.asked === false) this.question.endByOther();
+    if (this.working > 0 || this.asking || this.isOver()) return;
     if (this.identity !== null && this.shownPhase !== 'ready') this.show('ready');
     else if (this.identity === null && this.shownPhase === 'ready')
       this.show('signed_out', 'expired');
@@ -810,26 +716,13 @@ export class App {
     return true;
   }
 
-  /** Says whether this tab asks who is here, or another one does and nobody has had an answer yet. */
-  private async isOpenQuestion(): Promise<boolean> {
-    if (this.isAsking) return true;
-    if (!(await isHeld(ASKING)) || !(await this.store.meta()).asked) {
-      this.heedsSince = null;
-      return false;
-    }
-    const now = this.p.clock.now();
-    this.heedsSince ??= now;
-    // A clock that was set back since says nothing.
-    return now >= this.heedsSince && now - this.heedsSince < HEED;
-  }
-
   /** Makes one round, unless a tab asks who is here. */
   private async round(): Promise<Ended> {
     if (this.isOver()) return 'done';
     // Another tab has begun to sign the phone out.
     if (await isCertain(this.p.limit)) this.gone();
     if (this.isOver()) return 'done';
-    if (await this.isOpenQuestion()) {
+    if (await this.question.isOpen()) {
       if (this.shownPhase === 'booting') this.showWho(null);
       return 'busy';
     }
@@ -885,35 +778,6 @@ export class App {
     return keepGone(this.settings, before, after, gone, this.p.clock.now());
   }
 
-  /** Sends what can change who is here, and has it stored who is. */
-  private async ask<R extends Entry>(
-    ask: () => Promise<R>,
-    givenUp: readonly string[],
-  ): Promise<R> {
-    const held: { answer?: R } = {};
-    let hasFailed = false;
-    try {
-      await this.now.client.changeWho(async () => {
-        const answer = await ask().catch((error: unknown) => {
-          hasFailed = true;
-          throw error;
-        });
-        held.answer = answer;
-        if (answer.ok) {
-          this.signIns += 1;
-          // Before it is stored who is here: from then on another tab could send them.
-          this.gaveUp.add(givenUp);
-          return answer.body;
-        }
-        return LOST.includes(answer.code) ? undefined : 'refused';
-      });
-    } catch (error) {
-      if (!hasFailed && !this.isOver()) this.noteFull(error);
-      throw error;
-    }
-    return held.answer as R;
-  }
-
   /** Shows the app to whoever came. */
   private async welcome(before: Look): Promise<void> {
     this.isSignedOut = false;
@@ -922,15 +786,6 @@ export class App {
     await this.keepList(before, await this.look()).catch(() => undefined);
     this.channel?.postMessage({ t: 'who' } satisfies Told);
     this.showWho(null);
-  }
-
-  /** Ends the question of who is here: people may type, and rounds may start. */
-  private closeQuestion(): void {
-    this.endQuestion?.();
-    this.endQuestion = null;
-    this.keepQuestion?.();
-    this.keepQuestion = null;
-    this.isAsking = false;
   }
 
   /** Lets rounds start again, and one at once when it matters who is here. */
@@ -967,7 +822,7 @@ export class App {
   /** Lets nothing start any more, and shows why. */
   private stopFor(phase: Phase, reason: Reason = null): void {
     this.triggers.stop();
-    this.closeQuestion();
+    this.question.close();
     this.show(phase, reason);
     this.seen = null;
     opened.clear();

@@ -528,7 +528,7 @@ describe('a sign-out that was not finished', () => {
     for (let n = 0; n < 3; n += 1) {
       const from = outs();
       await world.network(true);
-      await until(() => outs() === from + 1 && app['resuming'] === null);
+      await until(() => outs() === from + 1 && app['pendingOut']['resuming'] === null);
     }
     expect(world.timers.count).toBe(1);
     const seen = outs();
@@ -548,7 +548,7 @@ describe('a sign-out that was not finished', () => {
     await until(() => outs() === seen + 4);
     look(false);
     answer();
-    await until(() => app['resuming'] === null);
+    await until(() => app['pendingOut']['resuming'] === null);
     expect(world.timers.count).toBe(0);
     expect(app.pending).toBe(true);
     world.before = signsOut;
