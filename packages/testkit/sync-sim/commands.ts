@@ -332,11 +332,15 @@ const tabs: Act = async (w, s) => {
   return true;
 };
 
-/** Joins a group by its link: as a name that is there, or as a new one. */
+/**
+ * Joins a group by its link: as a name that is there, or as a new one. A phone without a session may lose
+ * the answer and send the same again, which the server cannot tell from another phone.
+ */
 const join =
-  (isNew: boolean): Act =>
+  (isNew: boolean, isTwice = false): Act =>
   async (w, s) => {
     const phone = w.phone(s.p);
+    if (isTwice && (phone.jar.cookie !== null || w.net.isOffline(phone.name))) return false;
     const { groups, seats } = w.ledger;
     const wanted = pick(
       groups.filter(({ link_secret, purging_at }) => link_secret !== null && purging_at === null),
@@ -353,12 +357,19 @@ const join =
     const as = isNew
       ? { newSeat: { id: w.newSeat(), name: w.text(g, 'Joined') } }
       : { seat: seat ?? '' };
-    await phone.join({
+    const asked = {
       group: g,
       secret: secret ?? '',
       ...as,
       ...(deleted_at === null ? {} : { restore: true }),
-    });
+    };
+    if (isTwice) {
+      w.net.loseNext(phone.name);
+      w.since.hasMishap = true;
+      await phone.join(asked);
+      w.net.calm(phone.name);
+    }
+    await phone.join(asked);
     return true;
   };
 
@@ -583,6 +594,7 @@ export const COMMANDS: Record<string, Command> = {
   wait: { weight: 3, run: wait },
   join: { weight: 6, run: join(false), beside: true },
   joinNew: { weight: 3, run: join(true), beside: true },
+  joinTwice: { weight: 3, run: join(true, true), beside: true },
   signIn: { weight: 5, run: signIn, beside: true },
   signUp: { weight: 2, run: signUp, beside: true },
   handOver: { weight: 2, run: handOver, beside: true },

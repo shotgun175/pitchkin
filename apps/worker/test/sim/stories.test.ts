@@ -57,6 +57,10 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
     3,
     steps(['join', 1, 0, 2], ['travel'], ['linkOff', 1]),
   ],
+  'a first join as a new name whose answer is lost, and which is sent again': [
+    3,
+    steps(['signOut'], ['joinTwice'], ['sync'], ['bill'], ['sync']),
+  ],
   'a bill that goes out with the question what became of another group': [
     6,
     [

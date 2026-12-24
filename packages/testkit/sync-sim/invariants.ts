@@ -1,3 +1,4 @@
+import type { Join } from '@pitchkin/engine';
 import { reviewList } from '../../../apps/web/src/lib/sync/outbox';
 import type { Identity } from '../../../apps/web/src/lib/sync/types';
 import { viewGroup } from '../../../apps/web/src/lib/sync/view';
@@ -183,6 +184,19 @@ function readOps(w: World, isOldLedger: boolean): void {
     );
     w.landed.set(row.op_id, { g, seq: row.seq });
     w.undone.delete(row.op_id);
+  }
+}
+
+/** Checks that a join adds one name at most, however often it was sent: its text is in no other change. */
+function checkJoins(w: World): void {
+  for (const { request } of w.net.exchanges) {
+    if (request.path !== '/api/join') continue;
+    const { group, newSeat } = JSON.parse(request.body ?? '') as Join;
+    if (newSeat === undefined) continue;
+    const added = (w.books.get(group)?.ops ?? []).filter(
+      ({ kind, state }) => kind === 'seat.add' && state['name'] === newSeat.name,
+    );
+    must(added.length <= 1, 'one join adds at most one name', () => added.map(({ seq }) => seq));
   }
 }
 
@@ -553,6 +567,7 @@ export async function checkInvariants(w: World): Promise<void> {
   w.isForgotten = false;
   readOps(w, isForgotten);
   checkRows(w);
+  checkJoins(w);
   if (!isForgotten) checkNothingLost(w, before, since);
   await note();
   w.places.clear();
