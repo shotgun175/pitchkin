@@ -11,7 +11,7 @@ const DAY = 86_400_000;
 /** Plain objects, which print as what one can paste back. */
 const WHOLE = { noNullPrototype: true } as const;
 
-/** Any story of up to so many steps. */
+/** Any story of up to so many steps. A short one says little; one that fails is made shorter by itself. */
 export function storyArb(most: number): fc.Arbitrary<Story> {
   const drawn = (names: [string, number][]): fc.Arbitrary<Step> =>
     fc.record(
@@ -46,7 +46,7 @@ export function storyArb(most: number): fc.Arbitrary<Story> {
       { weight: 1, arbitrary: together },
       { weight: 1, arbitrary: race },
     ),
-    { minLength: 1, maxLength: most, size: 'max' },
+    { minLength: Math.min(10, most), maxLength: most, size: 'max' },
   );
 }
 
@@ -65,7 +65,7 @@ export function opening(phones: number): Step[] {
     // There is a second group too, so that what happens to one has another to spoil.
     if (p === 2) steps.push({ do: 'group', p, a: 0, b: 0 }, { do: 'sync', p, a: 0, b: 0 });
     steps.push({ do: p % 3 === 0 ? 'joinNew' : 'join', p, a: 0, b: p });
-    if (p > 2) steps.push({ do: 'joinNew', p, a: 1, b: 0 });
+    if (p === 3) steps.push({ do: 'joinNew', p, a: 1, b: 0 });
     steps.push({ do: 'sync', p, a: 0, b: 0 });
   }
   steps.push({ do: 'joinNew', p: 1, a: 1, b: 0 }, { do: 'sync', p: 1, a: 0, b: 0 });
