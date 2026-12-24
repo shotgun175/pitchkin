@@ -14,8 +14,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dropLinks, leftOut, leftOutByName, main, runStep, type RunStep } from '../compat.mjs';
+import {
+  dropLinks,
+  leftOut,
+  leftOutByName,
+  lostIndexes,
+  main,
+  runStep,
+  type RunStep,
+} from '../compat.mjs';
 import { ownRoot } from '../lib/git.mjs';
+import { migrationFiles } from '../lib/sql.mjs';
 import { makeTempRepo, type TempRepo } from './helpers/temp-repo';
 
 const LEDGER = 'packages/db/migrations/ledger';
@@ -109,6 +118,28 @@ describe('compat', () => {
     expect(steps[1]?.migrations).toEqual(['0002_more.sql']);
   });
 
+  it('notices an index that the release has and today has not, before it runs anything', async () => {
+    repo.write(`${LEDGER}/0001_ledger.sql`, 'CREATE TABLE t (a, b);\nCREATE INDEX t_a ON t (a);\n');
+    repo.run(['commit', '-qm', 'two', '--', `${LEDGER}/0001_ledger.sql`]);
+    expect(await compat(['HEAD'])).toBe(0);
+    [lines, steps] = [[], []];
+    repo.write(`${LEDGER}/0002_more.sql`, 'DROP INDEX t_a;\n');
+    expect(await compat(['HEAD'])).toBe(1);
+    expect(lines).toEqual([
+      'compat: the migrations of today have no index t_a as HEAD has it, and no contract migration drops it; the Worker of HEAD would read whole tables',
+    ]);
+    expect(steps).toEqual([]);
+    expectClean();
+    // A contract migration may, and the run says so.
+    rmSync(join(repo.root, LEDGER, '0002_more.sql'));
+    repo.write(`${LEDGER}/0002_more_contract.sql`, 'DROP INDEX t_a;\n');
+    lines = [];
+    expect(await compat(['HEAD'])).toBe(0);
+    expect(lines[0]).toBe(
+      'compat: 0002_more_contract.sql drops the index t_a, which HEAD has: see that a rollback to it does not read whole tables',
+    );
+  });
+
   it('fails when the tests of the release fail, and clears up', async () => {
     expect(await compat(['v1.0.0'], fakes({ node: 1 }))).toBe(1);
     expect(lines.at(-1)).toBe(
@@ -196,6 +227,39 @@ describe('compat', () => {
     expect(await compat(['v9.9.9'])).toBe(1);
     expect(lines).toEqual(['compat: this clone has no v9.9.9; run git fetch --tags and try again']);
     expectClean();
+  });
+});
+
+describe('lostIndexes', () => {
+  const file = (name: string, text: string) => ({ name, text });
+  const before = [file('1.sql', 'CREATE TABLE t (a, b); CREATE INDEX t_a ON t (a);')];
+
+  it('takes one more, and one that is made again as it was', () => {
+    const same = 'DROP INDEX t_a; create  index if not exists t_a on t (a);';
+    for (const text of ['CREATE INDEX t_b ON t (b);', same])
+      expect(lostIndexes(before, [...before, file('2.sql', text)]), text).toEqual([]);
+  });
+
+  it('finds one that is gone, or is another one now, and the contract that did it', () => {
+    const other = 'DROP INDEX t_a; CREATE INDEX t_a ON t (b);';
+    for (const text of ['DROP INDEX t_a;', other]) {
+      const lost = (name: string) => lostIndexes(before, [...before, file(name, text)]);
+      expect(lost('2.sql')).toEqual([{ index: 't_a', contract: null }]);
+      expect(lost('2_contract.sql')).toEqual([{ index: 't_a', contract: '2_contract.sql' }]);
+    }
+    expect(lostIndexes(before, [])).toEqual([{ index: 't_a', contract: null }]);
+  });
+
+  it('finds each index of this repository', () => {
+    const files = migrationFiles(ownRoot(), 'ledger');
+    const names = files
+      .flatMap(({ text }) => [...text.matchAll(/^CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+)/gm)])
+      .map(([, name = '']) => name);
+    expect(names).toContain('passkeys_account');
+    for (const name of names) {
+      const drop = file('9999_drop.sql', `DROP INDEX ${name};`);
+      expect(lostIndexes(files, [...files, drop])).toEqual([{ index: name, contract: null }]);
+    }
   });
 });
 

@@ -3,7 +3,8 @@
 // into a folder of its own, puts the migrations of this working copy in the place of its own, and runs
 // its Worker tests. Two kinds of tests are left out, since a migration that only adds makes them fail and
 // breaks nothing: those that compare the release with its own schema, and those that count the rows it
-// writes, which a new index makes more. The run says which.
+// writes, which a new index makes more. The run says which. The budgets are among them, and they alone
+// would see that an index is gone. So it compares the indexes themselves.
 //
 // Everything it makes is in one new folder under the runner's folder for temporary files, or the
 // computer's, and is gone afterwards, also when a step fails.
@@ -23,9 +24,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { isMain, logLine } from './lib/cli.mjs';
 import { git, ownRoot } from './lib/git.mjs';
 import { summary } from './lib/release.mjs';
+import { migrationFiles, shapeOf } from './lib/sql.mjs';
+import { MIGRATION_SETS } from './migration-lint.mjs';
 
 const USAGE = 'Usage: npm run test:compat -- <tag>';
 const MIGRATIONS = ['packages', 'db', 'migrations'];
@@ -94,6 +98,48 @@ export function leftOut(paths) {
 export function leftOutByName(text) {
   const names = /(?:\b(?:it|test|describe)\(|\]\)\()\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g;
   return [...text.matchAll(names)].map(([, , name = '']) => name).filter((n) => BY_NAME.test(n));
+}
+
+/**
+ * Finds the indexes that the migrations of a release make and those of today do not, or make in another
+ * way under the same name.
+ *
+ * @param {{ name: string, text: string }[]} before The migrations of the release, oldest first.
+ * @param {{ name: string, text: string }[]} after Those of today.
+ * @returns {{ index: string, contract: string | null }[]} Each with the contract migration that drops it,
+ *   or null when none does.
+ */
+export function lostIndexes(before, after) {
+  /**
+   * Applies migrations, and says after each what indexes there are, by name.
+   *
+   * @param {{ name: string, text: string }[]} files
+   * @returns {{ name: string, indexes: Map<string, string> }[]}
+   */
+  const apply = (files) => {
+    const db = new DatabaseSync(':memory:');
+    try {
+      return files.map(({ name, text }) => {
+        db.exec(text);
+        const rows = db
+          .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL")
+          .all();
+        const all = rows.map(
+          (row) => /** @type {const} */ ([String(row['name']), shapeOf(String(row['sql']))]),
+        );
+        return { name, indexes: new Map(all) };
+      });
+    } finally {
+      db.close();
+    }
+  };
+  const [had, has] = [apply(before).at(-1)?.indexes ?? new Map(), apply(after)];
+  return [...had].flatMap(([index, shape]) => {
+    if (has.at(-1)?.indexes.get(index) === shape) return [];
+    const last = has.findLastIndex(({ indexes }) => indexes.get(index) === shape);
+    const next = last === -1 ? '' : (has[last + 1]?.name ?? '');
+    return [{ index, contract: next.endsWith('_contract.sql') ? next : null }];
+  });
 }
 
 /**
@@ -211,6 +257,20 @@ const notDeleted = (folder) => `compat: ${folder} could not be deleted; delete i
  */
 async function runRelease(commit, name, root, release, run, say, isStopped) {
   git(['worktree', 'add', '--detach', release, commit], root);
+  let isWhole = true;
+  for (const set of MIGRATION_SETS)
+    for (const { index, contract } of lostIndexes(
+      migrationFiles(release, set),
+      migrationFiles(root, set),
+    )) {
+      isWhole &&= contract !== null;
+      say(
+        contract === null
+          ? `compat: the migrations of today have no index ${index} as ${name} has it, and no contract migration drops it; the Worker of ${name} would read whole tables`
+          : `compat: ${contract} drops the index ${index}, which ${name} has: see that a rollback to it does not read whole tables`,
+      );
+    }
+  if (!isWhole) return false;
   const installed = (await run('npm', ['ci', '--ignore-scripts'], release)) === 0;
   // A step that was stopped may still end well, and the next one would then start.
   if (isStopped()) return false;

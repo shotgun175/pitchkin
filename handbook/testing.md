@@ -226,6 +226,8 @@ Two kinds of tests are left out, since a migration that only adds makes them fai
 - The tests that hold a release to its own schema, which a new column changes, and the budgets. They are the files whose path under `apps/worker/test` has the word `schema`, `inventory`, `snapshot`, `lint` or `budgets`.
 - The tests that hold the number of rows written, which a new index makes more. They are those with the word `budget` or `budgets` in their name or in that of their `describe`. A test that calls `expectBudget` or compares `rw` with a number other than 0 has to have that word: `scripts/test/compat.test.ts` looks for it.
 
+The budgets alone would notice that an index is gone, so the command also compares the indexes. One more is fine. One that the release has and today has not, or has in another form, ends the run at once. Only a contract migration may drop an index, and then the run names it: look yourself whether the release, after a rollback, can live without it.
+
 Every other Worker test has to pass with one more column, table or index: read rows through `dumpAll`, `rowsOf` or `stored` in `apps/worker/test/helpers`, which drop columns that the code does not know, and take the number of the schema from the migrations. For the same reason no statement in `packages/db/src/statements.ts` gives `*`; `packages/db/test/additive.test.ts` adds a column to every table and checks that.
 
 To try a new migration before there is a release, run `npm run test:compat -- HEAD`: that is the last commit on the migrations of your working copy. When it fails, the release would break as soon as the migration runs. Change the migration so that it only adds, or ship first a release that can live with both.
