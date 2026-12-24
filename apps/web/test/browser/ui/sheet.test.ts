@@ -13,7 +13,7 @@ afterEach(async () => {
   await page.viewport(414, 896);
 });
 
-type Props = { long?: boolean; allow?: boolean; title?: string };
+type Props = { long?: boolean; allow?: boolean; allowInner?: boolean; title?: string };
 /** For how long a sheet does not listen. */
 const DEAF = 400;
 const pause = (time: number): Promise<void> => new Promise((done) => setTimeout(done, time));
@@ -140,10 +140,92 @@ describe('Sheet', () => {
       expect(behind.dialog.open).toBe(true);
     });
 
+    it('hears the keyboard at once', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { container } = await render(SheetHost, { onclose: vi.fn() });
+      find(container, 'button').click();
+      const dialog = find<HTMLDialogElement>(container, 'dialog');
+      await vi.waitFor(() => {
+        expect(dialog.open).toBe(true);
+      });
+      find(dialog, CANCEL).focus();
+      await userEvent.keyboard('{Enter}');
+      await vi.waitFor(() => {
+        expect(dialog.open).toBe(false);
+      });
+    });
+
+    it('counts anew each time it opens', async () => {
+      const { dialog } = await tapAgain(300, CANCEL);
+      const opener = find(document.body, 'button');
+      const cancel = find(dialog, CANCEL);
+      const wait = (time: number) => vi.advanceTimersByTimeAsync(time);
+      cancel.click();
+      await wait(0);
+      expect(dialog.open).toBe(false);
+      opener.click();
+      await wait(0);
+      expect(dialog.open).toBe(true);
+      const again = (): void =>
+        void cancel.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }),
+        );
+      await wait(300);
+      again();
+      await wait(0);
+      expect(dialog.open).toBe(true);
+      await wait(100);
+      again();
+      await wait(0);
+      expect(dialog.open).toBe(false);
+    });
+
     it('hears one after 400 ms', async () => {
       expect((await tapAgain(DEAF, CANCEL)).dialog.open).toBe(false);
       expect((await tapAgain(DEAF, null)).onclose).toHaveBeenCalledTimes(1);
     });
+  });
+
+  describe.each([false, true])('that its caller takes off the page: %s', (drops) => {
+    const WAYS: [string, (dialog: HTMLDialogElement) => unknown][] = [
+      ['Escape', () => userEvent.keyboard('{Escape}')],
+      ['the cross', (dialog) => userEvent.click(cross(dialog))],
+      ['a tap behind', tapBehind],
+      ['the browser', (dialog) => dialog.close()],
+    ];
+    it.each(WAYS)('gives the focus back after %s', async (_, leave) => {
+      const onclose = vi.fn();
+      const { container } = await render(SheetHost, { onclose, drops });
+      const opener = find(container, 'button');
+      for (const times of [1, 2]) {
+        await userEvent.click(opener);
+        await expect.poll(() => container.querySelector('dialog')?.matches(':modal')).toBe(true);
+        await pause(DEAF + 50);
+        await leave(find<HTMLDialogElement>(container, 'dialog'));
+        // The browser tells of a closed dialog a moment later.
+        await expect.poll(() => onclose.mock.calls.length).toBe(times);
+        await expect.poll(() => container.querySelector('dialog[open]')).toBeNull();
+        await expect.poll(() => document.activeElement).toBe(opener);
+        expect(container.querySelector('dialog') === null).toBe(drops);
+        expect(onclose).toHaveBeenCalledTimes(times);
+      }
+    });
+  });
+
+  it('that opens again shows the sheet inside it on top, if that one is still open', async () => {
+    const { dialog, inner, opener } = await openSheet({ allowInner: false });
+    await userEvent.click(find(dialog, '[data-kind="danger"]'));
+    await expect.poll(() => inner.matches(':modal')).toBe(true);
+    await pause(DEAF + 50);
+    await userEvent.click(find(inner, '.actions button'));
+    await expect.poll(() => [dialog.open, inner.open]).toEqual([false, false]);
+    await userEvent.click(opener);
+    await expect.poll(() => [dialog.open, inner.open]).toEqual([true, true]);
+    await Promise.all(
+      [dialog, inner].flatMap((one) => one.getAnimations()).map((one) => one.finished),
+    );
+    const { x, y } = cross(inner).getBoundingClientRect();
+    expect(cross(inner).contains(document.elementFromPoint(x + 22, y + 22))).toBe(true);
   });
 
   describe('whose caller refuses to close', () => {

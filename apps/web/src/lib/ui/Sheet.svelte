@@ -24,9 +24,11 @@
   const outer = getContext<{ readonly open: boolean } | undefined>(SHEET);
   /** A sheet inside another one is never there alone: the page would be dead below what nobody sees. */
   const visible = $derived(open && (outer?.open ?? true));
+  /** Whether it is on the page already: what opens later stands on top. */
+  let up = $state(false);
   setContext(SHEET, {
     get open() {
-      return visible;
+      return visible && up;
     },
   });
 
@@ -45,10 +47,19 @@
       });
       return;
     }
-    dialog?.showModal();
+    const shown = dialog;
+    const opener = document.activeElement;
+    shown?.showModal();
+    up = true;
     hears = false;
     const timer = setTimeout(() => (hears = true), DEAF);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      up = false;
+      // A caller may take the sheet off the page while it is open, and then the browser gives nothing back.
+      if (!shown?.isConnected && opener instanceof HTMLElement)
+        opener.focus({ preventScroll: true });
+    };
   });
 
   function cancel(event: Event): void {
@@ -63,7 +74,7 @@
     if (!visible || dialog?.open !== false) return;
     onclose();
     await tick();
-    if (visible && !dialog.open) dialog.showModal();
+    if (visible && dialog?.open === false) dialog.showModal();
   }
 
   /** Stops a tap that comes too early; a press of the keyboard is always meant. */
@@ -74,7 +85,7 @@
   }
 </script>
 
-<!-- The browser keeps the focus inside and gives it back. -->
+<!-- The browser keeps the focus inside, and gives it back when the dialog closes. -->
 <dialog
   bind:this={dialog}
   aria-labelledby={id}
