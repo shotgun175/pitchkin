@@ -75,22 +75,35 @@ const isMeter = ({ table, columns }: Change): boolean =>
   table === 'usage_daily' ||
   (table === 'devices' && columns.length > 0 && columns.every((column) => METERS.has(column)));
 
+/** Says whether a counter of this name holds the id of a group. */
+const isGroupCounter = (name: string): name is (typeof GROUP_COUNTERS)[number] =>
+  (GROUP_COUNTERS as readonly string[]).includes(name);
+
 /**
  * Says whether a counter is one that a request may take from: one of the caller, of whom it signs in, one
  * that the request names, or, when it is granted, one of the group it is about. Nobody uses up what others
  * may do in a day, and a stranger nothing of a group.
  */
 function isCounterOf(bucket: string, checked: Checked): boolean {
-  const { expected, sent, g } = checked;
+  const { expected, sent, g, before } = checked;
   if (sent.counts?.includes(bucket) === true) return true;
   const own = callerOf(checked);
   const mine = [own?.device, own?.account, sent.as?.account, sent.as?.subject];
   const [name = '', first = '', ...more] = bucket.split(':');
-  if (!(GROUP_COUNTERS as readonly string[]).includes(name))
-    return more.length === 0 && mine.includes(first);
+  if (!isGroupCounter(name)) return more.length === 0 && mine.includes(first);
+  if (expected !== 'ok' || first !== g) return false;
+  const group = before.groups.find(({ id }) => id === g);
   const [last] = more;
-  const ofWhom = last === undefined || /^\d+$/.test(last) || last === own?.device;
-  return expected === 'ok' && first === g && ofWhom;
+  switch (name) {
+    case 'join':
+    case 'newjoin':
+      return last === String(group?.['join_epoch']);
+    case 'rejoin':
+    case 'bootstrap':
+      return own !== null && last === own.device;
+    case 'reset_watch':
+      return last === undefined;
+  }
 }
 
 /** Says whether a job is about a group, or about an account that may be written to. */

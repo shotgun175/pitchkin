@@ -262,14 +262,11 @@ async function addContact(account: string, contact: string, name: string): Promi
   );
 }
 
-/** Gives a device a push address of its own. */
-const subscribe = (device: string): Promise<unknown> =>
+/** Gives every device a push address of its own. */
+const subscribeAll = (): Promise<unknown> =>
   run(
-    'UPDATE devices SET push_endpoint = ?2, push_p256dh = ?3, push_auth = ?4 WHERE id = ?1',
-    device,
-    addressOf(device),
-    RFC.p256dh,
-    RFC.auth,
+    'UPDATE devices SET push_endpoint = ?1 || id, push_p256dh = ?2, push_auth = ?3',
+    ...[addressOf(''), RFC.p256dh, RFC.auth],
   );
 
 /** The push address of a device. */
@@ -285,7 +282,6 @@ async function addPerson(actor: Actor, n: number, owner?: Person): Promise<Perso
   const known = isGuest(actor) ? guest : (owner ?? (await addAccount(actor, n)));
   const options = { ...DEVICES[actor], ...(known.account ? { account: known.account } : {}) };
   const { id, cookie } = await makeDevice(options);
-  await subscribe(id);
   return { ...known, actor, device: id, cookie };
 }
 
@@ -427,7 +423,6 @@ async function addGroup(
 async function addBystander(actor: Bystander, n: number): Promise<Person<Bystander>> {
   const known = await addAccount(actor, n);
   const { id, cookie } = await makeDevice({ account: known.account as string });
-  await subscribe(id);
   return { ...known, device: id, cookie };
 }
 
@@ -465,6 +460,9 @@ export async function buildWorld(): Promise<World> {
       maker,
       claimer.account as string,
     );
+
+  // Only now, since the reset of a link takes some away.
+  await subscribeAll();
 
   const { device, cookie } = people.accountFresh;
   const replaced = 'R'.repeat(43);
