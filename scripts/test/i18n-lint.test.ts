@@ -98,6 +98,74 @@ describe('the keys', () => {
   });
 });
 
+describe('a table of keys', () => {
+  const TYPE = "import type { MessageKey } from './i18n/index.svelte.ts';\n";
+  const at = (code: string, path = 'apps/web/src/lib/errors.ts') =>
+    sourceProblems(path, TYPE + code, KEYS);
+
+  it.each<[string, string]>([
+    ['Record', "export const T: Record<Code, MessageKey> = { x: 'a.b', y: 'a.c' };"],
+    [
+      'satisfies',
+      "export const T = { x: 'a.b', y: 'a.c' } as const satisfies Record<Code, MessageKey>;",
+    ],
+    ['a Partial', "const T: Partial<Record<Code, MessageKey>> = { x: 'a.b', y: 'a.c' };"],
+    ['a list', "const T: readonly MessageKey[] = ['a.b', 'a.c'];"],
+    ['a variable', "const T: MessageKey = x ? 'a.b' : 'a.c';"],
+    [
+      'a function',
+      "function f(x: X): MessageKey {\n  switch (x) { case 'y': return 'a.b'; }\n  return 'a.c';\n}",
+    ],
+    ['an arrow', "const f = (x: X): MessageKey | null => (x ? 'a.b' : 'a.c');"],
+  ])('counts its texts as used, by its type: %s', (_, code) => {
+    for (const path of ['apps/web/src/lib/errors.ts', 'apps/web/src/routes/x.svelte']) {
+      const source = path.endsWith('.ts') ? TYPE + code : script(TYPE + code);
+      const { problems, used } = sourceProblems(path, source, KEYS);
+      expect(problems, path).toEqual([]);
+      expect([...used].sort()).toEqual(['a.b', 'a.c']);
+    }
+  });
+
+  it('does not count what only looks like one', () => {
+    expect([...at("const T: Record<Code, string> = { x: 'a.b' };").used]).toEqual([]);
+    expect([...at("const T = { x: 'a.b' };\nconst k = 'a.c' as MessageKey;").used]).toEqual([]);
+  });
+
+  it('has only keys that have a text', () => {
+    expect(at("const T: Record<Code, MessageKey> = { x: 'a.x' };").problems).toEqual([
+      'apps/web/src/lib/errors.ts:2: there is no text with the key a.x',
+    ]);
+  });
+
+  it('needs a reason where a text takes arguments, since nobody compares them', () => {
+    const table = "export const T: Record<Code, MessageKey> = { x: 'a.owed', y: 'a.b' };";
+    expect(at(table).problems).toEqual([
+      expect.stringContaining('a.owed takes the arguments (amount)'),
+    ]);
+    const excused = at(`// i18n-lint key: errors.test.ts shows each with its amount\n${table}`);
+    expect(excused.problems).toEqual([]);
+    expect([...excused.used].sort()).toEqual(['a.b', 'a.owed']);
+    const code = "function f(): MessageKey {\n  return 'a.owed';\n}";
+    expect(at(code).problems).toHaveLength(1);
+    expect(at(`// i18n-lint key: errors.test.ts shows it\n${code}`).problems).toEqual([]);
+  });
+
+  it('is used by another file, which says who checks it', () => {
+    const call =
+      '<!-- i18n-lint key: errorKey() has only texts without arguments -->\n<p>{t(errorKey(code))}</p>';
+    expect(check(call).problems).toEqual([]);
+  });
+
+  it('can be a constant beside its use', () => {
+    expect(
+      check(
+        script("const k = x ? 'a.b' : 'a.c';\nconst a = { amount: 1 };") + "{t(k)}{t('a.owed', a)}",
+      ).problems,
+    ).toEqual([]);
+    expect(check(script('const a = { amout: 1 };') + "{t('a.owed', a)}").problems).toHaveLength(1);
+  });
+});
+
 const SHOWN = "import { t } from '../i18n/index.svelte.ts';\n";
 describe('the arguments of a text', () => {
   it.each<[string, string, string]>([
@@ -207,6 +275,228 @@ const TRIED: [string, string][] = [
   ['a style in place', '<p style:content="\'New\'">1</p>'],
   ['the title of the window', script("document.title = 'Groups';")],
 ];
+
+/** What a reviewer wrote on an ordinary day, in the script of a component. None of it is a word. */
+const ORDINARY = [
+  "addEventListener('keydown', onkey);",
+  "if (event.key === 'Escape') close();",
+  "localStorage.getItem('pk-theme');",
+  "el.querySelector('input')?.focus();",
+  "goto('/groups');",
+  'goto(`/groups/${id}`);',
+  "fetch('/api/x', { method: 'POST', headers: { 'content-type': 'application/json' } });",
+  "el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });",
+  "matchMedia('(prefers-reduced-motion: reduce)');",
+  "setContext('sheet', open);",
+  "throw new Error('no person is chosen');",
+  "crypto.subtle.digest('SHA-256', bytes);",
+  'navigator.clipboard.writeText(link);',
+  'navigator.share({ url: link });',
+  "const parts = text.split(', ');",
+  'const id = `row-${n}`;',
+  "const id = 'row-' + n;",
+  "root.dataset['theme'] = 'dark';",
+  "root.dataset['theme'] = theme;",
+  "document.visibilityState === 'visible';",
+  "new Intl.PluralRules('en');",
+  "let kind: 'a' | 'b' = $state('a');",
+  "let tab = $state('open');",
+  "const TABS = ['open', 'paid'] as const;",
+  "typeof x === 'string';",
+  "getComputedStyle(el).getPropertyValue('--accent');",
+  "input.setCustomValidity('');",
+  "navigator.locks.request('pitchkin-sync', run);",
+  "indexedDB.open('pitchkin', 1);",
+  "new Blob([text], { type: 'text/plain' });",
+  "const key = ok ? 'a.b' : 'c.d';",
+  "const text = ok ? t('a.b') : t('c.d');",
+  "const line = t('e.f', { name: { raw: name } });",
+  "const args = { name: { raw: name } }; t('e.f', args);",
+  "t('e.f', { name });",
+];
+/** The same in the page. */
+const ORDINARY_PAGE = [
+  '<p class="amount big">{x}</p>',
+  "<p class={['amount', { big }]}>{x}</p>",
+  "<p class={big ? 'amount' : 'small'}>{x}</p>",
+  '<input inputmode="decimal" enterkeyhint="done" autocomplete="off" />',
+  '<Field kind="email" name="mail" bind:value />',
+  '<Field inputmode="decimal" bind:value />',
+  '<Icon name="close" />',
+  '<Icon name={open ? "close" : "plus"} />',
+  '<Row href="/groups/{id}">{x}</Row>',
+  '<Row href={`/groups/${id}`}>{x}</Row>',
+  '<Chart size="large" />',
+  '<p>{n} \u{D7} {m}</p>',
+  '<p>{x ? "+" : "-"}</p>',
+  '<svg><path d="M0 0L1 1" /></svg>',
+  '<p data-testid="row">{x}</p>',
+  '<p in:fly={{ y: 8, easing: cubicOut }}>{x}</p>',
+];
+/** What the lint said about an ordinary form with a list. */
+const ORDINARY_FORM = [
+  '<script lang="ts">\nawait fetch(path, { method: \'POST\', body });\n</script>\n',
+  "<script lang=\"ts\">\nconst headers = new Headers({ 'content-type': 'application/json' });\n</script>\n",
+  '<script lang="ts">\nsend(JSON.stringify({ type: \'invite\', email }));\n</script>\n',
+  '<script lang="ts">\nconst channel = new BroadcastChannel(\'pitchkin\');\n</script>\n',
+  '<script lang="ts">\nchannel.postMessage(\'changed\');\n</script>\n',
+  '<script lang="ts">\nchannel.postMessage({ kind: \'changed\', id });\n</script>\n',
+  '<script lang="ts">\nwindow.addEventListener(\'online\', retry);\n</script>\n',
+  '<script lang="ts">\nreturn () => removeEventListener(\'online\', retry);\n</script>\n',
+  '<script lang="ts">\na.localeCompare(b, undefined, { sensitivity: \'base\' });\n</script>\n',
+  '<script lang="ts">\nconst open = counts.get(\'open\') ?? 0;\n</script>\n',
+  '<script lang="ts">\nlet state = $state(\'idle\');\n</script>\n',
+  '<script lang="ts">\nfailed = \'offline\';\n</script>\n',
+  "<script lang=\"ts\">\nconst kind = $derived(sure ? 'main' : 'quiet');\n</script>\n<Button {kind}>{x}</Button>",
+  "<Button kind={sure ? 'main' : 'quiet'}>{x}</Button>",
+  "<script lang=\"ts\">\nconst TONES = { late: 'warn', gone: 'danger' } as const;\n</script>\n<Banner tone={TONES[why]}>{x}</Banner>",
+];
+/** The few of them that still need a type, or their place in t(). */
+const ALARMS = [
+  "let tab = $state('open');",
+  "const key = ok ? 'a.b' : 'c.d';",
+  "let state = $state('idle');",
+  "failed = 'offline';",
+];
+/** The 34 forms of words that the reviewer tried. */
+const REVIEWED: [string, string][] = [
+  [
+    'words in a const',
+    '<script lang="ts">\nconst label=\'Hello there\';\n</script>\n<p>{label}</p>',
+  ],
+  ['prop of a component', '<Field label="Email" />'],
+  ['prop with braces', '<Field label={"Email"} hint={`Your email`} />'],
+  [
+    'error text state',
+    "<script lang=\"ts\">\nlet error=$state('');\nconst f=()=>{error='That did not work';};\n</script>\n<p>{error}</p>",
+  ],
+  ['array index', "<p>{['Yes','No'][n]}</p>"],
+  ['each over words', "{#each ['Yes','No'] as w}{w}{/each}"],
+  ['object map', '<script lang="ts">\nconst W={a:\'Yes\'} as const;\n</script>\n<p>{W[k]}</p>'],
+  ['String()', "<p>{String('Hello')}</p>"],
+  ['joined', "<p>{['Hello', name].join(' ')}</p>"],
+  ['concat', "<p>{'Hello '.concat(name)}</p>"],
+  ['{@const}', "{#if a}{@const w='Hello'}<p>{w}</p>{/if}"],
+  [
+    'derived',
+    "<script lang=\"ts\">\nconst w=$derived(n===1?'person':'people');\n</script>\n<p>{n} {w}</p>",
+  ],
+  ['snippet argument', "{#snippet s(x)}{x}{/snippet}{@render s('Hello')}"],
+  [
+    'function that returns words',
+    '<script lang="ts">\nconst w=()=>\'Hello\';\n</script>\n<p>{w()}</p>',
+  ],
+  ['aria-description', '<p aria-description="Hello"></p>'],
+  ['aria-roledescription', '<p aria-roledescription="slide" aria-valuetext="half"></p>'],
+  ['submit value', '<input type="submit" value="Send" />'],
+  ['optgroup label', '<optgroup label="Groups"></optgroup>'],
+  ['title in head', '<svelte:head><title>Hello</title></svelte:head>'],
+  [
+    'meta description',
+    '<svelte:head><meta name="description" content="Hello there" /></svelte:head>',
+  ],
+  ['alert', '<script lang="ts">\nalert(\'Hello\');\n</script>\n'],
+  ['content in CSS', '<p class="a"></p><style>.a::before{content:\'Hello\'}</style>'],
+  ['cast key', '<script lang="ts">\nconst k=\'no.key\' as MessageKey;\n</script>\n<p>{t(k)}</p>'],
+  [
+    't under another name',
+    "<script lang=\"ts\">\nimport {t as say} from './i18n/index.svelte.ts';\n</script>\n<p>{say('no.key' as MessageKey)}</p>",
+  ],
+  [
+    'Msg with a variable key',
+    '<script lang="ts">\nconst k=\'no.key\' as MessageKey;\n</script>\n<Msg key={k} />',
+  ],
+  ['key without its argument', "<p>{t('e.f')}</p>"],
+  [
+    'toLocaleString',
+    "<script lang=\"ts\">\nconst x=(Number(m)/100).toLocaleString('en-US',{style:'currency',currency:'USD'});\n</script>\n",
+  ],
+  ['toFixed', '<p>${(Number(m)/100).toFixed(2)}</p>'],
+  [
+    'Intl destructured',
+    '<script lang="ts">\nconst {NumberFormat: N}=Intl; new N(\'en\');\n</script>\n',
+  ],
+  [
+    "Intl['Number'+'Format']",
+    "<script lang=\"ts\">\nnew Intl['Number'+'Format']('en');\n</script>\n",
+  ],
+  [
+    'DateTimeFormat',
+    '<script lang="ts">\nnew Intl.DateTimeFormat(\'en-US\').format(0);\n</script>\n',
+  ],
+  ['dead code key', '<script lang="ts">\nvoid \'c.d\';\n</script>\n'],
+  ['entity', '<p>&#72;i</p>'],
+  ['name with more', '<p>Pitchkin for you</p>'],
+];
+
+describe('ordinary code', () => {
+  const KNOWN = new Map([
+    ['a.b', ''],
+    ['c.d', ''],
+    ['e.f', 'name'],
+  ]);
+  const alarms = (path: string, source: string): string[] =>
+    sourceProblems(path, source, KNOWN).problems;
+
+  it('raises an alarm in a component only where a kind has no type', () => {
+    const all = [...ORDINARY.map(script), ...ORDINARY_PAGE, ...ORDINARY_FORM];
+    expect(all).toHaveLength(66);
+    const raised = all.filter(
+      (source) => alarms('apps/web/src/lib/ui/X.svelte', source).length > 0,
+    );
+    expect(raised).toEqual(ALARMS.map(script));
+  });
+
+  it('raises none in a TypeScript file', () => {
+    expect(ORDINARY.filter((code) => alarms('apps/web/src/lib/x.ts', code).length > 0)).toEqual([]);
+  });
+
+  it.each(REVIEWED)('hides no word: %s', (_, source) => {
+    expect(alarms('apps/web/src/lib/x.svelte', source)).not.toEqual([]);
+  });
+
+  it.each<[string, string]>([
+    [
+      'a type from elsewhere',
+      script("let error: ErrorCode | null = $state('offline');\nerror = 'gone';"),
+    ],
+    ['a table of a type from elsewhere', script("const T: Record<Why, Tone> = { a: 'warn' };")],
+    ['a table that satisfies one', script("const T = { a: 'warn' } satisfies Record<Why, Tone>;")],
+    ['a function that gives one', script("const f = (a: A): Tone => (a ? 'warn' : 'info');")],
+    ['classes by a condition', '<Card class={{ wide: a, narrow: b }}>{x}</Card>'],
+    ['a stored choice', script("localStorage.setItem('pk-theme', 'dark');")],
+    [
+      'a list of kinds',
+      script("const TABS = ['open'] as const;") + '{#each TABS as tab}<X id={tab} />{/each}',
+    ],
+  ])('may be %s', (_, source) => {
+    expect(check(source).problems).toEqual([]);
+  });
+
+  it.each<[string, string]>([
+    [
+      'a kind that is shown',
+      script("const w = $derived(a ? 'person' : 'people');") + '<X kind={w} />{w}',
+    ],
+    ['a list that is shown', script("const W = ['person'] as const;") + '{#each W as w}{w}{/each}'],
+    ['a table that is shown', script("const W = { a: 'person' } as const;") + '<p>{W[k]}</p>'],
+    [
+      'one that is shown later',
+      script("const W = { a: 'person' } as const;\nconst w = $derived(W[k]);") + '{w}',
+    ],
+    ['one for a prop with words', script("const w: Word = 'person';") + '<Card title={w} />'],
+    ['one for a snippet', script("const W = ['person'] as const;") + '{@render row(W[0])}'],
+    ['a string by its type', script("const w: string = 'people';")],
+    ['a table of strings', script("const W: Record<Kind, string> = { a: 'people' };")],
+    ['a part of an object with a type', script("const p: Person = { name: 'somebody' };")],
+    ['a notice', script("navigator.share({ title: 'Trip', url });")],
+    ['what a field complains about', script("input.setCustomValidity('Too short');")],
+    ['a sentence as a kind', '<Banner tone="Not sent" />'],
+    ['the second argument of a listener', script("on('open', 'people');")],
+  ])('may not be %s', (_, source) => {
+    expect(check(source).problems).not.toEqual([]);
+  });
+});
 
 describe('words that no translation has', () => {
   it.each(TRIED)('are refused as %s', (_, source) => {
@@ -333,6 +623,19 @@ describe('the whole app', () => {
   it('passes with every key used and explained', () => {
     messages({ 'a.b': text('Hallo') }, 'de');
     expect(i18nProblems(app)).toEqual({ problems: [], keys: 1, languages: 2 });
+  });
+
+  it('finds the keys of a table in one file that another shows', () => {
+    messages({ 'a.b': text('Hi'), 'err.gone': text('It is gone'), 'err.offline': text('No net') });
+    write(
+      'src/lib/errors.ts',
+      "import type { MessageKey } from './i18n/index.svelte.ts';\nconst T: Record<Code, MessageKey> = { gone: 'err.gone', offline: 'err.offline' };\nexport const errorKey = (code: Code): MessageKey => T[code];",
+    );
+    write(
+      'src/routes/+page.svelte',
+      "<p>{t('a.b')}</p>\n<!-- i18n-lint key: errorKey() has only texts without arguments -->\n<p>{t(errorKey(code))}</p>",
+    );
+    expect(i18nProblems(app).problems).toEqual([]);
   });
 
   it('has no key that nothing uses', () => {

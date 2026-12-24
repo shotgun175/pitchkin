@@ -1,13 +1,14 @@
 // The language lint: every word that a person sees goes through the translation. In a component, and in
 // what stands beside a route, it refuses each written text that is not known to be something else, and
 // says so by where the text stands: a kind that the file compares or names in a type, a route, an
-// attribute that holds no words. In the other files it refuses what reads like words. It also refuses a
+// attribute that holds no words, a call or an option of the browser. In the other files it refuses what reads like words. It also refuses a
 // key that no text has, other arguments than the text takes, a text that nothing uses, and a number or a
 // date that intl.ts does not write. The texts themselves are held to the rules of catalog-plugin.ts.
 //
 // Where it is wrong, the line above says why, for the statement or the element that begins there:
 //   // i18n-lint words: the names of icons
 //   // i18n-lint key: each kind of event has a text, and events.test.ts holds them to it
+// A table or a function that its own type says gives a MessageKey needs none, unless its texts take arguments.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -50,28 +51,34 @@ const LABELS = new Set([
   ...['aria-placeholder', 'aria-braillelabel', 'aria-brailleroledescription'],
   ...['title', 'placeholder', 'alt', 'label', 'abbr', 'summary'],
 ]);
-/** Props of our components that take a kind, an id or a route. */
-const KIND_PROPS = new Set([
-  ...[
-    'kind',
-    'tone',
-    'icon',
-    'type',
-    'id',
-    'seed',
-    'current',
-    'href',
-    'back',
-    'autocomplete',
-    'role',
-  ],
-]);
+/** @param {string} names @returns {Set<string>} */
+const names = (names) => new Set(names.trim().split(/\s+/));
+/** Props of our components, and options of the browser, that take a kind, an id or a route. */
+const KIND_PROPS = names(`
+  kind tone icon type id seed current href back autocomplete role inputmode enterkeyhint autocapitalize size
+  method mode credentials cache redirect priority block inline behavior sensitivity
+`);
+/** Components whose name is a kind; that of the others is the name of a person or a group. */
+const NAMED_KIND = new Set(['Icon', 'Field']);
+/** What takes the name of an event, a key, a selector, an address or a message to other code. */
+const FIRST_IS_NAME = names(`
+  addEventListener removeEventListener on off dispatchEvent Event CustomEvent BroadcastChannel postMessage
+  getItem removeItem get has set delete append getContext setContext hasContext querySelector querySelectorAll
+  closest matches matchMedia getPropertyValue goto resolve pushState replaceState preloadData preloadCode
+  fetch Request URL URLSearchParams digest request open startsWith endsWith includes indexOf split
+`);
+/** What takes only names. */
+const ALL_ARE_NAMES = names('setItem Headers');
 /** The one word that is the same in every language. */
 const NAME = 'Pitchkin';
 const LETTER = /\p{L}/u;
 /** How a kind is written, and how a route, or the end of one or of an id. */
 const KIND = /^[a-z][\w.-]*$/;
 const ROUTE = /^[/#?&=.-]\S*$/;
+/** The start of an id, before a value. */
+const START = /^[a-z]\w*-$/;
+/** How an option of the browser is written, also a method and the type of a file. */
+const OPTION = /^(?:[a-z][\w./+-]*|[A-Z]+)$/;
 /** Two words, a word beside a value, a word that begins a sentence, or one that is not English. */
 const WORDS =
   /\p{L}{2,}[^]*\s[^]*\p{L}{2,}|^\s+\p{L}{2,}|\p{L}{2,}\s+$|^\p{Lu}\p{Ll}+$|[^\P{L}A-Za-z]/u;
@@ -79,7 +86,7 @@ const COMPARISONS = new Set(['===', '!==', '==', '!=', 'in']);
 const REASON = /^\s*(?:\/\/|<!--) i18n-lint (words|key): (.*?)(?: -->)?$/;
 /** What a reason on the line above may be for. */
 const UNITS =
-  /^(?:VariableDeclaration|ExpressionStatement|ReturnStatement|Property|ExpressionTag|Component|RegularElement|ExportNamedDeclaration)$/;
+  /^(?:VariableDeclaration|ExpressionStatement|ReturnStatement|Property|ExpressionTag|Component|RegularElement|ExportNamedDeclaration|FunctionDeclaration)$/;
 
 /**
  * Lists the texts that a value may be, or be put together from: both sides of a choice, for example.
@@ -202,6 +209,198 @@ function typeTexts(value) {
   return Object.values(value).flatMap(typeTexts);
 }
 
+/** Types that hold others, of which the last is that of the values. */
+const HOLDERS = names(
+  'Record Partial Readonly Required Array ReadonlyArray Map ReadonlyMap Set Promise',
+);
+
+/**
+ * Lists what the values of a type may be: those of a table for a table.
+ *
+ * @param {unknown} type The type.
+ * @returns {Node[]} The types, without what holds them.
+ */
+function valueTypes(type) {
+  if (!isNode(type)) return [];
+  switch (type.type) {
+    case 'TSTypeAnnotation':
+    case 'TSParenthesizedType':
+    case 'TSTypeOperator':
+    case 'TSMappedType':
+      return valueTypes(type['typeAnnotation']);
+    case 'TSArrayType':
+      return valueTypes(type['elementType']);
+    case 'TSUnionType':
+      return /** @type {unknown[]} */ (type['types']).flatMap(valueTypes);
+    case 'TSTypeReference': {
+      const given = type['typeArguments'] ?? type['typeParameters'];
+      const params = isNode(given) ? /** @type {unknown[]} */ (given['params']) : [];
+      return HOLDERS.has(nameOf(type['typeName'])) ? valueTypes(params.at(-1)) : [type];
+    }
+    default:
+      return [type];
+  }
+}
+
+/** Says whether a type is that of the keys of texts. @param {unknown} type */
+const isKeyType = (type) =>
+  valueTypes(type).some((one) => nameOf(one['typeName']) === 'MessageKey');
+
+/** Says whether a type is a union of kinds, as far as its name or its texts tell. @param {unknown} type */
+const isKindType = (type) => {
+  const types = valueTypes(type);
+  return (
+    types.length > 0 &&
+    types.every(({ type: one }) =>
+      /^TS(?:LiteralType|TypeReference|NullKeyword|UndefinedKeyword|BooleanKeyword|NumberKeyword)$/.test(
+        one,
+      ),
+    )
+  );
+};
+
+/** Says whether a type is one of a table or a list. @param {unknown} type @returns {boolean} */
+const isHolder = (type) =>
+  isNode(type) &&
+  (type.type === 'TSTypeAnnotation' || type.type === 'TSTypeOperator'
+    ? isHolder(type['typeAnnotation'])
+    : ['TSArrayType', 'TSMappedType'].includes(type.type) || HOLDERS.has(nameOf(type['typeName'])));
+
+/**
+ * Lists the texts of a value, also one that Svelte keeps, and those of a table.
+ *
+ * @param {unknown} value The value.
+ * @param {boolean} inTable Whether to look into an object or a list.
+ * @returns {{ node: Node, text: string }[]} The texts.
+ */
+function valuesOf(value, inTable) {
+  if (!isNode(value)) return [];
+  if (/^TS(?:As|Satisfies)Expression$/.test(value.type))
+    return valuesOf(value['expression'], inTable);
+  if (value.type === 'CallExpression') {
+    const callee = value['callee'];
+    const rune = isNode(callee) && callee.type === 'MemberExpression' ? callee['object'] : callee;
+    return ['$state', '$derived'].includes(nameOf(rune))
+      ? valuesOf(/** @type {unknown[]} */ (value['arguments'])[0], inTable)
+      : [];
+  }
+  if (inTable && value.type === 'ObjectExpression')
+    return /** @type {Node[]} */ (value['properties']).flatMap((one) =>
+      valuesOf(one['value'], true),
+    );
+  if (inTable && value.type === 'ArrayExpression')
+    return /** @type {unknown[]} */ (value['elements']).flatMap((one) => valuesOf(one, true));
+  return textsOf(value);
+}
+
+/** Lists what a function gives back, without the functions inside it. @param {Node} node @returns {unknown[]} */
+function givenBack(node) {
+  const body = node['body'];
+  if (!isNode(body) || body.type !== 'BlockStatement') return [body];
+  /** @param {Node} at @returns {unknown[]} */
+  const inside = (at) =>
+    at.type === 'ReturnStatement'
+      ? [at['argument']]
+      : /Function/.test(at.type)
+        ? []
+        : below(at).flatMap(inside);
+  return inside(body);
+}
+
+/**
+ * Lists the values of a file that have a type, each with the names it goes by.
+ *
+ * @param {Node[]} nodes Every node of the file.
+ * @returns {{ type: unknown, name: string, texts: { node: Node, text: string }[] }[]} Them.
+ */
+function typedValues(nodes) {
+  /** @type {{ type: unknown, name: string, texts: { node: Node, text: string }[] }[]} */
+  const typed = [];
+  /** @type {Map<string, unknown>} */
+  const types = new Map();
+  for (const node of nodes) {
+    if (node.type === 'VariableDeclarator') {
+      const [id, init] = [node['id'], node['init']];
+      const name = nameOf(id);
+      const own = isNode(id) ? id['typeAnnotation'] : undefined;
+      const type =
+        own ??
+        (isNode(init) && init.type === 'TSSatisfiesExpression'
+          ? init['typeAnnotation']
+          : undefined);
+      if (type !== undefined) typed.push({ type, name, texts: valuesOf(init, isHolder(type)) });
+      if (own !== undefined) types.set(name, own);
+    }
+    if (/Function/.test(node.type) && isNode(node['returnType']))
+      typed.push({
+        type: node['returnType'],
+        name: '',
+        texts: givenBack(node).flatMap((value) => valuesOf(value, false)),
+      });
+  }
+  for (const node of nodes) {
+    const name = node.type === 'AssignmentExpression' ? nameOf(node['left']) : '';
+    if (types.has(name))
+      typed.push({ type: types.get(name), name, texts: valuesOf(node['right'], false) });
+  }
+  return typed;
+}
+
+/**
+ * Finds the names whose values a person may see: they stand in the page, or go to a label, a prop that
+ * takes words or a snippet.
+ *
+ * @param {Node[]} nodes Every node of the file.
+ * @returns {Set<string>} The names.
+ */
+function shownNames(nodes) {
+  /** @type {Set<string>} */
+  const shown = new Set();
+  /** @param {unknown} value @returns {string[]} The names whose values become a part of a value. */
+  const partsOf = (value) => {
+    if (Array.isArray(value)) return value.flatMap(partsOf);
+    if (!isNode(value)) return [];
+    if (value.type === 'Identifier') return [nameOf(value)];
+    if (value.type === 'ConditionalExpression')
+      return partsOf([value['consequent'], value['alternate']]);
+    if (value.type === 'BinaryExpression' && value['operator'] !== '+') return [];
+    if (value.type === 'MemberExpression') return partsOf(value['object']);
+    if (value.type === 'CallExpression' && isNamed(value['callee'], 't')) return [];
+    return below(value).flatMap(partsOf);
+  };
+  /** @param {unknown} value */
+  const show = (value) => partsOf(value).forEach((name) => shown.add(name));
+  for (const node of nodes) {
+    if (node.type === 'Fragment')
+      show(/** @type {Node[]} */ (node['nodes']).filter(({ type }) => type === 'ExpressionTag'));
+    if (node.type === 'RenderTag') show(node['expression']);
+    if (!Array.isArray(node['attributes'])) continue;
+    for (const attribute of /** @type {Node[]} */ (node['attributes'])) {
+      const name = String(attribute['name']);
+      const isWord = /Component$/.test(node.type) ? !isKindProp(node, name) : LABELS.has(name);
+      if (attribute.type === 'Attribute' && isWord) show(attribute['value']);
+    }
+  }
+  // What is made of another value shows that one too.
+  for (let before = -1; before !== shown.size;) {
+    before = shown.size;
+    for (const node of nodes) {
+      const isEach = node.type === 'EachBlock';
+      if (!isEach && node.type !== 'VariableDeclarator') continue;
+      const taken = isEach ? node['context'] : node['id'];
+      if (isNode(taken) && everything(taken).some((one) => shown.has(nameOf(one))))
+        show(isEach ? node['expression'] : node['init']);
+    }
+  }
+  return shown;
+}
+
+/** Says whether a prop of a component takes a kind. @param {Node} component @param {string} name */
+const isKindProp = (component, name) =>
+  KIND_PROPS.has(name) ||
+  /^(?:class|data-.*)$/.test(name) ||
+  (name === 'name' && NAMED_KIND.has(String(component['name'])));
+
 /** @param {unknown} callee @returns {boolean} */
 const isFormatter = (callee) =>
   [callee, isNode(callee) ? callee['property'] : null].some(
@@ -221,7 +420,49 @@ function knownTexts(nodes) {
   const kinds = new Set();
   /** @param {unknown[]} values */
   const know = (...values) => textsOf(values).map(({ node, text }) => (known.add(node), text));
+  const shown = shownNames(nodes);
+  /** @param {{ node: Node, text: string }[]} texts @param {RegExp} form */
+  const knowSome = (texts, form) => {
+    for (const { node, text } of texts) if (form.test(text)) known.add(node);
+  };
+  /** The names that a prop for a kind takes its value from. @type {Set<string>} */
+  const givesKind = new Set();
+  /** @param {unknown} value */
+  const takeKind = (value) => {
+    knowSome(textsOf(value), OPTION);
+    for (const one of [value].flat()) {
+      const inner = isNode(one) && one.type === 'ExpressionTag' ? one['expression'] : one;
+      if (!isNode(inner)) continue;
+      givesKind.add(nameOf(inner.type === 'MemberExpression' ? inner['object'] : inner));
+    }
+  };
+  for (const { type, name, texts } of typedValues(nodes))
+    if (isKindType(type) && !shown.has(name)) knowSome(texts, KIND);
   for (const node of nodes) {
+    if (node.type === 'CallExpression' || node.type === 'NewExpression') {
+      const callee = node['callee'];
+      const name = nameOf(
+        isNode(callee) && callee.type === 'MemberExpression' ? callee['property'] : callee,
+      );
+      const given = /** @type {unknown[]} */ (node['arguments']);
+      if (FIRST_IS_NAME.has(name)) know(given[0]);
+      // The language of what Intl reads, too.
+      const isIntl = isNode(callee) && isNamed(callee['object'], 'Intl');
+      if (ALL_ARE_NAMES.has(name) || isIntl)
+        for (const { node: text } of given.flatMap((one) => valuesOf(one, true))) known.add(text);
+    }
+    // Who made the code reads why it stopped.
+    if (node.type === 'ThrowStatement' && isNode(node['argument']))
+      know(node['argument']['arguments']);
+    if (node.type === 'Property' && nameOf(node['key']) === 'headers')
+      valuesOf(node['value'], true).forEach(({ node: text }) => known.add(text));
+    else if (node.type === 'Property' && KIND_PROPS.has(nameOf(node['key'])))
+      takeKind(node['value']);
+    if (node.type === 'AssignmentExpression' && isNode(node['left'])) {
+      const holder = node['left']['object'];
+      if (isNode(holder) && [holder, holder['property']].some((one) => nameOf(one) === 'dataset'))
+        know(node['right']);
+    }
     if (/^(?:Import|Export).*(?:Declaration|Expression)$/.test(node.type)) know(node['source']);
     if (node.type === 'BinaryExpression' && COMPARISONS.has(String(node['operator'])))
       know(node['left'], node['right']).forEach((text) => kinds.add(text));
@@ -236,10 +477,20 @@ function knownTexts(nodes) {
       if (attribute.type !== 'Attribute') continue;
       const name = String(attribute['name']);
       if (!isOurs) know(attribute['value']);
-      else if (KIND_PROPS.has(name) || (name === 'name' && node['name'] === 'Icon'))
-        for (const { node: text, text: kind } of textsOf(attribute['value']))
-          if (KIND.test(kind)) known.add(text);
+      if (name === 'class')
+        for (const part of [attribute['value']].flat())
+          if (isNode(part)) everything(part).forEach((one) => know(one));
+      if (isOurs && isKindProp(node, name)) takeKind(attribute['value']);
     }
+  }
+  for (const node of nodes) {
+    if (node.type !== 'VariableDeclarator' || shown.has(nameOf(node['id']))) continue;
+    const init = node['init'];
+    const isConst =
+      isNode(init) &&
+      init.type === 'TSAsExpression' &&
+      nameOf(/** @type {Node} */ (init['typeAnnotation'])['typeName']) === 'const';
+    if (isConst || givesKind.has(nameOf(node['id']))) knowSome(valuesOf(init, true), KIND);
   }
   return { known, kinds };
 }
@@ -290,14 +541,34 @@ export function sourceProblems(path, source, keys) {
         refuse(node, `"${words.trim()}" is written out${where}; use t() or Msg with a key`);
     }
   };
+  const declared = nodes.filter(({ type }) => type === 'VariableDeclaration');
+  /** Gives what a constant of this file holds, and any other value as it is. @param {unknown} value */
+  const constantOf = (value) => {
+    const [part, ...more] = Array.isArray(value) ? value : [value];
+    const inner = isNode(part) && part.type === 'ExpressionTag' ? part['expression'] : part;
+    if (more.length > 0 || !isNode(inner) || inner.type !== 'Identifier') return value;
+    const found = declared.flatMap((one) =>
+      /** @type {Node[]} */ (one['declarations'])
+        .filter(({ id }) => isNamed(id, nameOf(inner)))
+        .map(({ init }) => (one['kind'] === 'const' ? init : null)),
+    );
+    // Two of the same name, or one that may change, are not told apart here.
+    const [only] = found;
+    return found.length === 1 && isNode(only) && namesIn(only) !== null
+      ? only
+      : found.length === 1 && writtenOut(only) !== null
+        ? only
+        : value;
+  };
   /**
    * Holds a use of a text to its key and its arguments.
    *
    * @param {Node} node The call or the component.
-   * @param {unknown} key What it gives as the key.
-   * @param {unknown} args What it gives as the arguments.
+   * @param {unknown} givenKey What it gives as the key.
+   * @param {unknown} givenArgs What it gives as the arguments.
    */
-  const needText = (node, key, args) => {
+  const needText = (node, givenKey, givenArgs) => {
+    const [key, args] = [constantOf(givenKey), constantOf(givenArgs)];
     for (const { node: text } of textsOf(key)) known.add(text);
     const names = writtenOut(key);
     const given = namesIn(args);
@@ -314,6 +585,22 @@ export function sourceProblems(path, source, keys) {
         `the ${names === null ? 'key is' : 'arguments are'} not written out here, so nobody checks them; write them out, or put "i18n-lint key: <reason>" on the line above`,
       );
   };
+
+  // A table that says so by its type is one of keys; typecheck holds it to the keys that there are.
+  for (const node of nodes) {
+    const typed = typedValues([node]).filter(({ type }) => isKeyType(type));
+    for (const { node: text, text: key } of typed.flatMap(({ texts }) => texts)) {
+      const wanted = keys.get(key);
+      known.add(text);
+      if (wanted === undefined) refuse(text, `there is no text with the key ${key}`);
+      else used.add(key);
+      if (wanted && !isExcused(text, 'key') && !isExcused(node, 'key'))
+        refuse(
+          text,
+          `${key} takes the arguments (${wanted}), and nobody compares them with what a table is used for; put "i18n-lint key: <reason>" on the line above it`,
+        );
+    }
+  }
 
   const translates = !TRANSLATORS.has(path);
   /** What the file takes from the translation; each may only be called, under its own name. */
@@ -427,7 +714,9 @@ export function sourceProblems(path, source, keys) {
       else if (known.has(node) || BUILDERS.has(path) || !LETTER.test(text) || text.trim() === NAME)
         continue;
       else if (
-        isStrict ? ROUTE.test(text) || (KIND.test(text) && kinds.has(text)) : !WORDS.test(text)
+        isStrict
+          ? ROUTE.test(text) || START.test(text) || (KIND.test(text) && kinds.has(text))
+          : !WORDS.test(text)
       )
         continue;
       else if (!isExcused(node, 'words'))
