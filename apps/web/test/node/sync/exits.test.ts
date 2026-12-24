@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../../../src/lib/sync/memory-store';
 import { dropQueued, reviewList, takeDiscarded } from '../../../src/lib/sync/outbox';
 import type { Reply } from '../../../src/lib/sync/ports';
+import type { OutboxItem } from '../../../src/lib/sync/types';
 import { viewGroup, viewGroups } from '../../../src/lib/sync/view';
 import { addBill, addSeat, bill, createGroup, G, G2, queued, seat, uuid } from './helpers/make';
 import {
@@ -21,10 +22,10 @@ import {
 } from './helpers/phone';
 import { LedgerServer, problem, type Session } from './helpers/server';
 
-/** What a store that was emptied holds: that it was, and nothing else. */
-const emptied = async (): Promise<string> => {
+/** What a store that was emptied holds: that it was, how many changes went with it, and nothing else. */
+const emptied = async (discarded = 0): Promise<string> => {
   const store = new MemoryStore();
-  await store.commit({ meta: { wiped: true } });
+  await store.commit({ meta: { wiped: true, discarded } });
   return store.dump();
 };
 
@@ -698,13 +699,27 @@ describe('a change made before the phone knew who was using it', () => {
 });
 
 describe('a session that ended', () => {
+  it('for good, from elsewhere, says how much of what waited went with it', async () => {
+    const { phone } = world();
+    await phone.client.sync();
+    await type(phone, addBill(1), addBill(2));
+    const [first] = await phone.memory.outbox();
+    await phone.memory.commit({ outboxPut: [{ ...first, reason: 'seat_cap' } as OutboxItem] });
+    phone.before = answers(problem(401, 'device_revoked'));
+    const outcome = await phone.client.sync();
+    expect(outcome).toMatchObject({ status: 'device_revoked', discarded: 2 });
+    expect(await takeDiscarded(phone.memory)).toBe(2);
+    // It is counted once.
+    expect((await phone.client.sync()).discarded).toBe(0);
+  });
+
   it('leaves an empty store when the device was revoked', async () => {
     const { phone } = world();
     await phone.client.sync();
     await type(phone, addBill(1));
     phone.before = answers(problem(401, 'device_revoked'));
     expect((await phone.client.sync()).status).toBe('device_revoked');
-    expect(JSON.parse(phone.memory.dump())).toEqual(JSON.parse(await emptied()));
+    expect(JSON.parse(phone.memory.dump())).toEqual(JSON.parse(await emptied(1)));
   });
 
   it('leaves the queue alone when it was signed out', async () => {

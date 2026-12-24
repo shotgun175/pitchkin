@@ -280,7 +280,7 @@ describe('a change typed after a sign-in or a sign-out whose answer was lost', (
 });
 
 describe('a sign-out whose answer was lost, on a phone that is signed out from then on', () => {
-  it('leaves nothing, and says how many changes were typed since', async () => {
+  it('leaves nothing, and says how many changes went with it', async () => {
     const { phone } = world();
     await phone.client.sync();
     await type(phone, addBill(1));
@@ -288,10 +288,9 @@ describe('a sign-out whose answer was lost, on a phone that is signed out from t
     await type(phone, addBill(2), addBill(3));
     phone.before = answers(problem(401, 'device_revoked'));
     const outcome = await phone.client.sync();
-    // The first bill was there when the person signed out, and the app told them so.
-    expect(outcome).toMatchObject({ status: 'device_revoked', discarded: 2 });
+    expect(outcome).toMatchObject({ status: 'device_revoked', discarded: 3 });
     expect(await phone.memory.outbox()).toEqual([]);
-    expect(await takeDiscarded(phone.memory)).toBe(2);
+    expect(await takeDiscarded(phone.memory)).toBe(3);
   });
 });
 

@@ -489,10 +489,22 @@ function checkExchanges(
 /**
  * Checks what left a queue without landing. It goes when the person took it back or signed the phone out,
  * and when the phone was told that somebody else is here: another account, or for what a guest typed another
- * name in that group. Whoever typed while nobody could say who was here has to find it on the list.
+ * name in that group. Whoever typed while nobody could say who was here has to find it on the list. And but
+ * for what they took back themselves, the phone counts all that went, so that the person can be told.
  */
 async function checkLeft(w: World, phone: SimPhone, since: Since): Promise<void> {
-  for (const { item, me, seats } of phone.left.splice(0)) {
+  const left = phone.left.splice(0);
+  const { discarded } = await phone.memory.meta();
+  const counted = discarded - (w.discarded.get(phone.name) ?? 0);
+  w.discarded.set(phone.name, discarded);
+  // What landed unheard is given up like the rest, for the phone cannot know.
+  const lost = left.filter(({ item }) => !w.landed.has(item.id) && !since.gaveUp.has(item.id));
+  must(
+    lost.length <= counted && counted <= left.length,
+    'whoever loses something is told how much',
+    () => [phone.name, lost.length, counted, left.length],
+  );
+  for (const { item, me, seats } of left) {
     if (w.landed.has(item.id)) continue;
     w.letGo.add(item.id);
     if (since.emptied.has(phone.name) || since.gaveUp.has(item.id)) continue;

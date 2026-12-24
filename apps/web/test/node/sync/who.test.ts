@@ -300,7 +300,7 @@ describe('a sign-out by hand', () => {
     await phone.memory.commit({ meta: { discarded: 2 } });
     expect(await phone.client.changeWho(() => Promise.resolve(null))).toBeNull();
     const meta = await phone.memory.meta();
-    expect(meta).toMatchObject({ identity: null, set: null, discarded: 2 });
+    expect(meta).toMatchObject({ identity: null, set: null, discarded: 3 });
     expect([await phone.memory.groups(), await phone.memory.outbox()]).toEqual([[], []]);
   });
 });

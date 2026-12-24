@@ -470,8 +470,8 @@ export class SyncClient {
 
   /**
    * Ends the session on the phone when the server says that it is over. No other code does. A device that
-   * is signed out for good keeps nothing. What was typed after an unheard question goes with the rest, for
-   * that may have been the sign-out itself, but the person has to be told of it, so it is counted.
+   * is signed out for good keeps nothing, and the person has to be told of it, for it may have been done
+   * from elsewhere: so all that waited is counted.
    */
   private async exit(reply: Reply, round: Round): Promise<End | null> {
     if (reply.kind !== 'problem' || reply.status !== 401) return null;
@@ -486,12 +486,12 @@ export class SyncClient {
 
   /**
    * Empties the store, but for the queue if it is to stay, and for the count of what was given up. It
-   * gives how much of that was typed in doubt and goes now.
+   * gives how much goes now, whether it waited or was refused.
    */
   private async wipe(wipe: 'all' | 'keepOutbox'): Promise<number> {
     let lost = 0;
     await this.withQueue(async (items) => {
-      if (wipe === 'all') lost = items.filter(({ doubt }) => doubt === true).length;
+      if (wipe === 'all') lost = items.length;
       const discarded = (await this.p.store.meta()).discarded + lost;
       const outboxPut = wipe === 'all' ? [] : unowned(items);
       return { wipe, outboxPut, meta: { discarded, wiped: true } };

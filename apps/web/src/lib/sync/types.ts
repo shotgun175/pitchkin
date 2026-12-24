@@ -107,8 +107,9 @@ export type SyncMeta = {
   /** The version of the app that cannot read what the server has, and when it last tried; or null. */
   refresh: { version: string; at: number } | null;
   /**
-   * How many queued changes were given up as somebody else's since the app last said so. It counts in the
-   * commit that gives them up and outlasts every wipe, so that the warning is not lost with the app.
+   * How many queued changes were given up since the app last said so: as somebody else's, or with all else
+   * when the phone was signed out for good, also by hand. It counts in the commit that gives them up and
+   * outlasts every wipe, so that the warning is not lost with the app.
    */
   discarded: number;
   /** Says that the store was emptied before: whoever typed without a name on the phone may be gone. */

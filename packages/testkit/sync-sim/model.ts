@@ -258,6 +258,8 @@ export class World {
   readonly signedIn = new Map<string, string | null>();
   readonly books = new Map<string, Book>();
   readonly typed = new Map<string, Typed>();
+  /** How many changes each phone had said that it gave up, as of the last look. */
+  readonly discarded = new Map<string, number>();
   /** The last change that each phone sent at once. */
   readonly lastSent = new Map<string, Typed>();
   /** Every event that an account ever had, as text. */
