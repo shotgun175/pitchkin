@@ -165,6 +165,26 @@ describe('the statements of the owner', () => {
       'changes rows by what seats holds',
     ],
     [
+      'the id of a phone, kept in a column that is shown',
+      'UPDATE accounts SET status = (SELECT d.id FROM devices d WHERE d.account_id = accounts.id) WHERE id = ?1',
+      'could keep devices.id where somebody sees it',
+    ],
+    [
+      'the id of a phone, kept in the history of an account',
+      "INSERT INTO account_events (account_id, seq, kind, payload, created_at) SELECT a.id, a.event_seq + 1, 'x', (SELECT d.id FROM devices d WHERE d.account_id = a.id), 1 FROM accounts a",
+      'could keep devices.id where somebody sees it',
+    ],
+    [
+      'the account of a phone, kept in the time of an invite',
+      'UPDATE invites SET revoked_at = (SELECT account_id FROM devices WHERE id = ?2) WHERE id = ?1',
+      'could keep devices.account_id where somebody sees it',
+    ],
+    [
+      'the id of a phone, kept in a number that the phones of an account get',
+      'UPDATE accounts SET rev = d.id FROM devices d WHERE d.account_id = accounts.id',
+      'could keep devices.id where somebody sees it',
+    ],
+    [
       'less than it says',
       'SELECT id FROM accounts',
       'says jobs.kind, which it does not show',
@@ -210,7 +230,9 @@ describe('the statements of the owner', () => {
   it('may end a session and write that down', () => {
     for (const sql of [
       'UPDATE devices SET revoked_at = ?2 WHERE id = ?1',
+      'UPDATE devices SET revoked_at = ?2 WHERE account_id = ?1',
       'DELETE FROM devices WHERE account_id = ?1',
+      'DELETE FROM invites WHERE created_by = (SELECT account_id FROM devices WHERE id = ?1)',
       'UPDATE guest_grants SET revoked_at = ?2 WHERE device_id = ?1',
       'UPDATE invites SET revoked_at = ?2 WHERE id = ?1',
       'UPDATE accounts SET status = ?2, session_epoch = session_epoch + 1, event_seq = event_seq + 1, updated_at = ?3 WHERE id = ?1',
