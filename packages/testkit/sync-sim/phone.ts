@@ -69,6 +69,15 @@ export class SimPhone {
    * model counts it by what the phone heard, whatever the client makes of it.
    */
   isUnsure = false;
+  /**
+   * Whether it is about to ask such a thing, and the request has not left yet. What is typed then is still
+   * that of whoever was here, but the client may already have its mark and be careful with it.
+   */
+  isAboutToAsk = false;
+  /** The device that the phone was when it last heard who is here; a cookie may be newer than that. */
+  toldDevice: string | null = null;
+  /** Whether somebody was on the phone at any time. */
+  wasSomebodys = false;
   /** Hears every answer to a sync that reaches the phone. */
   hears: (reply: SyncReply) => Promise<void> = () => Promise.resolve();
   /** How long the client waited inside its rounds. */
@@ -94,6 +103,7 @@ export class SimPhone {
         if (r.path !== '/api/sync' || reply.kind !== 'ok') return reply;
         this.isUnsure = false;
         await this.hears(reply.body as SyncReply);
+        this.toldDevice = this.device;
         return reply;
       },
     };
@@ -122,6 +132,7 @@ export class SimPhone {
     const groups = await this.memory.groups();
     const before = await this.memory.outbox();
     await this.memory.commit(c);
+    this.wasSomebodys ||= identity !== null || (await this.memory.meta()).identity !== null;
     const kept = new Set((await this.memory.outbox()).map(({ id }) => id));
     const seats = new Map(groups.map(({ id, member }) => [id, member.seat]));
     for (const item of before)
@@ -179,9 +190,15 @@ export class SimPhone {
     return client.sync();
   }
 
-  /** Puts something new in the queue, and gives it as it waits there. */
-  async type(op: PhoneOp): Promise<OutboxItem> {
-    const put = (): Promise<OutboxItem> => enqueue(this.store, op, this.clock.now());
+  /**
+   * Puts something new in the queue, and gives it as it waits there. Whoever wants to know who was here at
+   * that very moment can look right before: until the change is there nothing else goes on.
+   */
+  async type(op: PhoneOp, look?: () => Promise<void>): Promise<OutboxItem> {
+    const put = async (): Promise<OutboxItem> => {
+      await look?.();
+      return enqueue(this.store, op, this.clock.now());
+    };
     return (await this.lock.run(OUTBOX_LOCK, put)) as OutboxItem;
   }
 
@@ -216,8 +233,10 @@ export class SimPhone {
   private async session(path: string, body?: object): Promise<Reply> {
     let reply: Reply = { kind: 'offline' };
     let isStillUnsure = true;
-    await this.client.changeWho(async () => {
+    this.isAboutToAsk = true;
+    const asking = this.client.changeWho(async () => {
       const wasUnsure = this.isUnsure;
+      this.isAboutToAsk = false;
       this.isUnsure = true;
       reply = await this.transport.send({ method: 'POST', path, body });
       // An error of the server may have come after it did its part.
@@ -227,13 +246,18 @@ export class SimPhone {
       }
       if (reply.kind !== 'ok') return undefined;
       this.signIns += 1;
+
       const answer = body === undefined ? null : (reply.body as JoinReply | SessionReply);
       // A guest whose question before this one was not heard may have another name in any group.
       isStillUnsure = wasUnsure && answer !== null && answer.me.account === null;
       return answer;
     });
+    await asking.finally(() => {
+      this.isAboutToAsk = false;
+    });
     // Not when the app was stopped before it stored the answer.
     this.isUnsure = isStillUnsure;
+    if ((reply as Reply).kind === 'ok') this.toldDevice = this.device;
     return reply;
   }
 

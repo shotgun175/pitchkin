@@ -166,7 +166,7 @@ export function withWhatNeeds(
 export type Typed = {
   op: PhoneOp;
   phone: string;
-  /** The device the server knew the phone as. */
+  /** The device that the phone was when it last heard who is here. */
   device: string | null;
   /** The login they were signed in with, null for a guest. */
   login: string | null;
@@ -377,27 +377,49 @@ export class World {
   }
 
   /**
+   * Says whether a phone cannot tell by whom a change in a group is. A round took the group off it while
+   * somebody typed, and with it the name they had; and either nobody is here anymore, or a guest is, whom
+   * nothing but such a name tells from the next one. Who starts the group in the queue is known by that.
+   */
+  private async isNameless(phone: SimPhone, op: PhoneOp): Promise<boolean> {
+    if ((await phone.memory.group(op.g)) !== null) return false;
+    const { identity } = await phone.memory.meta();
+    if (identity === null) return phone.wasSomebodys;
+    const queue = (await phone.memory.outbox()).map((item) => item.op);
+    const isStarted = [op, ...queue].some(({ k, g }) => k === 'group.create' && g === op.g);
+    return identity.account === null && !isStarted;
+  }
+
+  /**
    * Has a phone put something new in its queue. It is of whoever is on the screen, by the name they have
    * in the group. When somebody else comes in before it is there, or the same one by another name, it is
    * of one of the two, and what the phone wrote on it says of whom: from then on it is held to that. Any
-   * other mark is wrong. What the phone wrote nothing on stays that of whoever was on the screen.
+   * other mark is wrong. Whether it is nobody's at once, or in doubt, is not the phone's to say.
    */
   async type(phone: SimPhone, op: PhoneOp, seat: string | null): Promise<void> {
     const login = await this.shownLogin(phone);
-    const wasUnsure = phone.isUnsure;
     const typed: Typed = {
       ...{ op, login, seat, saw: null, how: 'queue', isUnsure: false },
       ...{ isNobodys: false, mayBeNobodys: false },
-      ...{ phone: phone.name, device: phone.device, travels: this.travels },
+      ...{ phone: phone.name, device: phone.toldDevice, travels: this.travels },
     };
     this.typed.set(op.id, typed);
+    // An answer that is heard before the change is in the queue may settle it, so this is kept apart.
+    let isNameless = false;
     try {
-      const { by, reason, doubt } = await phone.type(op);
-      // A question that came and went while this was typed leaves the phone free to be careful.
-      typed.mayBeNobodys = wasUnsure || phone.isUnsure || (this.since.isShared && doubt === true);
-      typed.isUnsure = wasUnsure && phone.isUnsure;
-      typed.isNobodys = reason === 'identity';
-      if (by.tag === null) return;
+      const { by, reason } = await phone.type(op, async () => {
+        typed.isUnsure = phone.isUnsure;
+        typed.mayBeNobodys = phone.isAboutToAsk;
+        isNameless = await this.isNameless(phone, op);
+        typed.isNobodys = isNameless;
+      });
+      const isNobodys = reason === 'identity';
+      must(
+        isNobodys === isNameless,
+        'a change is without a maker only when the phone cannot name one',
+        () => [phone.name, op.k, isNobodys],
+      );
+      if (isNobodys) return;
       const next = await this.shownLogin(phone);
       const author = this.loginOf(by.account);
       must(author === login || author === next, 'a change is of who was there', () => phone.name);
@@ -454,7 +476,7 @@ export class World {
     const typed: Typed = this.typed.get(op.id) ?? {
       ...{ op, login, seat, saw, how: 'now', isUnsure: phone.isUnsure },
       ...{ isNobodys: false, mayBeNobodys: false },
-      ...{ phone: phone.name, device: phone.device, travels: this.travels },
+      ...{ phone: phone.name, device: phone.toldDevice, travels: this.travels },
     };
     this.typed.set(op.id, typed);
     this.lastSent.set(phone.name, typed);
