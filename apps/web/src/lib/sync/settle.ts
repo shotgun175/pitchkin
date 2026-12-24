@@ -15,12 +15,16 @@ const LEFT: ReadonlySet<OutboxReason> = new Set<GoneReason>([
   'unknown',
 ]);
 
-/** The reasons that are over once the group is back on the phone. */
+/**
+ * The reasons that are over once the group is back on the phone. How it left says nothing of an item then,
+ * whatever became of the name the phone had: whoever made it may send it, and the server decides anew. The
+ * group may also have been restored meanwhile. An item that is refused again waits until the group has left
+ * and come back once more, so it never goes round.
+ */
 const OVER_WHEN_BACK: ReadonlySet<OutboxReason> = new Set<OutboxReason>([
-  'signed_out',
-  'link_reset',
-  'unknown',
+  ...LEFT,
   'not_found',
+  'group_deleted',
 ]);
 
 /**
@@ -137,10 +141,8 @@ export function settle(items: readonly OutboxItem[], answer: Answer): Settled {
       continue;
     }
     if (owner === 'mine') delete next.doubt;
-    // Who claimed the name is the one who made it, but only with that name.
-    const isOver =
-      OVER_WHEN_BACK.has(item.reason) || (item.reason === 'claimed' && owner === 'mine');
-    if (back.has(item.g) && isOver) next.reason = null;
+    // Nothing of somebody else's is sent for that, nor of one whose owner cannot be told yet.
+    if (back.has(item.g) && OVER_WHEN_BACK.has(item.reason)) next.reason = null;
     if (why !== undefined) {
       if (item.reason === null || LEFT.has(item.reason)) next.reason = why;
     } else if (result !== undefined) {
