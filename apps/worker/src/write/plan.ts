@@ -8,6 +8,7 @@ import {
 import {
   BUSY,
   conflictAt,
+  conflictSince,
   FORBIDDEN,
   invalid,
   NOT_FOUND,
@@ -18,7 +19,7 @@ import {
 } from './answers';
 import { changeThing, moveGroup } from './changes';
 import { createGroup, createThing } from './creates';
-import { isClaimed, planPatch, planRestore, planUndo } from './edits';
+import { isClaimed, isSamePatch, planPatch, planRestore, planUndo } from './edits';
 import { Missing, type PlanInput, type Want } from './input';
 import { linkedBefore, planLink } from './links';
 import { capAnswer, limitOf } from './quota';
@@ -69,11 +70,11 @@ function editedBefore(
 ): Answer | null {
   const head = work.headOf(group, kind, e);
   if (head?.op_id !== op.id || base === null) return null;
-  const patches = op.k === 'group.set' || op.k === 'seat.set';
+  const isPatch = op.k === 'group.set' || op.k === 'seat.set';
   const same =
     head.kind === op.k &&
     head.entity_kind === kind &&
-    (patches ? base < head.rev : base + 1 === head.rev) &&
+    (isPatch ? base < head.rev && isSamePatch(head, op) : base + 1 === head.rev) &&
     (!('u' in op) || head.undoes_seq === op.u);
   return same ? replayed(head.seq, head.rev) : rejected('id_taken');
 }
@@ -91,17 +92,21 @@ function donePreviously(
 }
 
 /**
- * Says whether an edit landed before, and the thing changed since. The revision it names tells nothing once
- * an older ledger came back.
+ * The answer to whoever changes the name of somebody who has an account, on whatever revision: nobody may.
+ * Only who sends a rename again that landed before the claim is shown the ops since then, its own among
+ * them. Neither answer writes anything, so no rename of such a name ever gets to be planned.
  */
-function landedSince(
+function renameOfClaimed(
   work: Working,
   group: GroupWork,
-  { kind, e, base }: Subject,
-  op: GroupOp,
-): boolean {
-  if (base === null || op.ep !== group.row.epoch) return false;
-  return sinceOf(work, group, kind, e, base).ops.some(({ op_id }) => op_id === op.id);
+  op: Extract<GroupOp, { k: 'seat.set' }>,
+): Answer {
+  // The revision it names tells nothing once an older ledger came back.
+  if (op.ep !== group.row.epoch) return FORBIDDEN;
+  const { ops } = sinceOf(work, group, 'seat', op.e, op.b);
+  return ops.some((landed) => landed.op_id === op.id && isSamePatch(landed, op))
+    ? conflictSince(work, group, 'seat', op.e, op.b)
+    : FORBIDDEN;
 }
 
 /** Says whether the thing an edit is about is there, and of the kind the op says. */
@@ -162,15 +167,8 @@ function decide(work: Working, op: PhoneOp): Answer {
   if (group.row.deleted_at !== null && !isWayOut(op)) return rejected('group_deleted');
   const full = capAnswer(work, group, limitOf(op));
   if (full !== null) return full;
-  // Whatever revision it is made on: nobody renames somebody who has an account. Whoever did so before the
-  // claim, and heard no answer, is told that it landed: planOne shows the ops since then.
-  if (
-    op.k === 'seat.set' &&
-    Object.hasOwn(op.p, 'name') &&
-    isClaimed(group, e) &&
-    !landedSince(work, group, subject, op)
-  )
-    return FORBIDDEN;
+  if (op.k === 'seat.set' && Object.hasOwn(op.p, 'name') && isClaimed(group, e))
+    return renameOfClaimed(work, group, op);
   // The copy the phone read was replaced by a restored one, so its revisions mean nothing here.
   if (base !== null && op.ep !== group.row.epoch)
     return conflictAt(work, work.headOf(group, kind, e));

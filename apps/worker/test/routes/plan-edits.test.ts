@@ -221,6 +221,13 @@ describe('an edit of the wrong kind', () => {
     // On the same revision, only the kind tells that this was never done.
     const deletion = op('expense.delete', { e: E, b: 1, id: edit.id });
     expect(refused(tables, deletion)).toMatchObject(taken);
+    // Of a patch its fields and their values count, in whatever form they are sent.
+    const rename = renames(S1, 1, { name: 'Zoe', hh: 'x' });
+    tables.one(ana, rename);
+    const again = { ...rename, p: { hh: 'x ', name: ' Zoe' } } as PhoneOp;
+    expect(refused(tables, again)).toMatchObject({ status: 200, replay: 1 });
+    for (const p of [{ name: 'Zed', hh: 'x' }, { name: 'Zoe' }, { name: 'Zoe', hh: null }, {}])
+      expect(refused(tables, { ...rename, p } as PhoneOp)).toMatchObject(taken);
   });
 });
 
@@ -263,7 +270,10 @@ describe('an edit made before the group was restored', () => {
       .slice(-1);
     // What the log holds once the op has been applied.
     const undoes_seq = 'u' in phoneOp ? phoneOp.u : null;
-    const applied = { ...current, op_id: phoneOp.id, kind, rev: 2, seq: 8, undoes_seq };
+    const patch = 'p' in phoneOp ? phoneOp.p : null;
+    const state = { ...current?.state, ...patch };
+    const landed = { op_id: phoneOp.id, kind, rev: 2, seq: 8, undoes_seq, patch, state };
+    const applied = { ...current, ...landed };
     const input = (whole: object): never => {
       const { entities } = tables;
       const old = entities.get(`${G}/${e}`);
