@@ -103,14 +103,17 @@ describe('ci.yml (spec 12.8)', () => {
     );
   });
 
-  it('runs every check:* script of package.json as a step in static, the release checks included', () => {
+  it('runs every check:* script of package.json as a step, the release checks included', () => {
     const scripts = (
       JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> }
     ).scripts;
     const checks = Object.keys(scripts).filter((name) => name.startsWith('check:'));
     expect(checks).toEqual(expect.arrayContaining(['check:migrations', 'check:append-only']));
-    const block = jobs.get('static') ?? [];
-    for (const name of checks) expect(block, name).toContain(`      - run: npm run ${name}`);
+    // The bundle is the Worker's, so its check stands beside the Worker's tests; the others are in static.
+    for (const name of checks)
+      expect(jobs.get(name === 'check:bundle' ? 'worker' : 'static'), name).toContain(
+        `      - run: npm run ${name}`,
+      );
   });
 
   it('installs WebKit for engine-webkit before the engine tests, cached by Playwright version', () => {
