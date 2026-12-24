@@ -28,7 +28,7 @@ const MESSAGES = 'src/lib/i18n/messages';
 /** What intl.ts writes, which goes by the region of the phone. */
 const FORMATTERS = new Set(['formatMoney', 'formatDay', 'formatWhen', 'formatCount']);
 /** What the others may take from Intl: it writes nothing. */
-const INTL = new Set(['Segmenter', 'Collator', 'PluralRules']);
+const INTL = new Set(['Segmenter', 'Collator', 'PluralRules', 'getCanonicalLocales']);
 /** What writes a number or a date the way of the browser, not the way of the app. */
 const WRITERS = /^to(?:Locale(?:Date|Time)?String|Fixed|Precision)$/;
 /** The files that name keys without showing them. */
@@ -52,7 +52,19 @@ const LABELS = new Set([
 ]);
 /** Props of our components that take a kind, an id or a route. */
 const KIND_PROPS = new Set([
-  ...['kind', 'tone', 'icon', 'type', 'id', 'seed', 'current', 'href', 'back', 'autocomplete'],
+  ...[
+    'kind',
+    'tone',
+    'icon',
+    'type',
+    'id',
+    'seed',
+    'current',
+    'href',
+    'back',
+    'autocomplete',
+    'role',
+  ],
 ]);
 /** The one word that is the same in every language. */
 const NAME = 'Pitchkin';

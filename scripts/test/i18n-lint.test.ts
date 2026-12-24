@@ -220,6 +220,7 @@ describe('words that no translation has', () => {
     ],
     ['kinds that a type names', script("let step: 'code' | 'done' = $state('code');")],
     ['kinds for a component', '<Button kind="quiet" /><Icon name="close" /><Banner tone="info" />'],
+    ['a role for a component', "<Live role={a ? 'alert' : 'status'} />"],
     ['routes', script("goto('/you');\ngoto(resolve('/g/[id]', { id }));")],
     ['the end of an id', script('const hint = `${id}-hint`;')],
     ['what is imported', script("import a from './a.ts';\nconst b = import('./b.ts');")],
@@ -273,7 +274,8 @@ describe('numbers', () => {
   });
 
   it('leave a comment and what writes nothing alone', () => {
-    const code = '// Intl.NumberFormat\nnew Intl.Segmenter();\nnew Intl.PluralRules("en");';
+    const code =
+      '// Intl.NumberFormat\nnew Intl.Segmenter();\nnew Intl.PluralRules("en");\nIntl.getCanonicalLocales(a);';
     expect(check(code, 'x.ts').problems).toEqual([]);
   });
 });
