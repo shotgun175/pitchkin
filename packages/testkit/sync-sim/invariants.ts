@@ -1,4 +1,4 @@
-import type { SyncReply } from '@pitchkin/engine';
+import type { SessionReply, SyncReply, SyncRequest } from '@pitchkin/engine';
 import { reviewList } from '../../../apps/web/src/lib/sync/outbox';
 import type { Identity, OutboxItem } from '../../../apps/web/src/lib/sync/types';
 import { viewGroup } from '../../../apps/web/src/lib/sync/view';
@@ -452,6 +452,13 @@ function checkExchanges(
     ]);
     const joined =
       path === '/api/join' ? (JSON.parse(request.body ?? '') as { group: string }) : null;
+    if (path === '/api/sync' && answer.status === 200) {
+      const { ops } = JSON.parse(request.body ?? '') as SyncRequest;
+      const { gone, results } = JSON.parse(answer.text) as SyncReply;
+      const refused = ops.filter(({ k }, i) => k === 'group.create' && results[i]?.status !== 200);
+      const isLost = gone.some(({ g }) => refused.some((op) => op.g === g));
+      must(!isLost, 'a group that could not be made is not gone', () => [phone, gone]);
+    }
     for (const word of wordsIn(answer.text)) {
       must(!shut.has(word), 'nothing of a group that is being erased is served', () => path);
       const g = [...w.words].find(([, each]) => each === word)?.[0] ?? '';
@@ -724,7 +731,15 @@ export async function checkInvariants(w: World): Promise<void> {
     const ever = w.everIn.get(phone.name) ?? new Set<string>();
     for (const g of [...(open.get(phone.name) ?? []), ...joined]) ever.add(g);
     w.everIn.set(phone.name, ever);
-    if (since.isShared) open.set(phone.name, new Set([...(open.get(phone.name) ?? []), ...joined]));
+    if (!since.isShared) continue;
+    // Whoever signed in may have seen a group of theirs that was gone by the end of the step.
+    const theirs = w.net.exchanges
+      .filter(({ phone: name, answer }) => name === phone.name && answer?.status === 200)
+      .filter(({ request }) => request.path === '/api/auth/signin')
+      .map(({ answer }) => (JSON.parse(answer?.text ?? '') as SessionReply).account.id)
+      .flatMap((id) => [...placesOf(before, { id: '', account_id: id }).keys()]);
+    for (const g of theirs) ever.add(g);
+    open.set(phone.name, new Set([...(open.get(phone.name) ?? []), ...joined, ...theirs]));
   }
   // Somebody who signs out while their new group lands was in it for a moment.
   for (const { op_id, kind } of w.ledger.ops)
@@ -809,15 +824,15 @@ async function reasonToStay(w: World, phone: SimPhone, id: string): Promise<stri
   // Nobody is here to send it, or nobody can say whether it is theirs.
   const session = await sessionOf(w, phone);
   if (session === null) return 'nobody is here';
-  if (!session.places.has(item.g)) {
-    // Whether a guest's change is that of whoever is here now cannot be said without the group. It is
-    // on the list of such things, which tells how many there are and nothing of what they hold.
-    const { nobodys } = await reviewList(phone.memory);
-    if (nobodys.ids.includes(id)) return "nobody's";
-  }
-  // What it needs may itself wait for something that was refused, however many steps away.
-  const refused = new Set(items.filter(({ reason }) => reason !== null).map((each) => each.id));
-  return withWhatNeeds(items, refused).has(id) ? 'what it needs was refused' : null;
+  // Whether a guest's change is that of whoever is here now cannot be said without the group. It is on
+  // the list of such things, which tells how many there are and nothing of what they hold.
+  const isOut = !session.places.has(item.g);
+  const nobodys = isOut ? (await reviewList(phone.memory)).nobodys.ids : [];
+  if (nobodys.includes(id)) return "nobody's";
+  // What it needs may itself wait for something that was refused or is nobody's, however many steps away.
+  const refused = items.filter(({ reason }) => reason !== null).map((each) => each.id);
+  const isStuck = withWhatNeeds(items, new Set([...refused, ...nobodys])).has(id);
+  return isStuck ? 'what it needs does not go' : null;
 }
 
 /** Checks what must be true once every phone is connected and has nothing left to do. */

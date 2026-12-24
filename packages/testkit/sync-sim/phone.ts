@@ -6,6 +6,7 @@ import type {
   Rng,
   SessionReply,
   SyncReply,
+  SyncRequest,
 } from '@pitchkin/engine';
 import { SyncClient, type SendAnswer } from '../../../apps/web/src/lib/sync/client';
 import { MemoryStore } from '../../../apps/web/src/lib/sync/memory-store';
@@ -197,6 +198,13 @@ export class SimPhone {
   /** Brings an older page of a group. */
   history(g: string): Promise<{ more: boolean } | { problem: string }> {
     return this.client.history(g);
+  }
+
+  /** Sends a sync past the client, as an app would that has a fault. The phone makes nothing of the answer. */
+  async ask(body: SyncRequest): Promise<Reply> {
+    return httpTransport(this.net.fetchFor(this.name, this.jar), '').send({
+      ...{ method: 'POST', path: '/api/sync', body },
+    });
   }
 
   /** Asks for something that changes who is here. The client stores what the answer says of it. */

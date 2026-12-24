@@ -136,6 +136,14 @@ const group: Act = async (w, s) => {
     },
   };
   await w.type(phone, op, null);
+  // Every other time the first bill of the group follows at once, before anybody else knows of it.
+  const view = s.a % 2 === 0 ? (await openGroups(w, phone)).find(({ id }) => id === g) : undefined;
+  if (view === undefined) return true;
+  const e = w.newId();
+  const first: PhoneOp = {
+    ...{ ...base(w, s, g), k: 'expense.put', e, b: 0, s: billOf(w, view, s, e) },
+  };
+  await w.type(phone, first, view.member.seat);
   return true;
 };
 
@@ -309,6 +317,40 @@ const resend: Act = async (w, s) => {
   const now = (await openGroups(w, phone)).find(({ id }) => id === op.g)?.member.seat;
   if ((await w.shownLogin(phone)) !== login || now !== seat) return false;
   await w.send(phone, op, seat);
+  return true;
+};
+
+/**
+ * An app with a fault asks for what no good one does: it makes a bill with the id of another one, or it
+ * says how far it is in a group that it could not start. Neither may do any harm.
+ */
+const faulty: Act = async (w, s) => {
+  const phone = w.phone(s.p);
+  if (s.b % 2 === 0) {
+    const found = await thing(w, s, (kind) => kind === 'expense');
+    if (found === null) return false;
+    const { view, e } = found;
+    const op: PhoneOp = {
+      ...{ ...base(w, s, view.id), k: 'expense.put', e, b: 0, s: billOf(w, view, s, e) },
+    };
+    await w.send(phone, op, view.member.seat);
+    return true;
+  }
+  const { identity } = await phone.memory.meta();
+  if (identity === null || (await w.shownLogin(phone)) !== null) return false;
+  const g = w.newId();
+  const state = { name: w.text(g, 'Group'), t: 'trip', cur: 'USD', simp: 0 } as const;
+  const seat = { id: w.newSeat(), name: w.text(g, 'First') };
+  await phone.ask({
+    ...{ tag: identity.tag, account: null, account_seq: null, account_rev: null },
+    ...{ client_version: '1.0.0', diag: null, cursors: { [g]: 0 } },
+    ops: [
+      {
+        ...{ ...base(w, s, g), k: 'group.create', s: state },
+        create: { kind: 'group', seat, link: w.newLink() },
+      },
+    ],
+  });
   return true;
 };
 
@@ -703,6 +745,7 @@ export const COMMANDS: Record<string, Command> = {
   groupDelete: { weight: 5, run: lifecycle('group.delete'), beside: true },
   groupRestore: { weight: 5, run: lifecycle('group.restore'), beside: true },
   resend: { weight: 5, run: resend, beside: true },
+  faulty: { weight: 2, run: faulty, beside: true },
   crowd: { weight: 2, run: crowd, order: ({ a }) => (a % 4 === 0 ? bitsOf(a) : []) },
   reprieve: { weight: 2, run: reprieve },
   sync: { weight: 22, run: sync, beside: true },
