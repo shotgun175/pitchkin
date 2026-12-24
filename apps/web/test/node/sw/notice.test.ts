@@ -34,6 +34,16 @@ describe('the notice of a push message', () => {
     );
   });
 
+  it('sends nobody whom the same event signed out to a screen that is closed to them', () => {
+    const says = (kind: string): string => noticeFor(alert(kind), 'en').body;
+    // Whoever changed the password did it on another phone, and the old one opens nothing any more.
+    expect(says('password.changed')).toBe(
+      `Your password was changed on \u2068${LABEL}\u2069. Not you? Sign in with your passkey or a recovery code and check.`,
+    );
+    for (const kind of ['password.changed', 'devices.signout_all', 'deactivated'])
+      expect(says(kind)).not.toContain('Open Pitchkin');
+  });
+
   it('gives the owner the code of what is wrong', () => {
     expect(noticeFor({ v: 1, k: 'owner', m: 'budget_90' }, 'en')).toEqual({
       title: 'Pitchkin',

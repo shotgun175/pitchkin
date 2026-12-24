@@ -264,8 +264,8 @@
     "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. One passkey no longer opens the account."
   },
   "push.security.password.changed": {
-    "message": "Your password was changed on {device}. Not you? Open Pitchkin and check.",
-    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. It may also have been reset by email."
+    "message": "Your password was changed on {device}. Not you? Sign in with your passkey or a recovery code and check.",
+    "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. It may also have been reset by email. This phone is signed out by then, and whoever reads this may not know the new password, so only a passkey or one of the ten recovery codes helps."
   },
   "time.now": {
     "message": "just now",

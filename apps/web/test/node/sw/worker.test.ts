@@ -69,7 +69,7 @@ async function start(file: 'service-worker' | 'service-worker-kill') {
     assets: [{ path: 'icons/icon-192.png' }, { path: 'tt.js' }, { path: 'robots.txt' }],
   }));
   vi.doMock(SELF, () => ({ self: scope }));
-  vi.doMock('../../../src/lib/db/peek', () => ({ peekSetting: () => Promise.resolve(language) }));
+  vi.doMock('../../../src/lib/db/peek', () => ({ peekSetting: () => peek() }));
   vi.doMock('../../../src/lib/sw/stamp', () => ({ STAMP: `/tt.js:${TT}` }));
   // By its path, since its types are those of a worker and not of this test.
   const path = fileURLToPath(new URL(`../../../src/${file}.ts`, import.meta.url));
@@ -96,6 +96,8 @@ async function start(file: 'service-worker' | 'service-worker-kill') {
 
 /** The language that the person chose. */
 let language = 'auto';
+/** Reads it from the phone. */
+let peek: () => Promise<unknown>;
 let caches: FakeCaches;
 /** What the server has, by path; what is not here is answered with the page, as a success. */
 let server: Map<string, () => Response | Promise<Response>>;
@@ -106,6 +108,7 @@ const page = (build: string): Response => text(`page ${build} version: "${build}
 
 beforeEach(() => {
   language = 'auto';
+  peek = () => Promise.resolve(language);
   caches = new FakeCaches();
   server = new Map([
     ['/', () => page('b')],
@@ -374,7 +377,9 @@ describe('a push message', () => {
   it('shows its notice also when the pages cannot be listed', async () => {
     const { send, scope } = await start('service-worker');
     scope.clients.matchAll.mockRejectedValue(new Error('no'));
-    await send('push', { data: null }).catch(() => undefined);
+    peek = () => new Promise((done) => setTimeout(done, 50, 'auto'));
+    // The browser may stop the worker as soon as this has settled.
+    await send('push', { data: null });
     expect(scope.registration.showNotification).toHaveBeenCalledOnce();
   });
 

@@ -186,7 +186,9 @@ self.addEventListener('message', (event) => {
 });
 
 self.addEventListener('push', (event) => {
-  event.waitUntil(Promise.all([showNotice(readPush(event.data)), tellPages()]));
+  // Once the promise has settled the browser may stop the worker, so nothing else may end it before the notice.
+  const told = tellPages().catch(() => undefined);
+  event.waitUntil(Promise.all([showNotice(readPush(event.data)), told]));
 });
 
 self.addEventListener('notificationclick', (event) => {
