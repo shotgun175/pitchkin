@@ -35,6 +35,7 @@ import {
 import { answerOf, type ChangeAnswer } from './change';
 import { CHANNEL, type Told, type WhyWiped } from './channel';
 import { cspDiag } from './diag';
+import { GaveUp } from './gave-up';
 import {
   beginLeaving,
   finishLeaving,
@@ -172,6 +173,8 @@ export class App {
   private isPending = $state(false);
   private lostCount = $state(0);
   private strandedCount = $state<number | null>(null);
+  private readonly gaveUp = new GaveUp();
+  private undroppedCount = $state(0);
   /** Says that a request that can change who is here is on its way, or that its answer was lost. */
   private isAsking = $state(false);
   /** Says that the server has answered since somebody came, so what is nobody's by now stays so. */
@@ -292,6 +295,13 @@ export class App {
   get stranded(): number | null {
     return this.strandedCount;
   }
+  /**
+   * How many changes that the person gave up could not be deleted yet. Nothing is sent until they are, so
+   * that none of them goes out after all.
+   */
+  get undropped(): number {
+    return this.undroppedCount;
+  }
   /** Says that nobody can type now, because a question about who is here is open. */
   get asking(): boolean {
     return this.isAsking;
@@ -405,12 +415,10 @@ export class App {
    * session: the screen offers the same request again, or calls `askWho` when the person leaves it.
    *
    * @param ask Sends the one request that can change who is here, and nothing that waits for a person.
-   * @param after Runs once it is stored who is here, before anything is sent.
+   * @param givenUp The ids of the changes that the person gives up if it works. They are deleted before
+   *   anything is sent; when that fails, `undropped` says so.
    */
-  async enter<R extends Entry>(
-    ask: () => Promise<R>,
-    after?: (body: JoinReply | SessionReply) => Promise<void>,
-  ): Promise<R> {
+  async enter<R extends Entry>(ask: () => Promise<R>, givenUp: readonly string[] = []): Promise<R> {
     if (!['booting', 'signed_out', 'ready'].includes(this.shownPhase))
       throw new AppError('not_ready');
     // A sign-out that was begun comes before anybody new.
@@ -427,10 +435,10 @@ export class App {
       this.endQuestion ??=
         (await lockWithin(ASKING, 1_000, this.p.limit)) ?? ((): void => undefined);
       return await this.work(async (before) => {
-        const answer = await this.ask(ask);
+        const answer = await this.ask(ask, givenUp);
         if (answer.ok) {
           hasEntered = true;
-          await this.welcome(before, answer.body, after);
+          await this.welcome(before);
         }
         const isOpen = !answer.ok && (await this.look()).meta.asked;
         if (!isOpen || this.hasLeft) this.closeQuestion();
@@ -707,6 +715,11 @@ export class App {
       look.meta.identity === null &&
       look.items.length === 0 &&
       (this.isEmptied || (seen?.meta.identity ?? null) !== null);
+    if (this.undroppedCount > 0) {
+      // Another tab may have managed to delete them.
+      const { ids } = this.gaveUp;
+      this.undroppedCount = look.items.filter(({ id }) => ids.includes(id)).length;
+    }
     if (!this.isEmptied) this.held = look.items.length;
     this.heedsSince = look.meta.asked ? (this.heedsSince ?? this.p.clock.now()) : null;
     this.seen = look;
@@ -783,6 +796,20 @@ export class App {
     }
   }
 
+  /** Deletes what the person gave up, if there is something; false when the store did not take that. */
+  private async dropGivenUp(): Promise<boolean> {
+    const { length } = this.gaveUp.ids;
+    if (length > 0)
+      try {
+        await this.withQueue(() => this.gaveUp.drop(this.store));
+      } catch {
+        this.undroppedCount = length;
+        return false;
+      }
+    this.undroppedCount = 0;
+    return true;
+  }
+
   /** Says whether this tab asks who is here, or another one does and nobody has had an answer yet. */
   private async isOpenQuestion(): Promise<boolean> {
     if (this.isAsking) return true;
@@ -805,6 +832,10 @@ export class App {
     if (await this.isOpenQuestion()) {
       if (this.shownPhase === 'booting') this.showWho(null);
       return 'busy';
+    }
+    if (!(await this.dropGivenUp())) {
+      if (this.shownPhase === 'booting') this.showWho(null);
+      throw new AppError('busy');
     }
     return this.work(async (before) => {
       const { answers } = this;
@@ -855,7 +886,10 @@ export class App {
   }
 
   /** Sends what can change who is here, and has it stored who is. */
-  private async ask<R extends Entry>(ask: () => Promise<R>): Promise<R> {
+  private async ask<R extends Entry>(
+    ask: () => Promise<R>,
+    givenUp: readonly string[],
+  ): Promise<R> {
     const held: { answer?: R } = {};
     let hasFailed = false;
     try {
@@ -867,6 +901,8 @@ export class App {
         held.answer = answer;
         if (answer.ok) {
           this.signIns += 1;
+          // Before it is stored who is here: from then on another tab could send them.
+          this.gaveUp.add(givenUp);
           return answer.body;
         }
         return LOST.includes(answer.code) ? undefined : 'refused';
@@ -879,14 +915,10 @@ export class App {
   }
 
   /** Shows the app to whoever came. */
-  private async welcome(
-    before: Look,
-    body: JoinReply | SessionReply,
-    after: ((body: JoinReply | SessionReply) => Promise<void>) | undefined,
-  ): Promise<void> {
+  private async welcome(before: Look): Promise<void> {
     this.isSignedOut = false;
     this.isSettled = false;
-    await after?.(body).catch(() => log('after_failed'));
+    await this.dropGivenUp();
     await this.keepList(before, await this.look()).catch(() => undefined);
     this.channel?.postMessage({ t: 'who' } satisfies Told);
     this.showWho(null);

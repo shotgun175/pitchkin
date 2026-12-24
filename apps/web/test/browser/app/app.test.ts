@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../../src/lib/app/app.svelte';
 import { webLock } from '../../../src/lib/app/lock';
+import { leftovers } from '../../../src/lib/app/wipe';
 import { PitchkinDb } from '../../../src/lib/db/schema';
 import { DexieStore } from '../../../src/lib/db/store';
 import { OUTBOX_LOCK, SYNC_LOCK, SyncClient, type Reply } from '../../../src/lib/sync';
@@ -686,10 +687,11 @@ describe('the way in', () => {
     const app = await welcome();
     const { length } = world.syncs;
     const seen: unknown[] = [];
-    const answer = await app.enter(asks(world, ANA), async () => {
+    vi.spyOn(app['gaveUp'], 'drop').mockImplementationOnce(async () => {
       seen.push(app.phase, app.asking, (await app.store.meta()).identity);
       await expect(app.create(addBill(1))).rejects.toThrow('not_ready');
     });
+    const answer = await app.enter(asks(world, ANA), [uuid('op', 9)]);
     expect(answer).toMatchObject({ ok: true });
     expect(seen).toEqual(['signed_out', true, ANA]);
     expect(app).toMatchObject({ phase: 'ready', reason: null, identity: ANA, asking: false });
@@ -697,6 +699,78 @@ describe('the way in', () => {
     await world.pass(3 * SECOND);
     expect(world.syncs.length).toBeGreaterThan(length);
     expect(world.sent).toEqual([uuid('op', 1)]);
+  });
+
+  describe('with changes that the person gives up for it', () => {
+    /** A person with three changes that were not sent. */
+    async function typed(): Promise<App> {
+      const app = await world.started();
+      await world.pass(5 * SECOND);
+      await world.network(false);
+      for (const n of [1, 2, 3]) await app.create(addBill(n));
+      world.isOnline = true;
+      return app;
+    }
+    const given = [uuid('op', 1), uuid('op', 2)];
+
+    it('deletes them before anything is sent, and never calls them unsent', async () => {
+      const app = await typed();
+      await app.enter(asks(world, ANA), given);
+      expect(await app.store.outbox()).toHaveLength(1);
+      await world.pass(5 * SECOND);
+      expect(world.sent).toEqual([uuid('op', 3)]);
+      expect(app).toMatchObject({ undropped: 0, discarded: 0 });
+      expect(await leftovers(world.name)).toEqual([`database:${world.name}`]);
+    });
+
+    it('keeps them when it was refused', async () => {
+      const app = await typed();
+      await app.enter(() => Promise.resolve({ ok: false, code: 'wrong_code' }), given);
+      expect(app.undropped).toBe(0);
+      await world.pass(35 * SECOND);
+      expect(world.sent).toEqual([1, 2, 3].map((n) => uuid('op', n)));
+    });
+
+    it.each([false, true])(
+      'sends nothing until they are deleted, and says so (no room to remember it: %s)',
+      async (isFull) => {
+        let app = await typed();
+        world.isOnline = false;
+        const other = isFull ? null : await world.started();
+        world.isOnline = true;
+        let isAway = true;
+        const real = DexieStore.prototype.commit;
+        vi.spyOn(DexieStore.prototype, 'commit').mockImplementation(function (this: DexieStore, c) {
+          if (isAway && c.outboxDel?.includes(uuid('op', 1)) === true)
+            return Promise.reject(new Error('no'));
+          return real.call(this, c);
+        });
+        if (isFull)
+          vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new DOMException('full', 'QuotaExceededError');
+          });
+        expect(await app.enter(asks(world, ANA), given)).toMatchObject({ ok: true });
+        expect(app).toMatchObject({ phase: 'ready', undropped: 2 });
+        const { length } = world.syncs;
+        await world.network(true);
+        await world.pass(65 * SECOND);
+        expect(world.syncs).toHaveLength(length);
+        if (other !== null) {
+          // Nor in another tab, nor after a restart.
+          expect(other.undropped).toBe(2);
+          await world.stop(app);
+          app = await world.started();
+          await world.pass(5 * SECOND);
+          expect(app).toMatchObject({ phase: 'ready', undropped: 2 });
+        }
+        expect(world.sent).toEqual([]);
+        isAway = false;
+        await world.pass(35 * SECOND);
+        expect(world.sent).toEqual([uuid('op', 3)]);
+        expect(app).toMatchObject({ undropped: 0, discarded: 0 });
+        expect(await leftovers(world.name)).toEqual([`database:${world.name}`]);
+      },
+    );
   });
 
   it('counts the sign-in before the client goes on, so that late answers are void', async () => {
