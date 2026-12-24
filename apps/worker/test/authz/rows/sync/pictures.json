@@ -1,0 +1,39 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "expense.put with a picture of another group",
+      "as": "op",
+      "why": "A picture belongs to the group it was sent to, and is to any other as one that never was.",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "file_not_ready"
+    },
+    {
+      "case": "group.set, the cover from another group",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "file_not_ready"
+    },
+    {
+      "case": "group.set, the picture from another group",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "file_not_ready"
+    }
+  ]
+}

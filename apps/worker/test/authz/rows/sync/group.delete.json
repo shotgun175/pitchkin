@@ -3,7 +3,8 @@
   "rows": [
     {
       "case": "group.delete",
-      "as": "op"
+      "as": "op",
+      "lands": ["groups.deleted_at", "jobs"]
     }
   ]
 }

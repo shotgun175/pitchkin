@@ -8,10 +8,26 @@
         "accounts": "409 already_signed_in"
       },
       "writes": {
-        "invites.used_at": "the invite is used up",
-        "invites.used_by": "by the new account",
-        "accounts.event_seq": "whoever made the invite is told",
-        "account_events": "whoever made the invite is told"
+        "invites.used_at": {
+          "whose": "invite",
+          "why": "the invite is used up"
+        },
+        "invites.used_by": {
+          "whose": "invite",
+          "why": "by the new account"
+        },
+        "accounts.event_seq": {
+          "whose": "invite",
+          "why": "whoever made the invite is told"
+        },
+        "account_events": {
+          "whose": "invite",
+          "why": "whoever made the invite is told"
+        }
+      },
+      "lands": {
+        "ok": ["accounts", "auth_links", "recovery_codes", "devices"],
+        "guests": ["accounts", "auth_links", "recovery_codes", "devices.account_id"]
       }
     },
     {
@@ -33,6 +49,44 @@
     {
       "case": "a wrong secret",
       "as": "none",
+      "own": {
+        "ok": "404 invite_invalid"
+      }
+    },
+    {
+      "case": "an invite that was used",
+      "as": "none",
+      "own": {
+        "ok": "404 invite_invalid"
+      }
+    },
+    {
+      "case": "an invite whose time is over",
+      "as": "none",
+      "own": {
+        "ok": "404 invite_invalid"
+      }
+    },
+    {
+      "case": "an invite that was revoked",
+      "as": "none",
+      "own": {
+        "ok": "404 invite_invalid"
+      }
+    },
+    {
+      "case": "an invite of a deactivated account",
+      "as": "none",
+      "own": {
+        "ok": "404 invite_invalid"
+      }
+    },
+    {
+      "case": "an invite for a group that is being erased",
+      "as": "none",
+      "on": {
+        "own": "purging"
+      },
       "own": {
         "ok": "404 invite_invalid"
       }

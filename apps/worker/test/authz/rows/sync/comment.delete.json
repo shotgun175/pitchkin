@@ -3,7 +3,8 @@
   "rows": [
     {
       "case": "comment.delete",
-      "as": "op"
+      "as": "op",
+      "lands": ["entities.deleted"]
     }
   ]
 }

@@ -48,12 +48,15 @@ FROM passkeys p JOIN accounts a ON a.id = p.account_id WHERE p.credential_id = ?
   /** A recovery code by its hash, and the account it opens, read in one step. */
   codeByHash: `SELECT a.id AS account_id, a.display_name, a.role, a.status, a.session_epoch, a.event_seq, c.used_at
 FROM recovery_codes c JOIN accounts a ON a.id = c.account_id WHERE c.code_hash = ?1`,
-  /** An invite, whether its creator may still invite, and the names it is bound to. */
+  /**
+   * An invite, whether its creator may still invite, and the names it is bound to. One of a group that is
+   * being erased is not there, as nothing else of the group is.
+   */
   inviteById: `SELECT i.secret_hash, i.created_by, i.group_id, i.seat_id, i.expires_at, i.used_at, i.revoked_at,
   a.status AS creator_status, g.name AS group_name, s.name AS seat_name
 FROM invites i JOIN accounts a ON a.id = i.created_by LEFT JOIN groups g ON g.id = i.group_id
   LEFT JOIN seats s ON s.group_id = i.group_id AND s.id = i.seat_id
-WHERE i.id = ?1`,
+WHERE i.id = ?1 AND g.purging_at IS NULL`,
   /** The meta facts the Worker checks at start. */
   metaRead: 'SELECT key, value FROM meta WHERE key IN (SELECT value FROM json_each(?1))',
   /** The device a cookie names, with what the session check needs of its account. */

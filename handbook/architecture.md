@@ -151,8 +151,8 @@ Jobs of the clock start 5 minutes past the hour, in UTC. A job stores its writes
 
 The matrix sends every route as every kind of person, from nobody at all to a removed member and the owner, and compares the answers with a table. It lives in `apps/worker/test/authz/`.
 
-1. The level of the route (`auth`) gives the expected answers for all actors. A route whose answers are exactly those needs no row of its own, only the request to send, in `requests.ts`.
-2. Anything else is a row in a `.json` file under `apps/worker/test/authz/rows/`: the route, a `case` in words, and who gets which answer, about their own group (`own`) and about one of others (`other`). `as` names the level it starts from. An answer is `ok`, a status with a code such as `404 not_found`, or `result 404 not_found` for an op inside a sync that itself answers 200.
+1. Say which level the route must have, in a new `.json` file under `apps/worker/test/authz/rows/levels/`: its `method`, `path` and `level`, and in `lands` what it must write. Take the level from the rules, not from the route: the test fails when the two differ. It gives the expected answers for all actors, so a route whose answers are exactly those needs no row of its own, only the request to send, in `requests.ts`.
+2. Anything else is a row in a `.json` file under `apps/worker/test/authz/rows/`: the route, a `case` in words, and who gets which answer, about their own group (`own`) and about one of others (`other`). `as` names the level it starts from. An answer is `ok`, a status with a code such as `404 not_found`, or `result 404 not_found` for an op inside a sync that itself answers 200. A request that writes says in `lands` which tables or columns must change.
 3. A new op kind needs a row for `POST /api/sync`.
 4. `completeness.test.ts` fails for a route, an op kind or a daily limit that is missing, and for a row whose route is gone. [Testing](testing.md#the-authorization-matrix) says what is checked for each row.
 

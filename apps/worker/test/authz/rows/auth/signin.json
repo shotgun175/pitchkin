@@ -8,6 +8,21 @@
       "own": {
         "accounts": "409 already_signed_in",
         "account": "ok"
+      },
+      "lands": {
+        "ok": ["devices", "account_events", "accounts.event_seq"],
+        "guests": [
+          "devices.account_id",
+          "devices.secret_hash",
+          "account_events",
+          "accounts.event_seq"
+        ],
+        "accounts": [
+          "devices.auth_at",
+          "devices.secret_hash",
+          "account_events",
+          "accounts.event_seq"
+        ]
       }
     },
     {

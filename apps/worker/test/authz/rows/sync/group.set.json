@@ -3,7 +3,8 @@
   "rows": [
     {
       "case": "group.set",
-      "as": "op"
+      "as": "op",
+      "lands": ["groups.name"]
     }
   ]
 }

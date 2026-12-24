@@ -61,7 +61,8 @@
       "as": "op",
       "on": {
         "own": "away"
-      }
+      },
+      "lands": ["groups.deleted_at", "jobs"]
     }
   ]
 }

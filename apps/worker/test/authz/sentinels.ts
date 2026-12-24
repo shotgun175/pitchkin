@@ -10,7 +10,7 @@ function tracesOf(place: Place): RegExp[] {
   return [
     new RegExp(word, 'i'),
     new RegExp(`0199f2a0-0000-7000-8000-[0-9a-f]0{7}${digitOf(place)}[0-9a-f]{3}`),
-    new RegExp(`\\b${letter}0{8}\\d\\b`),
+    new RegExp(`\\b${letter}\\d{9}\\b`),
   ];
 }
 
@@ -26,9 +26,13 @@ const accountSecretsOf = ({
   passkey,
   code,
   name,
+  phone,
+  contact,
 }: Person<Actor | 'host' | 'claimer'>): string[] =>
   // Guests have the login of another in the world, only to sign in with.
-  account === null ? [] : [email, subject, code, name, ...(passkey === null ? [] : [passkey.id])];
+  account === null
+    ? []
+    : [email, subject, code, name, phone, contact, ...(passkey === null ? [] : [passkey.id])];
 
 /** The accounts whose ids somebody sees, because they have or had a name in the same group. */
 function accountsSeen(world: World, actor: Actor): Set<string> {

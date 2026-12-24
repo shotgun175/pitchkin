@@ -1,18 +1,22 @@
+import { env } from 'cloudflare:workers';
+import type { PhoneOp } from '@pitchkin/engine';
 import type { RouteDef } from '../../src/route';
 import { sealChallenge, type Challenge } from '../../src/auth/challenge-cookie';
 import type { Config } from '../../src/env';
+import { hmacSha256, serverSubkey, sha256 } from '../../src/auth/keys';
 import { toB64url } from '../../src/ports/b64';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { ROUTES } from '../../src/routes';
 import type { Authenticator } from '../helpers/authenticator';
-import { WRONG } from '../helpers/join';
+import { apply, type Who } from '../helpers/apply';
+import { DAY, run, WRONG } from '../helpers/join';
 import { bill, uuid } from '../helpers/plan';
 import { RFC } from '../helpers/push';
 import { makeToken } from '../helpers/tokens';
-import { tagOf } from '../helpers/world';
-import { isGuest, isLive } from './actors';
+import { makeInvite, tagOf, type Invite } from '../helpers/world';
+import { isGuest, isLive, isPlaced, PLACED } from './actors';
 import { ACTOR_FIELDS, BASE, nameOf, takesInput } from './matrix';
-import { addressOf, type Group, type Person, type World } from './world';
+import { addressOf, GROUPS, type Group, type Person, type World } from './world';
 
 /** What a request is made from: who sends it, and which group it is about. */
 export type Setting = {
@@ -45,6 +49,12 @@ export type Sent = {
   writes?: true;
   /** When the password of the login changed. */
   passwordAt?: number;
+  /** Counters it takes from that are neither the caller's nor those of whom it signs in. */
+  counts?: readonly string[];
+  /** All of the body of a granted answer, where another word in it would tell too much. */
+  says?: object;
+  /** Set where making the request changed the world first. */
+  given?: true;
 };
 
 type Make = (setting: Setting) => Sent | Promise<Sent>;
@@ -157,7 +167,7 @@ const sends =
     opSync(setting, make(setting));
 
 /** A sync that asks for what is new in a group and changes nothing. */
-const pulls: Make = async (setting) => ({
+export const pulls: Make = async (setting) => ({
   ...{ path: '/api/sync', method: 'POST', shows: [setting.group.g] },
   body: await syncBody(setting, { cursors: { [setting.group.g]: 0 } }),
 });
@@ -167,6 +177,67 @@ const opsIn = (where: string, kinds: readonly (keyof typeof OPS)[]): Record<stri
   Object.fromEntries(kinds.map((kind) => [`${kind}${where}`, sends(OPS[kind])]));
 
 const KINDS = Object.keys(OPS) as (keyof typeof OPS)[];
+
+/** Changes the world and then makes a request in it, which is about what was changed. */
+const after =
+  (change: (setting: Setting) => Promise<unknown>, make: Make): Make =>
+  async (setting) => {
+    await change(setting);
+    return { ...(await make(setting)), given: true };
+  };
+/** Has the host send an op about a group. */
+const hostSends =
+  (make: (group: Group) => { k: string } & Record<string, unknown>) =>
+  async ({ group, world: { host } }: Setting): Promise<void> => {
+    const op = { id: fresh(9), g: group.g, at: TEST_EPOCH - 5, ep: group.ep, ...make(group) };
+    const { results } = await apply(host as Who, [op as unknown as PhoneOp]);
+    if (results[0]?.status !== 200) throw new Error('the host could not');
+  };
+
+/** Changes the name that an account claimed, as the profile of the account does it. */
+const renamesClaimed = async ({ group }: Setting): Promise<void> => {
+  const { e } = claimed(group);
+  await env.LEDGER.batch([
+    env.LEDGER.prepare(
+      `INSERT INTO ops (group_id, seq, op_id, kind, entity_kind, entity_id, rev, prev_seq, actor_kind, state, patch, created_at)
+      SELECT s.group_id, g.head_seq + 1, ?3, 'seat.set', 'seat', s.id, s.rev + 1, s.last_seq, 'account',
+        json_set(o.state, '$.name', 'Renamed'), '{"name":"Renamed"}', ?4
+      FROM seats s JOIN groups g ON g.id = s.group_id JOIN ops o ON o.group_id = s.group_id AND o.seq = s.last_seq
+      WHERE s.group_id = ?1 AND s.id = ?2`,
+    ).bind(group.g, e, fresh(9), TEST_EPOCH - 5),
+    env.LEDGER.prepare('UPDATE groups SET head_seq = head_seq + 1 WHERE id = ?1').bind(group.g),
+    env.LEDGER.prepare(
+      `UPDATE seats SET (name, rev, last_seq) = ('Renamed', rev + 1,
+        (SELECT head_seq FROM groups WHERE id = ?1)) WHERE group_id = ?1 AND id = ?2`,
+    ).bind(group.g, e),
+  ]);
+};
+
+/** Takes the last change of a thing back, or brings back the first state of it. */
+const takesBack =
+  (k: 'undo' | 'version.restore', ek: string, of: (group: Group) => { e: string }): Make =>
+  async (setting) => {
+    const { e } = of(setting.group);
+    const { results } = await run(
+      'SELECT seq, rev FROM ops WHERE group_id = ?1 AND entity_id = ?2 AND entity_kind = ?3 ORDER BY seq',
+      ...[setting.group.g, e, ek],
+    );
+    const [first, last] = [results[0], results.at(-1)] as { seq: number; rev: number }[];
+    const u = (k === 'undo' ? last : first)?.seq ?? 1;
+    return opSync(setting, { k, ek, e, b: last?.rev ?? 1, u });
+  };
+
+/** Gives an account that has a name in a group a place there by the link as well. */
+const placesToo = async ({ group, person }: Setting): Promise<void> => {
+  const { actor, account, device } = person;
+  if (account === null || isPlaced(actor)) return;
+  await run(
+    `INSERT INTO guest_grants (device_id, group_id, seat_id, link_epoch, notify, created_at)
+    SELECT ?1, g.id, ?3, g.link_epoch, '{}', 1 FROM groups g JOIN seats s ON s.group_id = g.id
+    WHERE g.id = ?2 AND s.account_id = ?4 AND s.status = 'active'`,
+    ...[device, group.g, group.free.id, account],
+  );
+};
 
 /** The requests of a sync. */
 const SYNCS: Record<string, Make> = {
@@ -262,6 +333,60 @@ const SYNCS: Record<string, Make> = {
   'version.restore of a bill of another group': sends((setting) =>
     OPS['version.restore']({ ...setting, group: setting.stranger }),
   ),
+  'expense.put with a picture of another group': sends(({ group, stranger }) => ({
+    ...{ k: 'expense.put', e: NEW_THING, b: 0 },
+    s: { ...shared(NEW_THING, group), files: [stranger.file] },
+  })),
+  'group.set, the cover from another group': sends(({ group, stranger }) => ({
+    ...{ k: 'group.set', b: group.rev, p: { cov: stranger.file } },
+  })),
+  'group.set, the picture from another group': sends(({ group, stranger }) => ({
+    ...{ k: 'group.set', b: group.rev, p: { av: stranger.file } },
+  })),
+
+  'seat.add for an account': sends(({ world: { host } }) => ({
+    ...{ k: 'seat.add', e: NEW_SEAT, s: { name: 'Newcomer', st: 'active', acct: host.account } },
+  })),
+  'seat.set that gives a name to an account': sends(({ group, world: { host } }) => ({
+    ...{ k: 'seat.set', e: group.free.id, b: 1, p: { acct: host.account } },
+  })),
+  'seat.set that removes a name': sends(({ group }) => ({
+    ...{ k: 'seat.set', e: group.free.id, b: 1, p: { st: 'removed' } },
+  })),
+  // The op that started the group, sent by somebody else as if it were theirs.
+  'group.create of another account, sent again': async (setting) => {
+    const { g, first } = setting.group;
+    return { ...(await opSync(setting, { ...creates(), id: first })), shows: [g, first] };
+  },
+
+  'undo of the name of a claimed seat': after(renamesClaimed, takesBack('undo', 'seat', claimed)),
+  'version.restore of the name of a claimed seat': after(
+    renamesClaimed,
+    takesBack('version.restore', 'seat', claimed),
+  ),
+  'undo of the name of a free seat': after(
+    hostSends(({ free }) => ({ k: 'seat.set', e: free.id, b: 1, p: { name: 'Renamed' } })),
+    takesBack('undo', 'seat', ({ free }) => ({ e: free.id })),
+  ),
+  'version.restore of the name of a free seat': after(
+    hostSends(({ free }) => ({ k: 'seat.set', e: free.id, b: 1, p: { name: 'Renamed' } })),
+    takesBack('version.restore', 'seat', ({ free }) => ({ e: free.id })),
+  ),
+  'undo of the settings': after(
+    hostSends(({ rev }) => ({ k: 'group.set', b: rev, p: { name: 'Renamed' } })),
+    takesBack('undo', 'group', ({ g }) => ({ e: g })),
+  ),
+  'version.restore of the settings': after(
+    hostSends(({ rev }) => ({ k: 'group.set', b: rev, p: { name: 'Renamed' } })),
+    takesBack('version.restore', 'group', ({ g }) => ({ e: g })),
+  ),
+  'undo of a comment': takesBack('undo', 'comment', ({ comment: { e } }) => ({ e })),
+  'version.restore of a deleted comment': after(
+    hostSends(({ comment: { e } }) => ({ k: 'comment.delete', e, b: 1 })),
+    takesBack('version.restore', 'comment', ({ comment: { e } }) => ({ e })),
+  ),
+
+  'comment.add beside a place by the link': after(placesToo, sends(OPS['comment.add'])),
 };
 
 /** A read of a group. */
@@ -282,26 +407,35 @@ const readsOf = (what: string): Record<string, Make> =>
     ].map((name) => [name, readsGroup(what)]),
   );
 
-/** The names of a group that anybody with the link may pick, as a peek shows them. */
-const openIn = ({ seats, name, free }: Group, word: string): string[] => {
-  const guests = ['guest', 'guestOther', 'guestRevoked', 'guestOldLink'] as const;
-  return [
-    ...[name, free.id, free.name],
-    ...guests.flatMap((actor) => {
-      const seat = seats[actor];
-      return seat === undefined ? [] : [seat, `${word} of ${actor}`];
-    }),
-  ];
-};
+/** The names of a group that nobody claimed and nobody removed, which anybody with the link may pick. */
+const openIn = ({ seats, free, place }: Group): { id: string; name: string }[] => [
+  free,
+  ...PLACED.flatMap((actor) => {
+    const id = seats[actor];
+    const isOpen = actor !== 'guestClaimed' && actor !== 'guestRemoved' && id !== undefined;
+    return isOpen ? [{ id, name: `${GROUPS[place].word} of ${actor}` }] : [];
+  }),
+];
 
 /** A look at what is behind a link. */
 const peeks =
-  (secret: (group: Group) => string = ({ link: right }) => right): Make =>
-  ({ group }) => ({
-    ...{ path: '/api/join/peek', method: 'POST' },
-    body: { group: group.g, secret: secret(group) },
-    shows: openIn(group, group.name.split(' ')[0] ?? ''),
-  });
+  (secret: (group: Group) => string = ({ link: right }) => right, more: object = {}): Make =>
+  ({ group }) => {
+    const seats = openIn(group).sort((a, b) => (a.name < b.name ? -1 : 1));
+    return {
+      ...{ path: '/api/join/peek', method: 'POST' },
+      body: { group: group.g, secret: secret(group) },
+      shows: [group.name, ...seats.flatMap(({ id, name }) => [id, name])],
+      says: { ...more, name: group.name, seats },
+    };
+  };
+
+/** Turns the link of a group off, as anybody in it can. */
+const turnsOff = ({ group }: Setting): Promise<unknown> =>
+  run('UPDATE groups SET link_secret = NULL WHERE id = ?1', group.g);
+/** Lets the time run out in which a group that was put away can be brought back. */
+const runsOut = ({ group }: Setting): Promise<unknown> =>
+  run('UPDATE groups SET purge_after = ?2 WHERE id = ?1', group.g, TEST_EPOCH);
 
 /** A join, which gives a phone without a session one of its own. */
 const joins =
@@ -314,6 +448,11 @@ const joins =
     sets: !isLive(person.actor) ? ['session'] : [],
   });
 const asFree = ({ free }: Group): object => ({ seat: free.id });
+
+/** The counter of the reset emails to an address, which only the server can name. */
+async function resetBucket({ serverKey }: Config, email: string): Promise<string> {
+  return `reset:${toB64url(await hmacSha256(await serverSubkey(serverKey, 'email'), email))}`;
+}
 
 /** A body with the token of a login. */
 const token = (changes: object = {}): Promise<string> => makeToken({ ...changes });
@@ -394,6 +533,8 @@ async function verifies(
   return {
     ...posts('/api/auth/passkey/verify'),
     ...{ writes: true, always: ['no ceremony'], sets: ['session', 'no ceremony'] },
+    // What a ceremony is spent with: its challenge is taken once.
+    counts: [`wa:${toB64url(await sha256(CHALLENGE))}`],
     ceremony: cookie.split(';')[0] ?? '',
     ...rest,
     body: { purpose: ceremony.p, response: await by[how](options), locale: 'en', ...body },
@@ -423,14 +564,42 @@ const begins =
 
 /** A check of an invite. */
 const checks =
-  (invite: (setting: Setting) => object): Make =>
-  (setting) => ({
-    ...posts('/api/invites/check'),
-    body: invite(setting),
-    shows: [setting.group.name, setting.group.free.name],
-  });
+  (invite: (setting: Setting) => object, says: (group: Group) => object): Make =>
+  (setting) => {
+    const answer = says(setting.group);
+    return {
+      ...posts('/api/invites/check'),
+      ...{ body: invite(setting), says: answer, shows: Object.values(answer) as string[] },
+    };
+  };
 
 const wrong = ({ id }: { id: string }): object => ({ id, secret: WRONG_SECRET });
+
+/**
+ * The requests with an invite that is worth nothing any more, by why that is, each for a name of the
+ * group. The one for a group that is being erased is not there at all.
+ */
+const deadInvites = (
+  make: (invite: Invite, state: 'used' | 'expired' | 'revoked') => Make,
+): Record<string, Make> => {
+  const sends =
+    (state: 'used' | 'expired' | 'revoked', options: object, isMakerGone = false): Make =>
+    async (setting) => {
+      const { world, group } = setting;
+      const by = isMakerGone ? world.people.accountDeactivated : world.host;
+      const bound = { group: group.g, seat: group.free.id };
+      const invite = await makeInvite(by.account as string, { ...bound, ...options });
+      return { ...(await make(invite, state)(setting)), given: true };
+    };
+  return {
+    'an invite that was used': sends('used', { usedAt: TEST_EPOCH - 5 }),
+    'an invite whose time is over': sends('expired', { expiresAt: TEST_EPOCH }),
+    'an invite that was revoked': sends('revoked', { revokedAt: TEST_EPOCH - 5 }),
+    'an invite of a deactivated account': sends('revoked', {}, true),
+    'an invite for a group that is being erased': (setting) =>
+      make(setting.group.invite, 'revoked')(setting),
+  };
+};
 
 /** The address of a new subscription. */
 const subscribes =
@@ -453,8 +622,12 @@ const MAKERS: Record<string, Record<string, Make>> = {
     'a deleted group': peeks(),
     'a group that is being erased': peeks(),
     'a group that never was': peeks(),
-    'a group that was put away': peeks(),
+    'a group that was put away': peeks(undefined, {
+      ...{ deleted: true, restorable_until: TEST_EPOCH + 89 * DAY },
+    }),
     'a friend link': peeks(),
+    'a group whose link is off': after(turnsOff, peeks()),
+    'a group that was put away too long ago': after(runsOut, peeks()),
   },
   'POST /api/join': {
     [BASE]: joins(asFree),
@@ -472,16 +645,24 @@ const MAKERS: Record<string, Record<string, Make>> = {
     'the name that a guest had': (setting) => {
       const { group, person } = setting;
       const had = isGuest(person.actor) ? group.seats[person.actor] : undefined;
-      const seat = person.actor === 'guestClaimed' ? undefined : had;
+      const isTaken = person.actor === 'guestClaimed' || person.actor === 'guestRemoved';
+      const seat = isTaken ? undefined : had;
       return joins(({ free }) => ({ seat: seat ?? free.id }))(setting);
     },
     'a name somebody claimed': joins((group) => ({ seat: claimed(group).e })),
     'a name that was removed': joins(({ seats }) => ({ seat: seats.accountRemoved })),
+    'as a new name': joins(() => ({ newSeatName: 'Newcomer' })),
+    'a group whose link is off': after(turnsOff, joins(asFree)),
+    'a group that was put away too long ago': after(
+      runsOut,
+      joins((group) => ({ ...asFree(group), restore: true })),
+    ),
   },
   'POST /api/auth/signin': {
     [BASE]: signsIn(({ world }) => world.people.account),
     'a login without an account': async () => ({
       ...posts('/api/auth/signin'),
+      counts: [`signin:${NEW_LOGIN.sub}`],
       body: { idToken: await token(NEW_LOGIN), locale: 'en' },
     }),
     'the login of a deactivated account': signsIn(({ world }) => world.people.accountDeactivated),
@@ -505,8 +686,9 @@ const MAKERS: Record<string, Record<string, Make>> = {
     ),
   },
   'POST /api/auth/reset': {
-    [BASE]: ({ world: { people } }) => ({
+    [BASE]: async ({ config, world: { people } }) => ({
       ...posts('/api/auth/reset'),
+      counts: ['reset:*', await resetBucket(config, people.account.email)],
       body: { email: people.account.email, locale: 'en' },
     }),
   },
@@ -514,7 +696,10 @@ const MAKERS: Record<string, Record<string, Make>> = {
     [BASE]: () => ({ ...posts('/api/auth/signout'), writes: true, sets: ['no session'] }),
   },
   'POST /api/auth/pwned-range': {
-    [BASE]: () => ({ ...posts('/api/auth/pwned-range'), body: { prefix: 'ABCDE' } }),
+    [BASE]: () => ({
+      ...posts('/api/auth/pwned-range'),
+      ...{ counts: ['pwned:*'], body: { prefix: 'ABCDE' } },
+    }),
   },
   'POST /api/auth/passkey/options': {
     [BASE]: begins(() => ({ purpose: 'signin' })),
@@ -524,6 +709,7 @@ const MAKERS: Record<string, Record<string, Make>> = {
     })),
     'to prove it again': begins(() => ({ purpose: 'fresh' })),
     'to add one': begins(() => ({ purpose: 'add' })),
+    ...deadInvites((invite) => begins(() => ({ purpose: 'signup', invite }))),
   },
   'POST /api/auth/passkey/verify': {
     [BASE]: signsInBy('account'),
@@ -557,9 +743,24 @@ const MAKERS: Record<string, Record<string, Make>> = {
     },
   },
   'POST /api/invites/check': {
-    [BASE]: checks(({ world }) => world.invite),
-    'an invite for a name': checks(({ group }) => group.invite),
-    'a wrong secret': checks(({ group }) => wrong(group.invite)),
+    [BASE]: checks(
+      ({ world }) => world.invite,
+      () => ({ state: 'valid' }),
+    ),
+    'an invite for a name': checks(
+      ({ group }) => group.invite,
+      ({ name, free }) => ({ state: 'valid', seat: free.name, group: name }),
+    ),
+    'a wrong secret': checks(
+      ({ group }) => wrong(group.invite),
+      () => ({}),
+    ),
+    ...deadInvites((invite, state) =>
+      checks(
+        () => invite,
+        () => ({ state }),
+      ),
+    ),
   },
   'POST /api/auth/signup': {
     [BASE]: signsUp(({ world }) => world.invite),
@@ -569,6 +770,7 @@ const MAKERS: Record<string, Record<string, Make>> = {
       ({ world: { people } }) => ({ sub: people.account.subject, email: people.account.email }),
     ),
     'a wrong secret': signsUp(({ world }) => wrong(world.invite)),
+    ...deadInvites((invite) => signsUp(() => invite)),
   },
   'POST /api/auth/recovery': {
     [BASE]: recovers(
@@ -576,6 +778,10 @@ const MAKERS: Record<string, Record<string, Make>> = {
       ({ world }) => world.people.account,
     ),
     'a code that nobody has': recovers(() => 'ZZZZZZZZZZZZZZZZ'),
+    'a code that was used': after(
+      () => run('UPDATE recovery_codes SET used_at = 1'),
+      recovers(({ world }) => world.people.account.code),
+    ),
     'the code of a deactivated account': recovers(
       ({ world }) => world.people.accountDeactivated.code,
     ),

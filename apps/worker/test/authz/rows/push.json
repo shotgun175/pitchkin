@@ -8,8 +8,10 @@
       "own": {
         "guestRevoked": "403 forbidden",
         "guestOldLink": "403 forbidden",
-        "guestClaimed": "403 forbidden"
-      }
+        "guestClaimed": "403 forbidden",
+        "guestRemoved": "403 forbidden"
+      },
+      "lands": ["devices.push_endpoint"]
     },
     {
       "case": "the address of somebody else",
@@ -18,8 +20,10 @@
       "own": {
         "guestRevoked": "403 forbidden",
         "guestOldLink": "403 forbidden",
-        "guestClaimed": "403 forbidden"
-      }
+        "guestClaimed": "403 forbidden",
+        "guestRemoved": "403 forbidden"
+      },
+      "lands": ["devices.push_endpoint"]
     }
   ]
 }

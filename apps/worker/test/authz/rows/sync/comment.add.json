@@ -3,7 +3,14 @@
   "rows": [
     {
       "case": "comment.add",
-      "as": "op"
+      "as": "op",
+      "lands": ["entities"]
+    },
+    {
+      "case": "comment.add beside a place by the link",
+      "as": "op",
+      "why": "Where an account has a name of its own, it acts by that and not as the guest that its phone is as well.",
+      "lands": ["entities"]
     }
   ]
 }

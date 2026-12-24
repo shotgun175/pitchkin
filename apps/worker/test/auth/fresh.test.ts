@@ -334,6 +334,22 @@ describe('a changed password', () => {
     ]);
   });
 
+  it('still needs it when the account changed in between and all is checked once more', async () => {
+    const device = await makeDevice({ account, authAt: TEST_EPOCH });
+    const change = (): Promise<unknown> =>
+      env.LEDGER.batch([
+        env.LEDGER.prepare('UPDATE accounts SET event_seq = event_seq + 1'),
+        env.LEDGER.prepare('UPDATE devices SET auth_at = ?1').bind(TEST_EPOCH - 600_001),
+      ]);
+    given(withDb(beforeBatch(HOT_STATEMENTS.guardEventSeq, change)));
+    expect(await problemOf(await prove(device.cookie, CHANGED))).toEqual([
+      403,
+      'fresh_signin_required',
+    ]);
+    expect((await rowsOf('accounts'))[0]).toMatchObject({ session_epoch: 1, pw_updated_at: PW });
+    expect(await eventsOf(account)).toEqual([]);
+  });
+
   it('writes nothing when Google refuses the token or does not answer', async () => {
     const device = await makeDevice({ account, authAt: TEST_EPOCH });
     const before = await withoutCounters();
