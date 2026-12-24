@@ -649,8 +649,8 @@ const retry: Act = async (w, s) => {
   const item = await refused();
   if (item === undefined) return false;
   const isWaiting = await phone.retry(item.id);
-  // Another tab may have taken it back meanwhile.
-  const isThere = (await phone.memory.outbox()).some(({ id }) => id === item.id);
+  // Another tab may have taken it back meanwhile, or somebody else is here now.
+  const isThere = (await reviewList(phone.memory)).mine.some(({ id }) => id === item.id);
   must(isWaiting || !isThere, 'what was refused can be sent again', () => item.reason);
   await w.sync(phone);
   return true;
