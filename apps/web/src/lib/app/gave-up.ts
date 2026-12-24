@@ -1,4 +1,5 @@
-import { dropQueued, reviewList, type Identity, type LocalStore, type OutboxItem } from '../sync';
+import { reviewList, type Identity, type LocalStore, type OutboxItem } from '../sync';
+import { isWaitingFor } from '../sync/outbox';
 
 /** Where their ids are, on which a wipe has its eye too. */
 const KEY = 'gave_up';
@@ -74,26 +75,31 @@ export class GaveUp {
   }
 
   /**
-   * Takes note of them before the request leaves for which they are given up. A note of an earlier request
-   * without an answer stands beside it.
+   * Takes note of them before the request leaves for which they are given up. The last choice counts, also
+   * one to give up nothing: the note of an earlier request without an answer goes.
    *
    * @param ids Their ids.
    * @param before Who is here now.
-   * @returns What takes this back, for a request that was refused.
+   * @returns What puts the earlier note back, for a request that was refused.
    */
   ask(ids: readonly string[], before: Identity | null): () => void {
     const { sure, note } = this.state;
-    if (ids.length === 0) return () => undefined;
-    const next = {
-      ids: [...new Set([...(note?.ids ?? []), ...ids])],
-      before: note === null ? before : note.before,
-      isHeld: false,
-    };
-    this.keep({ sure, note: next });
+    if (ids.length === 0 && note === null) return () => undefined;
+    // The earlier request may be the one that worked, so it counts who was here before that.
+    const next = { ids, before: note === null ? before : note.before, isHeld: false };
+    this.keep({ sure, note: ids.length === 0 ? null : next });
     return () => this.keep({ sure: this.state.sure, note });
   }
 
-  /** Takes note that the person came in: all that was given up goes. */
+  /**
+   * Forgets what only this page knows of an open request, because somebody came in with another one in
+   * another tab. What the phone remembers that tab has replaced itself.
+   */
+  yield(): void {
+    if (this.own !== null) this.own = { ...this.own, note: null };
+  }
+
+  /** Takes note that the person came in with the request that was noted last: what it gave up goes. */
   settle(): void {
     if (this.state.note !== null) this.keep({ sure: this.all, note: null });
   }
@@ -130,9 +136,24 @@ export class GaveUp {
     }
   }
 
-  /** Deletes those that go in any case, and whatever needs them. The caller holds the lock of the queue. */
+  /**
+   * Deletes those that go in any case, and whatever needs them. Nobody was asked about the latter, which may
+   * have been typed since, so they are counted as not sent. The caller holds the lock of the queue.
+   */
   async drop(store: LocalStore): Promise<void> {
-    for (const id of this.ids) await dropQueued(store, id);
+    const { ids } = this;
+    const items = await store.outbox();
+    const gone = items.filter(({ id }) => ids.includes(id));
+    const chosen = gone.length;
+    for (let before = -1; before !== gone.length;) {
+      before = gone.length;
+      for (const item of items)
+        if (!gone.includes(item) && isWaitingFor(item, [...gone, item])) gone.push(item);
+    }
+    if (gone.length > 0) {
+      const discarded = (await store.meta()).discarded + gone.length - chosen;
+      await store.commit({ outboxDel: gone.map(({ id }) => id), meta: { discarded } });
+    }
     this.keep({ sure: [], note: this.state.note });
   }
 

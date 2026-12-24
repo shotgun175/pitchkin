@@ -278,7 +278,8 @@ export class App {
   /**
    * How many changes that the person gave up are still here: the store did not delete them yet, and then
    * nothing is sent until it has, or nobody can say whether the request worked for which they were given
-   * up. Those stay unsent until the next good answer to a request to come in, or until they are removed.
+   * up. Those stay unsent until the next request to come in, whose choice counts then, or until they are
+   * removed.
    */
   get undropped(): number {
     return this.undroppedCount;
@@ -603,6 +604,7 @@ export class App {
     this.signIns += 1;
     this.isSignedOut = false;
     this.isSettled = false;
+    this.gaveUp.yield();
     await this.look().catch(() => undefined);
     this.question.endByOther();
     this.follow();

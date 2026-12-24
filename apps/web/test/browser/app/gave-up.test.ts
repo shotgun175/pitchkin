@@ -3,10 +3,11 @@ import type { App } from '../../../src/lib/app/app.svelte';
 import { GaveUp } from '../../../src/lib/app/gave-up';
 import { leftovers } from '../../../src/lib/app/wipe';
 import { DexieStore } from '../../../src/lib/db/store';
-import { addBill, G, seat, uuid } from '../../node/sync/helpers/make';
+import { addBill, addSeat, bill, G, seat, uuid } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
 import type { Session } from '../../node/sync/helpers/server';
-import { asks, GUEST, MOM, World } from './tab';
+import { until } from '../db/names';
+import { asks, GUEST, joined, MOM, World } from './tab';
 
 const SECOND = 1_000;
 /** The person said that these two may go, and nothing of a third one. */
@@ -206,8 +207,8 @@ describe('what was given up for a sign-in whose answer was lost', { timeout: 30_
     await world.pass(35 * SECOND);
     expect(app.undropped).toBe(2);
     expect(world.sent).toEqual([KEPT]);
-    // The next good answer settles it.
-    await app.enter(asks(world, ANA));
+    // Whoever comes in with the same choice settles it.
+    await app.enter(asks(world, ANA), GIVEN);
     await world.pass(5 * SECOND);
     expect(world.sent).toEqual([KEPT]);
     expect(await queue(app)).toEqual([]);
@@ -233,7 +234,7 @@ describe('what was given up for a sign-in whose answer was lost', { timeout: 30_
     // The app was stopped between the good answer to a sync and what it says of this.
     gaveUp.ask([second], ANA);
     await gaveUp.hear(store, ANA);
-    expect(gaveUp).toMatchObject({ ids: GIVEN, held: [] });
+    expect(gaveUp).toMatchObject({ ids: [second], held: [] });
   });
 
   it('is not forgotten when what was given up before it is deleted', async () => {
@@ -262,7 +263,7 @@ describe('what was given up for a sign-in whose answer was lost', { timeout: 30_
   it('is given up for good when she tries again and comes in', async () => {
     const app = await typed(ANA, true);
     await loses(app, null);
-    await app.enter(asks(world, ANA));
+    await app.enter(asks(world, ANA), GIVEN);
     await world.pass(5 * SECOND);
     expect(world.sent).toEqual([KEPT]);
     expect(await queue(app)).toEqual([]);
@@ -276,10 +277,10 @@ describe('what was given up for a sign-in whose answer was lost', { timeout: 30_
       return Promise.reject(new Error('broke'));
     }, GIVEN);
     await expect(broken).rejects.toThrow('broke');
-    await world.stop(app);
-    await world.started();
-    await world.pass(35 * SECOND);
+    // Whether it had left nobody knows, so a round asks at once.
+    await world.pass(5 * SECOND);
     expect(world.sent).toEqual([KEPT]);
+    expect(app).toMatchObject({ phase: 'ready', identity: ANA });
     await isClean();
   });
 
@@ -300,6 +301,120 @@ describe('what was given up for a sign-in whose answer was lost', { timeout: 30_
     await world.pass(35 * SECOND);
     expect(world.sent).toEqual([KEPT]);
     expect(app).toMatchObject({ undropped: 0, discarded: 0 });
+    await isClean();
+  });
+
+  describe('counts by the last choice', () => {
+    const [first, second] = GIVEN as [string, string];
+    /** What landed on the server, in the end. */
+    const landed = (): string[] => [...world.server.landed.keys()].sort();
+
+    it.each<[string, string[], string[]]>([
+      ['keeps it all', [], [first, second, KEPT]],
+      ['gives up another one', [KEPT], [first, second]],
+    ])('when she %s and comes in', async (_what, given, sent) => {
+      const app = await typed(ANA, true);
+      await loses(app, null);
+      await app.enter(asks(world, ANA), given);
+      await world.pass(5 * SECOND);
+      expect(landed()).toEqual(sent);
+      expect(app).toMatchObject({ discarded: 0, undropped: 0 });
+      expect(await queue(app)).toEqual([]);
+      await isClean();
+    });
+
+    it.each<[string, string[], string[]]>([
+      ['keeps it all', [], [first, second, KEPT]],
+      ['gives up another one', [KEPT], [first, second]],
+    ])('when she %s and that answer is lost too', async (_what, given, sent) => {
+      const app = await typed(ANA, true);
+      await loses(app, null);
+      await loses(app, ANA, given);
+      await leaves(app);
+      expect(landed()).toEqual(sent);
+      expect(app).toMatchObject({ discarded: 0, undropped: 0 });
+      await isClean();
+    });
+
+    it('but not by one that was refused', async () => {
+      const app = await typed(ANA, true);
+      await loses(app, ANA);
+      await app.enter(() => Promise.resolve({ ok: false, code: 'wrong_code' }));
+      await leaves(app);
+      expect(landed()).toEqual([KEPT]);
+      await isClean();
+    });
+
+    it.each([false, true])('when she makes it in another tab (no room: %s)', async (isFull) => {
+      const app = await typed(ANA, true);
+      const other = await world.started();
+      if (isFull)
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+          throw new DOMException('full', 'QuotaExceededError');
+        });
+      await loses(app, null);
+      await other.enter(asks(world, ANA));
+      // The first tab may make the next round.
+      await until(() => app.phase === 'ready');
+      await world.stop(other);
+      await world.pass(35 * SECOND);
+      expect(landed()).toEqual([first, second, KEPT]);
+      expect(app).toMatchObject({ discarded: 0, undropped: 0 });
+      await isClean();
+    });
+
+    it('when a guest whose sign-in failed joins instead, on the same screen', async () => {
+      const app = await typed(GUEST, false);
+      await loses(app, GUEST);
+      await app.enter(asks(world, GUEST, joined(GUEST)));
+      await world.pass(5 * SECOND);
+      expect(landed()).toEqual([first, second, KEPT]);
+      expect(app).toMatchObject({ discarded: 0, undropped: 0 });
+      await isClean();
+    });
+
+    it('when a guest whose session is over opens the link again and picks the same name', async () => {
+      const app = await typed(GUEST, true);
+      // The server is in trouble, and so it cannot say who is here either.
+      world.before = ({ path }) => (path === '/api/sync' ? { kind: 'offline' } : null);
+      await app.enter(() => Promise.resolve({ ok: false, code: 'internal' }), GIVEN);
+      await leaves(app, 35 * SECOND);
+      world.before = () => null;
+      const next: Session = { tag: MOM.tag, account: null };
+      world.server.enter(G, `d:${next.tag}`, seat(3));
+      await app.enter(asks(world, next, joined(next)));
+      await world.pass(5 * SECOND);
+      expect(landed()).toEqual([first, second, KEPT]);
+      expect(app).toMatchObject({ discarded: 0, undropped: 0 });
+      await isClean();
+    });
+  });
+
+  it('takes what needs it along, and what was typed since is told as not sent', async () => {
+    const app = await typed(ANA, true);
+    world.session = ANA;
+    await app.enter(asks(world, ANA));
+    await world.pass(5 * SECOND);
+    expect(await queue(app)).toEqual([]);
+    await world.network(false);
+    await app.create(addSeat(5, seat(8), { name: 'Zoe' }));
+    const loss = loses(app, { ...ANA, tag: MOM.tag }, [uuid('op', 5)]);
+    await loss;
+    app.askWho();
+    const made = addBill(6);
+    await app.create({ ...made, s: bill(uuid('thing', 6), [seat(1), seat(8)]) } as typeof made);
+    await app.create(addBill(7));
+    expect(await queue(app)).toHaveLength(3);
+    world.requests.length = 0;
+    await world.network(true);
+    await world.pass(5 * SECOND);
+    expect(await queue(app)).toEqual([]);
+    expect(world.sent).not.toContain(uuid('op', 6));
+    expect(app).toMatchObject({ discarded: 1, undropped: 0 });
+    // It is stored together with the deletion, and told once.
+    await app.dismissDiscarded();
+    await world.pass(35 * SECOND);
+    expect(app.discarded).toBe(0);
     await isClean();
   });
 
