@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import Live from './Live.svelte';
   import { takeFocus } from './press.ts';
 
   type Props = {
@@ -22,9 +23,9 @@
   }
 </script>
 
-<div class="banner" data-tone={tone} role={tone === 'danger' ? 'alert' : 'status'}>
+<div class="banner" data-tone={tone}>
   <span class="sign"><Icon name={ICON[tone]} /></span>
-  <div class="words">{@render children()}</div>
+  <div class="words"><Live role={tone === 'danger' ? 'alert' : 'status'} {children} /></div>
   {#if ondismiss}
     <button type="button" aria-label={dismissLabel} onclick={dismiss}><Icon name="close" /></button>
   {/if}
@@ -40,6 +41,8 @@
     align-items: start;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
+    /* Seen only where a person chose the colors, and backgrounds go. */
+    border: 1px solid transparent;
     border-radius: var(--radius-card);
     background: var(--tint);
     color: var(--text);
@@ -70,7 +73,7 @@
     overflow-wrap: anywhere;
   }
 
-  .words > :global(p) {
+  .words :global(p) {
     margin: 0;
   }
 

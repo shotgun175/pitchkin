@@ -1,15 +1,17 @@
 import { GROUP_NAMES, HOSTILE_TEXT, NAMES } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import Banner from '../../../src/lib/ui/Banner.svelte';
+import Busy from '../../../src/lib/ui/Busy.svelte';
 import Icon from '../../../src/lib/ui/Icon.svelte';
 import { FILLED, ICONS, type IconName } from '../../../src/lib/ui/icons.ts';
 import Name from '../../../src/lib/ui/Name.svelte';
 import Row from '../../../src/lib/ui/Row.svelte';
 import Tile from '../../../src/lib/ui/Tile.svelte';
 import NameRow from '../fixtures/NameRow.svelte';
-import { find, resetPage, THEMES, useTheme, words } from './look.ts';
+import EmptyHost from '../fixtures/EmptyHost.svelte';
+import { expectNoOverflow, find, resetPage, THEMES, useTheme, words } from './look.ts';
 
 afterEach(resetPage);
 
@@ -38,6 +40,7 @@ describe('Banner', () => {
     expect(button.getAttribute('aria-label')).toBe('Dismiss');
     await userEvent.click(button);
     expect(ondismiss).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(button);
     const plain = await render(Banner, props);
     expect(plain.container.querySelector('button')).toBeNull();
   });
@@ -46,8 +49,8 @@ describe('Banner', () => {
     const seen = [];
     for (const tone of ['info', 'warn', 'danger'] as const) {
       const { container } = await render(Banner, { tone, children: words('A notice') });
-      const banner = find(container, '.banner');
-      seen.push([banner.getAttribute('role'), find(banner, 'path').getAttribute('d')]);
+      const live = find(container, '[role]');
+      seen.push([live.getAttribute('role'), find(container, 'path').getAttribute('d')]);
     }
     expect(seen).toEqual([
       ['status', ICONS.info],
@@ -57,7 +60,91 @@ describe('Banner', () => {
   });
 });
 
+describe('what a screen reader is told', () => {
+  it('stands in a place that was there before, without the buttons', async () => {
+    const run = vi.fn();
+    const { container } = await render(Banner, {
+      tone: 'warn',
+      children: words('Not sent'),
+      action: { label: 'Send now', run },
+    });
+    const live = find(container, '[role="status"]');
+    // Seen at once, and told a moment after its place came.
+    expect(live.textContent.trim()).toBe('Not sent');
+    expect(live.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    await expect.poll(() => live.querySelector('[aria-hidden]')).toBeNull();
+    expect(live.querySelector('button')).toBeNull();
+  });
+
+  it('is what the app waits for', async () => {
+    const { container } = await render(Busy, { label: 'Loading' });
+    const live = find(container, '[role="status"]');
+    expect(live.textContent.trim()).toBe('Loading');
+    await expect.poll(() => live.querySelector('p')?.closest('[aria-hidden]')).toBeNull();
+    const dots = await render(Busy, {});
+    expect(dots.container.querySelector('[role]')).toBeNull();
+  });
+
+  it('is never the tile, whose letter the name begins with', async () => {
+    const { container } = await render(Tile, { seed: 'a', name: 'Trip' });
+    expect(find(container, '.tile').getAttribute('aria-hidden')).toBe('true');
+  });
+});
+
 describe('Row', () => {
+  it.each([['/g/a'], [undefined]])(
+    'ignores a tap while it is busy, with the address %s',
+    async (href) => {
+      const onclick = vi.fn();
+      const { container, rerender } = await render(Row, {
+        ...(href === undefined ? {} : { href }),
+        onclick,
+        children: words('Ana'),
+      });
+      const row = find(container, '.row');
+      row.addEventListener('click', (event) => {
+        if (!event.defaultPrevented && href !== undefined) event.preventDefault();
+      });
+      row.focus();
+      await rerender({ busy: true });
+      expect(find(container, '.row')).toBe(row);
+      expect([row.getAttribute('aria-busy'), row.getAttribute('aria-disabled')]).toEqual([
+        'true',
+        'true',
+      ]);
+      expect(row.hasAttribute('href')).toBe(false);
+      row.click();
+      expect(onclick).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(row);
+      await rerender({ busy: false });
+      row.click();
+      expect(onclick).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('turns to the color of the page while it is pressed, on which an amount can be read', async () => {
+    const { container } = await render(Row, { href: '/g/a', children: words('Ana') });
+    const scope = [...find(container, 'a').classList].find((name) => name.startsWith('svelte-'));
+    const pressed = [...document.styleSheets]
+      .flatMap((sheet) => [...sheet.cssRules])
+      .filter((rule) => rule instanceof CSSStyleRule)
+      .filter(({ selectorText }) => selectorText.includes(':active'))
+      .filter(({ selectorText }) => selectorText.includes(`${scope}`));
+    expect(pressed.map(({ style }) => style.getPropertyValue('background').trim())).toEqual([
+      'var(--bg)',
+    ]);
+  });
+
+  it('keeps an icon and its words at the end on one line', async () => {
+    const { container } = await render(NameRow, { name: 'Ana', mark: true });
+    const [icon, text] = ['.trailing svg', '.trailing small span'].map((one) =>
+      find(container, one).getBoundingClientRect(),
+    );
+    if (!icon || !text) throw new Error('there is nothing at the end');
+    expect(text.left).toBeGreaterThanOrEqual(icon.right);
+    expect(Math.abs(text.top + text.height / 2 - icon.top - icon.height / 2)).toBeLessThan(2);
+  });
+
   it('is a link, a button or neither', async () => {
     const onclick = vi.fn();
     const link = await render(Row, { href: '/g/a', children: words('Ana') });
@@ -113,6 +200,24 @@ describe('Name', () => {
     expect([await lines('100%'), await lines('200%')]).toEqual([2, 4]);
   });
 
+  it('gets no more lines where only the place is narrow', async () => {
+    const { container } = await render(NameRow, { name: LONG + LONG, amount: true, lines: 1 });
+    const name = find(container, '.name');
+    expect(find(container, '.main').clientWidth).toBeLessThan(153);
+    expect(name.clientHeight).toBeLessThan(
+      1.5 * Number.parseFloat(getComputedStyle(name).lineHeight),
+    );
+  });
+
+  it('gives way to an amount, which keeps its line without help', async () => {
+    place.innerHTML = `<div style="width:200px;display:flex;align-items:start;overflow-wrap:anywhere"><span>${LONG}</span>
+      <span class="amount">you owe $5.00</span></div>`;
+    const amount = find(place, '.amount');
+    expect(amount.getClientRects()).toHaveLength(1);
+    expect(amount.clientHeight).toBeLessThan(40);
+    expect(find(place, 'div').scrollWidth).toBe(200);
+  });
+
   it('keeps the direction of a name to the name', async () => {
     const { container } = await render(Name, { name: '\u{633}\u{644}\u{645}\u{649}', note: 'You' });
     expect(find(container, 'bdi').matches(':dir(rtl)')).toBe(true);
@@ -157,6 +262,15 @@ describe('Tile', () => {
     expect(turns[0]).toBe(turns[1]);
     expect(new Set(turns).size).toBe(4);
   });
+});
+
+it('Empty holds a button with very long words', async () => {
+  await page.viewport(320, 664);
+  document.documentElement.style.fontSize = '200%';
+  const { container } = await render(EmptyHost, { label: 'Kraftfahrzeug'.repeat(15) });
+  expectNoOverflow(container);
+  expect(document.documentElement.scrollWidth).toBe(320);
+  await page.viewport(414, 896);
 });
 
 describe('Icon', () => {

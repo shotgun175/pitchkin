@@ -70,7 +70,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
-    gap: 0 var(--space-1);
+    gap: 0;
   }
 
   /* Large text leaves too little room for a word beside the arrow, and the title goes below it. */
@@ -90,6 +90,7 @@
     place-items: center;
     width: 44px;
     height: 44px;
+    margin-inline-end: -6px;
     /* The arrow stands at the edge of the text, and its place never goes under the notch. */
     margin-inline-start: calc(-1 * max(0px, 14px - var(--sai-left)));
     border-radius: 50%;

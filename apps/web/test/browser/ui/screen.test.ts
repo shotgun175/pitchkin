@@ -65,6 +65,16 @@ describe('Screen', () => {
     expect(document.activeElement).toBe(heading);
     const back = find<HTMLAnchorElement>(container, 'main > header a');
     expect([back.pathname, back.getAttribute('aria-label')]).toEqual(['/', 'Back']);
+    // A name in a title keeps its direction to itself.
+    expect(find(heading, 'bdi').textContent).toBe('Lakeside cabin weekend');
+  });
+
+  it('has its title 12 px after the arrow', async () => {
+    const { container } = await render(ScreenHost);
+    const arrow = find(container, 'main > header path').getBoundingClientRect().right;
+    const title = find(container, 'h1').getBoundingClientRect().left;
+    // Half of the line of the arrow stands out.
+    expect(Math.abs(title - arrow - 1 - 12)).toBeLessThanOrEqual(1.5);
   });
 
   it.each([

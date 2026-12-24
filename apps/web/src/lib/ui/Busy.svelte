@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Live from './Live.svelte';
+
   const { label }: { label?: string } = $props();
 </script>
 
@@ -9,7 +11,7 @@
 {#if label === undefined}
   {@render dots()}
 {:else}
-  <p role="status">{@render dots()}{label}</p>
+  <Live role="status"><p>{@render dots()}{label}</p></Live>
 {/if}
 
 <style>
@@ -30,11 +32,10 @@
     gap: 6px;
   }
 
+  /* Borders, which stay where a person chose the colors and backgrounds go. */
   i {
-    width: 8px;
-    height: 8px;
+    border: 4px solid currentcolor;
     border-radius: 50%;
-    background: currentcolor;
     animation: beat 1.2s ease-in-out infinite;
   }
 

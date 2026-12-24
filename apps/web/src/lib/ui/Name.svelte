@@ -28,8 +28,11 @@
     line-clamp: 1;
   }
 
-  /* In a row with large text two lines hold too little of a name. */
-  @container (max-width: 9em) {
+  /*
+   * In a row with large text two lines hold too little of a name. Text of the usual size, 17 px, is never
+   * both: 9em are 153 px then, and a place of fewer px is narrow for another reason.
+   */
+  @container (max-width: 9em) and (min-width: 154px) {
     .name {
       -webkit-line-clamp: 4;
       line-clamp: 4;

@@ -79,6 +79,8 @@ const STATES = [
   state('Card', Card, { title: 'People', children: html('<p>Ana</p>') }),
   state('Row as a link', Row, { href: '/g/a', children: words('Ana'), trailing: words('Admin') }),
   state('Row as a button', Row, { onclick: nothing, children: words('Ana') }),
+  state('Row, busy', Row, { onclick: nothing, busy: true, children: words('Ana') }),
+  state('Row as a busy link', Row, { href: '/g/a', busy: true, children: words('Ana') }),
   state('Row', Row, { leading: words('A'), children: words('Ana') }),
   ...TONES.flatMap((tone) => [
     state(`Banner ${tone}`, Banner, { tone, children: words('3 changes wait') }),
@@ -111,6 +113,8 @@ describe.each(THEMES)('in the %s theme', (theme) => {
   it.each(STATES)('%s can be used by everybody', async (_, component, props) => {
     const { container } = await render(component, props);
     expect(container.children.length).toBeGreaterThan(0);
+    // axe passes over what a screen reader is not told yet.
+    await expect.poll(() => container.querySelector('[role] > [aria-hidden]')).toBeNull();
     await expectNoAxe(container);
     expect(smallTargets(container)).toEqual([]);
     expectNoOverflow(container);

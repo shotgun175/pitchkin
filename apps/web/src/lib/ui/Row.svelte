@@ -1,18 +1,25 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Busy from './Busy.svelte';
   import Icon from './Icon.svelte';
   import { takeFocus } from './press.ts';
 
   type Props = {
     href?: string;
     onclick?: () => void;
+    /** While what it does is under way: it ignores taps. */
+    busy?: boolean;
     leading?: Snippet;
     children: Snippet;
     trailing?: Snippet;
   };
-  const { href, onclick, leading, children, trailing }: Props = $props();
+  const { href, onclick, busy = false, leading, children, trailing }: Props = $props();
 
   function press(event: MouseEvent & { currentTarget: HTMLElement }): void {
+    if (busy) {
+      event.preventDefault();
+      return;
+    }
     takeFocus(event);
     onclick?.();
   }
@@ -24,14 +31,29 @@
     <span class="main">{@render children()}</span>
     {#if trailing}<span class="trailing">{@render trailing()}</span>{/if}
   </span>
-  {#if href !== undefined}<span class="more"><Icon name="forward" /></span>{/if}
+  {#if busy}<span class="busy"><Busy /></span>
+  {:else if href !== undefined}<span class="more"><Icon name="forward" /></span>{/if}
 {/snippet}
 
 {#if href !== undefined}
   <!-- ui-lint href: the caller holds it to the same rule -->
-  <a class="row" {href} onclick={press}>{@render inside()}</a>
+  <a
+    class="row"
+    href={busy ? undefined : href}
+    role={busy ? 'link' : undefined}
+    tabindex={busy ? 0 : undefined}
+    aria-busy={busy || undefined}
+    aria-disabled={busy || undefined}
+    onclick={press}>{@render inside()}</a
+  >
 {:else if onclick}
-  <button class="row" type="button" onclick={press}>{@render inside()}</button>
+  <button
+    class="row"
+    type="button"
+    aria-busy={busy || undefined}
+    aria-disabled={busy || undefined}
+    onclick={press}>{@render inside()}</button
+  >
 {:else}
   <div class="row">{@render inside()}</div>
 {/if}
@@ -66,9 +88,13 @@
     touch-action: manipulation;
   }
 
-  a:active,
-  button:active {
-    background: var(--tint);
+  [aria-busy] {
+    cursor: default;
+  }
+
+  /* An amount that a person owes can be read on this color too. */
+  :is(a, button):active:not([aria-busy]) {
+    background: var(--bg);
   }
 
   /* The card around it cuts off what stands out. */
@@ -78,6 +104,7 @@
   }
 
   .leading,
+  .busy,
   .more {
     flex: none;
   }
@@ -105,6 +132,17 @@
     min-width: 0;
     color: var(--text2);
     overflow-wrap: anywhere;
+  }
+
+  /* An icon and its words, such as "Not sent yet". */
+  .trailing > :global(small) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .busy {
+    color: var(--text2);
   }
 
   .more {

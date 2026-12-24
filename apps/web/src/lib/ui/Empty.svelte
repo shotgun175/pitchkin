@@ -51,6 +51,7 @@
   }
 
   .action {
+    max-width: 100%;
     margin-block-start: var(--space-3);
   }
 </style>

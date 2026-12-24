@@ -21,28 +21,43 @@
     --x: 100%;
     --y: 0%;
 
-    display: flex;
+    position: relative;
+    display: block;
     flex: none;
-    align-items: center;
-    justify-content: center;
     box-sizing: border-box;
     width: 44px;
     height: 44px;
-    overflow: hidden;
-    border: 1.5px solid var(--sparkEdge);
     border-radius: var(--radius-control);
-    /* A slice of the pie in one of the corners. */
-    background: radial-gradient(
-        circle at var(--x) var(--y),
-        var(--sparkPress) 24px,
-        transparent 24.5px
-      )
-      var(--spark);
+    background: var(--spark);
+    /* The edge, which the slice covers: a border would shine through it. */
+    box-shadow: inset 0 0 0 1.5px var(--sparkEdge);
     color: var(--onSpark);
     font-family: var(--font-head);
     font-size: 22px;
     font-weight: 700;
     line-height: 1;
+  }
+
+  /* A slice of the pie in one of the corners. */
+  .tile::before {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(
+      circle at var(--x) var(--y),
+      color-mix(in srgb, var(--onSpark) 9%, transparent) 25px,
+      transparent 25.5px
+    );
+    content: '';
+  }
+
+  bdi {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: 100%;
+    overflow: hidden;
+    border-radius: inherit;
   }
 
   [data-turn='1'] {
