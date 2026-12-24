@@ -136,15 +136,21 @@ export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline' | '
 /**
  * Finishes a sign-out that was begun, before the database is opened. Only one tab does it, and it looks
  * again whether there is still one to finish: by then somebody else may have signed in.
+ *
+ * @returns `offline` when it has to wait for the server, and `other_tab` when something on the phone could
+ *   not be deleted, which another tab holds as a rule.
  */
-export async function finishLeaving(p: ExitPorts): Promise<'none' | 'done' | 'waiting'> {
+export async function finishLeaving(
+  p: ExitPorts,
+): Promise<'none' | 'done' | 'offline' | 'other_tab'> {
   if (!(await isCertain(p.limit))) return 'none';
   const letGo = await lockWithin(SYNC_LOCK, OTHER, p.limit);
-  if (letGo === null) return 'waiting';
+  if (letGo === null) return 'other_tab';
   try {
     if (!hasMarker()) return 'none';
     const left = await wipePhone(p.name, { own: p.channel, limit: p.limit });
-    if (!(await endSession(p)) || left.length > 0) return 'waiting';
+    if (!(await endSession(p))) return 'offline';
+    if (left.length > 0) return 'other_tab';
     clearMarker();
     return 'done';
   } finally {

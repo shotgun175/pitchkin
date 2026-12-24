@@ -7,40 +7,72 @@ export const DB_NAME = 'pitchkin';
 const PATIENCE = 1_000;
 
 /**
- * Reads one setting with the browser's own calls, for the service worker and for the first moment of a
- * page. It gives the default when there is no database or the browser refuses to open one, and never makes
- * one.
+ * Opens the database as it is, asks one of its tables one question, and closes it again. It never makes a
+ * database.
+ *
+ * @param name The database.
+ * @param table The table.
+ * @param ask Asks it.
+ * @param none What to answer when there is no database.
+ * @param unknown What to answer when nobody can say.
  */
-export function peekSetting<K extends keyof Settings>(key: K): Promise<Settings[K]> {
-  const usual = structuredClone(DEFAULTS[key]) as Settings[K];
+function peek<T, U>(
+  name: string,
+  table: string,
+  ask: (rows: IDBObjectStore) => IDBRequest<T>,
+  { none, unknown }: { none: T | U; unknown: T | U },
+): Promise<T | U> {
   return new Promise((done) => {
-    setTimeout(() => done(usual), PATIENCE);
+    setTimeout(() => done(unknown), PATIENCE);
     let request: IDBOpenDBRequest;
     try {
-      request = indexedDB.open(DB_NAME);
+      request = indexedDB.open(name);
     } catch {
-      done(usual);
+      done(unknown);
       return;
     }
     // It only comes when there is no database yet: taking it back leaves none.
-    request.onupgradeneeded = () => request.transaction?.abort();
-    request.onerror = () => done(usual);
+    request.onupgradeneeded = () => {
+      done(none);
+      request.transaction?.abort();
+    };
+    request.onerror = () => done(unknown);
     request.onsuccess = () => {
       const db = request.result;
       db.onversionchange = () => db.close();
       try {
-        const row = db.transaction('settings').objectStore('settings').get(key);
-        row.onsuccess = () => {
-          const found = row.result as { value: Settings[K] } | undefined;
-          done(found === undefined ? usual : found.value);
-        };
-        row.onerror = () => done(usual);
+        const answer = ask(db.transaction(table).objectStore(table));
+        answer.onsuccess = () => done(answer.result);
+        answer.onerror = () => done(unknown);
       } catch {
-        done(usual);
+        done(unknown);
       } finally {
         // It closes once the read is over.
         db.close();
       }
     };
   });
+}
+
+/**
+ * Counts the changes that wait on this phone to be sent, for an app that cannot use its database.
+ *
+ * @returns Null when nobody can say.
+ */
+export const peekUnsent = (name: string = DB_NAME): Promise<number | null> =>
+  peek<number, null>(name, 'outbox', (rows) => rows.count(), { none: 0, unknown: null });
+
+/**
+ * Reads one setting with the browser's own calls, for the service worker and for the first moment of a
+ * page. It gives the default when there is no database or the browser refuses to open one, and never makes
+ * one.
+ */
+export async function peekSetting<K extends keyof Settings>(key: K): Promise<Settings[K]> {
+  const row = await peek<{ value: Settings[K] } | undefined, undefined>(
+    DB_NAME,
+    'settings',
+    (rows) => rows.get(key) as IDBRequest<{ value: Settings[K] } | undefined>,
+    { none: undefined, unknown: undefined },
+  );
+  return row === undefined ? (structuredClone(DEFAULTS[key]) as Settings[K]) : row.value;
 }

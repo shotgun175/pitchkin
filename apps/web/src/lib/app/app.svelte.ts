@@ -9,6 +9,7 @@ import type {
 } from '@pitchkin/engine';
 import { liveQuery } from 'dexie';
 import { DB_NAME, openDb, type PitchkinDb } from '../db/schema';
+import { peekUnsent } from '../db/peek';
 import { SettingsStore } from '../db/settings';
 import { isFullError } from '../db/errors';
 import { DexieStore } from '../db/store';
@@ -60,8 +61,11 @@ export type Phase = 'booting' | 'signed_out' | 'ready' | 'ending' | 'ended' | 'b
  * Why nobody is signed in, or why the page has ended: the phone was signed out from elsewhere or in another
  * tab, the browser emptied its storage, or a sign-out is made that the server does not know of yet. After
  * `unfinished` the phone does not remember that, so the person has to open the app with a network once more.
+ * While a sign-out is `pending` it says what that waits for: `offline`, or an `other_tab` that holds
+ * something of the app. An app that is `broken` cannot use the `storage`, or the browser has no `locks`.
  */
-type Reason = 'expired' | WhyWiped | 'emptied' | 'offline' | 'unfinished' | null;
+type Reason =
+  'expired' | WhyWiped | 'emptied' | 'offline' | 'unfinished' | 'storage' | 'locks' | null;
 
 /** What a request that can change who is here came back with. */
 type Entry = { ok: true; body: JoinReply | SessionReply } | { ok: false; code: string };
@@ -167,6 +171,7 @@ export class App {
   private isFull = $state(false);
   private isPending = $state(false);
   private lostCount = $state(0);
+  private strandedCount = $state<number | null>(null);
   /** Says that a request that can change who is here is on its way, or that its answer was lost. */
   private isAsking = $state(false);
   /** Says that the server has answered since somebody came, so what is nobody's by now stays so. */
@@ -282,6 +287,10 @@ export class App {
   /** How many changes were deleted unsent, as far as this tab knows, when the page ended by itself. */
   get lost(): number {
     return this.lostCount;
+  }
+  /** How many unsent changes are still on the phone when the app is broken; null when nobody can say. */
+  get stranded(): number | null {
+    return this.strandedCount;
   }
   /** Says that nobody can type now, because a question about who is here is open. */
   get asking(): boolean {
@@ -543,25 +552,33 @@ export class App {
   private async boot(): Promise<void> {
     // Two tabs that sync beside each other could send one person's changes under the name of another.
     if (!hasLocks()) {
-      this.show('broken');
+      await this.breakDown('locks');
       return;
     }
     this.listen();
     try {
       if (await this.finish()) await this.open();
     } catch {
-      if (!this.isOver()) this.stopFor('broken');
+      await this.breakDown('storage');
     }
+  }
+
+  /** Ends an app that cannot start, and looks whether something is lost with it. */
+  private async breakDown(why: 'storage' | 'locks'): Promise<void> {
+    if (this.isOver()) return;
+    this.stopFor('broken', why);
+    this.strandedCount = await peekUnsent(this.p.name);
   }
 
   /** Finishes a sign-out that was begun, if there is one; false when that has to wait. */
   private async finish(): Promise<boolean> {
-    if ((await finishLeaving(this.exits())) !== 'waiting') return true;
+    const end = await finishLeaving(this.exits());
+    if (end === 'none' || end === 'done') return true;
     if (this.isOver()) return false;
     // Nothing may be stored on a phone that is about to be emptied.
     this.now.db.close();
     this.isPending = true;
-    this.show('signed_out');
+    this.show('signed_out', end);
     this.dropAgain();
     // Whoever looks again starts it anew.
     if (this.p.isVisible()) this.dropAgain = this.p.after(AGAIN, () => void this.resume());
@@ -573,13 +590,14 @@ export class App {
     this.resuming ??= (async () => {
       if (!this.isPending) return true;
       if (this.isOver() || !(await this.finish())) return false;
+      this.show('signed_out');
       this.opened = this.connect();
       await this.open();
       this.isPending = false;
       return true;
     })()
-      .catch(() => {
-        if (!this.isOver()) this.stopFor('broken');
+      .catch(async () => {
+        await this.breakDown('storage');
         return false;
       })
       .finally(() => (this.resuming = null));

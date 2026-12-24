@@ -429,7 +429,7 @@ describe('a sign-out that was not finished', () => {
     world.isOnline = false;
     const { length } = world.syncs;
     const app = await world.started();
-    expect(app).toMatchObject({ phase: 'signed_out', pending: true });
+    expect(app).toMatchObject({ phase: 'signed_out', reason: 'offline', pending: true });
     const ask = vi.fn(asks(world, BRUNO));
     expect(await app.enter(ask)).toEqual({ ok: false, code: 'signing_out' });
     expect(ask).not.toHaveBeenCalled();
@@ -476,7 +476,25 @@ describe('a sign-out that was not finished', () => {
     });
     await world.pass(61 * SECOND);
     await until(() => app.phase === 'broken');
+    expect(app.reason).toBe('storage');
     expect(hasMarker()).toBe(false);
+  });
+
+  it('says that another tab holds the database, and not that there is no network', async () => {
+    await world.stop(await world.started());
+    const held = await new Promise<IDBDatabase>((done) => {
+      const request = indexedDB.open(world.name);
+      request.onsuccess = () => done(request.result);
+    });
+    setMarker();
+    world.before = signsOut;
+    world.takes = (ms) => ms / 6;
+    const app = await world.started();
+    expect(app).toMatchObject({ phase: 'signed_out', reason: 'other_tab', pending: true });
+    held.close();
+    await world.network(true);
+    await until(() => !app.pending);
+    expect(app).toMatchObject({ phase: 'signed_out', reason: null });
   });
 
   it('is left to the tab that is at it, and only waits while that one works', async () => {
@@ -488,7 +506,7 @@ describe('a sign-out that was not finished', () => {
     const app = world.tab();
     world.requests.length = 0;
     await app.start();
-    expect(app).toMatchObject({ phase: 'signed_out', pending: true });
+    expect(app).toMatchObject({ phase: 'signed_out', reason: 'other_tab', pending: true });
     // Somebody may have signed in there meanwhile, whose session and database these are.
     expect(world.requests).toEqual([]);
     expect(await leftovers(world.name)).toEqual([`database:${world.name}`, MARK]);
@@ -603,7 +621,7 @@ describe('a sign-out that could not delete everything', () => {
     expect(said.mock.calls.map(([event]) => event as unknown)).toEqual([`wipe_failed_${step}`]);
     await world.stop(app);
     const next = await world.started();
-    expect(next).toMatchObject({ phase: 'signed_out', pending: true });
+    expect(next).toMatchObject({ phase: 'signed_out', reason: 'other_tab', pending: true });
 
     vi.restoreAllMocks();
     await world.pass(61 * SECOND);

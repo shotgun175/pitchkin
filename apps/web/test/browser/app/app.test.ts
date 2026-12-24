@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../../src/lib/app/app.svelte';
 import { webLock } from '../../../src/lib/app/lock';
+import { PitchkinDb } from '../../../src/lib/db/schema';
 import { DexieStore } from '../../../src/lib/db/store';
 import { OUTBOX_LOCK, SYNC_LOCK, SyncClient, type Reply } from '../../../src/lib/sync';
 import {
@@ -99,21 +100,39 @@ describe('the start', () => {
     vi.spyOn(indexedDB, 'open').mockImplementation(() => {
       throw new DOMException('no', 'SecurityError');
     });
-    expect(await world.started()).toMatchObject({ phase: 'broken' });
+    const app = world.tab();
+    await app.start();
+    expect(app).toMatchObject({ phase: 'broken', reason: 'storage', stranded: null });
     expect(world.requests).toEqual([]);
   });
 
+  it('is broken, and says that changes are still here, when it cannot open its database', async () => {
+    const before = await world.started();
+    await world.network(false);
+    for (let n = 1; n <= 2; n += 1) await before.create(addBill(n));
+    await world.stop(before);
+    vi.spyOn(PitchkinDb.prototype, 'open').mockRejectedValue(new Error('no'));
+    const app = world.tab();
+    await app.start();
+    expect(app).toMatchObject({ phase: 'broken', reason: 'storage', stranded: 2 });
+  });
+
   it('is broken, and asks nothing, in a browser without locks', async () => {
+    const before = await world.started();
+    await world.network(false);
+    await before.create(addBill(1));
+    await world.stop(before);
+    world.requests.length = 0;
     const app = world.tab();
     Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true });
     try {
       await app.start();
       window.dispatchEvent(new Event('online'));
-      await expect(app.create(addBill(1))).rejects.toThrow('not_ready');
+      await expect(app.create(addBill(2))).rejects.toThrow('not_ready');
     } finally {
       Reflect.deleteProperty(navigator, 'locks');
     }
-    expect(app.phase).toBe('broken');
+    expect(app).toMatchObject({ phase: 'broken', reason: 'locks', stranded: 1 });
     expect(world.requests).toEqual([]);
   });
 
