@@ -944,6 +944,24 @@ describe('a group that left', () => {
     expect([...server.landed.values()]).toMatchObject(isTheirs ? [{ ...me, seat: seat(3) }] : []);
   });
 
+  // The answer says of the bill that there is no such group, and does not say why the group is gone.
+  it.each(Object.entries(people))(
+    'sends what was not found once %s is back in the group',
+    async (_who, me) => {
+      const { server, phone, holder } = await typed(me);
+      server.leave(G, holder, 'unknown');
+      server.odd.isSilent = () => true;
+      await phone.client.sync();
+      expect(await left(phone)).toEqual([[1, 'not_found']]);
+      server.odd.isSilent = () => false;
+      await phone.client.sync();
+      server.enter(G, holder, seat(1));
+      await phone.client.sync();
+      expect(await left(phone)).toEqual([]);
+      expect(server.landed.size).toBe(1);
+    },
+  );
+
   it.each(Object.entries(people))(
     'asks once more about the bill of %s in a deleted group they come back to',
     async (_who, me) => {
