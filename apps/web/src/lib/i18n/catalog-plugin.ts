@@ -172,7 +172,9 @@ function readCatalog(text: string, locale: string, refuse: (what: string) => voi
       refuse(
         `${key}: needs a note of ${NOTE_LENGTH} characters or more that says where the text stands and what each argument is`,
       );
-    for (const [never, why] of NEVER) if (never.test(message)) refuse(`${key}: ${why}`);
+    // A soft hyphen says where a long word may break; English words are short enough.
+    const read = locale === ENGLISH ? message : message.replace(/(?<=\p{L})\u00AD(?=\p{L})/gu, '');
+    for (const [never, why] of NEVER) if (never.test(read)) refuse(`${key}: ${why}`);
     try {
       catalog[key] = compileMessage(message, locale);
     } catch (error) {

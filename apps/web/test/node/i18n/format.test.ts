@@ -70,15 +70,21 @@ describe('format', () => {
   it('gives a number inside a choice inside a plural', () => {
     const message = '{n, plural, other {{who, select, you {you} other {{who}}} and #}}';
     expect(show(message, { n: 3, who: 'you' })).toBe('you and 3');
-    expect(show(message, { n: 3, who: 'Bo' })).toBe('Bo and 3');
+    expect(show(message, { n: 3, who: 'other' })).toBe('other and 3');
   });
 
-  it('takes the other branch for a value that has none, also one that every object has', () => {
-    const message = '{who, select, you {You} other {They}}';
-    expect(show(message, { who: 'you' })).toBe('You');
-    for (const who of ['x', 'constructor', '__proto__'])
-      expect(show(message, { who })).toBe('They');
-    expect(show(message, { who: { raw: 'you' } })).toBe('They');
+  const WAY = '{way, select, owes {owes you} owed {you owe} other {even}} {amount}';
+  const UNKNOWN = ['x', 'constructor', '__proto__', '', 3, { raw: 'owes' }];
+  it('takes the other branch only when it is asked for', () => {
+    expect(show(WAY, { way: 'owes', amount: '$5' })).toBe('owes you $5');
+    expect(show(WAY, { way: 'other', amount: '$5' })).toBe('even $5');
+    for (const way of UNKNOWN) expect(() => show(WAY, { way, amount: '$5' })).toThrow('way');
+  });
+
+  it.each(['prod', 'staging'])('never guesses a choice in %s', (env) => {
+    asProduction(env);
+    for (const way of UNKNOWN) expect(show(WAY, { way, amount: '$5' })).toBe('\u{2026} $5');
+    expect(show(WAY, { amount: '$5' })).toBe('\u{2026} $5');
   });
 
   it.each(['{x}', '<b>x</b>', '{n, plural, other {#}}', "it's", '#'])(
@@ -120,7 +126,7 @@ describe('format', () => {
     expect(show(PEOPLE)).toBe('\u{2026} people');
     expect(show(PEOPLE, { n: 'two' })).toBe('\u{2026} people');
     expect(show('{who, select, you {You} other {{who}}} left')).toBe('\u{2026} left');
-    expect(show('{who, select, other {x}}')).toBe('x');
+    expect(show('{who, select, other {x}}')).toBe('\u{2026}');
   });
 });
 

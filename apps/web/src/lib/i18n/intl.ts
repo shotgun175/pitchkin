@@ -3,8 +3,8 @@
 import { currencyExponent, formatMinor } from '@pitchkin/engine';
 import WORDS from 'virtual:catalog/time';
 
-/** Stands for a day or a time that is none, so that one bad row does not stop the page. */
-const NONE = '-';
+/** Stands for what cannot be told, as in format.ts, so that one bad row does not stop the page. */
+const NONE = '\u2026';
 /** Making one of these takes far longer than using it, and a list shows many amounts. */
 const moneyFormats = new Map<string, Intl.NumberFormat>();
 
@@ -14,12 +14,12 @@ const moneyFormats = new Map<string, Intl.NumberFormat>();
  * @param minor The amount in minor units.
  * @param currency The code of the currency.
  * @param locale The region.
- * @returns The amount, such as "$12.50". For a code that the table of currencies has not, the code and the
- *   amount in minor units, since nobody knows its decimals.
+ * @returns The amount, such as "$12.50". For a code that the table of currencies has not, the code and
+ *   "\u2026": without its decimals any number could be a hundred times too much.
  */
 export function formatMoney(minor: bigint, currency: string, locale: string): string {
   const exponent = currencyExponent(currency);
-  if (exponent === null) return `${currency} ${new Intl.NumberFormat(locale).format(minor)}`.trim();
+  if (exponent === null) return `${currency} ${NONE}`.trim();
   const name = `${locale} ${currency}`;
   let numbers = moneyFormats.get(name);
   if (numbers === undefined) {
@@ -36,7 +36,7 @@ export function formatMoney(minor: bigint, currency: string, locale: string): st
   return numbers.format(formatMinor(minor, exponent) as Intl.StringNumericLiteral);
 }
 
-/** Writes a day, 'YYYY-MM-DD', which is the same day wherever the phone is, or "-" when there is no such day. */
+/** Writes a day, 'YYYY-MM-DD', which is the same day wherever the phone is, or "\u2026" when there is no such day. */
 export function formatDay(day: string, locale: string): string {
   const date = new Date(`${day}T00:00:00Z`);
   // Some browsers read February 30 as a day in March.
@@ -50,7 +50,7 @@ export function formatDay(day: string, locale: string): string {
  * @param at The time, in milliseconds.
  * @param now The time now.
  * @param locale The region.
- * @returns The words, or "-" when it is no time.
+ * @returns The words, or "\u2026" when it is no time.
  */
 export function formatWhen(at: number, now: number, locale: string): string {
   if (Number.isNaN(new Date(at).getTime())) return NONE;
