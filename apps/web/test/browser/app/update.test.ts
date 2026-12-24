@@ -375,6 +375,73 @@ describe('a page that stays in sight', () => {
   });
 });
 
+// It began while its worker was being replaced, so it takes the new one for its own.
+describe('a page that is older than its worker', () => {
+  const next = (): Promise<string> => Promise.resolve('b');
+
+  it('is loaded again as soon as it has begun', async () => {
+    const { reload, workers } = await page({ next });
+    once(reload);
+    expect(workers.looks).toBe(0);
+  });
+
+  it('says that a new version is ready when it is in use, and a tap brings it', async () => {
+    let answer: (version: string) => void = () => undefined;
+    const { reload, update } = await page({ next: () => new Promise((done) => (answer = done)) });
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    answer('b');
+    await calm();
+    never(reload);
+    expect(update.state).toBe('ready');
+    await update.apply();
+    once(reload);
+  });
+
+  it('is loaded once, and not again a moment later when that did not help', async () => {
+    once((await page({ next })).reload);
+    const again = await page({ next });
+    never(again.reload);
+    expect(again.update.state).toBe('ready');
+  });
+
+  it('still lets a worker that waits take over first', async () => {
+    const workers = new FakeWorkers();
+    const waiting = workers.arrive();
+    waiting.answer = () => undefined;
+    const { reload, update } = await page({ next }, workers);
+    expect(waiting.heard).toEqual([{ t: 'skip' }]);
+    never(reload);
+    expect(update.state).toBe('ready');
+    workers.takeOver();
+    await calm();
+    once(reload);
+  });
+
+  it('asks once, and only where a worker serves it, so that no request goes out', async () => {
+    const ask = vi.fn(() => Promise.resolve('a'));
+    const { reload, update } = await page({ next: ask });
+    await away(MINUTE);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(update.state).toBe('none');
+    never(reload);
+    const other = vi.fn(next);
+    never((await page({ next: other }, new FakeWorkers(false))).reload);
+    expect(other).not.toHaveBeenCalled();
+  });
+
+  it('is left alone when nobody says which version it would be, or it has ended', async () => {
+    const { reload, update } = await page({ next: () => Promise.resolve(null) });
+    never(reload);
+    expect(update.state).toBe('none');
+    let answer: (version: string) => void = () => undefined;
+    const ended = await page({ next: () => new Promise((done) => (answer = done)) });
+    ended.update.stop();
+    answer('b');
+    await calm();
+    expect(ended.update.state).toBe('none');
+  });
+});
+
 describe('a link that was just opened', () => {
   const G = '0199f2a0-0000-7000-a000-000000000001';
   const LINK = `/g/${G}#AbCdEfGhIjKlMnOpQrSt-_`;
@@ -781,7 +848,9 @@ describe('a version that the server refuses', () => {
 
   it('gets the page of its worker when that is newer than the page', async () => {
     // It began while another tab brought the new version, so it takes that worker for its own.
-    const here = await page({ next: () => Promise.resolve('b') });
+    let version: string | null = null;
+    const here = await page({ next: () => Promise.resolve(version) });
+    version = 'b';
     await refuse(here);
     expect(here.workers.isGone).toBe(false);
     once(here.reload);

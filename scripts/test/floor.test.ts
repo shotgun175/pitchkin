@@ -275,8 +275,14 @@ describe('floor.js on a phone whose version does not start', () => {
   }
 
   /** Runs the script in a page with workers, a memory and a time that the test makes pass. */
-  function open({ waiting = null as object | null, memory = new Map<string, string>(), at = 0 }) {
+  function open({
+    waiting = null as object | null,
+    memory = new Map<string, string>(),
+    at = 0,
+    change = null as ((device: Phone) => void) | null,
+  }) {
     const device = phone();
+    change?.(device);
     const registration = { waiting };
     const events = new Map<string, () => void>();
     const timers: { at: number; fn: () => void }[] = [];
@@ -295,11 +301,12 @@ describe('floor.js on a phone whose version does not start', () => {
         getTime = (): number => seen.now;
       },
     });
-    const { page } = run(device);
+    const { page, replaced } = run(device);
     Object.assign(page['location'] as object, { reload: () => void (seen.loads += 1) });
     const calm = (): Promise<void> => new Promise((done) => setImmediate(done));
     return {
       page,
+      replaced,
       registration,
       seen,
       fail: async (what = 'error') => {
@@ -333,6 +340,22 @@ describe('floor.js on a phone whose version does not start', () => {
     expect(seen.loads).toBe(0);
     become('activated');
     expect(seen.loads).toBe(1);
+  });
+
+  // The verdict may be a mistake of this version, which the next one has mended.
+  it('does so too where it stopped the page as too old, and gives the link back for it', async () => {
+    const { worker, heard, become } = newWorker();
+    const { pass, seen, page, replaced } = open({
+      waiting: worker,
+      change: (device) => delete device.CompressionStream,
+    });
+    expect(page['__pkFloor']).toBe(false);
+    await pass(20_000);
+    expect(heard).toEqual(SKIP);
+    expect(replaced.map((args) => args[2])).toEqual(['https://example.com/i/a?b=1']);
+    become('activated');
+    expect(seen.loads).toBe(1);
+    expect(replaced.at(-1)?.[2]).toBe('https://example.com/i/a?b=1#secret');
   });
 
   it.each(['error', 'unhandledrejection'])('does so at once after an %s', async (what) => {

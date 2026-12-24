@@ -131,7 +131,9 @@ export class Updates {
   private registration: ServiceWorkerRegistration | null = null;
   /** The worker that was at work when this page began. */
   private first: ServiceWorker | null = null;
-  /** Says that there is a newer worker than that one, which waits or has taken over. */
+  /** Says that this page is older than the worker that it began with. */
+  private isOld = false;
+  /** Says that there is something newer: a worker that waits or has taken over, or the page of this one. */
   private isReady = $state(false);
 
   /** How many holds are open for each reason. */
@@ -194,6 +196,13 @@ export class Updates {
     void workers?.ready.then((registration) => {
       if (!signal.aborted) this.watch(registration, signal);
     });
+    // The worker may have been replaced while this page was starting. Then this one never seems newer.
+    if (workers?.controller)
+      void this.p.next().then((version) => {
+        if (signal.aborted) return;
+        this.isOld = version !== null && version !== this.p.build;
+        this.look();
+      });
     this.letGoOf.push(
       () => over.abort(),
       watchHands(() => (this.chanceEnds = 0)),
@@ -335,7 +344,8 @@ export class Updates {
   /** Looks whether there is a newer worker. */
   private look(): void {
     const { registration } = this;
-    this.isReady = registration !== null && (registration.waiting !== null || this.isBehind());
+    const isNewer = registration !== null && (registration.waiting !== null || this.isBehind());
+    this.isReady = isNewer || this.isOld;
     // A page that no worker serves is not told by the browser that another one has taken over.
     if (this.endTakeover !== null && this.isBehind()) this.changed();
   }
@@ -435,7 +445,7 @@ export class Updates {
     if (this.endTakeover !== null || this.isReloading) return;
     const waiting = this.registration?.waiting ?? null;
     if (waiting === null) {
-      if (this.isBehind()) this.reload();
+      if (this.isBehind() || this.isOld) this.reload();
       return;
     }
     await new Promise<void>((done) => {
