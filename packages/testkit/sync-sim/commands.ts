@@ -1,8 +1,18 @@
 import type { PhoneOp, SignupReply, SyncReply } from '@pitchkin/engine';
+import { reviewList } from '../../../apps/web/src/lib/sync/outbox';
+import type { OutboxItem } from '../../../apps/web/src/lib/sync/types';
 import { viewGroups, type GroupView } from '../../../apps/web/src/lib/sync/view';
 import { billState } from '../src/bill';
 import { bringBack, keep } from './ledger';
-import { onPhone, withWhatNeeds, type Json, type Trouble, type Typed, type World } from './model';
+import {
+  must,
+  onPhone,
+  withWhatNeeds,
+  type Json,
+  type Trouble,
+  type Typed,
+  type World,
+} from './model';
 import { errorPage, type Fault, type SimRequest, type SimResponse } from './network';
 import type { SimPhone } from './phone';
 import * as staff from './server-events';
@@ -612,6 +622,40 @@ const takeBack: Act = async (w, s) => {
   return true;
 };
 
+/** The refusals of the simulator that pass, by what the others do. */
+const PASSING = ['group_deleted', 'target_missing'];
+
+/**
+ * Sends something again that was refused, for a reason that can pass. When nothing was, somebody deletes a
+ * group before a bill gets there, and mostly brings it back.
+ */
+const retry: Act = async (w, s) => {
+  const phone = w.phone(s.p);
+  const refused = async (): Promise<OutboxItem | undefined> => {
+    const { mine } = await reviewList(phone.memory);
+    return pick(
+      mine.filter(({ reason }) => reason !== null && PASSING.includes(reason)),
+      s.a,
+    );
+  };
+  if ((await refused()) === undefined) {
+    const other = { ...s, p: s.p + 1 };
+    if (!(await newBill(true)(w, s))) return false;
+    await w.sync(w.phone(other.p));
+    await lifecycle('group.delete')(w, other);
+    await w.sync(phone);
+    if (s.b % 4 !== 0) await lifecycle('group.restore')(w, other);
+  }
+  const item = await refused();
+  if (item === undefined) return false;
+  const isWaiting = await phone.retry(item.id);
+  // Another tab may have taken it back meanwhile.
+  const isThere = (await phone.memory.outbox()).some(({ id }) => id === item.id);
+  must(isWaiting || !isThere, 'what was refused can be sent again', () => item.reason);
+  await w.sync(phone);
+  return true;
+};
+
 /** Brings an older page of a group. */
 const history: Act = async (w, s) => {
   const view = await liveGroup(w, s);
@@ -783,13 +827,14 @@ export const COMMANDS: Record<string, Command> = {
   stop: { weight: 4, run: stop, beside: true },
   history: { weight: 2, run: history, beside: true },
   takeBack: { weight: 5, run: takeBack, beside: true },
+  retry: { weight: 4, run: retry, beside: true },
   offline: { weight: 3, run: disconnect },
   online: { weight: 4, run: connect },
   skew: { weight: 2, run: skew },
   wait: { weight: 3, run: wait },
   join: { weight: 6, run: join(false), beside: true },
   joinNew: { weight: 3, run: join(true), beside: true },
-  joinTwice: { weight: 3, run: join(true, true), beside: true },
+  joinTwice: { weight: 4, run: join(true, true), beside: true },
   signIn: { weight: 5, run: signIn, beside: true },
   signUp: { weight: 2, run: signUp, beside: true },
   handOver: { weight: 2, run: handOver, beside: true },

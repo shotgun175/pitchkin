@@ -222,6 +222,19 @@ describe('phones against the real server', () => {
     expect([mine, nobodys.ids]).toEqual([[], isSent ? [] : [bill?.op.id]]);
   });
 
+  // The guest knows nothing of the deletion when they type, and nothing of the way back when they sync.
+  it('a bill refused because its group was deleted, which is sent again once the group is back', async () => {
+    const deleted = steps(['groupDelete'], ['bill', 1], ['sync', 1]);
+    const refused = await hear([...deleted], 3);
+    const [item] = await refused.phone(1).memory.outbox();
+    expect(item?.reason).toBe('group_deleted');
+    const w = await hear([...deleted, ...steps(['groupRestore'], ['sync', 1], ['retry', 1])], 3);
+    expect(w.tally.get('retry')).toBe(1);
+    expect(await w.phone(1).memory.outbox()).toEqual([]);
+    const typed = [...w.typed.values()].filter(({ phone }) => phone === 'p1');
+    expect(typed.map(({ op }) => [op.k, w.landed.has(op.id)])).toEqual([['expense.put', true]]);
+  });
+
   it(`new stories, of seed ${fresh}`, { timeout: 600_000 + share * PER_STORY }, () =>
     tellAll(fresh, share),
   );

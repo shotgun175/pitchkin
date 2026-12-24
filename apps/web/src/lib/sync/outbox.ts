@@ -1,5 +1,5 @@
 import { isObject, SYNC_LIMITS, syncWeight, utf8Length, type PhoneOp } from '@pitchkin/engine';
-import type { Identity, LocalStore, OutboxItem } from './types';
+import type { Identity, LocalStore, OutboxItem, OutboxReason } from './types';
 
 /** What one request may hold: ops, their weight, the names on their bills, and their bytes. */
 type BatchLimits = { ops: number; weight: number; seats: number; bytes: number };
@@ -241,6 +241,34 @@ export async function dropQueued(store: LocalStore, id: string): Promise<Dropped
   if (gone.size > 0) await store.commit({ outboxDel: [...gone].map((item) => item.id) });
   const sent = [...gone].filter(({ tries }) => tries > 0);
   return { dropped: gone.size, mayHaveLanded: sent.map((item) => item.id) };
+}
+
+/** The refusals that can pass, as others bring something back, take something away or finish something. */
+const CAN_PASS: ReadonlySet<OutboxReason> = new Set<OutboxReason>([
+  'group_deleted',
+  'seat_cap',
+  'currency_cap',
+  'balance_cap',
+  'bulk_running',
+  'file_not_ready',
+  'target_missing',
+]);
+
+/**
+ * Lets a refused item wait again, for a person who wants to try once more: it goes out with the next round
+ * under the same id and at the same place, and gets its answer anew. Only for a refusal that can pass; what
+ * went wrong with the group or with who is here ends by itself or never. An item that needs another one
+ * that was refused goes on waiting until that one is sent again too. It says whether the item waits now.
+ * Whoever calls this holds the lock of the outbox.
+ */
+export async function retry(store: LocalStore, id: string): Promise<boolean> {
+  const item = (await store.outbox()).find((each) => each.id === id);
+  if (item === undefined || item.reason === null) return item !== undefined;
+  if (!CAN_PASS.has(item.reason)) return false;
+  const next: OutboxItem = { ...item, reason: null };
+  delete next.issues;
+  await store.commit({ outboxPut: [next] });
+  return true;
 }
 
 /**

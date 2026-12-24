@@ -6,6 +6,7 @@ export {
   outboxStatus,
   ownerOf,
   QueueError,
+  retry,
   reviewList,
   takeDiscarded,
   type ReviewList,

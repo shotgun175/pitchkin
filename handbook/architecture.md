@@ -82,6 +82,8 @@ sequenceDiagram
 
 A result is 200 for an op that is saved, or the reason why not: 404 `not_found` for a group the caller is not in, 403 `forbidden`, 409 `conflict` with the newer version of the thing, 422 `rejected` with a reason, 429 when a limit of the day is reached. A deleted group refuses with `group_deleted` before it looks at anything else, also an edit that landed earlier and is sent again after somebody changed the same thing. The pull then shows that it landed.
 
+A phone never sends a refused op again by itself. It keeps the op, for the person to take back or, when the refusal can pass, to send again. `retry(store, id)` in `apps/web/src/lib/sync/outbox.ts` does the latter: the op waits again under the same id and at its old place in the queue. The refusals that can pass are listed there: a group was deleted, a limit of the group was reached, a job was running, a file was not ready, or the thing was not there.
+
 The [simulator](testing.md#the-simulator) plays all of this with several phones, lost answers and writes at the same moment, and checks after every step that nothing is lost.
 
 ## The write guards

@@ -8,7 +8,7 @@ export interface Lock {
 
 /** The lock a round of the sync holds. */
 export const SYNC_LOCK = 'pitchkin-sync';
-/** The lock of whoever reads the outbox to change it: `enqueue`, `dropQueued` and the sync itself. */
+/** The lock of whoever reads the outbox to change it: `enqueue`, `dropQueued`, `retry` and the sync. */
 export const OUTBOX_LOCK = 'pitchkin-outbox';
 
 /** What came back for a request. */

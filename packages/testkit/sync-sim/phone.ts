@@ -10,7 +10,7 @@ import type {
 } from '@pitchkin/engine';
 import { SyncClient, type SendAnswer } from '../../../apps/web/src/lib/sync/client';
 import { MemoryStore } from '../../../apps/web/src/lib/sync/memory-store';
-import { dropQueued, enqueue, type Dropped } from '../../../apps/web/src/lib/sync/outbox';
+import { dropQueued, enqueue, retry, type Dropped } from '../../../apps/web/src/lib/sync/outbox';
 import { OUTBOX_LOCK, type Reply, type Transport } from '../../../apps/web/src/lib/sync/ports';
 import type { SyncOutcome } from '../../../apps/web/src/lib/sync/round';
 import { httpTransport } from '../../../apps/web/src/lib/sync/transport';
@@ -188,6 +188,11 @@ export class SimPhone {
   /** Takes something out of the queue again. */
   async takeBack(id: string): Promise<Dropped> {
     return (await this.lock.run(OUTBOX_LOCK, () => dropQueued(this.store, id))) as Dropped;
+  }
+
+  /** Lets something that was refused wait again, and says whether it does. */
+  async retry(id: string): Promise<boolean> {
+    return (await this.lock.run(OUTBOX_LOCK, () => retry(this.store, id))) === true;
   }
 
   /** Sends a change that cannot wait. */
