@@ -2,7 +2,7 @@ import { peekSetting } from '../db/peek';
 import { i18n } from '../i18n/index.svelte';
 import type { App } from './app.svelte';
 import { leave } from './leave.svelte';
-import { watchLinks } from './links';
+import { giveBack, watchLinks } from './links';
 import { watchTaps } from './page';
 import { watchForms } from './typing';
 import { update } from './update.svelte';
@@ -18,12 +18,20 @@ import { update } from './update.svelte';
 export async function begin(go: (path: string) => void, app: () => App): Promise<void> {
   if (window.__pkFloor === false) await new Promise(() => undefined);
   watchLinks(go);
-  watchForms();
-  leave.start(go);
-  watchTaps((path) => leave.to(path));
-  const running = app();
-  // First of all: whatever goes wrong after this, a newer version can still reach the page.
-  update.start(running);
+  let running: App;
+  try {
+    watchForms();
+    leave.start(go);
+    watchTaps((path) => leave.to(path));
+    running = app();
+    update.start(running);
+  } catch (error) {
+    // This version cannot start. floor.js loads the page again as soon as there is a newer one.
+    giveBack();
+    throw error;
+  }
+  // From here on the app sees to its updates by itself, whatever else goes wrong.
+  window.__pkAlive = true;
   await i18n.use(await peekSetting('language'));
   void running.start();
 }

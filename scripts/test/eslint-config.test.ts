@@ -450,7 +450,12 @@ describe('eslint.config.js (spec 12.2)', () => {
   });
 
   it('refuses static methods that the oldest phones lack, which compat does not see', async () => {
-    const calls = ["URL.canParse('/')", "URL.parse('/')", 'AbortSignal.any([])'];
+    const calls = [
+      "URL.canParse('/')",
+      "URL.parse('/')",
+      'AbortSignal.any([])',
+      'Response.json(1)',
+    ];
     for (const path of ['lib/x.ts', 'routes/+page.ts', 'lib/ports/clock.ts', 'lib/ports/rng.ts'])
       for (const call of calls)
         expect(

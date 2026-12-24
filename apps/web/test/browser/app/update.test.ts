@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { opened, watchLinks } from '../../../src/lib/app/links';
 import { shareLock } from '../../../src/lib/app/lock';
+import { reloadPage } from '../../../src/lib/app/page';
 import { HOLD_LOCK, Updates, type UpdatePorts } from '../../../src/lib/app/update.svelte';
 import { FakeTimers } from '../../node/app/fake-timers';
 import { addBill, uuid } from '../../node/sync/helpers/make';
@@ -53,6 +55,7 @@ async function page(more: Partial<UpdatePorts> = {}, workers = new FakeWorkers()
     },
     build: 'a',
     newest: () => Promise.resolve('a'),
+    next: () => Promise.resolve('a'),
     ...more,
   });
   open.push(update);
@@ -143,6 +146,21 @@ describe('a new version', () => {
     await away(59 * SECOND);
     never(reload);
     await away(60 * SECOND);
+    once(reload);
+  });
+
+  it('has one try at each chance, and waits for the next one when another tab holds it up', async () => {
+    const free = hold((await page()).update);
+    const workers = new FakeWorkers();
+    workers.arrive();
+    const { reload } = await page({}, workers);
+    never(reload);
+    free();
+    await pass(SECOND);
+    app.phase = 'signed_out';
+    await calm();
+    never(reload);
+    await away(MINUTE);
     once(reload);
   });
 
@@ -313,6 +331,119 @@ describe('a new version', () => {
     timers.clock.advance(-10 * MINUTE);
     await away(0);
     expect(workers.looks).toBe(3);
+  });
+});
+
+describe('a page that stays in sight', () => {
+  it('looks for a new version once an hour too', async () => {
+    const { workers } = await page();
+    await pass(59 * MINUTE);
+    expect(workers.looks).toBe(0);
+    await pass(MINUTE);
+    expect(workers.looks).toBe(1);
+    await pass(60 * MINUTE);
+    expect(workers.looks).toBe(2);
+  });
+
+  it('counts the hour from the last look, and leaves it to be seen again when it is not', async () => {
+    const { workers } = await page();
+    await pass(30 * MINUTE);
+    await away(40 * MINUTE);
+    expect(workers.looks).toBe(1);
+    await pass(59 * MINUTE);
+    expect(workers.looks).toBe(1);
+    await pass(MINUTE);
+    expect(workers.looks).toBe(2);
+    isVisible = false;
+    await pass(120 * MINUTE);
+    expect(workers.looks).toBe(2);
+  });
+
+  it('goes on doing so when the clock is set back, and ends it with the page', async () => {
+    let back = 0;
+    const clock = { ...timers.clock, now: () => timers.clock.now() - back };
+    const { workers, update } = await page({ clock });
+    await pass(30 * MINUTE);
+    back = 24 * 60 * MINUTE;
+    await pass(30 * MINUTE);
+    expect(workers.looks).toBe(1);
+    await pass(60 * MINUTE);
+    expect(workers.looks).toBe(2);
+    update.stop();
+    await pass(120 * MINUTE);
+    expect(workers.looks).toBe(2);
+  });
+});
+
+describe('a link that was just opened', () => {
+  const G = '0199f2a0-0000-7000-a000-000000000001';
+  const LINK = `/g/${G}#AbCdEfGhIjKlMnOpQrSt-_`;
+  const INVITE = `/i/${'b'.repeat(22)}#${'c'.repeat(43)}`;
+  const before = location.pathname + location.search;
+  /** Opens a link as a page does, and says where the page is when it loads again. */
+  function openLink(link: string): { reload: () => void; at: string[] } {
+    history.replaceState(null, '', link);
+    watchLinks(() => undefined);
+    expect(opened.link).not.toBeNull();
+    expect(location.hash).toBe('');
+    const at: string[] = [];
+    return { reload: () => void at.push(location.pathname + location.hash), at };
+  }
+  afterEach(() => {
+    opened.clear();
+    history.replaceState(null, '', before);
+  });
+
+  it('keeps the page from loading by itself until its screen is done with it', async () => {
+    const { reload, at } = openLink(LINK);
+    const workers = new FakeWorkers();
+    const next = workers.arrive();
+    const { update } = await page({ reload }, workers);
+    await away(MINUTE);
+    expect(next.heard).toEqual([]);
+    expect(at).toEqual([]);
+    expect(update.state).toBe('ready');
+    opened.clear();
+    await away(MINUTE);
+    expect(at).toEqual([`/g/${G}`]);
+  });
+
+  it('lets the new version come at once when its screen is done within the first moments', async () => {
+    const { reload, at } = openLink(LINK);
+    const workers = new FakeWorkers();
+    workers.arrive();
+    await page({ reload }, workers);
+    expect(at).toEqual([]);
+    opened.clear();
+    await calm();
+    expect(at).toEqual([`/g/${G}`]);
+  });
+
+  it('is in the address again when another tab brings the new version', async () => {
+    const { reload, at } = openLink(LINK);
+    const { workers } = await page({ reload });
+    await pass(5 * SECOND);
+    workers.arrive();
+    workers.takeOver();
+    await calm();
+    expect(at).toEqual([LINK]);
+  });
+
+  it('is in the address again after a tap, also when the app shows something else by then', async () => {
+    const { reload, at } = openLink(INVITE);
+    const { workers, update } = await page({ reload });
+    await pass(5 * SECOND);
+    history.replaceState(null, '', '/');
+    workers.arrive();
+    await update.apply();
+    await calm();
+    expect(at).toEqual([INVITE]);
+  });
+
+  it('is in the address again when the server refuses this version', async () => {
+    const { reload, at } = openLink(LINK);
+    await refuse(await page({ reload, next: () => Promise.resolve('b') }));
+    expect(at).toEqual([LINK]);
   });
 });
 
@@ -632,6 +763,72 @@ describe('a version that the server refuses', () => {
     await caches.delete('receipts');
   });
 
+  it('does not load again when a hold opened while its worker was taken off', async () => {
+    const here = await page({ newest: () => Promise.resolve('b') });
+    here.workers.find = () => Promise.reject(new TypeError('no'));
+    let isOff = (): void => undefined;
+    here.workers.registration.unregister = () => new Promise((done) => (isOff = () => done(true)));
+    await refuse(here);
+    const free = hold(here.update);
+    isOff();
+    await calm();
+    never(here.reload);
+    expect(here.update.state).toBe('held');
+    free();
+    await pass(SECOND);
+    once(here.reload);
+  });
+
+  it('gets the page of its worker when that is newer than the page', async () => {
+    // It began while another tab brought the new version, so it takes that worker for its own.
+    const here = await page({ next: () => Promise.resolve('b') });
+    await refuse(here);
+    expect(here.workers.isGone).toBe(false);
+    once(here.reload);
+  });
+
+  it('does not take a version that it could not ask for as a newer one', async () => {
+    const here = await page({ next: () => Promise.resolve(null) });
+    await refuse(here);
+    never(here.reload);
+    expect(here.update.state).toBe('stuck');
+  });
+
+  it('does not load by itself where the tab cannot remember that it did', async () => {
+    const refuses = (): never => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+    const here = await page({
+      next: () => Promise.resolve('b'),
+      memory: { getItem: refuses, setItem: refuses },
+    });
+    await refuse(here);
+    await pass(10 * MINUTE);
+    never(here.reload);
+    expect(here.update.state).toBe('stuck');
+  });
+
+  it('says at once that something holds it up, and stays stuck while it tries again', async () => {
+    let answer: (version: string | null) => void = () => undefined;
+    const newest = (): Promise<string | null> => new Promise((done) => (answer = done));
+    const here = await page({ newest });
+    here.workers.find = () => Promise.reject(new TypeError('no'));
+    const free = hold(here.update);
+    await refuse(here);
+    expect(here.update.state).toBe('held');
+    free();
+    await pass(SECOND);
+    expect(here.update.state).toBe('none');
+    answer(null);
+    await calm();
+    expect(here.update.state).toBe('stuck');
+    await pass(5 * MINUTE);
+    expect(here.update.state).toBe('stuck');
+    answer('b');
+    await calm();
+    once(here.reload);
+  });
+
   it('keeps its worker while a hold is open, and lets go of it then', async () => {
     const here = await page({ newest: () => Promise.resolve('b') });
     here.workers.find = () => Promise.reject(new TypeError('no'));
@@ -658,6 +855,41 @@ describe('a version that the server refuses', () => {
     await pass(5 * MINUTE + SECOND);
     expect(here.workers.isGone).toBe(false);
     never(here.reload);
+  });
+});
+
+describe('the ports of the running app', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const ports = (): UpdatePorts => new Updates()['p'];
+
+  it('load this page, and know its build', () => {
+    expect(ports().reload).toBe(reloadPage);
+    expect(ports().build).toBe(__PK_BUILD_ID__);
+    expect(__PK_BUILD_ID__).not.toBe('');
+  });
+
+  it('ask the server for its version, and the worker for the one that loading again brings', async () => {
+    const fetched = vi.fn((path: string, o: RequestInit) =>
+      Promise.resolve(
+        Response.json({ version: path.endsWith('?server') ? 'c' : 'b', of: o.cache }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetched);
+    expect(await ports().newest()).toBe('c');
+    expect(await ports().next()).toBe('b');
+    expect(fetched.mock.calls.map(([path, { cache }]) => [path, cache])).toEqual([
+      ['/_app/version.json?server', 'no-store'],
+      ['/_app/version.json', 'no-store'],
+    ]);
+  });
+
+  it.each([
+    ['nothing', () => Promise.reject(new TypeError('no'))],
+    ['the page', () => Promise.resolve(new Response('<!doctype html>'))],
+    ['another shape', () => Promise.resolve(Response.json({ version: 1 }))],
+  ])('know of no version when the answer is %s', async (_, answer) => {
+    vi.stubGlobal('fetch', answer);
+    expect(await ports().newest()).toBeNull();
   });
 });
 

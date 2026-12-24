@@ -17,5 +17,7 @@ declare global {
     __pkCsp: Record<string, number>;
     /** False on a phone that is too old for the app; floor.js says so. */
     __pkFloor?: false;
+    /** True once the app sees to its updates by itself; before that floor.js does. */
+    __pkAlive?: true;
   }
 }

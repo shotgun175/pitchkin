@@ -8,6 +8,7 @@ import { self } from '$app/service-worker';
 import { peekSetting } from './lib/db/peek';
 import { pickLocale } from './lib/i18n/locale';
 import {
+  hashesOf,
   isHashed,
   isPageOf,
   isRightAnswer,
@@ -16,10 +17,12 @@ import {
   route,
   SHELL_PREFIX,
   shellName,
+  versionOf,
   type PageMessage,
   type WorkerMessage,
 } from './lib/sw/cache';
 import { NOTICE_LOCALES, noticeFor } from './lib/sw/notice';
+import { STAMP } from './lib/sw/stamp';
 
 const CACHE = shellName(version);
 const PRECACHE = new Set(precacheList(immutable, assets));
@@ -28,10 +31,19 @@ const PRECACHE = new Set(precacheList(immutable, assets));
  * that takes the app off the phone included.
  */
 const PATIENCE = 60_000;
+/** How long the server may take for a page when there is another one to show. */
+const HURRY = 5_000;
+const HASHES = hashesOf(STAMP);
 
 /** Asks the server for a file. */
 const load = (path: string, cache: RequestCache): Promise<Response> =>
   fetch(path, { cache, signal: AbortSignal.timeout(PATIENCE) });
+
+/** Gives the hash of a file, as the build writes it. */
+async function hashOf(answer: Response): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', await answer.arrayBuffer());
+  return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
 
 /** Puts one file of this build into the cache, or fails. */
 async function keep(cache: Cache, path: string): Promise<void> {
@@ -41,6 +53,8 @@ async function keep(cache: Cache, path: string): Promise<void> {
   if (!isRightAnswer(path, answer)) throw new Error('wrong_file');
   if (path === '/' && !isPageOf(await answer.clone().text(), version))
     throw new Error('other_build');
+  const hash = HASHES.get(path);
+  if (hash !== undefined && (await hashOf(answer.clone())) !== hash) throw new Error('other_build');
   await cache.put(path, answer);
 }
 
@@ -77,17 +91,17 @@ async function keptPage(): Promise<{ page: Response; isAll: boolean } | null> {
 
 /**
  * Answers for every address of the app. A browser may have thrown away a part of the cache: then the page
- * of the server comes first, because the kept one may name scripts that nobody has any more.
+ * of the server comes first, because the kept one may name scripts that nobody has any more. The kept one
+ * is still better than an error, or than an empty screen for as long as the network hangs.
  */
 async function givePage(request: Request): Promise<Response> {
   const kept = await keptPage();
   if (kept?.isAll === true) return kept.page;
-  try {
-    return await fetch(request);
-  } catch (error) {
-    if (kept !== null) return kept.page;
-    throw error;
-  }
+  const answer = fetch(request);
+  if (kept === null) return answer;
+  const late = new Promise<null>((done) => setTimeout(done, HURRY, null));
+  const page = await Promise.race([answer, late]).catch(() => null);
+  return page === null || page.status >= 500 ? kept.page : page;
 }
 
 /** Answers with a kept file, or with the server's when it is gone. */
@@ -97,10 +111,11 @@ async function giveFile(request: Request): Promise<Response> {
   return kept ?? fetch(request);
 }
 
-/** Says which version a page would have if it were loaded again now. */
-async function giveVersion(request: Request): Promise<Response> {
-  const kept = await keptPage();
-  return kept?.isAll === true ? Response.json({ version }) : fetch(request);
+/** Says which version a page would have if it were loaded again now, by the page that it would get. */
+async function giveVersion(): Promise<Response> {
+  const page = await givePage(new Request(new URL('/', self.location.origin)));
+  const body = JSON.stringify({ version: versionOf(await page.text()) ?? version });
+  return new Response(body, { headers: { 'content-type': 'application/json' } });
 }
 
 /** Reads a push message; one that is no JSON, or that the browser gives nothing of, is undefined. */
@@ -162,7 +177,7 @@ self.addEventListener('fetch', (event) => {
   const who = route(request.method, new URL(request.url), request.mode, origin, PRECACHE);
   if (who === 'shell') event.respondWith(givePage(request));
   else if (who === 'cached') event.respondWith(giveFile(request));
-  else if (who === 'version') event.respondWith(giveVersion(request));
+  else if (who === 'version') event.respondWith(giveVersion());
 });
 
 self.addEventListener('message', (event) => {

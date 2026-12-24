@@ -11,7 +11,8 @@ import {
   floorTextsOf,
   readMessages,
 } from '../apps/web/src/lib/i18n/catalog-plugin.ts';
-import { checkBuild } from './check-build.mjs';
+import { STAMP } from '../apps/web/src/lib/sw/stamp.ts';
+import { checkBuild, workerStamp } from './check-build.mjs';
 import { isMain } from './lib/cli.mjs';
 import { git, ownRoot } from './lib/git.mjs';
 
@@ -134,6 +135,20 @@ export function readFloorTexts(root, flavor) {
 }
 
 /**
+ * Writes the hashes of the files that have none in their name into the service worker.
+ *
+ * @param {string} source The script.
+ * @param {string} stamp The hashes, from `workerStamp`.
+ * @returns {string} The script with them.
+ * @throws {Error} When the script does not hold the mark for them exactly once.
+ */
+export function withStamp(source, stamp) {
+  const parts = source.split(STAMP);
+  if (parts.length !== 2) throw new Error('service-worker.js has no one place for the hashes');
+  return parts.join(stamp);
+}
+
+/**
  * Runs Vite's own entry file, without a shell, so a path with a space stays one path.
  *
  * @param {string} root The repository root.
@@ -194,6 +209,10 @@ export async function appBuild(
     }
     const floor = join(folder, 'floor.js');
     writeFileSync(floor, withFloorTexts(readFileSync(floor, 'utf8'), texts));
+    // Last of all files, because it says what the others hold.
+    const worker = join(folder, 'service-worker.js');
+    if (!flavor.killSwitch)
+      writeFileSync(worker, withStamp(readFileSync(worker, 'utf8'), workerStamp(folder)));
     const problems = check(folder, flavor.name);
     for (const problem of problems) warn(`check-build: ${problem}`);
     if (problems.length > 0) return 1;

@@ -121,6 +121,7 @@ const CLOCK_AND_RANDOM_PROPERTIES = [...CLOCK_PROPERTIES, ...RANDOM_PROPERTIES];
 const LATER_PROPERTIES = [
   { object: 'URL', property: 'canParse', message: 'iOS 16.4 lacks it: use new URL() in a try.' },
   { object: 'URL', property: 'parse', message: 'iOS 16.4 lacks it: use new URL() in a try.' },
+  { object: 'Response', property: 'json', message: 'iOS 16.4 lacks it: use new Response().' },
   { object: 'AbortSignal', property: 'any', message: 'iOS 16.4 lacks it: abort one controller.' },
 ];
 
