@@ -325,9 +325,10 @@ export class World {
   }
 
   /**
-   * Has a phone put something new in its queue. It is of whoever is on the screen. When somebody else
-   * comes in before it is there, it is of one of the two, and what the phone wrote on it says of whom:
-   * from then on it is held to that. Any other name on it is wrong.
+   * Has a phone put something new in its queue. It is of whoever is on the screen, by the name they have
+   * in the group. When somebody else comes in before it is there, or the same one by another name, it is
+   * of one of the two, and what the phone wrote on it says of whom: from then on it is held to that. Any
+   * other mark is wrong. What the phone wrote nothing on stays that of whoever was on the screen.
    */
   async type(phone: SimPhone, op: PhoneOp, seat: string | null): Promise<void> {
     const login = await this.shownLogin(phone);
@@ -343,11 +344,15 @@ export class World {
     this.typed.set(op.id, typed);
     try {
       const { by } = await phone.type(op);
-      const next = await this.shownLogin(phone);
       if (by.tag === null) return;
+      const next = await this.shownLogin(phone);
       const author = this.loginOf(by.account);
       must(author === login || author === next, 'a change is of who was there', () => phone.name);
-      this.typed.set(op.id, { ...typed, login: author });
+      const name = (await phone.memory.group(op.g))?.member.seat;
+      // Whoever starts a group has no name in it yet, and an account needs none.
+      const as = seat === null || by.seat === null ? seat : by.seat;
+      must(as === seat || as === name, 'a change is by a name that was there', () => phone.name);
+      this.typed.set(op.id, { ...typed, login: author, seat: as });
     } catch (error) {
       // The app was stopped before the change was in the queue: the person sees that it is not there.
       const items = await phone.memory.outbox();

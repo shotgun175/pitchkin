@@ -634,9 +634,9 @@ export async function checkQuiescent(w: World): Promise<void> {
         word,
       ]);
     for (const { id, g, op, reason, tries } of await phone.memory.outbox()) {
-      // Who lost the answer and then the group hears no more of it: they read why it waits, and that it
-      // was sent.
-      const isOut = session?.places.has(g) !== true && reason !== null && tries > 0;
+      // Who lost the answer and then the group, or the session, hears no more of it. It says that it was
+      // sent, and the next rule asks why it waits.
+      const isOut = session?.places.has(g) !== true && tries > 0;
       const hasLanded = w.landed.has(id) && !w.undone.has(id);
       must(!hasLanded || isOut, 'what landed is in no queue', () => [phone.name, op.k, reason]);
       must((await reasonToStay(w, phone, id)) !== null, 'what waits has a reason to', () => [

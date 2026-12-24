@@ -74,6 +74,17 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       },
     ],
   ],
+  'a person who is typed while the phone joins under another name': [
+    3,
+    [
+      {
+        do: 'together',
+        steps: steps(['join', 1, 0, 2], ['person', 1, 4], ['bill', 1, 4]),
+        order: [3, 2, 2, 1, 1, 2, 3, 1, 0, 2, 2, 1, 0, 0, 1, 2, 2, 0, 3, 1, 2, 3, 0, 3],
+      },
+      ...steps(['sync', 1]),
+    ],
+  ],
   'a phone that goes to somebody else while it cannot load the group they share': [
     3,
     steps(['break', 0, 1], ['claim', 1, 0, 1], ['sync'], ['handOver']),
@@ -97,6 +108,10 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       },
       ...steps(['join', 1, 0, 1], ['sync', 1], ['sync', 1]),
     ],
+  ],
+  'a bill of a guest that lands while the app is stopped, and then the session is over': [
+    3,
+    steps(['bill', 1], ['stop', 1, 44], ['expire', 1]),
   ],
 };
 
