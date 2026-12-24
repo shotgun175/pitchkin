@@ -106,7 +106,14 @@ function checkLanded(w: World, book: Book, op: LogOp, typed: Typed): void {
     const claimer = book.last(op.actor_seat_id ?? '')?.state['acct'];
     must(!isClaimed || claimer === account, 'in the name of who typed it', () => story);
   } else {
-    must(op.actor_seat_id === seat, 'as the name that typed it', () => story);
+    // A phone hears only with its next round that a restore gave it the name before its last join back.
+    // What waits in the queue is held back until then. A change of the link has gone out by then, for it
+    // depends on nothing that the restore took away; the server writes it under the name it knows.
+    const isRenamed =
+      typed.how === 'now' &&
+      sent.k.startsWith('link.') &&
+      w.renamed.get(typed.phone)?.get(sent.g) === seat;
+    must(op.actor_seat_id === seat || isRenamed, 'as the name that typed it', () => story);
   }
   must(op.device_id !== null, 'an op has a phone', () => story);
 

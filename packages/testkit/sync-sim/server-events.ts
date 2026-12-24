@@ -18,6 +18,8 @@ const pick = <T>(list: readonly T[], n: number): T | undefined =>
 const ACCOUNT = 'SELECT id FROM accounts WHERE id = ?1';
 const INVITE = `INSERT INTO invites (id, secret_hash, created_by, created_at, expires_at)
   VALUES (?1, ?2, ?3, ?4, ?5)`;
+const PLACES =
+  'SELECT group_id AS g, seat_id AS seat FROM guest_grants WHERE device_id = ?1 AND revoked_at IS NULL';
 const GROUP = 'SELECT * FROM groups WHERE id = ?1 AND purging_at IS NULL';
 const SEAT = 'SELECT * FROM seats WHERE group_id = ?1 AND id = ?2';
 const MARKED = 'SELECT id, head_seq FROM groups WHERE purging_at IS NOT NULL';
@@ -266,5 +268,11 @@ export async function travel(w: World, bringBack: () => Promise<void>): Promise<
   // Nobody does this twice in a moment, and the time is the new epoch.
   clock.advance(MINUTE);
   await ledger.run(epochBump, JSON.stringify(heads), clock.now());
+  for (const phone of w.phones) {
+    const places = await ledger.all<{ g: string; seat: string }>(PLACES, phone.device);
+    const shown = new Map((await phone.memory.groups()).map(({ id, member }) => [id, member.seat]));
+    const others = places.filter(({ g, seat }) => shown.has(g) && shown.get(g) !== seat);
+    w.renamed.set(phone.name, new Map(others.map(({ g }) => [g, shown.get(g) ?? ''])));
+  }
   w.forget();
 }

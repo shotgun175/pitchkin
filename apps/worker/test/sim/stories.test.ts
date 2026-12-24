@@ -53,6 +53,10 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
     3,
     steps(['bill'], ['stop', 0, 1], ['unclaim']),
   ],
+  'a change of the link after a restore took back the last join of its phone': [
+    3,
+    steps(['join', 1, 0, 2], ['travel'], ['linkOff', 1]),
+  ],
 };
 
 describe('phones against the real server', () => {

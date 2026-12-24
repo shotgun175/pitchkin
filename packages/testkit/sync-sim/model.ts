@@ -238,6 +238,11 @@ export class World {
   /** The groups each phone was ever in, and those it is in as of the last look. */
   readonly everIn = new Map<string, Set<string>>();
   readonly places = new Map<string, string[]>();
+  /**
+   * The groups in which an older ledger gave a guest's phone the name back that it had before its last
+   * join, by phone, each with the name that the phone shows until its next round.
+   */
+  readonly renamed = new Map<string, Map<string, string>>();
   /** How far each phone was in each group at the last look: the cursor and the epoch. */
   readonly cursors = new Map<string, Map<string, [number, number]>>();
   ledger: Snapshot;
@@ -377,6 +382,7 @@ export class World {
     const requests = this.net.exchanges.length - before;
     this.since.rounds.push({ phone, outcome, requests, at: phone.clock.now() });
     this.heardOf(phone, outcome.status);
+    if (outcome.status === 'done') this.renamed.delete(phone.name);
     const trouble = this.trouble.get(phone.name);
     if (trouble !== undefined && outcome.status !== 'busy') trouble.rounds += 1;
     return true;
