@@ -822,6 +822,9 @@ function isRightReason(
     op.k === 'expense.put'
       ? namesOn(op.s as unknown as Json).map((id) => book?.last(id)?.state)
       : [];
+  // The name it was typed by, in every state that it ever had. A log that was erased says nothing.
+  const own = book === undefined ? undefined : book.things.get(typed?.seat ?? '');
+  const was = (isSo: (op: LogOp) => boolean): boolean => own === undefined || own.some(isSo);
   switch (reason) {
     case 'identity':
       return typed?.isNobodys === true || typed?.mayBeNobodys === true;
@@ -837,8 +840,11 @@ function isRightReason(
     case 'link_reset':
     case 'signed_out':
       return wasIn && places?.has(g) !== true;
+    // Those two are for good, so the log has to know of it: a new link alone lets everybody come back.
     case 'claimed':
+      return wasIn && was(({ kind }) => kind === 'seat.claim');
     case 'removed':
+      return wasIn && was(({ state }) => state['st'] !== 'active');
     case 'purged':
       return wasIn;
     case 'seat_unknown':

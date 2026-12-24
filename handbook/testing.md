@@ -76,6 +76,8 @@ Counterexample: [...]
 
 The simulator plays groups of people who use Pitchkin at the same time. Its phones run the app's real sync client, its server is the real Worker with a real local database, and only the network, the clock and the other services are made up. A **story** is a list of steps, such as "phone 2 types a bill", "phone 0 loses its network" or "the group is erased", some of them at the same moment. Every story opens in the same way, with a few people in two groups. The network loses requests and answers, cuts answers short, lets a request arrive twice, or lets it arrive only after a later one. After each step the rules are checked, for example that no phone loses what was typed and that every phone shows the balances of the log; at the end all phones must come to rest with the same picture.
 
+What it does not tell: two tabs that share no lock. The tabs of a simulated phone take turns, as those of every supported browser do through Web Locks, and the app does not sync where `navigator.locks` is missing. Without that lock a late answer to one tab could settle whose a change of the other one is.
+
 | Where                                  | What                                                                                                                            |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/testkit/sync-sim`            | The parts: `phone.ts`, `network.ts`, the steps in `commands.ts`, the rules in `invariants.ts`, the random stories in `story.ts` |

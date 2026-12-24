@@ -7,6 +7,7 @@ import {
   doStep,
   makeWorld,
   opening,
+  type SimRequest,
   type Step,
   type Story,
 } from '@pitchkin/testkit/sync-sim';
@@ -155,6 +156,15 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       ...steps(['comment', 0, 798, 182]),
     ],
   ],
+  // The first number means a sign-out and then a join, the second that the answer is lost after its cookie.
+  'an account that signs out and a guest who joins on its phone, and neither answer is heard': [
+    3,
+    steps(['unheard', 0, 9, 1], ['unheard', 0, 1, 1], ['sync']),
+  ],
+  'an app that makes a bill anew which it still shows, but which an older ledger never had': [
+    10,
+    steps(['retry', 11, 7], ['travel', 2], ['faulty', 11, 0, 9]),
+  ],
   'a guest whom an older ledger gives an earlier name back': [
     6,
     steps(['join', 3], ['bill', 3], ['travel', 2], ['sync', 3]),
@@ -233,6 +243,16 @@ describe('phones against the real server', () => {
     expect(await w.phone(1).memory.outbox()).toEqual([]);
     const typed = [...w.typed.values()].filter(({ phone }) => phone === 'p1');
     expect(typed.map(({ op }) => [op.k, w.landed.has(op.id)])).toEqual([['expense.put', true]]);
+  });
+
+  // They are slow on purpose, so that the second one is under way before the first one ends.
+  it('two requests that are still under way when everybody comes to rest', async () => {
+    const arrives = async ({ ray }: SimRequest): Promise<void> => {
+      if (ray.endsWith('-late')) await new Promise((done) => setTimeout(done, 500));
+    };
+    const story = steps(['bill', 1], ['bill', 3], ['late', 1, 1], ['late', 3, 1]);
+    const w = await hear(story, 4, { ...WIDE, arrives });
+    expect([...w.typed.keys()].filter((id) => !w.landed.has(id))).toEqual([]);
   });
 
   it(`new stories, of seed ${fresh}`, { timeout: 600_000 + share * PER_STORY }, () =>

@@ -365,15 +365,14 @@ const faulty: Act = async (w, s) => {
   const g = w.newId();
   const state = { name: w.text(g, 'Group'), t: 'trip', cur: 'USD', simp: 0 } as const;
   const seat = { id: w.newSeat(), name: w.text(g, 'First') };
+  const op: PhoneOp = {
+    ...{ ...base(w, s, g), k: 'group.create', s: state },
+    create: { kind: 'group', seat, link: w.newLink() },
+  };
+  w.sentByHand(phone, op);
   await phone.ask({
     ...{ tag: identity.tag, account: null, account_seq: null, account_rev: null },
-    ...{ client_version: '1.0.0', diag: null, cursors: { [g]: 0 } },
-    ops: [
-      {
-        ...{ ...base(w, s, g), k: 'group.create', s: state },
-        create: { kind: 'group', seat, link: w.newLink() },
-      },
-    ],
+    ...{ client_version: '1.0.0', diag: null, cursors: { [g]: 0 }, ops: [op] },
   });
   return true;
 };
@@ -782,13 +781,22 @@ const backup: Act = async (w, { b }) => {
 };
 
 /**
- * Puts the backup of a shelf in the ledger's place, as after an accident. The one of the other shelf may
- * be younger, so this can undo the restore before it.
+ * Puts the backup of a shelf in the ledger's place, as after an accident. Every other time what is there
+ * goes on the other shelf first, and after a restore the next one mostly takes the other shelf: so a restore
+ * is undone too, by a copy that is younger than the one before it.
  */
 const travel: Act = async (w, { a, b }) => {
-  const [first, second] = b % 2 === 0 ? ([0, 1] as const) : ([1, 0] as const);
-  const shelf = w.backups.has(first) ? first : second;
+  const isBack = b % 3 > 0 && w.lastShelf !== null;
+  const isSecond = isBack ? w.lastShelf === 0 : b % 2 === 1;
+  const [wanted, other] = isSecond ? ([1, 0] as const) : ([0, 1] as const);
+  const shelf = w.backups.has(wanted) ? wanted : other;
   if (!w.backups.has(shelf)) return false;
+  if (b % 2 === 1) {
+    const spare = shelf === 0 ? 1 : 0;
+    await keep(w.server.ledger, spare);
+    w.backups.add(spare);
+  }
+  w.lastShelf = shelf;
   await staff.travel(w, () => bringBack(w.server.ledger, shelf), a % 2 === 0);
   return true;
 };
@@ -854,7 +862,7 @@ export const COMMANDS: Record<string, Command> = {
   // before or after it, which is a model of its own.
   backup: { weight: 3, run: backup },
 
-  travel: { weight: 3, run: travel },
+  travel: { weight: 6, run: travel },
 };
 
 /** Does one step of a story, or some of them at once. */
