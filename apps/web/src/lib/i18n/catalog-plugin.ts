@@ -29,6 +29,36 @@ const REFUSED = new Map<TYPE, string>([
   [TYPE.tag, 'a tag'],
 ]);
 
+/** Says whether a text has a sign that a person sees. */
+const isSeen = (text: string): boolean => /[^\p{White_Space}\p{Cf}\p{Cc}]/u.test(text);
+/** What no message may hold, and why. */
+const NEVER: [RegExp, string][] = [
+  [/[\u2012-\u2015]/, 'has a long dash; write it another way'],
+  [/^\s|\s$/, 'has a space at one end; the page sees to the room around a text'],
+  // The two joiners belong inside words and emoji; format.ts sees to the direction of a name.
+  [/(?![\u200C\u200D])[\p{Cf}\p{Cc}]/u, 'has a sign that nobody sees'],
+  [
+    /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/i,
+    'has an entity, which would show as it is; write the sign',
+  ],
+];
+
+/** Lists the names that stand twice in one object of a JSON text; reading it keeps only the last. */
+function twiceIn(json: string): string[] {
+  const twice: string[] = [];
+  const open: Set<string>[] = [];
+  for (const [sign, name] of json.matchAll(/("(?:[^"\\]|\\.)*")\s*:|"(?:[^"\\]|\\.)*"|[{}]/g)) {
+    if (sign === '{') open.push(new Set());
+    else if (sign === '}') open.pop();
+    else if (name !== undefined) {
+      const text = JSON.parse(name) as string;
+      if (open.at(-1)?.has(text)) twice.push(text);
+      open.at(-1)?.add(text);
+    }
+  }
+  return twice;
+}
+
 /** Turns what the parser read into parts, and joins texts that follow each other. */
 function compile(elements: MessageFormatElement[], locale: string): Part[] {
   const parts: Part[] = [];
@@ -36,6 +66,9 @@ function compile(elements: MessageFormatElement[], locale: string): Part[] {
     const refused = REFUSED.get(element.type);
     if (refused !== undefined) throw new Error(`has ${refused}`);
     if (element.type === TYPE.literal) {
+      // An apostrophe before a brace turns an argument into text.
+      if (/[{}]/.test(element.value))
+        throw new Error('shows a brace; write \u2019 where an apostrophe stands before one');
       const last = parts.at(-1);
       if (typeof last === 'string') parts[parts.length - 1] = last + element.value;
       else parts.push(element.value);
@@ -52,6 +85,9 @@ function compile(elements: MessageFormatElement[], locale: string): Part[] {
           if (!name.startsWith('=') && !known.pluralCategories.some((one) => one === name))
             throw new Error(`has the plural category ${name}, which ${locale} has not`);
       }
+      for (const [name, { value }] of Object.entries(element.options))
+        if (value.every((one) => one.type === TYPE.literal && !isSeen(one.value)))
+          throw new Error(`has a choice whose branch ${name} is empty`);
       const branches = Object.entries(element.options).map(([name, branch]) => [
         name,
         compile(branch.value, locale),
@@ -89,7 +125,7 @@ export function compileMessage(message: string, locale: string): Compiled {
 }
 
 /** Lists the arguments of a message, sorted, each once. */
-function argumentsOf(m: Compiled): string {
+export function argumentsOf(m: Compiled): string {
   const names = new Set<string>();
   const add = (parts: Part[]): void => {
     for (const part of parts) {
@@ -118,6 +154,7 @@ function readCatalog(text: string, locale: string, refuse: (what: string) => voi
     refuse('must be an object of keys');
     return {};
   }
+  for (const name of twiceIn(text)) refuse(`${name}: stands there twice`);
   const catalog: Catalog = {};
   let before = '';
   for (const [key, entry] of Object.entries(file)) {
@@ -127,7 +164,7 @@ function readCatalog(text: string, locale: string, refuse: (what: string) => voi
     // A key whose text is refused is still a key, so nothing else is said to be missing.
     catalog[key] = '';
     const { message, note } = isObject(entry) ? entry : {};
-    if (typeof message !== 'string' || message === '') {
+    if (typeof message !== 'string' || !isSeen(message)) {
       refuse(`${key}: has no message`);
       continue;
     }
@@ -135,7 +172,7 @@ function readCatalog(text: string, locale: string, refuse: (what: string) => voi
       refuse(
         `${key}: needs a note of ${NOTE_LENGTH} characters or more that says where the text stands and what each argument is`,
       );
-    if (/[\u2013\u2014]/.test(message)) refuse(`${key}: has a long dash; write it another way`);
+    for (const [never, why] of NEVER) if (never.test(message)) refuse(`${key}: ${why}`);
     try {
       catalog[key] = compileMessage(message, locale);
     } catch (error) {

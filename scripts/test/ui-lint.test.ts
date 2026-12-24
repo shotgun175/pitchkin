@@ -382,6 +382,52 @@ const CLOSED: [string, string, string][] = [
   ],
 ];
 
+/** What a second review tried: other ways to the window, the address and the look, by a word of the message. */
+const AROUND: [string, string, string][] = [
+  [
+    'the window under another name',
+    script('const w = window;\nw.location.assign(name);'),
+    'window',
+  ],
+  ['globalThis given on', script('show(globalThis);'), 'globalThis'],
+  ['the window of the window', script('const w = window.self;'), 'self'],
+  ['a location of anything', script('w.location = name;'), 'location'],
+  ['a location taken apart', script('const { location } = e;'), 'location'],
+  ['the window of an event', script('e.view.location.assign(name);'), 'location'],
+  ['open of the window of an event', script('e.view.open(name);'), 'open'],
+  ['any property of an element', script('e.currentTarget[k] = name;'), 'currentTarget[...]'],
+  ['any property of a target', script('e.target[k] = name;'), 'target[...]'],
+  ['the action of a form', script('e.currentTarget.action = name;'), '.action'],
+  [
+    'an attribute as an object',
+    script('e.currentTarget.attributes.href.value = name;'),
+    'attributes',
+  ],
+  ['a style taken apart', script('const { style } = e.currentTarget;'), '.style'],
+  ['a style under another name', script('const s = e.currentTarget.style;'), '.style'],
+  ['in: of its own', '<p in:f>a</p>', 'in:f'],
+  ['out: of its own', '<p out:f>a</p>', 'out:f'],
+  [
+    'transition: of its own',
+    script('const f = () => ({});') + '<p transition:f>a</p>',
+    'transition:f',
+  ],
+  ['animate: of its own', '{#each a as b (b)}<p animate:f>a</p>{/each}', 'animate:f'],
+  ['the hash of a url', script('const a = url.hash;'), '.hash'],
+  ['the whole of a url', script('const a = url.href;'), '.hash'],
+  ['the hash taken out of a url', script('const { hash } = url;'), '.hash'],
+];
+
+/** The same in the files that SvelteKit gives the address to. */
+const LOADED: [string, string][] = [
+  ['the hash', 'export const load = ({ url }) => x(url.hash);'],
+  ['the whole address', 'export const load = ({ url }) => x(url.href);'],
+  ['the address given on', 'export const load = ({ url }) => x(url);'],
+  ['the address as a text', 'export const load = ({ url }) => `${url}`;'],
+  ['another name', 'export const load = ({ url: u }) => x(u.hash);'],
+  ['the event', 'export const load = (event) => x(event.url.hash);'],
+];
+
 /** What the app writes every day. */
 const EVERYDAY: [string, string][] = [
   [
@@ -401,7 +447,7 @@ const EVERYDAY: [string, string][] = [
   [
     'parts of svelte',
     script(
-      "import { onMount, tick } from 'svelte';\nimport type { Snippet } from 'svelte';\nimport { type Component } from 'svelte';\nimport { SvelteMap } from 'svelte/reactivity';\nimport { fade } from 'svelte/transition';",
+      "import { flip } from 'svelte/animate';\nimport { onMount, tick } from 'svelte';\nimport type { Snippet } from 'svelte';\nimport { type Component } from 'svelte';\nimport { SvelteMap } from 'svelte/reactivity';\nimport { fade } from 'svelte/transition';",
     ),
   ],
   [
@@ -417,6 +463,16 @@ const EVERYDAY: [string, string][] = [
     ),
   ],
   ['events of the window', '<svelte:window onhashchange={a} bind:scrollY={b} />'],
+  [
+    'the movements of Svelte',
+    script(
+      "import { fade as show, fly } from 'svelte/transition';\nimport { flip } from 'svelte/animate';",
+    ) + '<p in:fly out:show>a</p>{#each a as b (b)}<p animate:flip>a</p>{/each}',
+  ],
+  [
+    'what the window knows',
+    script("window.innerWidth;\ntypeof window === 'undefined';\nlet top = 1;\nshow(top);"),
+  ],
   ['a head that is written out', '<svelte:head><title>Pitchkin</title></svelte:head>'],
   ['a file that is written here', script("import('virtual:catalog/en-XA');\nimport('./a.ts');")],
   [
@@ -453,9 +509,24 @@ describe('ui-lint', () => {
     expect(uiProblems('apps/web/src/x.svelte', source)).toEqual([]);
   });
 
+  it.each(AROUND)('refuses on the way round: %s', (_, source, word) => {
+    expect(uiProblems('apps/web/src/x.svelte', source).join('\n')).toContain(word);
+  });
+
+  it.each(LOADED)('refuses in a file of a route: %s', (_, source) => {
+    for (const path of ['routes/you/+page.ts', 'routes/+layout.ts', 'hooks.client.ts'])
+      expect(uiProblems(`apps/web/src/${path}`, source).join('\n'), path).toContain('.hash');
+  });
+
+  it('passes the parts of the address that hold no secret in a file of a route', () => {
+    const source =
+      "export const load = ({ url, params }) => x(url.pathname, url.searchParams.get('a'), params.id);";
+    expect(uiProblems('apps/web/src/routes/+page.ts', source)).toEqual([]);
+  });
+
   it('lets a file on the list use what the list says, and nothing else', () => {
     const path = 'apps/web/src/x.svelte';
-    const list = { [path]: { uses: ['bind:this', 'document'], why: 'a test' } };
+    const list = { [path]: { uses: ['bind:this', 'document.title'], why: 'a test' } };
     const source = `${script('document.title;')}<div bind:this={el}></div>`;
     expect(uiProblems(path, source)).toHaveLength(2);
     expect(uiProblems(path, source, list)).toEqual([]);
@@ -465,6 +536,9 @@ describe('ui-lint', () => {
     expect(uiProblems(path, script('document.title;'), list)).toEqual([
       `${path}: BY_HAND lets it use bind:this, which it does not`,
     ]);
+    // One member of the document is not the others.
+    for (const other of ['document.write(name)', 'document.body[k] = name', 'x(document)'])
+      expect(uiProblems(path, `${source}{${other}}`, list), other).not.toEqual([]);
     // No list makes HTML out of a text.
     expect(uiProblems(path, `${source}{@html a}`, list)).toHaveLength(1);
   });
@@ -473,6 +547,7 @@ describe('ui-lint', () => {
     for (const [path, { uses, why }] of Object.entries(BY_HAND)) {
       expect(path).toMatch(/^apps\/web\/src\/.+\.(?:svelte|ts)$/);
       expect(uses.length, path).toBeGreaterThan(0);
+      expect(uses, path).not.toContain('document');
       expect(why.length, path).toBeGreaterThan(10);
     }
   });

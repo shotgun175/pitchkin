@@ -9,6 +9,11 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import ts from 'typescript';
 import { ANNOUNCER_HASH, ANNOUNCER_STYLE, cspDirectives, HEADERS } from '../apps/web/config/csp.ts';
 import { flavorFrom, flavorOf } from '../apps/web/config/flavor.ts';
+import {
+  buildCatalogs,
+  floorTextsOf,
+  readMessages,
+} from '../apps/web/src/lib/i18n/catalog-plugin.ts';
 import { isMain, report } from './lib/cli.mjs';
 import { ownRoot } from './lib/git.mjs';
 
@@ -35,6 +40,31 @@ const COPIED = [
   /^\.well-known\/security\.txt$/,
   /^icons\/[a-z0-9-]+\.(?:png|svg)$/,
   /^fonts\/(?:OFL\.txt|[\w-]+\.woff2)$/,
+];
+
+/**
+ * How app.html begins, up to the policy. A second copy on purpose: a tag that belongs in the body would end
+ * the head there, and browsers follow a policy in the head only.
+ */
+const APP_START = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Pitchkin</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta property="og:title" content="Pitchkin" />
+    <meta property="og:description" content="Share costs with friends." />
+    `;
+/** What follows the policy: the two scripts, links and named meta tags, and nothing around the app. */
+const APP_REST = [
+  /\n {4}<script src="\/tt\.js"><\/script>/y,
+  /\n {4}<script src="\/floor\.js"><\/script>/y,
+  /(?:\n {4}<(?:link|meta name="[\w-]+")(?: [\w-]+="[^"<>]*")* \/>)*/y,
+  /\n {2}<\/head>/y,
+  /\n {2}<body>/y,
+  /\n {4}<div class="pk-root">%sveltekit\.body%<\/div>/y,
+  /\n {2}<\/body>\n<\/html>\n$/y,
 ];
 
 /** What tells the emulator and a server on the developer's computer. */
@@ -168,6 +198,30 @@ export function startScript({ id, version, start, app, worker }) {
 					});${worker ? register : ''}
 				}
 			`;
+}
+
+/**
+ * Checks app.html itself, because the page is held to it.
+ *
+ * @param {string} source app.html.
+ * @returns {string[]} The first problem, if there is one.
+ */
+function sourceProblems(source) {
+  const mark = '%sveltekit.head%';
+  if (!source.startsWith(`${APP_START}${mark}`))
+    return [
+      'must begin as APP_START in scripts/check-build.mjs does, or the policy may end up where browsers ignore it',
+    ];
+  let at = APP_START.length + mark.length;
+  for (const part of APP_REST) {
+    part.lastIndex = at;
+    if (!part.test(source))
+      return [
+        `has ${quote(source.slice(at))} where APP_REST in scripts/check-build.mjs wants another tag`,
+      ];
+    at = part.lastIndex;
+  }
+  return [];
 }
 
 /**
@@ -430,20 +484,52 @@ function svgProblems(source) {
  * Takes the texts out of floor.js, which are the one part that the build writes.
  *
  * @param {string} source The script.
- * @returns {string | null} The rest, or null when the texts are not plain data.
+ * @returns {{ rest: string, texts: unknown } | null} The rest and the texts, or null when these are not plain data.
  */
-function withoutTexts(source) {
+function readFloor(source) {
   const parts =
     /^([^]*\/\* texts \*\/\s*(?:\/\*[^*]*\*\/\s*)?var texts = )(.*)(;\n\s*\/\* end of texts \*\/[^]*)$/.exec(
       source,
     );
   if (parts === null) return null;
   try {
-    JSON.parse(parts[2] ?? '');
-    return `${parts[1]}${parts[3]}`;
+    return { rest: `${parts[1]}${parts[3]}`, texts: JSON.parse(parts[2] ?? '') };
   } catch {
     return null;
   }
+}
+
+/**
+ * Gives the texts that floor.js must have.
+ *
+ * @param {string} root The repository root.
+ * @param {FlavorName} name The build.
+ * @returns {ReturnType<typeof floorTextsOf>} The texts by language.
+ */
+function catalogTexts(root, name) {
+  const folder = join(root, 'apps', 'web', 'src', 'lib', 'i18n', 'messages');
+  return floorTextsOf(buildCatalogs(readMessages(folder), name !== 'production').catalogs);
+}
+
+/**
+ * Finds the hashed scripts that the page never loads: no file that it does load names them.
+ *
+ * @param {string} folder The build.
+ * @param {string[]} files Its files.
+ * @returns {string[]} Problems.
+ */
+function strayProblems(folder, files) {
+  const waiting = new Set(files.filter((path) => /^_app\/immutable\/.*\.js$/.test(path)));
+  const open = ['index.html'];
+  for (let path = open.pop(); path !== undefined; path = open.pop()) {
+    const text = readFileSync(join(folder, path), 'utf8');
+    for (const other of waiting)
+      if (text.includes(other.slice(other.lastIndexOf('/') + 1))) {
+        waiting.delete(other);
+        open.push(other);
+      }
+  }
+  return [...waiting].map((path) => `${path}: nothing that the page loads names it`);
 }
 
 /**
@@ -466,9 +552,10 @@ function filesOf(folder) {
  * @param {string} folder The build.
  * @param {string[]} files Its files.
  * @param {string} root The repository root.
+ * @param {FlavorName} name Which build it must be.
  * @returns {string[]} Problems.
  */
-function fileProblems(folder, files, root) {
+function fileProblems(folder, files, root, name) {
   const source = join(root, 'apps', 'web', 'static');
   const sources = filesOf(source);
   /** @type {string[]} */
@@ -485,10 +572,14 @@ function fileProblems(folder, files, root) {
       continue;
     }
     const [built, own] = [join(folder, path), join(source, path)].map((file) => readFileSync(file));
-    if (built === undefined || own === undefined || built.equals(own)) continue;
-    const rest = path === 'floor.js' ? withoutTexts(built.toString()) : null;
-    if (rest === null || rest !== withoutTexts(own.toString()))
-      problems.push(`${path}: differs from apps/web/static/${path}`);
+    if (built === undefined || own === undefined) continue;
+    if (path === 'floor.js') {
+      const floor = readFloor(built.toString());
+      if (floor === null || floor.rest !== readFloor(own.toString())?.rest)
+        problems.push('floor.js: differs from apps/web/static/floor.js');
+      else if (!isDeepStrictEqual(floor.texts, catalogTexts(root, name)))
+        problems.push('floor.js: has other texts than the catalog; build again');
+    } else if (!built.equals(own)) problems.push(`${path}: differs from apps/web/static/${path}`);
   }
   for (const path of files) {
     const text = /\.(?:css|svg|js)$/.test(path) ? readFileSync(join(folder, path), 'utf8') : '';
@@ -518,13 +609,17 @@ export function buildProblems(folder, name, { root = ownRoot(), proven = PROVEN 
   const files = filesOf(folder);
   const template = readFileSync(join(root, 'apps', 'web', 'src', 'app.html'), 'utf8');
   const page = readPage(readFileSync(index, 'utf8'), template, name);
-  const problems = page.problems.map((problem) => `index.html: ${problem}`);
+  const problems = [
+    ...sourceProblems(template).map((problem) => `app.html: ${problem}`),
+    ...page.problems.map((problem) => `index.html: ${problem}`),
+  ];
 
   const named = [...template.matchAll(/\b(?:href|src)="([^"]*)"/g)].map(([, path = '']) => path);
   for (const path of new Set([...page.files, ...named]))
     if (!files.includes(path.slice(1)))
       problems.push(`index.html: names ${path}, which is not in the build`);
-  problems.push(...fileProblems(folder, files, root));
+  problems.push(...fileProblems(folder, files, root, name));
+  if (page.problems.length === 0) problems.push(...strayProblems(folder, files));
   if (readFileSync(join(root, 'apps', 'web', 'static', '_headers'), 'utf8') !== HEADERS)
     problems.push('_headers: differs from HEADERS in apps/web/config/csp.ts');
 

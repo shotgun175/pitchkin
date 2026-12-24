@@ -18,6 +18,7 @@
 
   /** Two taps in a row are meant for what opened the sheet, not for what then lies under the finger. */
   const DEAF = 400;
+  // i18n-lint words: the name of the context
   const SHEET = 'sheet';
   const outer = getContext<{ readonly open: boolean } | undefined>(SHEET);
   /** A sheet inside another one is never there alone: the page would be dead below what nobody sees. */

@@ -58,6 +58,13 @@ describe('the contrast of the colors', () => {
     expect([...EDGE_PAIRS].sort()).toEqual(edges.flatMap((edge) => on(edge, 'bg', 'card')).sort());
   });
 
+  it('has no pair for owe on tint or sunk, where it is too weak', () => {
+    for (const back of ['tint', 'sunk'] as const) {
+      expect(TEXT_PAIRS).not.toContainEqual(['owe', back]);
+      expect(ratio(['owe', back], 'light')).toBeLessThan(4.5);
+    }
+  });
+
   it.each<[ThemeName, string, number]>([
     ['light', 'owe on danger', 4.63],
     ['dark', 'onButton on button', 5.02],

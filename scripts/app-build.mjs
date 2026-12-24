@@ -126,7 +126,7 @@ export function withFloorTexts(source, texts) {
  * @returns {ReturnType<typeof floorTexts>} The title and the text by language.
  * @throws {Error} When a text of the catalog cannot be read.
  */
-function readFloorTexts(root, flavor) {
+export function readFloorTexts(root, flavor) {
   const folder = join(root, 'apps', 'web', 'src', 'lib', 'i18n', 'messages');
   const { catalogs, problems } = buildCatalogs(readMessages(folder), flavor.pseudo);
   if (problems.length > 0) throw new Error(problems.join('\n'));
@@ -199,6 +199,11 @@ export async function appBuild(
     if (problems.length > 0) return 1;
     print(`build: ${flavor.name} ${flavor.buildId} ok`);
     if (lacksKey) warn(noKey);
+    // Last, so that nobody deploys it by accident.
+    if (flavor.killSwitch)
+      warn(
+        'warning: this build has the kill switch: its worker takes the offline app off every phone that opens it',
+      );
     return 0;
   } catch (error) {
     warn(`build: ${error instanceof Error ? error.message : String(error)}`);

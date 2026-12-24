@@ -69,8 +69,14 @@ describe('money', () => {
     expect(formatMoney(-5n, 'USD', 'en-US')).toBe('-$0.05');
   });
 
-  it.each(['XXQ', 'usd', 'XTS', '', 'constructor'])('refuses %j', (code) => {
-    expect(() => formatMoney(1n, code, 'en-US')).toThrow(RangeError);
+  it.each([
+    ['XXQ', 'XXQ 1,234,567'],
+    ['usd', 'usd 1,234,567'],
+    ['XTS', 'XTS 1,234,567'],
+    ['', '1,234,567'],
+    ['constructor', 'constructor 1,234,567'],
+  ])('shows the code %j that no table has, and the plain number', (code, shown) => {
+    expect(formatMoney(1_234_567n, code, 'en-US')).toBe(shown);
   });
 });
 
@@ -81,6 +87,13 @@ describe('a day', () => {
     expect(formatDay('2026-03-08', 'en-US')).toBe('March 8, 2026');
     expect(formatDay('2026-12-31', 'de-DE')).toBe('31. Dezember 2026');
   });
+
+  it.each(['', '2026-02-30', '2026-13-01', '2026-3-8', 'today', '2026-03-08T00:00'])(
+    'is a dash for %j, which is none',
+    (day) => {
+      expect(formatDay(day, 'en-US')).toBe('-');
+    },
+  );
 });
 
 describe('when something was', () => {
@@ -97,6 +110,10 @@ describe('when something was', () => {
 
   it('is a date and a time after that, by the clock of the phone', () => {
     expect(ago(3600).replaceAll('\u{202F}', ' ')).toBe('Mar 8, 2026, 4:04 PM');
+  });
+
+  it.each([Number.NaN, Infinity, 9e15])('is a dash for %j, which is no time', (at) => {
+    expect(formatWhen(at, NOW, 'en')).toBe('-');
   });
 
   it('is not in the future because a clock runs a little ahead', () => {

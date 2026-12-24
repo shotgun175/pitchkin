@@ -90,10 +90,20 @@ describe('format', () => {
     expect(() => show('{who, select, other {x}}')).toThrow('who');
   });
 
-  it.each(['prod', 'staging'])('shows nothing for a missing argument in %s', (env) => {
+  it('keeps a name from ending its own direction', () => {
+    const turned = '\u{2069}\u{202E}Ana\u{2066}\u{202A}\u{202C}';
+    expect(show('{name}: 3', { name: { raw: turned } })).toBe('\u{2068}Ana\u{2069}: 3');
+    expect(formatParts([{ a: 'name' }], { name: { raw: turned } }, 'en')).toEqual([
+      { text: 'Ana', raw: true },
+    ]);
+  });
+
+  it.each(['prod', 'staging'])('shows where an argument is missing in %s', (env) => {
     asProduction(env);
-    expect(show('Hi {name}!')).toBe('Hi !');
-    expect(show(PEOPLE)).toBe(' people');
+    expect(show('You owe {amount}')).toBe('You owe \u{2026}');
+    expect(show(PEOPLE)).toBe('\u{2026} people');
+    expect(show(PEOPLE, { n: 'two' })).toBe('\u{2026} people');
+    expect(show('{who, select, you {You} other {{who}}} left')).toBe('\u{2026} left');
     expect(show('{who, select, other {x}}')).toBe('x');
   });
 });

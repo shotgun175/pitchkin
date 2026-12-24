@@ -21,6 +21,11 @@ function mistake(what: string): void {
   if (__PK_CONFIG__.env === 'dev') throw new Error(what);
 }
 
+/** Stands where an argument is missing, so that a sentence never reads as if nothing were. */
+const MISSING = '\u2026';
+/** Signs that turn or end a direction: a name that has them could turn the words beside it round. */
+const TURNS = /[\u202A-\u202E\u2066-\u2069]/g;
+
 /** Reads one entry, and never what every object has, such as "constructor". */
 const own = <T>(entries: Record<string, T>, name: string): T | undefined =>
   Object.hasOwn(entries, name) ? entries[name] : undefined;
@@ -33,7 +38,7 @@ function choose(
   region: string,
 ): { branch: Part[]; count: string } {
   let branch: Part[] | undefined;
-  let count = '';
+  let count = MISSING;
   if (part.k === 'select') {
     if (typeof value === 'string') branch = own(part.o, value);
   } else if (typeof value === 'number') {
@@ -55,8 +60,8 @@ function walk(parts: Part[], args: Args, locale: string, region: string, count: 
       const chosen = choose(part, value, locale, region);
       return walk(chosen.branch, args, locale, region, part.k === 'select' ? count : chosen.count);
     }
-    if (value === undefined) return [];
-    if (typeof value === 'object') return [{ text: value.raw, raw: true }];
+    if (value === undefined) return [{ text: MISSING, raw: false }];
+    if (typeof value === 'object') return [{ text: value.raw.replace(TURNS, ''), raw: true }];
     return [{ text: typeof value === 'number' ? formatCount(value, region) : value, raw: false }];
   });
 }
@@ -68,7 +73,7 @@ function walk(parts: Part[], args: Args, locale: string, region: string, count: 
  * @param args Its arguments. What a person typed goes in as { raw }.
  * @param locale The language, for the plurals.
  * @param region The region, for the numbers.
- * @returns The pieces in order; raw ones are what a person typed, and are only ever shown as text.
+ * @returns The pieces in order, with "\u2026" for an argument that is missing; raw ones are what a person typed, and are only ever shown as text.
  */
 export function formatParts(m: Compiled, args: Args, locale: string, region = locale): Shown[] {
   return walk(typeof m === 'string' ? [m] : m, args, locale, region, '');

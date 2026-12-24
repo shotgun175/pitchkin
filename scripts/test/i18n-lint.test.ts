@@ -5,7 +5,14 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { i18nProblems, sourceProblems } from '../i18n-lint.mjs';
 
-const KEYS = new Set(['a.b', 'a.c', 'a.d']);
+/** Texts by key, with the arguments that each takes. */
+const KEYS = new Map([
+  ['a.b', ''],
+  ['a.c', ''],
+  ['a.d', ''],
+  ['a.owed', 'amount'],
+  ['a.two', 'group, name'],
+]);
 const check = (source: string, path = 'x.svelte') => sourceProblems(path, source, KEYS);
 const script = (code: string): string => `<script lang="ts">\n${code}\n</script>\n`;
 
@@ -41,14 +48,14 @@ describe('the words of a component', () => {
 
   it.each<[string, string]>([
     ['a translation', "<p>{t('a.b')}</p>"],
-    ['a translation with a part', '<p><Msg key="a.b" args={{ n: 1 }} /></p>'],
+    ['a translation with a part', '<p><Msg key="a.owed" args={{ amount: 1 }} /></p>'],
     ['the name of the app', '<h1>\n  Pitchkin\n</h1>'],
     ['signs and digits', '<p>1 + 2 = &nbsp;\u{2026} &amp; {n}</p>'],
-    ['a value', "<p>{name}</p><p>{names['a']}</p><p>{show('x')}</p>"],
+    ['a value', "<p>{name}</p><p>{names['a']}</p><p>{show(x)}</p>"],
     ['a condition', "{#if a === 'open'}1{/if}<p>{a === 'open' ? 1 : 2}</p>"],
     [
       'a comment, a style and code',
-      `${script("const a = 'x';")}<!-- Hello --><style>p{top:0}</style>`,
+      `${script("const a = b['x'];")}<!-- Hello --><style>p{top:0}</style>`,
     ],
     ['another attribute', '<input type="text" name="email" autocomplete="email" />'],
     ...['aria-label', 'title', 'placeholder', 'alt'].map((name): [string, string] => [
@@ -79,10 +86,170 @@ describe('the keys', () => {
     ]);
   });
 
-  it('count as used in any text that is the whole key', () => {
-    const source = "const m = { one: 'a.b', two: `a.c` }; const n = 'a.d.e'; // 'a.d'";
-    expect([...check(source, 'x.ts').used].sort()).toEqual(['a.b', 'a.c']);
+  it('count as used where a text is shown, and in a table that has a reason', () => {
+    const table = "const m = { one: 'a.b', two: `a.c` }; const n = 'a.d.e'; // 'a.d'\n";
+    expect([...check(table, 'x.ts').used]).toEqual([]);
+    const shown = `${table}// i18n-lint key: the keys of m\nconst x = t(m[y]);`;
+    expect(check(shown, 'x.ts').problems).toEqual([]);
+    expect([...check(shown, 'x.ts').used].sort()).toEqual(['a.b', 'a.c']);
     expect([...check('<Msg key="a.d" /><p>a.b</p>').used]).toEqual(['a.d']);
+    // The translation names two keys itself.
+    expect([...check("const a = 'a.b';", 'apps/web/src/lib/i18n/intl.ts').used]).toEqual(['a.b']);
+  });
+});
+
+const SHOWN = "import { t } from '../i18n/index.svelte.ts';\n";
+describe('the arguments of a text', () => {
+  it.each<[string, string, string]>([
+    ['no argument', "<p>{t('a.owed')}</p>", 'a.owed takes the arguments (amount), not ()'],
+    ['another name', "<p>{t('a.owed', { amout: 1 })}</p>", '(amount), not (amout)'],
+    ['one more', "<p>{t('a.owed', { amount: 1, n: 2 })}</p>", '(amount), not (amount, n)'],
+    ['one that it has not', "<p>{t('a.b', { n: 2 })}</p>", 'a.b takes the arguments (), not (n)'],
+    ['one too few', "<p>{t('a.two', { name })}</p>", '(group, name), not (name)'],
+    ['Msg without', '<Msg key="a.owed" />', '(amount), not ()'],
+    ['Msg with another', '<Msg key="a.owed" args={{ amout: 1 }} />', '(amount), not (amout)'],
+    ['one branch', "<p>{t(x ? 'a.owed' : 'a.b', { amount: 1 })}</p>", 'a.b takes'],
+    ['a label', "<Card title={t('a.owed')} />", '(amount), not ()'],
+    ['an object from elsewhere', "<p>{t('a.owed', args)}</p>", 'the arguments are not written out'],
+    ['a spread', "<p>{t('a.owed', { ...args })}</p>", 'the arguments are not written out'],
+    ['a name that is put together', "<p>{t('a.owed', { [k]: 1 })}</p>", 'arguments are not'],
+    ['Msg with a spread', '<Msg {...rest} />', 'the key is not written out'],
+    ['a key from elsewhere', '<p>{t(key)}</p>', 'the key is not written out'],
+    ['Msg with a key from elsewhere', '<Msg {key} />', 'the key is not written out'],
+    ['a key that is put together', '<p>{t(`a.${b}`)}</p>', 'the key is not written out'],
+    [
+      'a key by its type',
+      `${script('')}<p>{t('a.b' as MessageKey)}</p>`,
+      'the key is not written out',
+    ],
+    ['half a key', "<p>{t(x ? 'a.b' : y)}</p>", 'the key is not written out'],
+    ['t under another name', script(SHOWN.replace('{ t }', '{ t as say }')), 'under its own name'],
+    ['all of it', script(SHOWN.replace('{ t }', '* as i')), 'under its own name'],
+    ['its pieces', script(SHOWN.replace('{ t }', '{ parts }')), 'under its own name'],
+    ['t given on', script(`${SHOWN}const say = t;`), 't may only be used in place'],
+    ['t in a list', script(`${SHOWN}show([t], { t });`), 't may only be used in place'],
+    ['Msg renamed', script("import Text from './Msg.svelte';"), 'under its own name'],
+    ['Msg given on', script("import Msg from './Msg.svelte';\nconst X = Msg;"), 'Msg may only be'],
+  ])('may not be: %s', (_, source, word) => {
+    expect(check(source).problems.join('\n')).toContain(word);
+  });
+
+  it.each<[string, string]>([
+    ['the same names', "<p>{t('a.two', { name: { raw: name }, group })}</p>"],
+    ['a name in quotes', "<p>{t('a.owed', { 'amount': 1 })}</p>"],
+    ['a choice of texts', "<p>{t(x ? 'a.b' : 'a.c')}</p>"],
+    ['a call under its name', script(`${SHOWN}const a = $derived(t('a.b')); const b = x.t;`)],
+    [
+      'a reason',
+      script(`// i18n-lint key: events.test.ts has each kind\nconst a = t(KEYS[kind]);`),
+    ],
+    ['a reason in the page', '<p>\n<!-- i18n-lint key: a test has each -->\n{t(k, args)}\n</p>'],
+    ['a reason for Msg', '<!-- i18n-lint key: a test has each -->\n<Msg key={k} {args} />'],
+  ])('may be: %s', (_, source) => {
+    expect(check(source).problems).toEqual([]);
+  });
+});
+
+describe('a reason', () => {
+  it.each<[string, string, string]>([
+    ['is given', "// i18n-lint words:\nconst a = 'Hello';", 'is written out'],
+    ['is right above', "// i18n-lint words: a name\n\nconst a = 'Hello';", 'is written out'],
+    ['is of the same kind', "// i18n-lint key: a name\nconst a = 'Hello';", 'is written out'],
+    [
+      'does not reach into code',
+      "// i18n-lint words: a name\nconst f = () => {\n  return 'Hello';\n};",
+      ':4: "Hello" is written out',
+    ],
+    ['is needed', '// i18n-lint words: a name\nconst a = 1;', 'nothing on the next line needs'],
+  ])('only counts when it %s', (_, code, word) => {
+    expect(check(script(code)).problems.join('\n')).toContain(word);
+  });
+});
+
+/** What a review tried: words that no translation has. Each stands alone, and each is refused. */
+const TRIED: [string, string][] = [
+  ['a prop of ours', '<Field label="Email" />'],
+  ['a hint', '<Field hint="Only friends see it" />'],
+  ['an error', '<Field error="Too short" />'],
+  ['a note', '<Name {name} note="Left the group" />'],
+  ['a password shown', '<Field showLabel="Show" hideLabel={t("a.b")} />'],
+  ['a password hidden', '<Field showLabel={t("a.b")} hideLabel="Hide" />'],
+  ['a banner put away', '<Banner dismissLabel="Dismiss" />'],
+  ['an action', "<Banner action={{ label: 'Retry', run }} />"],
+  ['a name that is a word', '<Name name="Somebody" />'],
+  ['a name that is no word of ours', '<Tile name="somebody" />'],
+  ['a tab', script("const items = [{ id, label: 'Groups', icon }];")],
+  ['a list of tabs in place', "<TabBar items={[{ id, label: 'Groups' }]} />"],
+  ['a variable', script("let error = $state('');\nerror = 'That did not work';") + '{error}'],
+  ['a constant', script("const label = 'Hello there';") + '<p>{label}</p>'],
+  ['a default', script("const { label = 'Close' } = $props();")],
+  ['a list of texts', "<p>{['Yes', 'No'][n]}</p>"],
+  ['a table of texts', "<p>{{ a: 'Yes' }[k]}</p>"],
+  ['a choice in $derived', script("const w = $derived(n === 1 ? 'person' : 'people');")],
+  ['a text from a function', script("function word() {\n  return 'people';\n}")],
+  ['a text given to a function', "<p>{upper('hello')}</p>"],
+  ['a text behind a method', "<p>{'Hello'.trim()}</p>"],
+  ['a snippet', "{@render row('Hello')}"],
+  ['a constant of the page', "{#if a}{@const w = 'Hello'}{w}{/if}"],
+  ['a list in the page', "{#each ['Yes', 'No'] as w (w)}{w}{/each}"],
+  ['an error that is shown', script("error = new Error('It failed');")],
+  ['an alert', script("alert('Saved');")],
+  ['a description', '<div aria-description="A sheet"></div>'],
+  ['a role in words', '<div aria-roledescription="slide"></div>'],
+  ['a value in words', '<div aria-valuetext="half"></div>'],
+  ['a button of an input', '<input type="submit" value="Send" />'],
+  ['a group of options', '<optgroup label="Friends"></optgroup>'],
+  [
+    'a description of the page',
+    '<svelte:head><meta name="description" content="Share" /></svelte:head>',
+  ],
+  ['a style that writes', '<p>1</p><style>p::before{content:"New"}</style>'],
+  ['a style in place', '<p style:content="\'New\'">1</p>'],
+  ['the title of the window', script("document.title = 'Groups';")],
+];
+
+describe('words that no translation has', () => {
+  it.each(TRIED)('are refused as %s', (_, source) => {
+    expect(check(source).problems).not.toEqual([]);
+  });
+
+  it.each<[string, string]>([
+    [
+      'kinds that the file compares',
+      script("let step = $state('code');\nif (step === 'code') a();"),
+    ],
+    ['kinds that a type names', script("let step: 'code' | 'done' = $state('code');")],
+    ['kinds for a component', '<Button kind="quiet" /><Icon name="close" /><Banner tone="info" />'],
+    ['a role for a component', "<Live role={a ? 'alert' : 'status'} />"],
+    ['routes', script("goto('/you');\ngoto(resolve('/g/[id]', { id }));")],
+    ['the end of an id', script('const hint = `${id}-hint`;')],
+    ['what is imported', script("import a from './a.ts';\nconst b = import('./b.ts');")],
+    ['plain attributes', "<input type={a ? 'email' : 'text'} value={b} class=\"one two\" />"],
+    ['the value of an option', '<option value="usd">{name}</option>'],
+    ['a style without words', '<p>1</p><style>p::before{content:"";color:red}</style>'],
+    ['a cased switch', script("switch (a) { case 'open': b(); }")],
+    ['a reason', script("// i18n-lint words: the names of icons\nconst A = { a: 'close' };")],
+  ])('are not %s', (_, source) => {
+    expect(check(source).problems).toEqual([]);
+  });
+
+  it.each<[string, string]>([
+    ['a sentence', "export const a = 'That did not work';"],
+    ['a word beside a value', 'export const a = `${n} people`;'],
+    ['a word with a capital', "export const a = { b: 'Retry' };"],
+    ['a word in another alphabet', "export const a = '\u{434}\u{430}';"],
+  ])('are refused in a TypeScript file as %s', (_, code) => {
+    expect(check(code, 'apps/web/src/lib/x.ts').problems).toHaveLength(1);
+  });
+
+  it('are not the errors, the kinds and the paths of a TypeScript file', () => {
+    const code =
+      "throw new RangeError('no such day');\nexport const a = { k: 'group.create', d: 'M10 14a4 4', h: 'SHA-256' };";
+    expect(check(code, 'apps/web/src/lib/x.ts').problems).toEqual([]);
+    // Beside a route the rules of a component count.
+    expect(check("export const a = 'people';", 'apps/web/src/routes/x.ts').problems).toHaveLength(
+      1,
+    );
   });
 });
 
@@ -92,18 +259,24 @@ describe('numbers', () => {
     'globalThis.Intl["NumberFormat"]("en")',
     'const { NumberFormat } = Intl',
     'const { NumberFormat: Format } = Intl',
+    'new Intl.DateTimeFormat("en")',
+    'const I = Intl',
+    'n.toLocaleString()',
+    'at.toLocaleDateString("en")',
+    'n["toFixed"](2)',
+    'n.toFixed(2)',
   ])('are not written with %s', (code) => {
     expect(check(code, 'apps/web/src/lib/x.ts').problems).toEqual([
       expect.stringMatching(/^apps\/web\/src\/lib\/x\.ts:1: .*intl\.ts/),
     ]);
-    expect(check(script(code)).problems).toHaveLength(1);
+    expect(check(script(code)).problems[0]).toContain('intl.ts');
     expect(check(code, 'apps/web/src/lib/i18n/intl.ts').problems).toEqual([]);
   });
 
-  it('leave a comment and the other formats alone', () => {
-    expect(check('// Intl.NumberFormat\nnew Intl.DateTimeFormat("en")', 'x.ts').problems).toEqual(
-      [],
-    );
+  it('leave a comment and what writes nothing alone', () => {
+    const code =
+      '// Intl.NumberFormat\nnew Intl.Segmenter();\nnew Intl.PluralRules("en");\nIntl.getCanonicalLocales(a);';
+    expect(check(code, 'x.ts').problems).toEqual([]);
   });
 });
 
@@ -184,9 +357,11 @@ describe('the whole app', () => {
   });
 
   it('names the file and the line of a word that is written out', () => {
+    write('src/app.css', 'p::after { content: "New"; }');
     write('src/lib/ui/Card.svelte', '<p>1</p>\n<p>Hello</p>');
     expect(i18nProblems(app).problems).toEqual([
       expect.stringMatching(/^apps\/web\/src\/lib\/ui\/Card\.svelte:2: .*Hello/),
+      'apps/web/src/app.css: writes words with content',
     ]);
   });
 

@@ -80,7 +80,7 @@ body {
   font-size: var(--size-body);
   line-height: 1.5;
   /* A long word breaks instead of making the page wider than the phone. */
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 h1,
