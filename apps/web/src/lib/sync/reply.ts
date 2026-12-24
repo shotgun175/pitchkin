@@ -53,7 +53,8 @@ const allOf =
 
 const isBalances = allOf(allOf(isAmount));
 
-const isMe = has({ tag: isTag, account: orNull(isId) });
+/** Says whether something says who a phone is. */
+export const isMe = has({ tag: isTag, account: orNull(isId) });
 
 const isConfig = has({
   vapid: has({ key: isText, fp: isText }),

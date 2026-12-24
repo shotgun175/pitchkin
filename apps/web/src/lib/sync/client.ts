@@ -18,7 +18,7 @@ import { loadPage, pagePath, rowsOn } from './bootstrap';
 import { historyPath, lowestCached, olderPage } from './history';
 import { BATCH_LIMITS, isNobodys, nextBatch, readSeen } from './outbox';
 import { OUTBOX_LOCK, SYNC_LOCK, type Lock, type Reply, type Transport } from './ports';
-import { isOlder, readHistory, readPage, readSync, rowsIn } from './reply';
+import { isMe, isOlder, readHistory, readPage, readSync, rowsIn } from './reply';
 import {
   DONE,
   FAILED,
@@ -147,34 +147,44 @@ export class SyncClient {
 
   /**
    * Sends one change that cannot wait in the queue, and pulls its group, so that the copy has what the
-   * answer speaks of. The change goes out only for the person who was here when it was made.
+   * answer speaks of. The change goes out only for the person who was here when it was made, and under the
+   * name they had. When nobody can say who is here, a request without the change asks first.
    */
   async sendNow(op: PhoneOp): Promise<SendAnswer> {
     // The count comes first: a sign-in while the store is read is then seen as one.
     const signIns = this.signIns();
     const before = (await this.p.store.meta()).identity;
-    const answer = await this.p.lock.run(SYNC_LOCK, () => this.sendAlone(op, before, signIns));
+    const seat = (await this.p.store.group(op.g))?.member.seat ?? null;
+    const send = (): Promise<SendAnswer> => this.sendAlone(op, before, seat, signIns);
+    const answer = await this.p.lock.run(SYNC_LOCK, send);
     return answer === 'taken' ? { problem: 'busy' } : answer;
   }
 
   /**
    * Does what can change who is on the phone: a join, a sign-in, a sign-up, a sign-out. `ask` sends the
    * request and, once the answer is in, raises the count of sign-ins. It gives the answer, null when the
-   * phone is signed out, or undefined when there is no answer or a refusal; then nothing changes here.
+   * phone is signed out, 'refused' when the server said that it changed nothing, or undefined when nobody
+   * can say, as after a lost answer or an error of the server.
    *
    * Before this resolves nobody may type. By then who is here is stored, so what is typed next is theirs,
    * and what was typed before stays with whoever made it. The lock of the sync is held from before the
    * request, because the server ends the old secret before its answer arrives; so the caller must not
-   * hold it. After an answer that was lost, nobody may type until the same is asked again or a round is
-   * done, for only the server knows who the phone is by then.
+   * hold it. After an answer that was lost only the server knows who the phone is. The store remembers
+   * from before the request that it was asked, and what is typed from then on is in doubt until the next
+   * good round: it is sent if the same person has the same name still, and else it is nobody's.
    */
-  async changeWho<T extends JoinReply | SessionReply | null | undefined>(
+  async changeWho<T extends JoinReply | SessionReply | 'refused' | null | undefined>(
     ask: () => Promise<T>,
   ): Promise<T> {
     const work = async (): Promise<T> => {
+      const { asked } = await this.p.store.meta();
+      if (!asked) await this.withQueue(() => ({ meta: { asked: true } }));
       const answer = await ask();
       if (answer === null) await this.wipe('all');
-      else if (answer !== undefined) await this.welcome(answer);
+      else if (answer === 'refused') {
+        // It says nothing of the question before this one.
+        if (!asked) await this.withQueue(() => ({ meta: { asked: false } }));
+      } else if (answer !== undefined && isMe(answer.me)) await this.welcome(answer, asked);
       return answer;
     };
     // Whoever waits for a lock gets it, so this is never 'taken'.
@@ -443,7 +453,7 @@ export class SyncClient {
     const answer = reply.kind === 'ok' ? readSync(reply.body, this.p.version) : null;
     if (answer === null) {
       const end =
-        (await this.exit(reply)) ??
+        (await this.exit(reply, round)) ??
         (op === null
           ? await this.trouble.failed(round, ask, batch, reply)
           : this.trouble.failedAlone(reply));
@@ -458,11 +468,15 @@ export class SyncClient {
     return { end, result: isMine ? (result ?? null) : null, reply };
   }
 
-  /** Ends the session on the phone when the server says that it is over. No other code does. */
-  private async exit(reply: Reply): Promise<End | null> {
+  /**
+   * Ends the session on the phone when the server says that it is over. No other code does. A device that
+   * is signed out for good keeps nothing. What was typed after an unheard question goes with the rest, for
+   * that may have been the sign-out itself, but the person has to be told of it, so it is counted.
+   */
+  private async exit(reply: Reply, round: Round): Promise<End | null> {
     if (reply.kind !== 'problem' || reply.status !== 401) return null;
     if (reply.code === 'device_revoked') {
-      await this.wipe('all');
+      round.outcome.discarded += await this.wipe('all');
       return { status: 'device_revoked', wait: 'none' };
     }
     if (reply.code !== 'signed_out') return null;
@@ -470,21 +484,28 @@ export class SyncClient {
     return { status: 'signed_out', wait: 'none' };
   }
 
-  /** Empties the store, but for the queue if it is to stay, and for the count of what was given up. */
-  private async wipe(wipe: 'all' | 'keepOutbox'): Promise<void> {
+  /**
+   * Empties the store, but for the queue if it is to stay, and for the count of what was given up. It
+   * gives how much of that was typed in doubt and goes now.
+   */
+  private async wipe(wipe: 'all' | 'keepOutbox'): Promise<number> {
+    let lost = 0;
     await this.withQueue(async (items) => {
-      const { discarded } = await this.p.store.meta();
+      if (wipe === 'all') lost = items.filter(({ doubt }) => doubt === true).length;
+      const discarded = (await this.p.store.meta()).discarded + lost;
       const outboxPut = wipe === 'all' ? [] : unowned(items);
       return { wipe, outboxPut, meta: { discarded, wiped: true } };
     });
     this.forget();
+    return lost;
   }
 
   /**
    * Stores who is here, and after a join the group and the phone's name in it, in one commit. When it is
-   * somebody new, what the last one had goes with it, as when an answer to a sync says so.
+   * somebody new, what the last one had goes with it, as when an answer to a sync says so. A guest whose
+   * question before this one was not heard may have another name in any group: that stays in doubt.
    */
-  private async welcome(answer: JoinReply | SessionReply): Promise<void> {
+  private async welcome(answer: JoinReply | SessionReply, wasAsked: boolean): Promise<void> {
     const { tag, account } = answer.me;
     const me: Identity = { tag, account };
     const { identity, discarded } = await this.p.store.meta();
@@ -493,20 +514,26 @@ export class SyncClient {
     await this.withQueue((items) => ({
       ...place,
       ...(isOther ? { wipe: 'keepOutbox', outboxPut: unowned(items) } : {}),
-      meta: { identity: me, ...(isOther ? { discarded } : {}) },
+      meta: {
+        identity: me,
+        asked: wasAsked && account === null,
+        ...(isOther ? { discarded } : {}),
+      },
     }));
+    this.remember(me);
   }
 
   /**
    * The group of a join under the name it gave. Whoever has the link may see all of the group, so a copy
    * that is here can stay when the rest of the store goes. Without one there is only the name until the
-   * next round: enough to say whose a change is.
+   * next round: enough to say whose a change is. An account has its own name there only if it had it before.
    */
   private async placeOf({ group: g, seat, me }: JoinReply, isWiped: boolean): Promise<Commit> {
     const { store } = this.p;
     const held = await store.group(g);
     if (held === null) return { groups: [newGroup(bareMember(g, seat), true)] };
-    const via = me.account === null ? 'guest' : held.member.via;
+    const isSame = me.account !== null && held.member.seat === seat;
+    const via = isSame ? held.member.via : 'guest';
     const groups = [{ ...held, member: { ...held.member, seat, via } }];
     if (!isWiped) return { groups };
     const [rows, entities, ops] = await Promise.all([
@@ -563,6 +590,7 @@ export class SyncClient {
       identity: { tag: me.tag, account: me.account },
       config,
       refresh: null,
+      asked: false,
       ...(account === null ? {} : { accountSeq: account.seq }),
       ...(account === null || account.set === null
         ? {}
@@ -575,6 +603,7 @@ export class SyncClient {
       gone,
       back,
       seats: new Map(reply.groups.map(({ g, seat }) => [g, seat])),
+      shown: new Map([...sent.stored.values()].map(({ id, member }) => [id, member.seat])),
       me: { tag: me.tag, account: me.account },
     };
     const settled = await this.store(commit, answer, groups);
@@ -769,7 +798,7 @@ export class SyncClient {
     const reply = await this.ask(round, { method: 'GET', path: pagePath(group) });
     if (reply === null) return null;
     if (reply.kind !== 'ok')
-      return (await this.exit(reply)) ?? this.trouble.failedLoad(round, g, reply);
+      return (await this.exit(reply, round)) ?? this.trouble.failedLoad(round, g, reply);
     const page = readPage(reply.body);
     if (page === 'newer') return this.tooOld();
     const commit =
@@ -780,6 +809,8 @@ export class SyncClient {
     }
     const { identity } = await this.p.store.meta();
     const after = new Map((commit.groups ?? []).map((row) => [row.id, row]));
+    // A page says nothing of the other groups, in which the phone may have another name by now.
+    const seats = new Map([[g, group.member.seat]]);
     await this.store(
       commit,
       {
@@ -788,7 +819,8 @@ export class SyncClient {
         rows: rowsOn(page.ok),
         gone: new Map(),
         back: new Set(),
-        seats: await this.ownSeats(),
+        seats,
+        shown: seats,
         me: identity ?? { tag: '', account: null },
       },
       after,
@@ -832,21 +864,24 @@ export class SyncClient {
   private async sendAlone(
     op: PhoneOp,
     before: Identity | null,
+    seat: string | null,
     signIns: number,
   ): Promise<SendAnswer> {
     const round = newRound(op.g, this.signIns());
     await this.recall();
     let by = before;
     while (round.requests < MOST_REQUESTS) {
-      const { identity } = await this.p.store.meta();
+      const { identity, asked } = await this.p.store.meta();
+      const name = (await this.p.store.group(op.g))?.member.seat ?? seat;
       by ??= identity;
       if (
         signIns !== this.signIns() ||
         by?.tag !== identity?.tag ||
-        by?.account !== identity?.account
+        by?.account !== identity?.account ||
+        (seat !== null && name !== seat)
       )
         return { problem: 'identity' };
-      const isKnown = identity !== null;
+      const isKnown = identity !== null && !asked;
       const askable = await this.askable(round);
       const ask = [op.g].filter((g) => askable.has(g) && !this.trouble.isLeftOut(g));
       const { end, result, reply } = await this.exchange(round, ask, [], isKnown ? op : null);
@@ -896,7 +931,7 @@ export class SyncClient {
     const reply = await this.ask(round, { method: 'GET', path: historyPath(g, before) });
     if (reply === null) return { problem: 'identity' };
     if (reply.kind !== 'ok') {
-      await this.exit(reply);
+      await this.exit(reply, round);
       return { problem: reply.kind === 'problem' ? reply.code : reply.kind };
     }
     const page = readHistory(reply.body);

@@ -44,3 +44,9 @@ npx wrangler d1 execute pitchkin-ledger --env=staging --remote --command "SELECT
 ```
 
 If one group stands out with many phones, its link has leaked. Ask somebody in the group to reset the link: every phone without an account that came in by the old one is out at once, and the people who belong there join again with the new one. The counts start again at midnight UTC.
+
+## After a copy of the database came back
+
+A phone knows by a group's `epoch` whether its copy still belongs to the ledger. So after every restore, and also after one that is undone, run the statement `epochBump` (`packages/db/src/epoch.ts`) before phones sync again. Give it every group that was there before the restore, with its epoch, and the time in ms. It moves every group, and each phone then loads its groups again.
+
+Mark a group as the `same` only when you compared both copies of it row by row and found no difference. The same number of changes proves nothing: a change that was typed again after the first restore has the number of the one that was lost. A load too many is cheap, and a phone that keeps the wrong copy shows wrong bills without a sign.

@@ -1,8 +1,15 @@
-import { newEntityId, newShortId, type Clock, type PhoneOp, type Rng } from '@pitchkin/engine';
+import {
+  newEntityId,
+  newShortId,
+  type Clock,
+  type PhoneOp,
+  type Rng,
+  type SyncReply,
+} from '@pitchkin/engine';
 import type { SendAnswer, SyncClient } from '../../../apps/web/src/lib/sync/client';
 import type { SyncOutcome } from '../../../apps/web/src/lib/sync/round';
 import { dueAt } from '../../../apps/web/src/lib/sync/schedule';
-import type { Identity } from '../../../apps/web/src/lib/sync/types';
+import type { Identity, OutboxItem } from '../../../apps/web/src/lib/sync/types';
 import type { Deps } from '../../../apps/worker/src/deps';
 import type { Db } from '../../../apps/worker/src/ports/db';
 import type { ErrorLine } from '../../../apps/worker/src/ports/logger';
@@ -134,6 +141,27 @@ export class Book {
   }
 }
 
+/** Says whether a queued item cannot land before another one: its group, a name on it, or its bill. */
+export const isNeededBy = (other: OutboxItem, item: OutboxItem): boolean =>
+  other !== item &&
+  other.g === item.g &&
+  (other.op.k === 'group.create' ||
+    ('e' in other.op && JSON.stringify(item.op).includes(other.op.e)));
+
+/** The ids of some items of a queue, and of all that cannot land without them, however many steps away. */
+export function withWhatNeeds(
+  items: readonly OutboxItem[],
+  first: ReadonlySet<string>,
+): Set<string> {
+  const ids = new Set(first);
+  for (let before = -1; before !== ids.size;) {
+    before = ids.size;
+    for (const item of items)
+      if (items.some((other) => ids.has(other.id) && isNeededBy(other, item))) ids.add(item.id);
+  }
+  return ids;
+}
+
 /** One change that somebody made on a phone, and who they were on its screen. */
 export type Typed = {
   op: PhoneOp;
@@ -148,6 +176,14 @@ export type Typed = {
   saw: string | null;
   /** Whether it waited in the queue or was sent at once. */
   how: 'queue' | 'now';
+  /** Whether the phone could not know who was here, for want of an answer that says so. */
+  isUnsure: boolean;
+  /** Whether the phone may take it for nobody's, though the model does not say that it has to. */
+  mayBeNobodys: boolean;
+  /** Whether it is nobody's for good: it stays on the list, and is neither sent nor given up. */
+  isNobodys: boolean;
+  /** How many times an older ledger had come back by then. */
+  travels: number;
 };
 
 /** A round of the sync as it went: what came of it, and what it asked. */
@@ -178,8 +214,10 @@ export type Since = {
   hasMishap: boolean;
   /** The names that the server itself was told to change, as group and seat. */
   seats: Set<string>;
-  /** The phones whose queue the person gave up. */
+  /** The ops that somebody took back, with those that cannot land without them. */
   gaveUp: Set<string>;
+  /** The phones that were signed out for good, by hand or from elsewhere, so that nothing stays there. */
+  emptied: Set<string>;
   /** The groups that are due to be erased. */
   due: Set<string>;
 };
@@ -191,6 +229,7 @@ const nothingYet = (): Since => ({
   hasMishap: false,
   seats: new Set(),
   gaveUp: new Set(),
+  emptied: new Set(),
   due: new Set(),
 });
 
@@ -203,6 +242,8 @@ export type WorldOptions = {
 
 /** The longest wait of a phone that a story sits out. After that the phone asks when it is due again. */
 const PATIENCE = 660_000;
+
+const EVENTS = 'SELECT account_id, seq, kind, payload FROM account_events';
 
 /** A server, a network and some phones, with everything the model knows of them. */
 export class World {
@@ -217,6 +258,12 @@ export class World {
   readonly signedIn = new Map<string, string | null>();
   readonly books = new Map<string, Book>();
   readonly typed = new Map<string, Typed>();
+  /** The last change that each phone sent at once. */
+  readonly lastSent = new Map<string, Typed>();
+  /** Every event that an account ever had, as text. */
+  readonly events = new Set<string>();
+  /** How many times an older ledger came back. */
+  travels = 0;
   /** Where each op that ever landed is or was. */
   readonly landed = new Map<string, { g: string; seq: number }>();
   /** The ops whose place in a log was lost when an older ledger came back. */
@@ -250,7 +297,8 @@ export class World {
   readonly cursors = new Map<string, { who: Identity | null; at: Map<string, [number, number]> }>();
   ledger: Snapshot;
   since = nothingYet();
-  hasBackup = false;
+  /** The shelves that have a backup. */
+  readonly backups = new Set<0 | 1>();
   /** Says that an older ledger came back since the model last looked. */
   isForgotten = false;
   private count = 0;
@@ -323,7 +371,7 @@ export class World {
   heardOf(phone: SimPhone, code: string): void {
     if (code !== 'signed_out' && code !== 'device_revoked') return;
     this.signedIn.set(phone.name, null);
-    if (code === 'device_revoked') this.since.gaveUp.add(phone.name);
+    if (code === 'device_revoked') this.since.emptied.add(phone.name);
   }
 
   /**
@@ -334,18 +382,19 @@ export class World {
    */
   async type(phone: SimPhone, op: PhoneOp, seat: string | null): Promise<void> {
     const login = await this.shownLogin(phone);
+    const wasUnsure = phone.isUnsure;
     const typed: Typed = {
-      op,
-      phone: phone.name,
-      device: phone.device,
-      login,
-      seat,
-      saw: null,
-      how: 'queue',
+      ...{ op, login, seat, saw: null, how: 'queue', isUnsure: false },
+      ...{ isNobodys: false, mayBeNobodys: false },
+      ...{ phone: phone.name, device: phone.device, travels: this.travels },
     };
     this.typed.set(op.id, typed);
     try {
-      const { by } = await phone.type(op);
+      const { by, reason, doubt } = await phone.type(op);
+      // A question that came and went while this was typed leaves the phone free to be careful.
+      typed.mayBeNobodys = wasUnsure || phone.isUnsure || (this.since.isShared && doubt === true);
+      typed.isUnsure = wasUnsure && phone.isUnsure;
+      typed.isNobodys = reason === 'identity';
       if (by.tag === null) return;
       const next = await this.shownLogin(phone);
       const author = this.loginOf(by.account);
@@ -363,20 +412,50 @@ export class World {
     }
   }
 
-  /** Has a phone send a change at once. */
+  /**
+   * Takes note of an answer to a sync that a phone heard. What was typed there while nobody could say who
+   * was here is of whoever the answer shows, if they are the person and the name that typed it. If it shows
+   * somebody else it is nobody's, and so is all that a guest typed under the name on the screen when the
+   * answer shows another one, whatever the reason: they had no way to know. It says nothing yet of a group
+   * the phone is out of, nor when an older ledger has forgotten the account of the very device.
+   */
+  async heard(phone: SimPhone, { me, groups }: SyncReply): Promise<void> {
+    const login = this.loginOf(me.account);
+    const { identity } = await phone.memory.meta();
+    const isGuestStill =
+      me.account === null && identity?.account === null && identity.tag === me.tag;
+    const local = isGuestStill ? await phone.memory.groups() : [];
+    const shown = new Map(local.map(({ id, member }) => [id, member.seat]));
+
+    for (const typed of this.typed.values()) {
+      if (typed.isNobodys || typed.phone !== phone.name) continue;
+      const seat = groups.find(({ g }) => g === typed.op.g)?.seat;
+      const isRenamed =
+        seat !== undefined && seat !== typed.seat && shown.get(typed.op.g) === typed.seat;
+      if (typed.login === null && isRenamed) typed.isNobodys = true;
+      if (!typed.isUnsure || typed.isNobodys) continue;
+      // A guest who signed in on the same device is still that guest.
+      const isSame = typed.device === phone.device;
+      const isTheirs = typed.login === login || (typed.login === null && isSame);
+      if (!isTheirs) typed.isNobodys = login !== null || !isSame;
+      // What an account typed is its own under any name.
+      else if (typed.login !== null || seat === typed.seat) typed.isUnsure = false;
+      else typed.isNobodys = seat !== undefined;
+    }
+  }
+
+  /** Has a phone send a change at once, for the first time or once more. */
   async send(phone: SimPhone, op: PhoneOp, seat: string | null): Promise<SendAnswer> {
     const login = await this.shownLogin(phone);
     const shown = 'e' in op ? await phone.memory.entity(op.g, op.e) : null;
     const saw = shown === null || shown.deleted ? null : flat(shown.state);
-    this.typed.set(op.id, {
-      op,
-      phone: phone.name,
-      device: phone.device,
-      login,
-      seat,
-      saw,
-      how: 'now',
-    });
+    const typed: Typed = this.typed.get(op.id) ?? {
+      ...{ op, login, seat, saw, how: 'now', isUnsure: phone.isUnsure },
+      ...{ isNobodys: false, mayBeNobodys: false },
+      ...{ phone: phone.name, device: phone.device, travels: this.travels },
+    };
+    this.typed.set(op.id, typed);
+    this.lastSent.set(phone.name, typed);
     const answer = await phone.send(op);
     if ('problem' in answer) this.heardOf(phone, answer.problem);
     this.since.answers.push({ phone, op, answer });
@@ -411,6 +490,13 @@ export class World {
     this.books.clear();
     this.erased.clear();
     this.isForgotten = true;
+  }
+
+  /** Takes note of the events that the accounts have now. */
+  async noteEvents(): Promise<void> {
+    type Row = { account_id: string; seq: number; kind: string; payload: string | null };
+    for (const { account_id, seq, kind, payload } of await this.server.ledger.all<Row>(EVENTS))
+      this.events.add(flat([account_id, seq, kind, JSON.parse(payload ?? 'null')]));
   }
 
   /** Reads what the ledger holds now, and starts to collect anew. */
@@ -459,7 +545,9 @@ export async function makeWorld(
     // Every other phone is a guest's; the first one is of somebody who starts groups.
     const start = p % 2 === 0 ? 'account' : 'guest';
     const o = { name, start, clock: server.clock, rng: seededRng(seed * 100 + p) } as const;
-    world.phones.push(makePhone(world.net, version === undefined ? o : { ...o, version }));
+    const phone = makePhone(world.net, version === undefined ? o : { ...o, version });
+    phone.hears = (reply) => world.heard(phone, reply);
+    world.phones.push(phone);
   }
   return world;
 }

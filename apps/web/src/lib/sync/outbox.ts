@@ -77,8 +77,12 @@ export function ownerOf(
 ): 'mine' | 'other' | 'unknown' {
   const { by, op, reason, g } = item;
   if (by.tag === null) return reason === 'identity' ? 'unknown' : 'mine';
-  if (by.account !== null) return by.account === me.account ? 'mine' : 'other';
   const sameDevice = by.tag === me.tag;
+  if (by.account !== null) {
+    if (by.account === me.account) return 'mine';
+    // Only an older ledger takes a device's account away. Whoever it was may sign in to it again.
+    return sameDevice && me.account === null ? 'unknown' : 'other';
+  }
   if (me.account !== null && !sameDevice) return 'other';
   const seat = seats.get(g);
   const isStillGuest = sameDevice && me.account === null;
@@ -138,6 +142,7 @@ export async function readSeen(store: LocalStore): Promise<Seen> {
  *
  * A round may take a group off the phone while somebody types in it, and who was here with it. Then
  * nobody can say whose the change is: it stays, but is never sent as that of the next one who comes.
+ * While an answer that says who is here is missing, the change is in doubt until the next one.
  */
 export async function enqueue(store: LocalStore, op: PhoneOp, now: number): Promise<OutboxItem> {
   if (!isCreate(op)) throw new QueueError('not_a_create');
@@ -147,7 +152,7 @@ export async function enqueue(store: LocalStore, op: PhoneOp, now: number): Prom
   const there = items.find(({ id }) => id === op.id);
   if (there !== undefined) return there;
 
-  const { identity, wiped } = await store.meta();
+  const { identity, wiped, asked } = await store.meta();
   const group = await store.group(op.g);
   const making = [...items.map((item) => item.op), op].find(
     (other) => other.k === 'group.create' && other.g === op.g,
@@ -169,6 +174,7 @@ export async function enqueue(store: LocalStore, op: PhoneOp, now: number): Prom
     queuedAt: now,
     tries: 0,
     reason: isNobodys ? 'identity' : null,
+    ...(asked && !isNobodys ? { doubt: true } : {}),
   };
   await store.commit({ outboxPut: [item] });
   return item;
@@ -178,7 +184,8 @@ export async function enqueue(store: LocalStore, op: PhoneOp, now: number): Prom
  * The items the next request takes, in the order they were made, and those that belong to somebody
  * else and are given up. `seats` holds the name the phone has in each of its groups. It stops at the
  * first item that does not fit, so nothing overtakes what was made before it; an item that is over a
- * limit by itself goes alone. What was refused stays, and so does whatever needs it.
+ * limit by itself goes alone. What was refused stays, and so does whatever needs it. What is in doubt
+ * neither goes nor is given up before an answer has settled whose it is.
  */
 export function nextBatch(
   items: OutboxItem[],
@@ -188,14 +195,14 @@ export function nextBatch(
 ): { send: OutboxItem[]; discard: OutboxItem[] } {
   const queue = [...items].sort((a, b) => a.n - b.n);
   const owners = new Map(queue.map((item) => [item, ownerOf(item, me, seats)]));
-  const discard = queue.filter((item) => owners.get(item) === 'other');
+  const discard = queue.filter((item) => owners.get(item) === 'other' && item.doubt !== true);
   const send: OutboxItem[] = [];
   const taken = new Set<string>();
   // The list's opening bracket; after each op comes a comma or the closing one.
   const left = { ...limits, bytes: limits.bytes - 1 };
   for (const item of queue) {
     const { id, g, op, reason, weight } = item;
-    if (owners.get(item) !== 'mine' || reason !== null) continue;
+    if (owners.get(item) !== 'mine' || reason !== null || item.doubt === true) continue;
     const entity = `${g}/${entityOf(op)}`;
     if (taken.has(id) || taken.has(entity)) continue;
     if (needsOf(item, queue).some((other) => !send.includes(other))) continue;

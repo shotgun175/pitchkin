@@ -1,4 +1,13 @@
-import type { Clock, Join, JoinReply, PhoneOp, Rng, SessionReply } from '@pitchkin/engine';
+import type {
+  Clock,
+  Join,
+  JoinReply,
+  PhoneOp,
+  Rng,
+  SessionReply,
+  SyncReply,
+  SyncRequest,
+} from '@pitchkin/engine';
 import { SyncClient, type SendAnswer } from '../../../apps/web/src/lib/sync/client';
 import { MemoryStore } from '../../../apps/web/src/lib/sync/memory-store';
 import { dropQueued, enqueue, type Dropped } from '../../../apps/web/src/lib/sync/outbox';
@@ -55,6 +64,13 @@ export class SimPhone {
   readonly droppedFiles: string[] = [];
   /** How many commits still land before the app is stopped; null for no stop. */
   commitsLeft: number | null = null;
+  /**
+   * Whether the phone asked for something that can change who is here and does not know how it ended. The
+   * model counts it by what the phone heard, whatever the client makes of it.
+   */
+  isUnsure = false;
+  /** Hears every answer to a sync that reaches the phone. */
+  hears: (reply: SyncReply) => Promise<void> = () => Promise.resolve();
   /** How long the client waited inside its rounds. */
   readonly pauses: number[] = [];
   private client: SyncClient;
@@ -71,7 +87,16 @@ export class SimPhone {
     this.start = o.start;
     this.clock = { now: () => o.clock.now() + this.ahead };
     this.lock = new StageLock(net.stage);
-    this.transport = httpTransport(net.fetchFor(o.name, this.jar), '');
+    const line = httpTransport(net.fetchFor(o.name, this.jar), '');
+    this.transport = {
+      send: async (r) => {
+        const reply = await line.send(r);
+        if (r.path !== '/api/sync' || reply.kind !== 'ok') return reply;
+        this.isUnsure = false;
+        await this.hears(reply.body as SyncReply);
+        return reply;
+      },
+    };
     this.client = this.tab();
   }
 
@@ -175,15 +200,35 @@ export class SimPhone {
     return this.client.history(g);
   }
 
+  /** Sends a sync past the client, as an app would that has a fault. The phone makes nothing of the answer. */
+  async ask(body: SyncRequest): Promise<Reply> {
+    return httpTransport(this.net.fetchFor(this.name, this.jar), '').send({
+      ...{ method: 'POST', path: '/api/sync', body },
+    });
+  }
+
   /** Asks for something that changes who is here. The client stores what the answer says of it. */
   private async session(path: string, body?: object): Promise<Reply> {
     let reply: Reply = { kind: 'offline' };
+    let isStillUnsure = true;
     await this.client.changeWho(async () => {
+      const wasUnsure = this.isUnsure;
+      this.isUnsure = true;
       reply = await this.transport.send({ method: 'POST', path, body });
+      // An error of the server may have come after it did its part.
+      if (reply.kind === 'problem' && reply.status < 500) {
+        isStillUnsure = wasUnsure;
+        return 'refused';
+      }
       if (reply.kind !== 'ok') return undefined;
       this.signIns += 1;
-      return body === undefined ? null : (reply.body as JoinReply | SessionReply);
+      const answer = body === undefined ? null : (reply.body as JoinReply | SessionReply);
+      // A guest whose question before this one was not heard may have another name in any group.
+      isStillUnsure = wasUnsure && answer !== null && answer.me.account === null;
+      return answer;
     });
+    // Not when the app was stopped before it stored the answer.
+    this.isUnsure = isStillUnsure;
     return reply;
   }
 

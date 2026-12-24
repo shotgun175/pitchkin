@@ -53,6 +53,7 @@ const META: SyncMeta = {
   refresh: { version: '1.0.0', at: TEST_EPOCH },
   discarded: 2,
   wiped: true,
+  asked: true,
 };
 
 /** The seqs of ops. */

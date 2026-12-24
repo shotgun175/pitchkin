@@ -270,7 +270,15 @@ describe('whose items go out', () => {
       SEATS,
       DISCARD,
     ],
-    ['an account, a guest', { ...guest, account: a }, GUEST, SEATS, DISCARD],
+    [
+      'an account, a guest on another device',
+      { ...guest, tag: OTHER_TAG, account: a },
+      GUEST,
+      SEATS,
+      DISCARD,
+    ],
+    // An older ledger took the account off the device again.
+    ['an account, a guest on the same device', { ...guest, account: a }, GUEST, SEATS, WAIT],
     ['a guest, itself', guest, GUEST, SEATS, SEND],
     ['a guest, itself after signing in', guest, ANA, SEATS, SEND],
     [

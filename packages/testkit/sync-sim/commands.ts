@@ -2,7 +2,7 @@ import type { PhoneOp, SignupReply, SyncReply } from '@pitchkin/engine';
 import { viewGroups, type GroupView } from '../../../apps/web/src/lib/sync/view';
 import { billState } from '../src/bill';
 import { bringBack, keep } from './ledger';
-import { onPhone, type Json, type Trouble, type World } from './model';
+import { onPhone, withWhatNeeds, type Json, type Trouble, type Typed, type World } from './model';
 import { errorPage, type Fault, type SimRequest, type SimResponse } from './network';
 import type { SimPhone } from './phone';
 import * as staff from './server-events';
@@ -16,8 +16,16 @@ export type Story = (Step | Together)[];
 
 /** Does a step, and says whether there was anything to do. */
 type Act = (w: World, s: Step) => Promise<boolean>;
-/** A command: how often it is drawn, what it does, and whether it can happen beside others. */
-export type Command = { weight: number; run: Act; beside?: boolean };
+/**
+ * A command: how often it is drawn, what it does, whether it can happen beside others, and who goes on
+ * first when it is alone and lets several things happen at once.
+ */
+export type Command = {
+  weight: number;
+  run: Act;
+  beside?: boolean;
+  order?: (s: Step) => number[];
+};
 
 const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
 
@@ -108,13 +116,9 @@ const person: Act = async (w, s) => {
   return true;
 };
 
-/** Starts a group. */
-const group: Act = async (w, s) => {
+/** Puts a new group in the queue, whose first name is blank when an app with a fault let it through. */
+async function start(w: World, s: Step, isBlank: boolean): Promise<void> {
   const phone = w.phone(s.p);
-  // A guest may not, which only the server can say; now and then one tries.
-  const mayStart = (await w.shownLogin(phone)) !== null;
-  const isGuest = (await phone.memory.groups()).length > 0;
-  if (w.words.size > 4 || (!mayStart && (!isGuest || s.b % 3 > 0))) return false;
   const g = w.newId();
   w.nameGroup(g);
   const op: PhoneOp = {
@@ -123,11 +127,29 @@ const group: Act = async (w, s) => {
     s: { name: w.text(g, 'Group'), t: 'trip', cur: 'USD', simp: 0 },
     create: {
       kind: 'group',
-      seat: { id: w.newSeat(), name: w.text(g, 'First') },
+      seat: { id: w.newSeat(), name: isBlank ? ' ' : w.text(g, 'First') },
       link: w.newLink(),
     },
   };
   await w.type(phone, op, null);
+  // Every other time the first bill of the group follows at once, before anybody else knows of it.
+  const view = s.a % 2 === 0 ? (await openGroups(w, phone)).find(({ id }) => id === g) : undefined;
+  if (view === undefined) return;
+  const e = w.newId();
+  const first: PhoneOp = {
+    ...{ ...base(w, s, g), k: 'expense.put', e, b: 0, s: billOf(w, view, s, e) },
+  };
+  await w.type(phone, first, view.member.seat);
+}
+
+/** Starts a group. */
+const group: Act = async (w, s) => {
+  const phone = w.phone(s.p);
+  // A guest may not, which only the server can say; now and then one tries.
+  const mayStart = (await w.shownLogin(phone)) !== null;
+  const isGuest = (await phone.memory.groups()).length > 0;
+  if (w.words.size > 4 || (!mayStart && (!isGuest || s.b % 3 > 0))) return false;
+  await start(w, s, false);
   return true;
 };
 
@@ -251,6 +273,131 @@ const settings: Act = async (w, s) => {
   const p = pick(patches, s.b) as Json;
   const op: PhoneOp = { ...base(w, s, view.id), ep: view.epoch, k: 'group.set', b: view.rev, p };
   await w.send(w.phone(s.p), op, view.member.seat);
+  return true;
+};
+
+/** Somebody else changes the bill that a phone has just changed, or tried to. */
+async function getAhead(w: World, s: Step, { op }: Typed): Promise<void> {
+  const others = w.phones.filter(
+    ({ name }) => name !== w.phone(s.p).name && !w.net.isOffline(name),
+  );
+  const at = w.phones.indexOf(pick(others, s.b) ?? w.phone(s.p));
+  const next = { ...s, p: at };
+  if (op.k !== 'expense.put') return;
+  const phone = w.phone(at);
+  await w.sync(phone);
+  const view = (await openGroups(w, phone)).find(({ id }) => id === op.g);
+  const row = view?.entities.find(({ id, item, deleted }) => id === op.e && !item && !deleted);
+  if (view === undefined || view.epoch === null || row === undefined) return;
+  const head = { ...base(w, next, op.g), ep: view.epoch };
+  const change: PhoneOp = {
+    ...head,
+    k: 'expense.put',
+    e: op.e,
+    b: row.rev,
+    s: billOf(w, view, s, op.e),
+  };
+  await w.send(phone, change, view.member.seat);
+}
+
+/**
+ * Sends a change once more with the id it had, as somebody does who heard no answer. Half the time it is a
+ * new change whose answer is lost, and now and then somebody else changes the same bill in between.
+ */
+const resend: Act = async (w, s) => {
+  const phone = w.phone(s.p);
+  if (w.net.isOffline(phone.name)) return false;
+  if (s.b % 2 === 0) {
+    w.net.loseNext(phone.name);
+    w.since.hasMishap = true;
+    const kinds = [edit, edit, edit, remove('expense'), goBack('undo'), settings, link('link.set')];
+    const isDone = await pick(kinds, s.a)?.(w, { ...s, b: Math.floor(s.b / 2) });
+    w.net.calm(phone.name);
+    if (isDone !== true) return false;
+  }
+  const last = w.lastSent.get(phone.name);
+  if (last === undefined) return false;
+  if (s.b % 3 === 0) await getAhead(w, s, last);
+  // Only whoever made the change sends it again, and only on the screen on which they made it.
+  const { op, login, seat } = last;
+  const now = (await openGroups(w, phone)).find(({ id }) => id === op.g)?.member.seat;
+  if ((await w.shownLogin(phone)) !== login || now !== seat) return false;
+  await w.send(phone, op, seat);
+  return true;
+};
+
+/**
+ * An app with a fault asks for what no good one does: it makes a bill with the id of another one, it says
+ * how far it is in a group that it could not start, or it starts one with a blank name, and what is typed
+ * in that group stays with it. None of it may do any harm.
+ */
+const faulty: Act = async (w, s) => {
+  const phone = w.phone(s.p);
+  if (s.b % 3 === 0) {
+    const found = await thing(w, s, (kind) => kind === 'expense');
+    if (found === null) return false;
+    const { view, e } = found;
+    const op: PhoneOp = {
+      ...{ ...base(w, s, view.id), k: 'expense.put', e, b: 0, s: billOf(w, view, s, e) },
+    };
+    await w.send(phone, op, view.member.seat);
+    return true;
+  }
+  const isGuest = (await w.shownLogin(phone)) === null;
+  if (s.b % 3 === 1) {
+    if (isGuest || w.words.size > 4) return false;
+    await start(w, s, true);
+    return true;
+  }
+  const { identity } = await phone.memory.meta();
+  if (identity === null || !isGuest) return false;
+
+  const g = w.newId();
+  const state = { name: w.text(g, 'Group'), t: 'trip', cur: 'USD', simp: 0 } as const;
+  const seat = { id: w.newSeat(), name: w.text(g, 'First') };
+  await phone.ask({
+    ...{ tag: identity.tag, account: null, account_seq: null, account_rev: null },
+    ...{ client_version: '1.0.0', diag: null, cursors: { [g]: 0 } },
+    ops: [
+      {
+        ...{ ...base(w, s, g), k: 'group.create', s: state },
+        create: { kind: 'group', seat, link: w.newLink() },
+      },
+    ],
+  });
+  return true;
+};
+
+/** The most hands that write to one group at the same moment. */
+const HANDS = 5;
+
+/** So many people write to one group at the same moment that some of them are too late twice. */
+const crowd: Act = async (w, s) => {
+  const here: { phone: SimPhone; view: GroupView }[] = [];
+  const g = pick(
+    w.ledger.groups.filter(({ deleted_at, purging_at }) => (deleted_at ?? purging_at) === null),
+    s.a,
+  )?.id;
+  for (const phone of w.phones) {
+    if (w.net.isOffline(phone.name) || w.trouble.has(phone.name) || here.length === HANDS) continue;
+    const view = (await openGroups(w, phone)).find(
+      ({ id, group: is }) => id === g && is?.del !== 1,
+    );
+    if (view !== undefined) here.push({ phone, view });
+  }
+  if (here.length < 3) return false;
+  w.since.isShared = true;
+  for (const [n, { phone, view }] of here.entries())
+    w.stage.spawn(`${phone.name} of many`, async () => {
+      const e = w.newId();
+      const state = billOf(w, view, { ...s, a: s.a + n }, e);
+      const at = { ...s, p: w.phones.indexOf(phone) };
+      const op: PhoneOp = { ...base(w, at, view.id), k: 'expense.put', e, b: 0, s: state };
+      await onPhone(phone, async () => {
+        await w.type(phone, op, view.member.seat);
+        await w.sync(phone);
+      });
+    });
   return true;
 };
 
@@ -387,10 +534,15 @@ const signUp: Act = async (w, s) => {
   const phone = w.phone(s.p);
   if ((await w.shownLogin(phone)) !== null || w.accounts.size > w.phones.length + 2) return false;
   const login = `n${w.accounts.size}`;
-  const reply = await phone.signUp(await staff.invite(w), login);
-  if (reply.kind !== 'ok') return true;
-  w.accounts.set(login, (reply.body as SignupReply).account.id);
-  w.signedIn.set(phone.name, login);
+  const invite = await staff.invite(w);
+  try {
+    if ((await phone.signUp(invite, login)).kind === 'ok') w.signedIn.set(phone.name, login);
+  } finally {
+    // The account is there also when the phone did not hear of it.
+    for (const { phone: name, request, answer } of w.net.exchanges)
+      if (name === phone.name && request.path === '/api/auth/signup' && answer?.status === 200)
+        w.accounts.set(login, (JSON.parse(answer.text) as SignupReply).account.id);
+  }
   return true;
 };
 
@@ -410,9 +562,37 @@ const handOver: Act = async (w, s) => {
 const signOut: Act = async (w, s) => {
   const phone = w.phone(s.p);
   if (phone.jar.cookie === null) return false;
-  w.since.gaveUp.add(phone.name);
-  if ((await phone.signOut()).kind === 'ok') w.signedIn.set(phone.name, null);
+  if ((await phone.signOut()).kind !== 'ok') return true;
+  w.since.emptied.add(phone.name);
+  w.signedIn.set(phone.name, null);
   return true;
+};
+
+/** What can change who is on a phone. */
+const ASKS = [join(false), join(true), signIn, signUp, signOut] as const;
+
+/**
+ * Something that changes who is here goes wrong on its way: the answer is lost, with or without the cookie
+ * that came with it, or the request is, or the app is stopped before it stored the answer. Every other
+ * time somebody goes on and types a bill.
+ */
+const unheard: Act = async (w, s) => {
+  const phone = w.phone(s.p);
+  if (w.net.isOffline(phone.name)) return false;
+  const how = pick(['loseNext', 'cutNext', 'dropNext', 'stop'] as const, s.b) ?? 'stop';
+  // The mark that something was asked is stored first.
+  if (how === 'stop') phone.commitsLeft = phone.isUnsure ? 0 : 1;
+  else w.net[how](phone.name);
+  w.since.hasMishap = true;
+  const inner = { ...s, a: Math.floor(s.a / 10), b: Math.floor(s.b / 4) };
+  let isDone = false;
+  await onPhone(phone, async () => {
+    isDone = true;
+    isDone = (await pick(ASKS, Math.floor(s.a / 2))?.(w, inner)) === true;
+  });
+  w.net.calm(phone.name);
+  if (isDone && s.a % 2 === 0) await newBill(true)(w, inner);
+  return isDone;
 };
 
 /** Takes something that waits out of the queue. */
@@ -420,9 +600,12 @@ const takeBack: Act = async (w, s) => {
   const phone = w.phone(s.p);
   const item = pick(await phone.memory.outbox(), s.a);
   if (item === undefined) return false;
-  w.since.gaveUp.add(phone.name);
   const before = await phone.memory.outbox();
+
   const { mayHaveLanded } = await phone.takeBack(item.id);
+  // Another tab may have typed something that needs it meanwhile.
+  const all = [...before, ...phone.left.map((each) => each.item)];
+  for (const id of withWhatNeeds(all, new Set([item.id]))) w.since.gaveUp.add(id);
   const kept = new Set((await phone.memory.outbox()).map(({ id }) => id));
   for (const { id } of before)
     if (!kept.has(id) && !mayHaveLanded.includes(id)) w.neverSent.add(id);
@@ -546,30 +729,39 @@ const wait: Act = (w, s) => {
   return Promise.resolve(true);
 };
 
-/** Makes a backup of the ledger. */
-const backup: Act = async (w) => {
-  await keep(w.server.ledger);
-  w.hasBackup = true;
+/** Puts a backup of the ledger on one of two shelves. */
+const backup: Act = async (w, { b }) => {
+  const shelf = b % 2 === 0 ? 0 : 1;
+  await keep(w.server.ledger, shelf);
+  w.backups.add(shelf);
   return true;
 };
 
-/** Puts the last backup in the ledger's place, as after an accident. */
-const travel: Act = async (w) => {
-  if (!w.hasBackup) return false;
-  await staff.travel(w, () => bringBack(w.server.ledger));
+/**
+ * Puts the backup of a shelf in the ledger's place, as after an accident. The one of the other shelf may
+ * be younger, so this can undo the restore before it.
+ */
+const travel: Act = async (w, { a, b }) => {
+  const [first, second] = b % 2 === 0 ? ([0, 1] as const) : ([1, 0] as const);
+  const shelf = w.backups.has(first) ? first : second;
+  if (!w.backups.has(shelf)) return false;
+  await staff.travel(w, () => bringBack(w.server.ledger, shelf), a % 2 === 0);
   return true;
 };
+
+/** Who of two goes on, thirty times, by the bits of a number. */
+const bitsOf = (a: number): number[] => Array.from({ length: 30 }, (_, i) => (a >> (i % 10)) & 1);
 
 /** Everything that can happen, by its name. Later parts of the app add theirs. */
 export const COMMANDS: Record<string, Command> = {
   bill: { weight: 10, run: newBill(true), beside: true },
   shares: { weight: 4, run: newBill(false), beside: true },
-  comment: { weight: 6, run: comment, beside: true },
+  comment: { weight: 8, run: comment, beside: true },
   person: { weight: 3, run: person, beside: true },
   group: { weight: 3, run: group, beside: true },
   edit: { weight: 9, run: edit, beside: true },
   delete: { weight: 3, run: remove('expense'), beside: true },
-  uncomment: { weight: 5, run: remove('comment'), beside: true },
+  uncomment: { weight: 8, run: remove('comment'), beside: true },
   undo: { weight: 4, run: goBack('undo'), beside: true },
   version: { weight: 3, run: goBack('version.restore'), beside: true },
   rename: { weight: 3, run: rename, beside: true },
@@ -579,6 +771,9 @@ export const COMMANDS: Record<string, Command> = {
   linkOff: { weight: 1, run: link('link.set', true), beside: true },
   groupDelete: { weight: 5, run: lifecycle('group.delete'), beside: true },
   groupRestore: { weight: 5, run: lifecycle('group.restore'), beside: true },
+  resend: { weight: 5, run: resend, beside: true },
+  faulty: { weight: 2, run: faulty, beside: true },
+  crowd: { weight: 2, run: crowd, order: ({ a }) => (a % 4 === 0 ? bitsOf(a) : []) },
   reprieve: { weight: 2, run: reprieve },
   sync: { weight: 22, run: sync, beside: true },
   tabs: { weight: 3, run: tabs },
@@ -586,7 +781,7 @@ export const COMMANDS: Record<string, Command> = {
   double: { weight: 4, run: syncWith('duplicateNext'), beside: true },
   fail: { weight: 2, run: syncWith('failNext'), beside: true },
   stop: { weight: 4, run: stop, beside: true },
-  history: { weight: 1, run: history, beside: true },
+  history: { weight: 2, run: history, beside: true },
   takeBack: { weight: 5, run: takeBack, beside: true },
   offline: { weight: 3, run: disconnect },
   online: { weight: 4, run: connect },
@@ -600,15 +795,19 @@ export const COMMANDS: Record<string, Command> = {
   handOver: { weight: 2, run: handOver, beside: true },
   expire: { weight: 2, run: (w, s) => staff.expire(w, w.phone(s.p)), beside: true },
   signOut: { weight: 2, run: signOut, beside: true },
-  break: { weight: 3, run: breaks },
-  mend: { weight: 3, run: mend },
+  unheard: { weight: 8, run: unheard, beside: true },
+  break: { weight: 5, run: breaks },
+  mend: { weight: 6, run: mend },
   claim: { weight: 3, run: (w, s) => staff.claim(w, s.a, s.b), beside: true },
   unclaim: { weight: 1, run: (w, s) => staff.unclaim(w, s.a), beside: true },
   removeSeat: { weight: 1, run: (w, s) => staff.removeSeat(w, s.a), beside: true },
   revoke: { weight: 1, run: (w, s) => staff.revoke(w, w.phone(s.p)), beside: true },
-  dormant: { weight: 1, run: (w, s) => staff.dormant(w, s.a) },
+  dormant: { weight: 1, run: (w, s) => staff.dormant(w, s.a), beside: true },
   purge: { weight: 6, run: (w, s) => staff.purge(w, s.a, s.b), beside: true },
+  // Never beside a request: the model would have to say of each op whether the older ledger was there
+  // before or after it, which is a model of its own.
   backup: { weight: 3, run: backup },
+
   travel: { weight: 3, run: travel },
 };
 
@@ -629,9 +828,7 @@ export async function doStep(w: World, step: Step | Together): Promise<void> {
     work: () => one(s),
   }));
   // A step alone may still have company, such as a request that arrives twice.
-  const order = isMany
-    ? step.order
-    : Array.from({ length: 30 }, (_, i) => (step.a >> (i % 10)) & 1);
+  const order = isMany ? step.order : (COMMANDS[step.do]?.order?.(step) ?? bitsOf(step.a));
   await w.stage.play(works, order);
   if (isMany) count('together', true);
 }
