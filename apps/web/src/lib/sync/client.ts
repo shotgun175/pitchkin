@@ -14,7 +14,7 @@ import {
 import { addTo, agrees, canRead, foldOf, pull, typedEntity, typedSeats } from './apply';
 import { loadPage, pagePath, rowsOn } from './bootstrap';
 import { historyPath, lowestCached, olderPage } from './history';
-import { BATCH_LIMITS, nextBatch } from './outbox';
+import { BATCH_LIMITS, isNobodys, nextBatch, readSeen } from './outbox';
 import { OUTBOX_LOCK, SYNC_LOCK, type Lock, type Reply, type Transport } from './ports';
 import { isOlder, readHistory, readPage, readSync, rowsIn } from './reply';
 import {
@@ -144,8 +144,9 @@ export class SyncClient {
    * answer speaks of. The change goes out only for the person who was here when it was made.
    */
   async sendNow(op: PhoneOp): Promise<SendAnswer> {
-    const before = (await this.p.store.meta()).identity;
+    // The count comes first: a sign-in while the store is read is then seen as one.
     const signIns = this.signIns();
+    const before = (await this.p.store.meta()).identity;
     const answer = await this.p.lock.run(SYNC_LOCK, () => this.sendAlone(op, before, signIns));
     return answer === 'taken' ? { problem: 'busy' } : answer;
   }
@@ -220,8 +221,10 @@ export class SyncClient {
     if (groups.some(({ id, loading }) => loading !== null || this.trouble.isLeftOut(id)))
       return true;
     if (identity === null) return false;
-    const { send } = nextBatch(await store.outbox(), identity, await this.ownSeats(), BATCH_LIMITS);
-    return send.length > 0;
+    const seen = await readSeen(store);
+    // What nobody can say the owner of was never sent, whether or not a round can do anything for it.
+    if (seen.items.some((item) => isNobodys(item, seen))) return true;
+    return nextBatch([...seen.items], identity, seen.seats, BATCH_LIMITS).send.length > 0;
   }
 
   /** The groups the next request asks for, null when no request is needed. */
@@ -449,10 +452,14 @@ export class SyncClient {
 
   /** Forgets what is of somebody who is no longer here, also when another tab found that out. */
   private async recall(): Promise<void> {
-    const { identity } = await this.p.store.meta();
+    this.remember((await this.p.store.meta()).identity);
+  }
+
+  /** Takes note of whose groups and items the memory is of, and empties it when that is somebody new. */
+  private remember(me: Identity | null): void {
     const last = this.rememberedFor;
-    if (identity?.tag !== last?.tag || identity?.account !== last?.account) this.forget();
-    this.rememberedFor = identity;
+    if (me?.tag !== last?.tag || me?.account !== last?.account) this.forget();
+    this.rememberedFor = me;
   }
 
   /** Forgets what was remembered of the last person's groups and items. */
@@ -504,7 +511,7 @@ export class SyncClient {
       me: { tag: me.tag, account: me.account },
     };
     const settled = await this.store(commit, answer, groups);
-    this.rememberedFor = answer.me;
+    this.remember(answer.me);
 
     for (const [g, key] of compared) this.compared.set(g, key);
     if (off > 0) this.diag = { ...this.diag, sums: this.diag.sums + off };
@@ -654,7 +661,8 @@ export class SyncClient {
       if (isOver) asks.shift();
       if (!isListed && hasMore) asks.unshift(ask);
       if (asks.length === 0 && round.hunt === 'halves') round.hunt = 'none';
-      if (round.hunt === 'none') this.trouble.pullsWork();
+      // A change made at once asks for its own group only, which says nothing of the others.
+      if (round.hunt === 'none' && round.only === null) this.trouble.pullsWork();
     }
     // A group made just now, whose ops the page had no room for.
     const cut = [...groups.values()].filter(

@@ -8,15 +8,8 @@ import {
   type SeatView,
 } from '@pitchkin/engine';
 import { foldFromRows, typedEntity, typedSeats } from './apply';
-import { ownerOf } from './outbox';
-import type {
-  Identity,
-  LocalEntity,
-  LocalGroup,
-  LocalStore,
-  OutboxItem,
-  OutboxReason,
-} from './types';
+import { isShown, readSeen, type Seen } from './outbox';
+import type { LocalEntity, LocalGroup, LocalStore, OutboxItem, OutboxReason } from './types';
 
 /** What a view says of a row that is only in the queue: that it waits, or why it was refused. */
 export type Mark = {
@@ -46,28 +39,11 @@ export type GroupView = Mark & {
   balances: MembershipRow['balances'];
 };
 
-/** What every view needs of the queue, read before the groups. */
-type Queue = { items: OutboxItem[]; me: Identity | null };
-
-/**
- * Reads the queue. It comes before the rows, so a change that lands meanwhile is seen in both places,
- * where the server's row counts, and never in neither.
- */
-async function readQueue(store: LocalStore): Promise<Queue> {
-  const items = await store.outbox();
-  return { items, me: (await store.meta()).identity };
-}
-
 /** The items of a group that the person who is here may see: nobody else's, nor what nobody owns. */
-function shownItems({ items, me }: Queue, g: string, local: LocalGroup | null): OutboxItem[] {
-  const seats = new Map(local === null ? [] : [[g, local.member.seat]]);
-  return items.filter((item) => {
-    if (item.g !== g || item.reason === 'identity') return false;
-    if (me === null) return item.by.tag === null;
-    const owner = ownerOf(item, me, seats);
-    // Nobody can say whose it is, but on another device it was somebody else's.
-    return owner === 'mine' || (owner === 'unknown' && item.by.tag === me.tag);
-  });
+function shownItems({ items, me }: Seen, g: string, local: LocalGroup | null): OutboxItem[] {
+  // The name comes from the row that was read with the others.
+  const seen = { items, me, seats: new Map(local === null ? [] : [[g, local.member.seat]]) };
+  return items.filter((item) => item.g === g && isShown(item, seen));
 }
 
 /** The mark of an item on its rows. */
@@ -132,7 +108,7 @@ const structuredCopy = (balances: Effect): Effect =>
   Object.fromEntries(Object.entries(balances).map(([cur, seats]) => [cur, { ...seats }]));
 
 /** Lays the queue over what the store has of a group. */
-async function build(store: LocalStore, queue: Queue, g: string): Promise<GroupView | null> {
+async function build(store: LocalStore, queue: Seen, g: string): Promise<GroupView | null> {
   const local = await store.group(g);
   const items = shownItems(queue, g, local);
   const making = items.find(({ op }) => op.k === 'group.create');
@@ -173,12 +149,12 @@ async function build(store: LocalStore, queue: Queue, g: string): Promise<GroupV
 
 /** One group; null when neither the store nor the queue has it. */
 export async function viewGroup(store: LocalStore, g: string): Promise<GroupView | null> {
-  return build(store, await readQueue(store), g);
+  return build(store, await readSeen(store), g);
 }
 
 /** Every group, those that are only in the queue too. */
 export async function viewGroups(store: LocalStore): Promise<GroupView[]> {
-  const queue = await readQueue(store);
+  const queue = await readSeen(store);
   const ids = new Set([
     ...(await store.groups()).map(({ id }) => id),
     ...queue.items.filter(({ op }) => op.k === 'group.create').map(({ g }) => g),

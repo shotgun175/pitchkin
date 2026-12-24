@@ -1,9 +1,9 @@
 import type { PhoneOp, SyncRequest } from '@pitchkin/engine';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../../../src/lib/sync/memory-store';
-import { takeDiscarded } from '../../../src/lib/sync/outbox';
+import { dropQueued, reviewList, takeDiscarded } from '../../../src/lib/sync/outbox';
 import type { Reply } from '../../../src/lib/sync/ports';
-import { viewGroups } from '../../../src/lib/sync/view';
+import { viewGroup, viewGroups } from '../../../src/lib/sync/view';
 import { addBill, addSeat, bill, createGroup, G, G2, queued, seat, uuid } from './helpers/make';
 import {
   addShared,
@@ -19,7 +19,7 @@ import {
   type,
   world,
 } from './helpers/phone';
-import { problem, type LedgerServer } from './helpers/server';
+import { LedgerServer, problem, type Session } from './helpers/server';
 
 const EMPTY = new MemoryStore().dump();
 
@@ -228,6 +228,22 @@ describe('a guest whose phone somebody else signs in on', () => {
     },
   );
 
+  it('does not have a change made under a name the phone takes while it looks who is here', async () => {
+    const { server, phone } = await momsPhone();
+    server.addName(G, seat(4), 'Dad');
+    const { meta } = phone.store;
+    phone.store.meta = async () => {
+      const read = await meta();
+      if (phone.signIns === 0) {
+        server.enter(G, `d:${GUEST.tag}`, seat(4));
+        phone.signIns += 1;
+      }
+      return read;
+    };
+    expect(await phone.client.sendNow(addBill(1))).toEqual({ problem: 'identity' });
+    expect(server.landed.size).toBe(0);
+  });
+
   it('is known by the answer when nobody counted the sign-in', async () => {
     const { server, phone } = await momsPhone();
     phone.session = ANA;
@@ -277,6 +293,101 @@ describe('a guest whose phone somebody else signs in on', () => {
     expect(sentBy(phone)).toEqual([]);
     expect(server.groups.has(G2)).toBe(false);
     expect(await phone.memory.outbox()).toHaveLength(1);
+  });
+});
+
+describe('a group that a guest typed and the server refused', () => {
+  /** A guest's phone with a new group and a bill in it, after the server refused the group. */
+  async function refused(): Promise<{ server: LedgerServer; phone: Phone }> {
+    const { server } = world();
+    server.addName(G, seat(3), 'Mom');
+    server.enter(G, `d:${GUEST.tag}`, seat(3));
+    const phone = new Phone(server, GUEST);
+    await phone.client.sync();
+    await type(phone, createGroup(1, G2), addBill(2, [seat(1)], { g: G2, d: 'SENTINEL' }));
+    await phone.client.sync();
+    return { server, phone };
+  }
+
+  const both = [uuid('op', 1), uuid('op', 2)];
+
+  it('is hers to see for as long as she is there, with everything in it', async () => {
+    const { phone } = await refused();
+    const { mine, nobodys } = await reviewList(phone.memory);
+    expect(mine.map(({ id, reason }) => [id, reason])).toEqual([
+      [both[0], 'forbidden'],
+      [both[1], null],
+    ]);
+    expect(nobodys.count).toBe(0);
+    expect(await viewGroup(phone.memory, G2)).toMatchObject({
+      reason: 'forbidden',
+      entities: [{ id: uuid('thing', 2) }],
+    });
+  });
+
+  it.each<[string, Session]>([
+    ['she herself signs up', { ...GUEST, account: uuid('account', 7) }],
+    ['somebody else signs in', ANA],
+  ])('is nobody\u{2019}s once %s, and is not kept in silence', async (_name, session) => {
+    const { server, phone } = await refused();
+    if (session !== ANA) server.enter(G, `a:${session.account}`, seat(3));
+    const [first] = await phone.memory.outbox();
+    phone.session = session;
+    phone.signIns += 1;
+    phone.requests.length = 0;
+    for (let n = 0; n < 4; n += 1) {
+      // It is not done: something is here that was never sent.
+      expect(await phone.client.sync()).toMatchObject({ status: 'waiting', discarded: 0 });
+      phone.clock.advance(60_000);
+    }
+    expect((await phone.memory.meta()).backoff).toBe(0);
+    expect(phone.requests.some(hasOps)).toBe(false);
+    expect(server.groups.has(G2)).toBe(false);
+
+    const list = await reviewList(phone.memory);
+    expect(list).toEqual({
+      mine: [],
+      nobodys: { count: 2, oldest: first?.queuedAt, ids: both },
+    });
+    expect(await viewGroup(phone.memory, G2)).toBeNull();
+    expect((await viewGroups(phone.memory)).map(({ id }) => id)).toEqual([G]);
+    expect(JSON.stringify([list, await viewGroups(phone.memory)])).not.toContain('SENTINEL');
+
+    // The list can take it out, and then all is done.
+    for (const id of list.nobodys.ids) await dropQueued(phone.memory, id);
+    expect((await phone.client.sync()).status).toBe('done');
+  });
+
+  it('leaves what she typed in the group she is in to her when she signs up', async () => {
+    const { server, phone } = await refused();
+    const account = uuid('account', 7);
+    server.enter(G, `a:${account}`, seat(3));
+    await type(phone, addBill(3, [seat(1), seat(3)]));
+    phone.session = { ...GUEST, account };
+    phone.signIns += 1;
+    await phone.client.sync();
+    expect(server.landed.get(uuid('op', 3))).toMatchObject({ account, seat: seat(3) });
+    expect((await reviewList(phone.memory)).nobodys.ids).toEqual(both);
+  });
+});
+
+describe('a bill of a guest in a group that the phone has left', () => {
+  it('is counted, not shown, and hers again when the group is back', async () => {
+    const { server } = world();
+    server.addName(G, seat(3), 'Mom');
+    server.enter(G, `d:${GUEST.tag}`, seat(3));
+    const phone = new Phone(server, GUEST);
+    await phone.client.sync();
+    await type(phone, addBill(1));
+    server.leave(G, `d:${GUEST.tag}`, 'link_reset');
+    expect((await phone.client.sync()).status).toBe('waiting');
+    expect(await reviewList(phone.memory)).toMatchObject({
+      mine: [],
+      nobodys: { count: 1, ids: [uuid('op', 1)] },
+    });
+    server.enter(G, `d:${GUEST.tag}`, seat(3));
+    expect((await phone.client.sync()).status).toBe('done');
+    expect(server.landed.has(uuid('op', 1))).toBe(true);
   });
 });
 
@@ -360,6 +471,48 @@ describe('what a phone remembers of the last person', () => {
     await first.sync();
     expect(server.landed.get(uuid('op', 2))).toMatchObject(BRUNO);
     expect(await phone.memory.outbox()).toEqual([]);
+  });
+
+  it.each([false, true])(
+    'does not hold back an account that signs in where a guest was (in another tab: %s)',
+    async (other) => {
+      const server = new LedgerServer();
+      addShared(server, G);
+      server.addName(G, seat(3), 'Mom');
+      server.enter(G, `d:${GUEST.tag}`, seat(3));
+      const phone = new Phone(server, GUEST);
+      await phone.client.sync();
+      await type(phone, addBill(1));
+      atLimit(server, phone);
+      const mine = phone.client;
+      await mine.sync();
+      phone.before = () => null;
+      phone.session = { ...ANA, tag: GUEST.tag };
+      phone.signIns += 1;
+      await (other ? phone.start() : mine).sync();
+      await type(phone, addBill(2));
+      await mine.sync();
+      expect(server.landed.get(uuid('op', 2))).toMatchObject({ account: ANA.account });
+    },
+  );
+
+  it('is not in the way of the first change either that the next one makes at once', async () => {
+    const { server } = world();
+    server.addName(G, seat(3), 'Mom');
+    server.enter(G, `d:${GUEST.tag}`, seat(3));
+    const phone = new Phone(server, GUEST);
+    const mine = phone.client;
+    await mine.sync();
+    server.broken.group = G;
+    for (let n = 0; n < 4; n += 1) await mine.sync();
+    server.broken.group = null;
+    // Another tab hears of the sign-in; this one still leaves the group alone for the guest.
+    phone.session = { ...ANA, tag: GUEST.tag };
+    phone.signIns += 1;
+    await phone.start().sync();
+    phone.requests.length = 0;
+    await mine.sendNow(addBill(2));
+    expect(Object.keys(phone.syncs[0]?.cursors ?? {})).toEqual([G]);
   });
 
   it('is kept for the person themselves', async () => {
