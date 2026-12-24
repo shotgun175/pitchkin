@@ -10,7 +10,8 @@ import type {
 import { liveQuery } from 'dexie';
 import { DB_NAME, openDb, type PitchkinDb } from '../db/schema';
 import { SettingsStore } from '../db/settings';
-import { DexieStore, isFullError } from '../db/store';
+import { isFullError } from '../db/errors';
+import { DexieStore } from '../db/store';
 import { systemClock } from '../ports/clock';
 import { log } from '../ports/logger';
 import { systemRng } from '../ports/rng';

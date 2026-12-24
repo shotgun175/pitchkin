@@ -291,6 +291,19 @@ describe('the store in IndexedDB', () => {
       await expect(store.group(G)).rejects.toThrow('lost');
     });
 
+    it('reads the settings and a sign-up once more too, and repeats no change', async () => {
+      const db = connect();
+      const [settings, signup] = [new SettingsStore(db), new SignupStore(db)];
+      await settings.set({ theme: 'dark' });
+      lose(1);
+      expect((await settings.all()).theme).toBe('dark');
+      lose(1);
+      expect(await signup.get(0)).toBeNull();
+      lose(1);
+      await expect(settings.set({ theme: 'light' })).rejects.toThrow('lost');
+      expect((await settings.all()).theme).toBe('dark');
+    });
+
     it('does not repeat a read for any other error', async () => {
       const db = connect();
       const store = new DexieStore(db);

@@ -1,6 +1,7 @@
 import type { GoneReason } from '@pitchkin/engine';
 import type { Locale } from '../i18n/index.svelte';
 import type { Identity } from '../sync';
+import { askTwice } from './errors';
 import type { PitchkinDb } from './schema';
 
 /** A group that is no longer on the phone. */
@@ -51,10 +52,8 @@ export class SettingsStore {
   }
 
   /** All settings, with the default for each that was never set. */
-  async all(): Promise<Settings> {
-    const rows = await this.db.settings.toArray();
-    const set = Object.fromEntries(rows.map(({ key, value }) => [key, value]));
-    return { ...structuredClone(DEFAULTS), ...set };
+  all(): Promise<Settings> {
+    return askTwice(this.db, () => this.read());
   }
 
   /** Changes the settings that are given. */
@@ -65,11 +64,18 @@ export class SettingsStore {
   /** Changes settings by what they are now, with no other tab in between. */
   async update(make: (now: Settings) => Partial<Settings>): Promise<void> {
     await this.db.transaction('rw', this.db.settings, async () => {
-      const patch = make(await this.all());
+      const patch = make(await this.read());
       await this.db.settings.bulkPut(
         Object.entries(patch).map(([key, value]) => ({ key, value: value as unknown })),
       );
     });
+  }
+
+  /** Reads them, also as a part of a change. */
+  private async read(): Promise<Settings> {
+    const rows = await this.db.settings.toArray();
+    const set = Object.fromEntries(rows.map(({ key, value }) => [key, value]));
+    return { ...structuredClone(DEFAULTS), ...set };
   }
 }
 
@@ -101,7 +107,8 @@ export class SignupStore {
 
   /** The sign-up that is under way; one whose invite has run out by now is deleted. */
   async get(now: number): Promise<SignupState | null> {
-    const state = (await this.db.signup.get(KEY))?.value ?? null;
+    const row = await askTwice(this.db, () => this.db.signup.get(KEY));
+    const state = row?.value ?? null;
     if (state === null || now - state.startedAt < LIFE) return state;
     await this.clear();
     return null;

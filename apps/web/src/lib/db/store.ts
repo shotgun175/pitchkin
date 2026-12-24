@@ -2,37 +2,13 @@ import type { OpRecord, SeatView } from '@pitchkin/engine';
 import Dexie, { type Table } from 'dexie';
 import type { Commit, LocalEntity, LocalGroup, LocalStore, OutboxItem } from '../sync';
 import { EMPTY_META, type SyncMeta } from '../sync/types';
+import { askTwice } from './errors';
 import type { PitchkinDb } from './schema';
 
 /** The most rows the browser takes as a limit. */
 const MOST_ROWS = 2 ** 31 - 1;
 /** The key of the one row of the sync's settings. */
 const SYNC = 'sync';
-/** What a browser says when the connection is not there anymore. */
-const LOST_NAMES: ReadonlySet<unknown> = new Set([
-  'DatabaseClosedError',
-  'InvalidStateError',
-  'AbortError',
-]);
-
-/** Says whether an error means that the connection is gone, and not that the question was wrong. */
-function isLost(error: unknown): boolean {
-  if (!(error instanceof Error) && !(error instanceof DOMException)) return false;
-  const { name, message } = error;
-  return LOST_NAMES.has(name) || (name === 'UnknownError' && /connection|lost/i.test(message));
-}
-
-/** Says whether an error means that the phone has no room left. Dexie may put the browser's own inside another. */
-export function isFullError(error: unknown): boolean {
-  const { name, inner, failures } = (error ?? {}) as {
-    name?: unknown;
-    inner?: unknown;
-    failures?: unknown;
-  };
-  if (name === 'QuotaExceededError') return true;
-  if (Array.isArray(failures) && failures.some(isFullError)) return true;
-  return inner !== undefined && inner !== error && isFullError(inner);
-}
 
 /** The phone's copy in IndexedDB, behind the port of the sync. */
 export class DexieStore implements LocalStore {
@@ -191,18 +167,8 @@ export class DexieStore implements LocalStore {
     await outbox.bulkPut(items);
   }
 
-  /**
-   * Asks the database, and once more over a new connection when the browser dropped the one there was,
-   * as an iPhone does to an app that was away. Within `read` only the whole of it is asked again.
-   */
-  private async ask<T>(question: () => PromiseLike<T>): Promise<T> {
-    const isInside = Dexie.currentTransaction !== null;
-    try {
-      return await question();
-    } catch (error) {
-      if (isInside || this.db.isOver || !isLost(error)) throw error;
-      this.db.close({ disableAutoOpen: false });
-      return question();
-    }
+  /** Asks the database; within `read` only the whole of it is asked again. */
+  private ask<T>(question: () => PromiseLike<T>): Promise<T> {
+    return askTwice(this.db, question, Dexie.currentTransaction !== null);
   }
 }
