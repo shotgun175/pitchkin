@@ -40,13 +40,17 @@ function subjectOf(op: GroupOp): Subject {
   return { kind, e: 'e' in op ? op.e : op.g, base };
 }
 
-/** The answer to an op that adds a thing whose id exists, or null: a replay only for the op that did. */
+/**
+ * The answer to an op that adds a thing whose id exists, or null: a replay only for the op that did. The id
+ * of the group itself exists too: the log and the phones find what happened to a thing by its id alone.
+ */
 function createdBefore(
   work: Working,
   { g, seats }: GroupWork,
   { kind, e }: Subject,
   id: string,
 ): Answer | null {
+  if (e === g) return rejected('id_taken');
   if (kind !== 'seat') {
     const thing = work.entity(g, e);
     if (thing === undefined) return null;

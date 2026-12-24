@@ -338,6 +338,14 @@ const SYNCS: Record<string, Make> = {
       tag: await tagOf(setting.world.host.device as string),
     }),
 
+  'expense.put with the id of its group': sends(({ group }) => ({
+    ...{ k: 'expense.put', e: group.g, b: 0 },
+    s: shared(group.g, group),
+  })),
+  'comment.add with the id of its group': sends(({ group }) => ({
+    ...{ k: 'comment.add', e: group.g, s: comment(group.plain.e) },
+  })),
+
   'comment.add on a bill of another group': sends(({ stranger }) => ({
     ...{ k: 'comment.add', e: NEW_THING, s: comment(stranger.plain.e) },
   })),

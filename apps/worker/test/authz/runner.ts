@@ -123,7 +123,9 @@ const NEVER = {
 
 /** Which of them an answer must be like, when it is about something that is not the caller's. */
 function neverOf({ row, half, actor, expected, place }: Checked): keyof typeof NEVER | null {
-  if (row.reason === 'id_taken' && expected.startsWith('result 422')) return 'a new group';
+  const isNewGroup = row.case.startsWith('group.create');
+  if (isNewGroup && row.reason === 'id_taken' && expected.startsWith('result 422'))
+    return 'a new group';
   if (expected === 'result 404 not_found') return 'an op';
   if (expected === '404 not_found') return 'a request';
   if (expected === '404 invite_invalid') return 'an invite';
@@ -149,7 +151,8 @@ function bareOf(answer: Answer, { g, actor, place }: Checked, kind: keyof typeof
 
 /**
  * Checks that somebody gets for everything that is not theirs, whatever it is, all of the answer that they
- * get for an id that nobody ever made, and for every id that is taken the answer for that of an account.
+ * get for an id that nobody ever made, and for every new group whose id is taken the answer for that of an
+ * account.
  */
 async function checkDenial(checked: Checked, answer: Answer): Promise<void> {
   const kind = neverOf(checked);
