@@ -69,6 +69,34 @@ export function noted(attempts: Attempt[]): (inner: Db) => Db {
   });
 }
 
+/** Does something once, right before the server writes a batch with a certain statement in it. */
+export class Cue {
+  private next: { sql: string; work: () => Promise<unknown> } | null = null;
+
+  /** Says what to do, and before which statement. */
+  before(sql: string, work: () => Promise<unknown>): void {
+    this.next = { sql, work };
+  }
+
+  /** Whether it was done. */
+  get isOver(): boolean {
+    return this.next === null;
+  }
+
+  /** Puts itself between the server and its database. */
+  readonly db = (inner: Db): Db => ({
+    ...inner,
+    batch: async (stmts) => {
+      const { next } = this;
+      if (next !== null && stmts.some(({ sql }) => sql === next.sql)) {
+        this.next = null;
+        await next.work();
+      }
+      return inner.batch(stmts);
+    },
+  });
+}
+
 /** The phones of a scenario, on a server without the limits of a day unless told. */
 export const stage = (phones: number, options: ServerOptions = {}): Promise<World> =>
   makeWorld((turns) => new SimServer(turns, { ...WIDE, ...options }), { phones });
