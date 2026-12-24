@@ -449,6 +449,20 @@ describe('eslint.config.js (spec 12.2)', () => {
     }
   });
 
+  it('refuses static methods that the oldest phones lack, which compat does not see', async () => {
+    const calls = ["URL.canParse('/')", "URL.parse('/')", 'AbortSignal.any([])'];
+    for (const path of ['lib/x.ts', 'routes/+page.ts', 'lib/ports/clock.ts', 'lib/ports/rng.ts'])
+      for (const call of calls)
+        expect(
+          await ruleIds(`apps/web/src/${path}`, `export const x = ${call};`),
+          `${path}: ${call}`,
+        ).toEqual(['no-restricted-properties']);
+    expect(await ruleIds('scripts/x.mjs', "export const x = URL.canParse('/');")).toEqual([]);
+    expect(
+      await ruleIds('apps/web/src/lib/x.ts', "export const x = Date.now() + new URL('/').port;"),
+    ).toEqual(['no-restricted-properties']);
+  });
+
   it('keeps SvelteKit in the routes, the client hook and the service worker', async () => {
     const codes = ['$app/state', '$app/navigation', '$app/env/public', '$service-worker'].flatMap(
       (name) => [
@@ -492,6 +506,12 @@ describe('eslint.config.js (spec 12.2)', () => {
       '@typescript-eslint/no-floating-promises',
     ]);
     expect(await lint(script('export const pick = new EyeDropper();'))).toContain('compat/compat');
+    // The app is always served from the root, so an address needs no resolve() around it.
+    expect(
+      await lint(
+        `${script("import { goto } from '$app/navigation';\n  void goto('/you');")}<a href="/privacy">a</a>\n`,
+      ),
+    ).toEqual([]);
   }, 60_000);
 
   it('leaves both builds of the app alone', async () => {

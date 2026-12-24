@@ -117,6 +117,13 @@ const RANDOM_PROPERTIES = [
 ];
 const CLOCK_AND_RANDOM_PROPERTIES = [...CLOCK_PROPERTIES, ...RANDOM_PROPERTIES];
 
+/** Static methods that came after iOS 16.4 (the support floor), which eslint-plugin-compat lets pass. */
+const LATER_PROPERTIES = [
+  { object: 'URL', property: 'canParse', message: 'iOS 16.4 lacks it: use new URL() in a try.' },
+  { object: 'URL', property: 'parse', message: 'iOS 16.4 lacks it: use new URL() in a try.' },
+  { object: 'AbortSignal', property: 'any', message: 'iOS 16.4 lacks it: abort one controller.' },
+];
+
 /** Cloudflare modules stay out of handlers, auth, push, jobs, write and sync (spec 10.1). */
 const CLOUDFLARE_IMPORTS = {
   patterns: [
@@ -226,7 +233,12 @@ export default defineConfig([
   {
     files: ['**/*.svelte', '**/*.svelte.ts'],
     languageOptions: { parserOptions: { parser: tseslint.parser } },
-    rules: { 'svelte/no-at-html-tags': 'error', 'svelte/no-inline-styles': 'error' },
+    rules: {
+      'svelte/no-at-html-tags': 'error',
+      'svelte/no-inline-styles': 'error',
+      // resolve() adds the folder an app is served from, and this one is always served from the root.
+      'svelte/no-navigation-without-resolve': 'off',
+    },
   },
   {
     files: ['packages/**/*.ts', 'apps/**/*.{ts,svelte}', 'e2e/**/*.ts'],
@@ -266,6 +278,7 @@ export default defineConfig([
     ...compat.configs['flat/recommended'],
     rules: {
       'compat/compat': 'error',
+      'no-restricted-properties': ['error', ...CLOCK_AND_RANDOM_PROPERTIES, ...LATER_PROPERTIES],
       'no-restricted-imports': ['error', { patterns: [TESTKIT, APP_MODULES] }],
       'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...TESTKIT_CALLS, ...APP_CALLS],
     },
@@ -324,14 +337,14 @@ export default defineConfig([
   {
     files: ['apps/web/src/**/ports/clock*.ts'],
     rules: {
-      'no-restricted-properties': ['error', ...RANDOM_PROPERTIES],
+      'no-restricted-properties': ['error', ...RANDOM_PROPERTIES, ...LATER_PROPERTIES],
       'no-restricted-syntax': ['error', ...RANDOM, ...TESTKIT_CALLS, ...APP_CALLS],
     },
   },
   {
     files: ['apps/web/src/**/ports/rng*.ts'],
     rules: {
-      'no-restricted-properties': ['error', ...CLOCK_PROPERTIES],
+      'no-restricted-properties': ['error', ...CLOCK_PROPERTIES, ...LATER_PROPERTIES],
       'no-restricted-syntax': ['error', ...CLOCK, ...TESTKIT_CALLS, ...APP_CALLS],
     },
   },
