@@ -1,40 +1,98 @@
-// Checks a finished build of the app: its content policy, the two scripts that run before the app, the
-// tags that a link preview reads, its headers, and that a production build holds nothing meant for tests.
+// Checks a finished build of the app against its sources. The page is app.html with the block that SvelteKit
+// writes in its one known form, every file is on a list, and the code says which build it is. Whatever is
+// not known fails, so an update of SvelteKit that writes another block fails here until somebody reads it.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
+import ts from 'typescript';
 import { ANNOUNCER_HASH, ANNOUNCER_STYLE, cspDirectives, HEADERS } from '../apps/web/config/csp.ts';
-import { flavorFrom } from '../apps/web/config/flavor.ts';
+import { flavorFrom, flavorOf } from '../apps/web/config/flavor.ts';
 import { isMain, report } from './lib/cli.mjs';
+import { ownRoot } from './lib/git.mjs';
 
+/** @typedef {import('../apps/web/config/flavor.ts').Flavor} Flavor */
 /** @typedef {import('../apps/web/config/flavor.ts').FlavorName} FlavorName */
+/** @typedef {{ path: string, texts: string[] }} Code */
 
 /** @type {FlavorName[]} */
 const FLAVORS = ['production', 'staging', 'e2e'];
-const POLICY = /<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy\b[^>]*>/gi;
 /** The sources that a policy writes in quotes. */
 const QUOTED = /^(?:none|self|script|unsafe-hashes|sha256-.+)$/;
-const SCRIPT_HASH = /^'sha256-[A-Za-z0-9+/]{43}='$/;
-const FIRST_SCRIPTS = ['tt.js', 'floor.js'];
-/** Each stands in the page once; a preview of any link says no more than this. */
-const TAGS = [
-  '<title>Pitchkin</title>',
-  '<meta property="og:title" content="Pitchkin" />',
-  '<meta property="og:description" content="Share costs with friends." />',
+
+/** Files that the build makes: hashed ones, the version that SvelteKit polls, and the service worker. */
+const MADE = [
+  /^index\.html$/,
+  /^_app\/version\.json$/,
+  /^_app\/immutable\/(?:chunks|entry|nodes)\/(?:[\w.-]+\.)?[\w-]{8}\.js$/,
+  /^_app\/immutable\/assets\/[\w.-]+\.[\w-]{8}\.(?:css|woff2)$/,
+  /^service-worker\.js$/,
 ];
-/** What tells the emulator, its project, the test language and the diagnostics screen. */
-const TEST_ONLY = [':9099', 'demo-pitchkin', 'en-XA', 'pk-diagnostics'];
+/** Files that come from apps/web/static as they are. */
+const COPIED = [
+  /^(?:_headers|robots\.txt|tt\.js|floor\.js|base\.css|manifest\.webmanifest)$/,
+  /^\.well-known\/security\.txt$/,
+  /^icons\/[a-z0-9-]+\.(?:png|svg)$/,
+  /^fonts\/(?:OFL\.txt|[\w-]+\.woff2)$/,
+];
+/** What app.html names before the app has icons. A test fails once one of them exists. */
+export const NOT_YET = [
+  '/manifest.webmanifest',
+  '/icons/favicon.svg',
+  '/icons/apple-touch-icon.png',
+];
+
+/** What tells the emulator and a server on the developer's computer. */
+const LOCAL = [
+  /localhost:\d+/,
+  /(?<![\d.])127\.\d[\d.]*(?::\d+)?/,
+  /(?<![\d.])0\.0\.0\.0/,
+  /\[::1\]/,
+  /demo-pitchkin/,
+];
+/** What tells the made-up test languages and the diagnostics screen, by the name to look for. */
+const TEST_ONLY = {
+  'en-XA': /(?<![a-z])[a-z]{2,3}-x[ab](?![a-z])/,
+  'pk-diagnostics': /pk-diagnostics/,
+};
+/** An address that is a file of its own, or a script. */
+const INLINE_ADDRESS = /^\s*(?:data:[\w+.-]*(?:\/[\w+.-]+)?[;,]|javascript:)/;
+/**
+ * The marks of TEST_ONLY that staging and e2e builds must hold, because the ban for production proves nothing
+ * once a mark has another name. The check asks for a name here as soon as a build holds its mark.
+ *
+ * @type {(keyof typeof TEST_ONLY)[]}
+ */
+const PROVEN = [];
+
+/** What an SVG file may hold: shapes and colors. */
+const SVG_TAGS = new Set(
+  'svg g defs symbol use title desc path rect circle ellipse line polyline polygon clipPath mask linearGradient radialGradient stop'.split(
+    ' ',
+  ),
+);
+
+/**
+ * Gives the start of a text, for a message.
+ *
+ * @param {string} text The text.
+ * @returns {string} Its first line, shortened, in quotes.
+ */
+function quote(text) {
+  const [line = ''] = text.trimStart().split('\n');
+  return JSON.stringify(line.length > 90 ? `${line.slice(0, 90)}...` : line.trimEnd());
+}
 
 /**
  * Compares a policy with the one of its build. The order of directives and sources says nothing.
  *
  * @param {string} content The policy.
  * @param {FlavorName} name The build.
+ * @param {string} script The one inline script of the page.
  * @returns {string[]} Problems.
  */
-function policyProblems(content, name) {
+function policyProblems(content, name, script) {
   /** @type {string[]} */
   const problems = [];
   /** @type {Map<string, string[]>} */
@@ -46,6 +104,8 @@ function policyProblems(content, name) {
     else found.set(directive, sources);
   }
   const expected = cspDirectives({ ...flavorFrom({}), name });
+  const hash = `sha256-${createHash('sha256').update(script).digest('base64')}`;
+  expected['script-src'] = [...(expected['script-src'] ?? []), hash];
   for (const [directive, plain] of Object.entries(expected)) {
     const sources = found.get(directive);
     found.delete(directive);
@@ -54,55 +114,399 @@ function policyProblems(content, name) {
       continue;
     }
     const wanted = plain.map((source) => (QUOTED.test(source) ? `'${source}'` : source));
-    const isScript = directive === 'script-src';
     for (const source of wanted)
-      if (!sources.includes(source)) problems.push(`${directive} lacks ${source}`);
+      if (!sources.includes(source))
+        problems.push(
+          source === `'${hash}'`
+            ? 'script-src lacks the hash of the script that starts the app'
+            : `${directive} lacks ${source}`,
+        );
     for (const source of sources)
-      if (!wanted.includes(source) && !(isScript && SCRIPT_HASH.test(source)))
-        problems.push(`${directive} has ${source}, which it must not`);
-    if (isScript && !sources.some((source) => SCRIPT_HASH.test(source)))
-      problems.push('script-src has no hash of a script');
+      if (!wanted.includes(source)) problems.push(`${directive} has ${source}, which it must not`);
   }
   for (const directive of found.keys())
     problems.push(`the policy has ${directive}, which it must not`);
-  if (name === 'production')
-    for (const host of ['localhost', '127.0.0.1'])
-      if (content.includes(host)) problems.push(`the policy names ${host}`);
+  return problems;
+}
+
+const HASHED = String.raw`/_app/immutable/(?:assets|chunks|entry|nodes)/[\w.-]+`;
+/** What SvelteKit writes into the head: the policy, then the files that the first screen needs. */
+const KIT_HEAD = new RegExp(
+  String.raw`<meta http-equiv="content-security-policy" content="([^"<>]*)">` +
+    String.raw`((?:\n\t\t<link href="${HASHED}\.js" rel="modulepreload">)*)\n\t\t` +
+    String.raw`((?:\n\t\t<link href="${HASHED}\.css" rel="stylesheet">)*)`,
+  'y',
+);
+
+/**
+ * Writes the script that SvelteKit puts into the body, which starts the app and registers the worker.
+ *
+ * @param {{ id: string, version: string, start: string, app: string, worker: boolean }} parts What differs
+ *   from one build to the next.
+ * @returns {string} The script.
+ */
+export function startScript({ id, version, start, app, worker }) {
+  const register = `
+
+					if ('serviceWorker' in navigator) {
+						const script_url = '/service-worker.js';
+						const policy = globalThis?.window?.trustedTypes?.createPolicy(
+							'sveltekit-trusted-url',
+							{ createScriptURL(url) { return url; } }
+						);
+						const sanitised = policy?.createScriptURL(script_url) ?? script_url;
+						addEventListener('load', function () {
+							navigator.serviceWorker.register(sanitised, { type: 'module' });
+						});
+					}`;
+  return `
+				{
+					__sveltekit_${id} = {
+						base: "",
+						version: "${version}"
+					};
+
+					const element = document.currentScript.parentElement;
+
+					import("${start}").then(async (kit) => {
+						kit.init(__sveltekit_${id});
+						const app = await import("${app}");
+						kit.start(app, element);
+					});${worker ? register : ''}
+				}
+			`;
+}
+
+/**
+ * Reads the page that every address of the app gets.
+ *
+ * @param {string} html The page.
+ * @param {string} source app.html.
+ * @param {FlavorName} name The build.
+ * @returns {{ problems: string[], files: string[], version: string, worker: boolean }} Problems, the files that
+ *   SvelteKit's block names, the version it gives, and whether it registers a worker. A page that differs
+ *   gets one problem, at the first difference.
+ */
+function readPage(html, source, name) {
+  const [before = '', middle = '', after = ''] = source.split(/%sveltekit\.(?:head|body)%/);
+  let at = 0;
+  /** @param {string} problem */
+  const stop = (problem) => ({
+    problems: [`line ${html.slice(0, at).split('\n').length}: ${problem}`],
+    files: [],
+    version: '',
+    worker: false,
+  });
+  /**
+   * Steps over a text that must come next.
+   *
+   * @param {string} text The text.
+   * @param {string} what Where it comes from.
+   * @returns {ReturnType<typeof stop> | null} What is wrong.
+   */
+  const take = (text, what) => {
+    for (const line of text.split(/(?<=\n)/)) {
+      if (!html.startsWith(line, at))
+        return stop(`has ${quote(html.slice(at))} where ${what} has ${quote(line)}`);
+      at += line.length;
+    }
+    return null;
+  };
+
+  const wrongStart = take(before, 'app.html');
+  if (wrongStart) return wrongStart;
+  KIT_HEAD.lastIndex = at;
+  const head = KIT_HEAD.exec(html);
+  if (head === null)
+    return stop(`has ${quote(html.slice(at))} where SvelteKit writes the policy and its files`);
+  const [all, content = '', scripts = '', styles = ''] = head;
+  at += all.length;
+  const wrongMiddle = take(middle, 'app.html');
+  if (wrongMiddle) return wrongMiddle;
+  const wrongTag = take('\n\t\t\t<script>', 'SvelteKit');
+  if (wrongTag) return wrongTag;
+  const script = html.slice(at, html.indexOf('</script>', at));
+  const start = /import\("([^"]*)"\)\.then/.exec(script)?.[1] ?? '';
+  const app = /await import\("([^"]*)"\)/.exec(script)?.[1] ?? '';
+  const parts = {
+    id: /__sveltekit_(\w+) = /.exec(script)?.[1] ?? '',
+    version: /version: "([\w.-]*)"/.exec(script)?.[1] ?? '',
+    start: new RegExp(`^${HASHED}\\.js$`).test(start) ? start : '(a hashed file)',
+    app: new RegExp(`^${HASHED}\\.js$`).test(app) ? app : '(a hashed file)',
+    worker: script.includes('serviceWorker'),
+  };
+  const wrongScript = take(`${startScript(parts)}</script>\n\t\t`, 'SvelteKit');
+  if (wrongScript) return wrongScript;
+  const wrongEnd = take(after, 'app.html');
+  if (wrongEnd) return wrongEnd;
+  if (at !== html.length) return stop(`has ${quote(html.slice(at))} after its end`);
+  const links = [...`${scripts}${styles}`.matchAll(/href="([^"]*)"/g)].map(([, href = '']) => href);
+  return {
+    problems: policyProblems(content, name, script),
+    files: [...links, start, app],
+    version: parts.version,
+    worker: parts.worker,
+  };
+}
+
+/**
+ * Reads every text that a script holds, with its escapes read and its pieces joined, so that 'a' + 'b' is
+ * found as ab. Comments and regular expressions are left out: a phone sends neither anywhere.
+ *
+ * @param {string} source The script.
+ * @returns {string[]} The texts. A NUL stands for each part that is only known when the script runs.
+ */
+function textsOf(source) {
+  /** @type {string[]} */
+  const texts = [];
+  /** @type {(node: ts.Node) => string} */
+  const read = (node) => {
+    if (ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)) return node.text;
+    if (ts.isParenthesizedExpression(node)) return read(node.expression);
+    if (ts.isTemplateExpression(node))
+      return node.templateSpans.reduce(
+        (text, span) => text + read(span.expression) + span.literal.text,
+        node.head.text,
+      );
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken)
+      return read(node.left) + read(node.right);
+    visit(node);
+    return '\0';
+  };
+  /** @type {(node: ts.Node) => void} */
+  const visit = (node) =>
+    ts.forEachChild(node, (child) => {
+      const text = read(child);
+      if (text !== '\0') texts.push(text);
+    });
+  visit(ts.createSourceFile('x.js', source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS));
+  return texts;
+}
+
+/**
+ * Reads the settings that a build of each name has, from wrangler.jsonc.
+ *
+ * @param {string} root The repository root.
+ * @returns {Record<string, import('../apps/web/config/flavor.ts').WorkerVars>} The settings by name.
+ */
+function settings(root) {
+  const text = readFileSync(join(root, 'wrangler.jsonc'), 'utf8');
+  const { config } = ts.parseConfigFileTextToJson('wrangler.jsonc', text);
+  return { production: config.vars, staging: config.env.staging.vars, e2e: config.env.e2e.vars };
+}
+
+/**
+ * Checks what the code says about the build it is part of; the root layout holds it as JSON.
+ *
+ * @param {Code[]} codes The hashed scripts.
+ * @param {FlavorName} name The build it must be.
+ * @param {string} root The repository root.
+ * @returns {{ problems: string[], flavor: Flavor | null }} Problems, and what the code says.
+ */
+function readBuiltFlavor(codes, name, root) {
+  const found = new Set(
+    codes.flatMap(({ texts }) => texts.filter((text) => text.startsWith('{"name":"'))),
+  );
+  const [text] = found;
+  if (text === undefined || found.size > 1)
+    return {
+      problems: [`_app: the code says ${found.size} times which build it is; it must say so once`],
+      flavor: null,
+    };
+  const flavor = /** @type {Flavor} */ (JSON.parse(text));
+  if (flavor.name !== name)
+    return { problems: [`_app: this is a build for ${flavor.name}, not for ${name}`], flavor };
+  const vars = settings(root)[name];
+  if (vars === undefined) throw new Error(`wrangler.jsonc has no settings for ${name}`);
+  const { version, build } = flavor.config;
+  const { buildId, killSwitch } = flavor;
+  const expected = flavorOf(name, vars, { version, build, buildId, killSwitch });
+  /** @type {string[]} */
+  const problems = [];
+  for (const key of /** @type {const} */ (['env', 'origin', 'firebase']))
+    if (!isDeepStrictEqual(flavor.config[key], expected.config[key]))
+      problems.push(`_app: the code has another ${key} than a build for ${name}`);
+  for (const key of /** @type {const} */ (['outDir', 'pseudo', 'diagnostics']))
+    if (flavor[key] !== expected[key])
+      problems.push(`_app: the code has another ${key} than a build for ${name}`);
+  return { problems, flavor };
+}
+
+/**
+ * Looks for what a build must not hold, and for what a test build must.
+ *
+ * @param {Code[]} codes Every script of the build.
+ * @param {FlavorName} name The build.
+ * @param {string} root The repository root.
+ * @param {readonly string[]} proven The marks that a test build must hold.
+ * @returns {string[]} Problems.
+ */
+function codeProblems(codes, name, root, proven) {
+  const all = settings(root);
+  const own = all[name]?.APP_ORIGIN;
+  const others = Object.values(all)
+    .map((vars) => vars.APP_ORIGIN)
+    .filter((origin) => origin !== own && !origin.includes('localhost'))
+    .map((origin) => new URL(origin).host);
+  /** @type {string[]} */
+  const problems = [];
+  /** @type {Set<string>} */
+  const seen = new Set();
+  for (const { path, texts } of codes)
+    for (const raw of texts) {
+      const text = raw
+        .toLowerCase()
+        .replace(/%([0-7][0-9a-f])/g, (_, code) => String.fromCharCode(Number.parseInt(code, 16)));
+      const [address] = INLINE_ADDRESS.exec(text) ?? [];
+      if (address !== undefined) problems.push(`${path}: has a ${address.trim()} address`);
+      for (const host of others) if (text.includes(host)) problems.push(`${path}: holds ${host}`);
+      if (name !== 'e2e')
+        for (const mark of LOCAL) {
+          const [match] = mark.exec(text) ?? [];
+          if (match !== undefined) problems.push(`${path}: holds ${match}`);
+        }
+      for (const [mark, pattern] of Object.entries(TEST_ONLY)) {
+        const [match] = pattern.exec(text) ?? [];
+        if (match === undefined) continue;
+        if (name === 'production') problems.push(`${path}: holds ${match}`);
+        else if (path.startsWith('_app/')) seen.add(mark);
+      }
+    }
+  if (name !== 'production') {
+    for (const mark of proven)
+      if (!seen.has(mark))
+        problems.push(`_app: lacks ${mark}, so its ban in production proves nothing`);
+    for (const mark of seen)
+      if (!proven.includes(mark))
+        problems.push(`_app: holds ${mark} now; add it to PROVEN in scripts/check-build.mjs`);
+  }
+  return [...new Set(problems)];
+}
+
+/**
+ * Checks that a style sheet loads files of this site only.
+ *
+ * @param {string} source The style sheet.
+ * @returns {string[]} Problems.
+ */
+function styleProblems(source) {
+  const text = source
+    .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, code) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .replace(/\\(.)/g, '$1');
+  /** @type {string[]} */
+  const problems = [];
+  if (/@import/i.test(text)) problems.push('has an @import');
+  if (/\bdata:/i.test(text)) problems.push('has a data: address');
+  for (const [, address = ''] of text.matchAll(/url\(\s*["']?([^"')]*)/gi))
+    if (/^(?:\/\/|\\|[a-z][a-z\d+.-]*:)/i.test(address))
+      problems.push(`loads ${address} from elsewhere`);
   return problems;
 }
 
 /**
- * Checks the page that every address of the app gets.
+ * Checks that an SVG file holds shapes and nothing that runs or loads.
  *
- * @param {string} html The page.
- * @param {FlavorName} name The build.
+ * @param {string} source The file.
  * @returns {string[]} Problems.
  */
-function pageProblems(html, name) {
+function svgProblems(source) {
+  const piece = /<\/?([\w:-]+)((?:\s+[\w:-]+="[^"<&]*")*)\s*\/?>|<!--(?:(?!--)[^])*-->|[^<&]+/y;
   /** @type {string[]} */
   const problems = [];
-  const policies = [...html.matchAll(POLICY)];
-  if (policies.length !== 1)
-    problems.push(`${policies.length} policies in a meta tag; there must be exactly one`);
-  const [policy] = policies;
-  if (policy !== undefined)
-    problems.push(...policyProblems(/\bcontent="([^"]*)"/i.exec(policy[0])?.[1] ?? '', name));
+  let at = 0;
+  while (at < source.length) {
+    piece.lastIndex = at;
+    const match = piece.exec(source);
+    if (match === null)
+      return [...problems, `has ${quote(source.slice(at))}, which is not plain SVG`];
+    at = piece.lastIndex;
+    const [whole, tag, attributes = ''] = match;
+    if (whole.startsWith('</')) continue;
+    if (tag !== undefined && !SVG_TAGS.has(tag)) problems.push(`has <${tag}>`);
+    for (const [, name = '', value = ''] of attributes.matchAll(/([\w:-]+)="([^"]*)"/g)) {
+      const isLink = /^(?:.*:)?(?:href|src|base)$/i.test(name);
+      if (/^(?:on|style$)/i.test(name)) problems.push(`has the attribute ${name}`);
+      else if ((isLink && !value.startsWith('#')) || /url\(\s*(?!#)/i.test(value))
+        problems.push(`has ${name}="${value}", which leads outside`);
+    }
+  }
+  return problems;
+}
 
-  const scripts = [...html.matchAll(/<script\b[^>]*>/gi)];
-  FIRST_SCRIPTS.forEach((file, index) => {
-    const tag = `<script src="/${file}">`;
-    if (scripts[index]?.[0] !== tag)
-      problems.push(`the ${index === 0 ? 'first' : 'second'} script must be ${tag}`);
-    const at = html.indexOf(tag);
-    if (policy !== undefined && at !== -1 && at < policy.index)
-      problems.push(`/${file} comes before the policy`);
-  });
+/**
+ * Takes the texts out of floor.js, which are the one part that the build writes.
+ *
+ * @param {string} source The script.
+ * @returns {string | null} The rest, or null when the texts are not plain data.
+ */
+function withoutTexts(source) {
+  const parts =
+    /^([^]*\/\* texts \*\/\s*(?:\/\*[^*]*\*\/\s*)?var texts = )(.*)(;\n\s*\/\* end of texts \*\/[^]*)$/.exec(
+      source,
+    );
+  if (parts === null) return null;
+  try {
+    JSON.parse(parts[2] ?? '');
+    return `${parts[1]}${parts[3]}`;
+  } catch {
+    return null;
+  }
+}
 
-  if (/<[^>]*\sstyle\s*=/i.test(html)) problems.push('has a style attribute');
-  if (/\bdata:/i.test(html)) problems.push('has a data: address');
-  for (const tag of TAGS) if (html.split(tag).length !== 2) problems.push(`must hold ${tag} once`);
-  const previews = html.match(/<meta\b[^>]*\bog:/gi)?.length ?? 0;
-  if (previews !== 2) problems.push(`has ${previews} og: tags; there must be 2`);
+/**
+ * Lists the files of a folder.
+ *
+ * @param {string} folder The folder.
+ * @returns {string[]} Their paths in it, with slashes.
+ */
+function filesOf(folder) {
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => join(entry.parentPath, entry.name).slice(join(folder, '/').length))
+    .map((path) => path.replaceAll('\\', '/'))
+    .sort();
+}
+
+/**
+ * Checks the files of a build against the list and against their sources.
+ *
+ * @param {string} folder The build.
+ * @param {string[]} files Its files.
+ * @param {string} root The repository root.
+ * @returns {string[]} Problems.
+ */
+function fileProblems(folder, files, root) {
+  const source = join(root, 'apps', 'web', 'static');
+  const sources = filesOf(source);
+  /** @type {string[]} */
+  const problems = [];
+  for (const path of files) {
+    if (MADE.some((pattern) => pattern.test(path))) continue;
+    if (!COPIED.some((pattern) => pattern.test(path)))
+      problems.push(`${path}: is not a file that a build may hold`);
+    else if (!sources.includes(path)) problems.push(`${path}: is not in apps/web/static`);
+  }
+  for (const path of sources) {
+    if (!files.includes(path)) {
+      problems.push(`${path}: is missing`);
+      continue;
+    }
+    const [built, own] = [join(folder, path), join(source, path)].map((file) => readFileSync(file));
+    if (built === undefined || own === undefined || built.equals(own)) continue;
+    const rest = path === 'floor.js' ? withoutTexts(built.toString()) : null;
+    if (rest === null || rest !== withoutTexts(own.toString()))
+      problems.push(`${path}: differs from apps/web/static/${path}`);
+  }
+  for (const path of files) {
+    const text = /\.(?:css|svg|js)$/.test(path) ? readFileSync(join(folder, path), 'utf8') : '';
+    const found = path.endsWith('.css')
+      ? styleProblems(text)
+      : path.endsWith('.svg')
+        ? svgProblems(text)
+        : [];
+    if (/[#@]\s*sourceMappingURL/.test(text)) found.push('names a source map');
+    problems.push(...found.map((problem) => `${path}: ${problem}`));
+  }
   return problems;
 }
 
@@ -111,27 +515,47 @@ function pageProblems(html, name) {
  *
  * @param {string} folder Its folder.
  * @param {FlavorName} name Which build it must be.
+ * @param {{ root?: string, proven?: readonly string[] }} [parts] The repository with the sources, and the
+ *   marks that a test build must hold, for a test.
  * @returns {string[]} Problems, each with the file it is in.
  */
-export function buildProblems(folder, name) {
-  if (!existsSync(join(folder, 'index.html')))
-    return ['there is no build here; run npm run build first'];
-  const problems = pageProblems(readFileSync(join(folder, 'index.html'), 'utf8'), name).map(
-    (problem) => `index.html: ${problem}`,
-  );
-  const headers = join(folder, '_headers');
-  if (!existsSync(headers) || readFileSync(headers, 'utf8') !== HEADERS)
+export function buildProblems(folder, name, { root = ownRoot(), proven = PROVEN } = {}) {
+  const index = join(folder, 'index.html');
+  if (!existsSync(index)) return ['there is no build here; run npm run build first'];
+  const files = filesOf(folder);
+  const template = readFileSync(join(root, 'apps', 'web', 'src', 'app.html'), 'utf8');
+  const page = readPage(readFileSync(index, 'utf8'), template, name);
+  const problems = page.problems.map((problem) => `index.html: ${problem}`);
+
+  const named = [...template.matchAll(/\b(?:href|src)="([^"]*)"/g)].map(([, path = '']) => path);
+  for (const path of new Set([...page.files, ...named]))
+    if (!files.includes(path.slice(1)) && !NOT_YET.includes(path))
+      problems.push(`index.html: names ${path}, which is not in the build`);
+  problems.push(...fileProblems(folder, files, root));
+  if (readFileSync(join(root, 'apps', 'web', 'static', '_headers'), 'utf8') !== HEADERS)
     problems.push('_headers: differs from HEADERS in apps/web/config/csp.ts');
-  for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    const file = join(entry.parentPath, entry.name);
-    const path = file.slice(join(folder, '/').length).replaceAll('\\', '/');
-    const text = readFileSync(file, 'utf8');
-    if (path.endsWith('.css') && /\bdata:/i.test(text))
-      problems.push(`${path}: has a data: address`);
-    if (name === 'production')
-      for (const mark of TEST_ONLY)
-        if (text.includes(mark)) problems.push(`${path}: holds ${mark}`);
+
+  const codes = files
+    .filter((path) => path.endsWith('.js'))
+    .map((path) => ({ path, texts: textsOf(readFileSync(join(folder, path), 'utf8')) }));
+  const hashed = codes.filter(({ path }) => path.startsWith('_app/'));
+  const { problems: wrongFlavor, flavor } = readBuiltFlavor(hashed, name, root);
+  problems.push(...wrongFlavor, ...codeProblems(codes, name, root, proven));
+  if (flavor !== null && page.version !== '') {
+    const version = join(folder, '_app', 'version.json');
+    if (page.version !== flavor.buildId)
+      problems.push(`index.html: starts ${page.version}, but the code is ${flavor.buildId}`);
+    if (!existsSync(version) || readFileSync(version, 'utf8') !== `{"version":"${page.version}"}`)
+      problems.push('_app/version.json: does not hold the version of the page');
+    // A kill switch build has a worker, which undoes the old one, and a page that registers none.
+    if (files.includes('service-worker.js') !== (page.worker || flavor.killSwitch))
+      problems.push(
+        page.worker || flavor.killSwitch
+          ? 'service-worker.js: is missing'
+          : 'service-worker.js: no page registers it',
+      );
+    if (page.worker && flavor.killSwitch)
+      problems.push('index.html: registers the worker that is to go');
   }
   return problems;
 }

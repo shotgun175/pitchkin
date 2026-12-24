@@ -100,5 +100,6 @@ export function compileTime(flavor: Flavor): Record<string, string> {
     __PK_PSEUDO__: JSON.stringify(flavor.pseudo),
     __PK_DIAG__: JSON.stringify(flavor.diagnostics),
     __PK_BUILD_ID__: JSON.stringify(flavor.buildId),
+    __PK_FLAVOR__: JSON.stringify(JSON.stringify(flavor)),
   };
 }

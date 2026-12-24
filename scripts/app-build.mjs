@@ -155,8 +155,10 @@ export async function appBuild(
   }
   try {
     const flavor = readFlavor(root, wanted);
-    if (flavor.config.firebase.key === '') {
-      warn(`warning: no Firebase key for ${flavor.name}; email sign-in will be off`);
+    const lacksKey = flavor.config.firebase.key === '';
+    const noKey = `warning: no Firebase key for ${flavor.name}; email sign-in will be off`;
+    if (lacksKey) {
+      warn(noKey);
       if (wanted.requireConfig) return 1;
     }
     const folder = join(root, 'apps', 'web', flavor.outDir);
@@ -170,6 +172,7 @@ export async function appBuild(
     for (const problem of problems) warn(`check-build: ${problem}`);
     if (problems.length > 0) return 1;
     print(`build: ${flavor.name} ${flavor.buildId} ok`);
+    if (lacksKey) warn(noKey);
     return 0;
   } catch (error) {
     warn(`build: ${error instanceof Error ? error.message : String(error)}`);

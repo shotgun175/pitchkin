@@ -176,13 +176,14 @@ describe('the build flavors', () => {
     expect(readFlavor('.', { env: 'dev' }).config).toEqual({ ...config, build: 'abc1234' });
   });
 
-  it('gives the code four compile-time constants', () => {
+  it('gives the code five compile-time constants', () => {
     const flavor = readFlavor(root, { env: 'production' });
     expect(compileTime(flavor)).toEqual({
       __PK_CONFIG__: JSON.stringify(flavor.config),
       __PK_PSEUDO__: 'false',
       __PK_DIAG__: 'false',
       __PK_BUILD_ID__: '"1.2.3-abc1234"',
+      __PK_FLAVOR__: JSON.stringify(JSON.stringify(flavor)),
     });
   });
 });
@@ -235,7 +236,8 @@ describe('app-build', () => {
   it('warns about an empty Firebase key, and stops when the key is required', async () => {
     const warning = 'warning: no Firebase key for staging; email sign-in will be off';
     expect(await appBuild(['--env', 'staging'], { root, print, warn: print, check })).toBe(0);
-    expect(lines).toEqual([warning, 'build: staging 1.2.3-abc1234 ok']);
+    // Vite's output in between pushes the first one out of sight.
+    expect(lines).toEqual([warning, 'build: staging 1.2.3-abc1234 ok', warning]);
     lines = [];
     rmSync(join(root, 'apps', 'web', 'started.json'));
     expect(

@@ -9,6 +9,8 @@ declare global {
   const __PK_DIAG__: boolean;
   /** The build's own name, which differs from one build to the next. */
   const __PK_BUILD_ID__: string;
+  /** All of the above and what else differs from one build to the next, as JSON. */
+  const __PK_FLAVOR__: string;
 
   interface Window {
     /** How often each directive of the content policy was violated; tt.js counts. */

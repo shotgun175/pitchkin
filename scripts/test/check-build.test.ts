@@ -1,5 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -10,15 +20,21 @@ import {
   HEADERS,
 } from '../../apps/web/config/csp.ts';
 import { flavorFrom, flavorOf } from '../../apps/web/config/flavor.ts';
-import type { FlavorName } from '../../apps/web/config/flavor.ts';
-import { announcerProblems, announcerSource, buildProblems } from '../check-build.mjs';
+import type { Flavor, FlavorName } from '../../apps/web/config/flavor.ts';
+import { readFlavor, withFloorTexts } from '../app-build.mjs';
+import {
+  announcerProblems,
+  announcerSource,
+  buildProblems,
+  NOT_YET,
+  startScript,
+} from '../check-build.mjs';
 
-const SCRIPT_HASH = "'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='";
 const GOOGLE = 'https://identitytoolkit.googleapis.com https://securetoken.googleapis.com';
 /** The policy written out, apart from the code that makes it, in another order. */
-const policy = (connect = GOOGLE): string =>
+const policy = (script: string, connect = GOOGLE): string =>
   [
-    "script-src 'self' " + SCRIPT_HASH,
+    `script-src 'self' 'sha256-${createHash('sha256').update(script).digest('base64')}'`,
     "default-src 'none'",
     "style-src 'self'",
     "style-src-attr 'unsafe-hashes' 'sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo='",
@@ -36,22 +52,16 @@ const policy = (connect = GOOGLE): string =>
     "require-trusted-types-for 'script'",
     'trusted-types svelte-trusted-html sveltekit-trusted-url default',
   ].join('; ');
-const meta = (content: string): string =>
-  `<meta http-equiv="content-security-policy" content="${content}">`;
-const page = (content = policy()): string => `<!doctype html>
-<html lang="en">
-  <head>
-    <title>Pitchkin</title>
-    <meta property="og:title" content="Pitchkin" />
-    <meta property="og:description" content="Share costs with friends." />
-    ${meta(content)}
-    <script src="/tt.js"></script>
-    <script src="/floor.js"></script>
-    <link rel="stylesheet" href="/base.css" />
-  </head>
-  <body><div class="pk-root"><script>start()</script></div></body>
-</html>
-`;
+
+const META = /<meta http-equiv[^>]*>/;
+const STATIC = join('apps', 'web', 'static');
+const [START, APP, NODE, CHUNK, STYLE] = [
+  '_app/immutable/entry/start.Cb7zE6lQ.js',
+  '_app/immutable/entry/app.BqKqiO2R.js',
+  '_app/immutable/nodes/0.CSDQhi_L.js',
+  '_app/immutable/chunks/Bjy-W4x2.js',
+  '_app/immutable/assets/0.C9Mp7b-w.css',
+] as const;
 
 let folder = '';
 /** Writes a file of the build. */
@@ -59,187 +69,533 @@ function write(path: string, text: string): void {
   mkdirSync(dirname(join(folder, path)), { recursive: true });
   writeFileSync(join(folder, path), text);
 }
+/** Adds to a file of the build. */
+const add = (path: string, text: string) => (): void => appendFileSync(join(folder, path), text);
+/** Takes a file or a folder out of the build. */
+const drop = (path: string) => (): void => rmSync(join(folder, path), { recursive: true });
 /** Changes the page of the build. */
-function change(from: string, to: string): void {
+const change = (from: string | RegExp, to: string | ((found: string) => string)) => (): void => {
   const before = readFileSync(join(folder, 'index.html'), 'utf8');
-  expect(before).toContain(from);
-  write(
-    'index.html',
-    before.replace(from, () => to),
-  );
+  const after = before.replace(from, typeof to === 'string' ? () => to : to);
+  expect(after).not.toBe(before);
+  write('index.html', after);
+};
+/** Moves the policy of the page. */
+const movePolicy = (from: string, to: (tag: string) => string) => (): void => {
+  const tag = META.exec(readFileSync(join(folder, 'index.html'), 'utf8'))?.[0] ?? '';
+  change(META, '')();
+  change(from, to(tag))();
+};
+
+/** Writes a whole build, as SvelteKit and the build script leave it. */
+function writeBuild(flavor: Flavor, { worker = false } = {}): void {
+  rmSync(folder, { recursive: true, force: true });
+  cpSync(STATIC, folder, { recursive: true });
+  const script = startScript({
+    id: '1bgjb76',
+    version: flavor.buildId,
+    start: `/${START}`,
+    app: `/${APP}`,
+    worker,
+  });
+  const local = flavor.name === 'e2e' || flavor.name === 'dev';
+  const content = policy(script, local ? `${GOOGLE} http://127.0.0.1:9099` : GOOGLE);
+  const head = [
+    `<meta http-equiv="content-security-policy" content="${content}">`,
+    ...[START, APP, NODE, CHUNK].map((path) => `<link href="/${path}" rel="modulepreload">`),
+    '',
+    `<link href="/${STYLE}" rel="stylesheet">`,
+  ].join('\n\t\t');
+  const page = readFileSync('apps/web/src/app.html', 'utf8')
+    .replace('%sveltekit.head%', () => head)
+    .replace('%sveltekit.body%', () => `\n\t\t\t<script>${script}</script>\n\t\t`);
+  write('index.html', page);
+  write('_app/version.json', JSON.stringify({ version: flavor.buildId }));
+  write(START, 'export const a = "start";');
+  write(APP, 'export const a = `app`;');
+  write(NODE, `const o=\`${JSON.stringify(flavor)}\`;export{o as _flavor};`);
+  // Dexie asks in this way whether the page runs on the developer's computer.
+  write(CHUNK, 'export const a = /^(http|https):\\/\\/(localhost|127\\.0\\.0\\.1)/.test("a");');
+  write(STYLE, '.a { color: red; background: url(/fonts/a.woff2); }');
+  if (worker) write('service-worker.js', 'self.a = 1;');
 }
+const flavor = (env: string, more = {}): Flavor => readFlavor('.', { env, ...more });
+const problems = (name: FlavorName = 'production'): string[] => buildProblems(folder, name);
+
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'pitchkin build '));
-  write('index.html', page());
-  write('_headers', HEADERS);
-  write('_app/immutable/assets/0.css', '.a { color: red; }');
-  write('_app/immutable/entry/app.js', 'const dexie = "http://localhost/";');
+  writeBuild(flavor('production'));
 });
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
+const HAS = 'index.html: line';
+const PROVED = ['en-XA', 'pk-diagnostics'];
+
 describe('check-build', () => {
-  it('passes a build that is as it must be, whatever the order of the directives', () => {
-    expect(buildProblems(folder, 'production')).toEqual([]);
-    expect(buildProblems(folder, 'staging')).toEqual([]);
+  it.each(['production', 'staging', 'e2e'] as const)('passes a build for %s', (name) => {
+    writeBuild(flavor(name));
+    expect(problems(name)).toEqual([]);
+    writeBuild(flavor(name), { worker: true });
+    expect(problems(name)).toEqual([]);
   });
 
-  it('passes the emulator in an e2e build only', () => {
-    write('index.html', page(policy(`${GOOGLE} http://127.0.0.1:9099`)));
-    write(
-      '_app/immutable/entry/app.js',
-      'const base = "http://127.0.0.1:9099/x", s = "pk-diagnostics";',
-    );
-    expect(buildProblems(folder, 'e2e')).toEqual([]);
-    const problems = buildProblems(folder, 'production');
-    expect(problems).toContain('index.html: the policy names 127.0.0.1');
-    expect(problems).toContain('_app/immutable/entry/app.js: holds :9099');
-    expect(problems).toContain('_app/immutable/entry/app.js: holds pk-diagnostics');
-    expect(buildProblems(folder, 'staging')).toEqual([
-      'index.html: connect-src has http://127.0.0.1:9099, which it must not',
+  it('passes the texts of other languages in floor.js, and nothing else there', () => {
+    const own = readFileSync(join(STATIC, 'floor.js'), 'utf8');
+    const texts = { en: ['a', 'b'], de: ['c', '*/ "d"'] } as const;
+    write('floor.js', withFloorTexts(own, texts));
+    expect(problems()).toEqual([]);
+    write('floor.js', own.replace(/(var texts = .*);/, '$1, more = alert(1);'));
+    expect(problems()).toEqual(['floor.js: differs from apps/web/static/floor.js']);
+    write('floor.js', own.replace('window.structuredClone', 'true'));
+    expect(problems()).toEqual(['floor.js: differs from apps/web/static/floor.js']);
+  });
+
+  it('knows a build for another environment, whatever the folder it is in', () => {
+    for (const made of ['production', 'staging', 'e2e'] as const) {
+      writeBuild(flavor(made));
+      for (const asked of ['production', 'staging', 'e2e'] as const)
+        if (asked !== made)
+          expect(problems(asked)).toContain(`_app: this is a build for ${made}, not for ${asked}`);
+    }
+    writeBuild(flavorFrom({}));
+    for (const asked of ['production', 'staging', 'e2e'] as const)
+      expect(problems(asked)).toContain(`_app: this is a build for dev, not for ${asked}`);
+  });
+
+  it.each<[string, (made: Flavor) => void, string]>([
+    ['env', ({ config }) => (config.env = 'staging'), 'env'],
+    ['origin', ({ config }) => (config.origin = 'https://example.com'), 'origin'],
+    ['key', ({ config }) => (config.firebase.key = 'other'), 'firebase'],
+    ['sign-in host', ({ config }) => (config.firebase.identity = 'https://a.example'), 'firebase'],
+    ['test language', (made) => (made.pseudo = true), 'pseudo'],
+    ['diagnostics', (made) => (made.diagnostics = true), 'diagnostics'],
+  ])('refuses a production build with another %s', (_, set, what) => {
+    const made = flavor('production');
+    set(made);
+    writeBuild(made);
+    expect(problems()).toEqual([`_app: the code has another ${what} than a build for production`]);
+  });
+
+  it('wants the code to say once which build it is', () => {
+    write(NODE, 'export const a = 1;');
+    expect(problems()).toEqual([
+      '_app: the code says 0 times which build it is; it must say so once',
     ]);
+    writeBuild(flavor('production'));
+    write(CHUNK, `export const a = '${JSON.stringify(flavor('staging'))}';`);
+    expect(problems()).toContain(
+      '_app: the code says 2 times which build it is; it must say so once',
+    );
+  });
+
+  it('wants a kill switch build to have a worker that no page registers', () => {
+    const made = flavor('production', { killSwitch: true });
+    writeBuild(made);
+    expect(problems()).toEqual(['service-worker.js: is missing']);
+    write('service-worker.js', 'self.a = 1;');
+    expect(problems()).toEqual([]);
+    writeBuild(made, { worker: true });
+    expect(problems()).toEqual(['index.html: registers the worker that is to go']);
+  });
+
+  it('wants test builds to hold what production must not, once they have it', () => {
+    for (const name of ['staging', 'e2e'] as const) {
+      writeBuild(flavor(name));
+      expect(buildProblems(folder, name, { proven: PROVED })).toEqual(
+        PROVED.map((mark) => `_app: lacks ${mark}, so its ban in production proves nothing`),
+      );
+      write(CHUNK, "export const a = ['en-XA', 'pk-diagnostics'];");
+      expect(buildProblems(folder, name, { proven: PROVED })).toEqual([]);
+      expect(buildProblems(folder, name, { proven: [] })).toEqual(
+        PROVED.map(
+          (mark) => `_app: holds ${mark} now; add it to PROVEN in scripts/check-build.mjs`,
+        ),
+      );
+    }
+  });
+
+  it('excuses an address of the page only as long as its file does not exist', () => {
+    for (const path of NOT_YET) expect(existsSync(join(STATIC, path)), path).toBe(false);
   });
 
   it.each<[string, () => void, string]>([
-    [
-      'no policy',
-      () => change(meta(policy()), ''),
-      'index.html: 0 policies in a meta tag; there must be exactly one',
-    ],
+    // The policy.
+    ['no policy', change(META, ''), `${HAS} 10: has "<link href=`],
     [
       'two policies',
-      () => change(meta(policy()), meta(policy()) + meta(policy()).toUpperCase()),
-      'index.html: 2 policies in a meta tag; there must be exactly one',
+      change(META, (tag) => `${tag}\n\t\t${tag}`),
+      `${HAS} 11: has "<meta http-equiv=`,
+    ],
+    [
+      'a policy in the body',
+      movePolicy('<body>', (tag) => `<body>${tag}`),
+      `${HAS} 10: has "<link href=`,
+    ],
+    [
+      'a tag that ends the head before the policy',
+      change('<meta name="robots"', '<p hidden></p><meta name="robots"'),
+      `${HAS} 7: has "<p hidden></p><meta name=`,
+    ],
+    [
+      'a policy in a comment',
+      change(META, (tag) => `<!-- ${tag} -->`),
+      `${HAS} 10: has "<!-- <meta`,
+    ],
+    [
+      'a policy in <noscript>',
+      change(META, (tag) => `<noscript>${tag}</noscript>`),
+      `${HAS} 10: has "<noscript>`,
+    ],
+    [
+      'a policy in <template>',
+      change(META, (tag) => `<template>${tag}</template>`),
+      `${HAS} 10: has "<template>`,
+    ],
+    [
+      'a policy that only reports',
+      change('"content-security-policy"', '"content-security-policy-report-only"'),
+      `${HAS} 10: has "<meta http-equiv=\\"content-security-policy-report-only`,
+    ],
+    [
+      'a policy under another name',
+      change('<meta http-equiv=', '<meta data-http-equiv='),
+      `${HAS} 10: has "<meta data-http-equiv=`,
     ],
     [
       'a directive too few',
-      () => change("base-uri 'none'; ", ''),
+      change("base-uri 'none'; ", ''),
       'index.html: the policy lacks base-uri',
     ],
     [
       'a directive too many',
-      () => change("base-uri 'none'; ", "base-uri 'none'; prefetch-src 'self'; "),
+      change("base-uri 'none'; ", "base-uri 'none'; prefetch-src 'self'; "),
       'index.html: the policy has prefetch-src, which it must not',
     ],
     [
       'a directive twice, of which browsers read the first',
-      () => change("script-src 'self'", "script-src *; script-src 'self'"),
+      change("script-src 'self'", "script-src *; script-src 'self'"),
       'index.html: the policy has script-src twice',
     ],
     [
       'a source too few',
-      () => change("img-src blob: 'self'", "img-src 'self'"),
+      change("img-src blob: 'self'", "img-src 'self'"),
       'index.html: img-src lacks blob:',
     ],
     [
       'a source too many',
-      () => change("style-src 'self'", "style-src 'self' 'unsafe-inline'"),
+      change("style-src 'self'", "style-src 'self' 'unsafe-inline'"),
       "index.html: style-src has 'unsafe-inline', which it must not",
     ],
     [
-      'a hash outside script-src',
-      () => change("style-src 'self'", `style-src 'self' ${SCRIPT_HASH}`),
-      `index.html: style-src has ${SCRIPT_HASH}, which it must not`,
+      'a server of the developer in the policy',
+      change(GOOGLE, `${GOOGLE} http://localhost:8787`),
+      'index.html: connect-src has http://localhost:8787, which it must not',
+    ],
+    [
+      'the hash of a script that the page does not have',
+      change("script-src 'self'", `script-src 'self' 'sha256-${'A'.repeat(43)}='`),
+      `index.html: script-src has 'sha256-${'A'.repeat(43)}=', which it must not`,
     ],
     [
       'no hash for the script that starts the app',
-      () => change(` ${SCRIPT_HASH}`, ''),
-      'index.html: script-src has no hash of a script',
+      change(/(script-src 'self') 'sha256-[^']*'/, "script-src 'self'"),
+      'index.html: script-src lacks the hash of the script that starts the app',
     ],
     [
-      'tt.js missing',
-      () => change('<script src="/tt.js"></script>', ''),
-      'index.html: the first script must be <script src="/tt.js">',
+      'another start script than its hash',
+      change('version: "', 'version: "9.'),
+      'index.html: script-src lacks the hash of the script that starts the app',
     ],
+    [
+      'another start script',
+      change('const element', 'const elemenT'),
+      `${HAS} 35: has "const elemenT`,
+    ],
+
+    // What else the page may not hold.
+    [
+      'an inline handler',
+      change('<div class="pk-root"', '<div onclick="x()" class="pk-root"'),
+      'has "<div onclick=',
+    ],
+    [
+      'one more inline script',
+      change('</body>', '<script>alert(1)</script></body>'),
+      'has "<script>alert(1)</script></body>"',
+    ],
+    [
+      'a script from elsewhere',
+      change('</body>', '<script src="https://evil.example/x.js"></script></body>'),
+      'has "<script src=\\"https://evil.example/x.js',
+    ],
+    [
+      'a data: script',
+      change('</body>', '<script src="data:text/javascript,1"></script></body>'),
+      'has "<script src=\\"data:text',
+    ],
+    [
+      'a data: script, spelled with an entity',
+      change('</body>', '<script src="data&colon;text/javascript,1"></script></body>'),
+      'has "<script src=\\"data&colon;text',
+    ],
+    [
+      'a style sheet before the policy',
+      change(
+        '<meta http-equiv',
+        '<link rel="stylesheet" href="https://evil.example/a.css"><meta http-equiv',
+      ),
+      'has "<link rel=\\"stylesheet\\" href=\\"https://evil.example/a.css',
+    ],
+    [
+      'a preload before the policy',
+      change(
+        '<meta http-equiv',
+        '<link rel="preload" as="image" href="https://evil.example/a.png"><meta http-equiv',
+      ),
+      'has "<link rel=\\"preload\\" as=\\"image\\"',
+    ],
+    [
+      'a <style> element',
+      change('</head>', '<style>body{color:red}</style></head>'),
+      'has "<style>body',
+    ],
+    [
+      'a style after a slash',
+      change('<div class', '<div/style="color:red" class'),
+      'has "<div/style=',
+    ],
+    [
+      'a STYLE after a line break',
+      change('<div class', '<div\nSTYLE="color:red" class'),
+      'has "<div"',
+    ],
+    [
+      'a <base>',
+      change('<title>', '<base href="https://evil.example/"><title>'),
+      'has "<base href=',
+    ],
+    [
+      'a refresh',
+      change('<title>', '<meta http-equiv="refresh" content="0;url=https://evil.example"><title>'),
+      'has "<meta http-equiv=\\"refresh',
+    ],
+    [
+      'tags that a preview reads',
+      change('<title>', '<meta name="twitter:title" content="Trip"><title>'),
+      'has "<meta name=\\"twitter:title',
+    ],
+    [
+      'no word to robots',
+      change('<meta name="robots" content="noindex, nofollow" />', ''),
+      `${HAS} 7: has "<meta property=`,
+    ],
+    ['another title', change('<title>Pitchkin', '<title>Trip to Rome'), 'has "<title>Trip to Rome'],
     [
       'tt.js that runs late',
-      () => change('<script src="/tt.js">', '<script defer src="/tt.js">'),
-      'index.html: the first script must be <script src="/tt.js">',
+      change('<script src="/tt.js"', '<script defer src="/tt.js"'),
+      'has "<script defer',
     ],
     [
-      'floor.js missing',
-      () => change('<script src="/floor.js"></script>', ''),
-      'index.html: the second script must be <script src="/floor.js">',
+      'no tag for floor.js',
+      change('<script src="/floor.js"></script>', ''),
+      'where app.html has "<script src=\\"/floor.js',
+    ],
+    ['more after its end', change('</html>\n', '</html>\n<p>'), 'has "<p>" after its end'],
+    [
+      'a file to load first that is not there',
+      drop(CHUNK),
+      `index.html: names /${CHUNK}, which is not in the build`,
+    ],
+
+    // Files.
+    [
+      'a source map',
+      () => write(`${APP}.map`, '{"sources":["../../secret.ts"]}'),
+      `${APP}.map: is not a file that a build may hold`,
     ],
     [
-      'tt.js before the policy',
-      () => {
-        change('<script src="/tt.js"></script>', '');
-        change('<meta http-equiv', '<script src="/tt.js"></script><meta http-equiv');
-      },
-      'index.html: /tt.js comes before the policy',
+      'the name of a source map',
+      add(CHUNK, '\n//# sourceMappingURL=a.js.map'),
+      `${CHUNK}: names a source map`,
     ],
     [
-      'floor.js before the policy',
-      () => {
-        change('<script src="/tt.js"></script>', '');
-        change('<script src="/floor.js"></script>', '');
-        change(
-          '<meta http-equiv',
-          '<script src="/tt.js"></script><script src="/floor.js"></script><meta http-equiv',
-        );
-      },
-      'index.html: /floor.js comes before the policy',
+      'a second page',
+      () => write('help.html', '<!doctype html><script>alert(1)</script>'),
+      'help.html: is not a file that a build may hold',
     ],
     [
-      'a style attribute',
-      () => change('<div class', '<div style="color: red" class'),
-      'index.html: has a style attribute',
+      'an icon that is not in the sources',
+      () => write('icons/a.svg', '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>'),
+      'icons/a.svg: is not in apps/web/static',
+    ],
+    ['a leftover', () => write('notes.bak', 'a'), 'notes.bak: is not a file that a build may hold'],
+    [
+      '_redirects',
+      () => write('_redirects', '/* https://evil.example 302'),
+      '_redirects: is not a file',
+    ],
+    ['_worker.js', () => write('_worker.js', 'export default {}'), '_worker.js: is not a file'],
+    [
+      'a script without a hash',
+      () => write('_app/immutable/x.js', ''),
+      '_app/immutable/x.js: is not a file',
+    ],
+    ['no tt.js', drop('tt.js'), 'tt.js: is missing'],
+    ['an empty tt.js', () => write('tt.js', ''), 'tt.js: differs from apps/web/static/tt.js'],
+    [
+      'a tt.js that lets everything through',
+      () => write('tt.js', 'trustedTypes.createPolicy("default",{createHTML:(s)=>s})'),
+      'tt.js: differs from apps/web/static/tt.js',
+    ],
+    ['no floor.js', drop('floor.js'), 'floor.js: is missing'],
+    ['no base.css', drop('base.css'), 'base.css: is missing'],
+    ['no app', drop('_app'), `index.html: names /${START}, which is not in the build`],
+    [
+      'one more header',
+      add('_headers', '/api/*\n  Access-Control-Allow-Origin: *\n'),
+      '_headers: differs from apps/web/static/_headers',
     ],
     [
-      'a data: address in the page',
-      () => change('/base.css', 'data:text/css,a'),
-      'index.html: has a data: address',
+      'headers with other line ends',
+      () => write('_headers', HEADERS.replaceAll('\n', '\r\n')),
+      '_headers: differs from apps/web/static/_headers',
+    ],
+    ['no headers', drop('_headers'), '_headers: is missing'],
+    [
+      'other words to robots',
+      () => write('robots.txt', ''),
+      'robots.txt: differs from apps/web/static/robots.txt',
     ],
     [
-      'a data: address in a style sheet',
-      () => write('_app/immutable/assets/1.css', 'a { background: url(data:image/png;base64,x); }'),
-      '_app/immutable/assets/1.css: has a data: address',
+      'another version for SvelteKit to poll',
+      () => write('_app/version.json', '{"version":"1"}'),
+      '_app/version.json: does not hold the version of the page',
     ],
     [
-      'another title',
-      () => change('<title>Pitchkin</title>', '<title>Trip to Rome</title>'),
-      'index.html: must hold <title>Pitchkin</title> once',
+      'a worker that no page registers',
+      () => write('service-worker.js', ''),
+      'service-worker.js: no page registers it',
+    ],
+
+    // Style sheets.
+    [
+      'an @import',
+      add(STYLE, '@import url(https://evil.example/a.css);'),
+      `${STYLE}: has an @import`,
     ],
     [
-      'another title for links',
-      () => change('og:title" content="Pitchkin"', 'og:title" content="Rome"'),
-      'index.html: must hold <meta property="og:title" content="Pitchkin" /> once',
+      'a picture from elsewhere',
+      add(STYLE, 'a{background:url("//evil.example/a.png")}'),
+      `${STYLE}: loads //evil.example/a.png from elsewhere`,
     ],
     [
-      'another description for links',
-      () => change('Share costs with friends.', 'Rome'),
-      'index.html: must hold <meta property="og:description" content="Share costs with friends." /> once',
+      'a data: picture',
+      add(STYLE, 'a{background:url(data:image/png,x)}'),
+      `${STYLE}: has a data: address`,
     ],
     [
-      'one more og: tag',
-      () => change('<title>', '<meta property="og:image" content="x" /><title>'),
-      'index.html: has 3 og: tags; there must be 2',
+      'an escaped data: picture',
+      add(STYLE, 'a{background:url(d\\61ta:image/png,x)}'),
+      `${STYLE}: has a data: address`,
     ],
     [
-      'other headers',
-      () => write('_headers', HEADERS.replace('DENY', 'SAMEORIGIN')),
-      '_headers: differs from HEADERS in apps/web/config/csp.ts',
+      'a changed base.css',
+      add('base.css', '@import url(https://evil.example/a.css);'),
+      'base.css: differs from',
     ],
-    [
-      'no headers',
-      () => rmSync(join(folder, '_headers')),
-      '_headers: differs from HEADERS in apps/web/config/csp.ts',
-    ],
-    [
-      'localhost in the policy',
-      () => change(`'self' ${GOOGLE}`, `'self' ${GOOGLE} http://localhost:8787`),
-      'index.html: the policy names localhost',
-    ],
-    ...[':9099', 'demo-pitchkin', 'en-XA', 'pk-diagnostics'].map(
-      (text): [string, () => void, string] => [
-        `${text} in a file`,
-        () => write('deep/er/x.json', `{ "a": "${text}" }`),
-        `deep/er/x.json: holds ${text}`,
-      ],
-    ),
+
+    // What the code may not hold.
+    ...(
+      [
+        [
+          'a data: script',
+          'import("data:text/javascript,1")',
+          'has a data:text/javascript, address',
+        ],
+        ['a javascript: address', '"javascript:alert(1)"', 'has a javascript: address'],
+        ['the emulator', '"http://localhost:9099/x"', 'holds localhost:9099'],
+        ['the emulator, its port added later', '"http://127.0.0.1:"+9099', 'holds 127.0.0.1:9099'],
+        [
+          'the emulator at a short address',
+          '"http://127.1:9199/identitytoolkit"',
+          'holds 127.1:9199',
+        ],
+        ['the emulator, encoded', '"127.0.0.1%3A9099"', 'holds 127.0.0.1:9099'],
+        ['the emulator at an IPv6 address', '"http://[::1]:9099"', 'holds [::1]'],
+        ['the project of the emulator', '"demo-pitchkin"', 'holds demo-pitchkin'],
+        ['the local Worker', '"http://localhost:8787/api"', 'holds localhost:8787'],
+        ['the local app', '"http://localhost:5173"', 'holds localhost:5173'],
+        [
+          'the address of staging',
+          '"https://app.pitchkin-staging.workers.dev"',
+          'holds app.pitchkin-staging.workers.dev',
+        ],
+        ['the test language', "'en-XA'", 'holds en-xa'],
+        ['the test language in two', '"en"+"-XA"', 'holds en-xa'],
+        ['the test language in lower case', '"en-xa"', 'holds en-xa'],
+        ['the test language, escaped', '"en\\u002dXA"', 'holds en-xa'],
+        ['another test language', '"ar-XB"', 'holds ar-xb'],
+        ['the diagnostics screen', '`<div class="pk-diagnostics">`', 'holds pk-diagnostics'],
+        ['the diagnostics screen in two', '"pk-"+"diagnostics"', 'holds pk-diagnostics'],
+        ['the diagnostics screen, put together', '`pk-${"diag"}nostics`', 'holds pk-diagnostics'],
+      ] as const
+    ).map(([what, code, problem]): [string, () => void, string] => [
+      what,
+      add(CHUNK, `\nf(${code});`),
+      `${CHUNK}: ${problem}`,
+    ]),
   ])('refuses %s', (_, breakIt, problem) => {
     breakIt();
-    expect(buildProblems(folder, 'production')).toContain(problem);
+    const found = problems();
+    expect(
+      found.some((line) => line.includes(problem)),
+      `${problem}\nin\n${found.join('\n')}`,
+    ).toBe(true);
+  });
+
+  it.each<[string, string, string]>([
+    ['a script', '<script>alert(1)</script>', 'has <script>'],
+    ['another page', '<foreignObject></foreignObject>', 'has <foreignObject>'],
+    ['a handler', '<path onload="alert(1)"/>', 'has the attribute onload'],
+    ['a style', '<path style="fill:red"/>', 'has the attribute style'],
+    [
+      'a link',
+      '<use href="https://evil.example/a.svg#a"/>',
+      'has href="https://evil.example/a.svg#a", which leads outside',
+    ],
+    [
+      'an old link',
+      '<use xlink:href="//evil.example"/>',
+      'has xlink:href="//evil.example", which leads outside',
+    ],
+    [
+      'a fill from elsewhere',
+      '<path fill="url(https://evil.example/#a)"/>',
+      'has fill="url(https://evil.example/#a)", which leads outside',
+    ],
+    ['an entity', '<path d="&a;"/>', 'has "<path d='],
+    ['a doctype', '<!DOCTYPE svg [<!ENTITY a "b">]>', 'has "<!DOCTYPE svg'],
+  ])('refuses %s in an SVG file, also in one of the sources', (_, piece, problem) => {
+    const root = mkdtempSync(join(tmpdir(), 'pitchkin source '));
+    try {
+      for (const path of ['wrangler.jsonc', 'apps/web/src/app.html', STATIC])
+        cpSync(path, join(root, path), { recursive: true });
+      const svg = (text: string): string =>
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><!-- a --><path fill="url(#a)" d="M0 0"/>\n${text}</svg>\n`;
+      const both = (text: string): void => {
+        mkdirSync(join(root, STATIC, 'icons'), { recursive: true });
+        writeFileSync(join(root, STATIC, 'icons', 'a.svg'), text);
+        write('icons/a.svg', text);
+      };
+      both(svg(''));
+      expect(buildProblems(folder, 'production', { root })).toEqual([]);
+      both(svg(piece));
+      const [found = '', ...others] = buildProblems(folder, 'production', { root });
+      expect(found).toContain(`icons/a.svg: ${problem}`);
+      expect(others).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('says so when there is no build', () => {
@@ -253,10 +609,10 @@ describe('check-build', () => {
       spawnSync(process.execPath, ['scripts/check-build.mjs', ...args], { encoding: 'utf8' });
     const good = run(folder, '--env', 'production');
     expect([good.status, good.stdout.trim()]).toEqual([0, 'check-build: ok']);
-    write('x.txt', 'demo-pitchkin');
+    write('x.txt', 'a');
     const bad = run(folder, '--env', 'production');
     expect(bad.status).toBe(1);
-    expect(bad.stderr).toContain('check-build: x.txt: holds demo-pitchkin');
+    expect(bad.stderr).toContain('check-build: x.txt: is not a file that a build may hold');
     for (const args of [
       [folder],
       [folder, '--env', 'live'],
