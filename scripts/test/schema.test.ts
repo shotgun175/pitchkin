@@ -42,7 +42,7 @@ describe('the schema snapshot (spec 12.4)', () => {
     expect(statements.filter((sql) => sql.startsWith('CREATE INDEX '))).toHaveLength(10);
     expect(statements[0]).toMatch(/^CREATE TABLE account_events \(/);
     expect(statements.at(-1)).toBe(
-      'CREATE INDEX seats_account ON seats (account_id, group_id) WHERE account_id IS NOT NULL',
+      "CREATE INDEX seats_active ON seats (group_id, account_id, id, name) WHERE status = 'active'",
     );
     expect(snapshot.startsWith("-- Pitchkin's database schema")).toBe(true);
     expect(snapshot).not.toContain('IF NOT EXISTS');
