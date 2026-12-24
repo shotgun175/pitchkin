@@ -152,7 +152,7 @@ describe('compat', () => {
       symlinkSync(others, join(folder, 'release', 'node_modules', 'web'), 'junction');
     }
     // No process has a number as high as this.
-    writeFileSync(join(dead, 'process.txt'), '2147483646');
+    writeFileSync(join(dead, 'process.txt'), '999999999');
     writeFileSync(join(alive, 'process.txt'), String(process.pid));
     expect(await compat(['v1.0.0'])).toBe(0);
     expect(lines[0]).toBe(`compat: cleared what a stopped run left in ${dead}`);
