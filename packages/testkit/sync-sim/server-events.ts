@@ -406,6 +406,8 @@ export async function travel(
 ): Promise<void> {
   const { ledger, clock } = w.server;
   const before = await copies(ledger);
+  await w.noteEvents();
+  w.travels += 1;
   await bringBack();
   const after = isCompared ? await copies(ledger) : null;
   const list = [...before].map(([g, { epoch, rest }]) => ({

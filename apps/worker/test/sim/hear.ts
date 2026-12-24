@@ -16,6 +16,11 @@ const MOST_STEPS = 40;
 export const SEEDS = [1, 2, 3, 4];
 /** A server on which no story runs into the limits of a day. */
 export const WIDE: ServerOptions = { capScale: 1_000 };
+/** The same with short pages, so that a few dozen ops take several of them, and old ones are not at hand. */
+const SHORT: ServerOptions = {
+  ...WIDE,
+  limits: { pageRows: 12, bootstrapRows: 15, recentOps: 10, historyRows: 8, farBehind: 60 },
+};
 /** The time a story gets on a slow machine, and how often a story that failed is told again to shorten it. */
 export const [PER_STORY, MOST_TRIES] = [5_000, 400];
 
@@ -27,8 +32,9 @@ export const share = Math.ceil(runs / (SEEDS.length + 1));
 export const tally = new Map<string, number>();
 export const peak = { queries: 0, requests: 0 };
 
-/** Tells a story and counts what happened in it. */
-export async function hear(story: Story, count: number, options = WIDE): Promise<World> {
+/** Tells a story and counts what happened in it. With an even number of phones the pages are short. */
+export async function hear(story: Story, count: number, given?: ServerOptions): Promise<World> {
+  const options = given ?? (count % 2 === 0 ? SHORT : WIDE);
   const w = await tell((stage) => new SimServer(stage, options), { phones: count }, story);
   for (const [name, n] of w.tally) tally.set(name, (tally.get(name) ?? 0) + n);
   peak.queries = Math.max(peak.queries, w.peak.queries);
@@ -37,7 +43,10 @@ export async function hear(story: Story, count: number, options = WIDE): Promise
 }
 
 /** Any story, with any number of phones. */
-export const stories = (options = WIDE, most = phones): fc.IAsyncProperty<[Story, number]> =>
+export const stories = (
+  options?: ServerOptions,
+  most = phones,
+): fc.IAsyncProperty<[Story, number]> =>
   fc.asyncProperty(
     storyArb(MOST_STEPS),
     fc.integer({ min: 3, max: most }),

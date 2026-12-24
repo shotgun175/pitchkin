@@ -12,6 +12,7 @@ import {
 } from '@pitchkin/testkit/sync-sim';
 import fc from 'fast-check';
 import { describe, expect, inject, it } from 'vitest';
+import { reviewList } from '../../../web/src/lib/sync/outbox';
 import { DAILY } from '../../src/limits';
 import type { Db } from '../../src/ports/db';
 import { hear, PER_STORY, SEEDS, share, stories, tellAll, WIDE } from './hear';
@@ -113,6 +114,35 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
     3,
     steps(['bill', 1], ['stop', 1, 44], ['expire', 1]),
   ],
+  'a comment on a bill that waits for a person who was refused': [
+    3,
+    [
+      ...steps(['offline'], ['reprieve', 1, 402, 628]),
+      {
+        do: 'together',
+        steps: steps(['comment', 2, 394, 784], ['person', 0, 721, 781], ['undo', 1, 319, 469]),
+        order: [2, 0, 1, 1, 3, 1, 3, 3, 3, 1, 1, 3, 1],
+      },
+      ...steps(['sync', 1, 607, 801]),
+      {
+        do: 'together',
+        steps: steps(['linkReset', 2, 309, 635], ['bill', 0, 309, 635], ['purge', 1, 309, 635]),
+        order: [
+          ...[1, 2, 2, 1, 0, 2, 0, 0, 3, 0, 3, 2, 0, 1, 0],
+          ...[0, 1, 1, 3, 3, 3, 0, 2, 1, 2, 3, 0, 0, 3, 0],
+        ],
+      },
+      {
+        do: 'together',
+        steps: [
+          ...steps(['signIn', 0, 938, 694], ['handOver', 0, 938, 694]),
+          ...steps(['bill', 0, 938, 694], ['lose', 2, 938, 694]),
+        ],
+        order: [0, 3, 2, 3, 3, 0, 1, 1],
+      },
+      ...steps(['comment', 0, 798, 182]),
+    ],
+  ],
   'a group whose time ran out, and whose turn comes when another one is due': [
     4,
     [
@@ -143,6 +173,23 @@ describe('phones against the real server', () => {
     expect(typed.map(([id, { op, login }]) => [op.k, login, w.landed.has(id)])).toEqual([
       ['expense.put', null, true],
     ]);
+  });
+
+  // The numbers mean a join as a name that is free, and then a bill.
+  it.each([
+    ['the answer is lost', 0, false],
+    ['the answer breaks off after the cookie', 1, false],
+    ['the request is lost', 2, true],
+    ['the app is stopped before it stored the answer', 3, false],
+  ])('a guest who joins as somebody else, where %s', async (_what, how, isSent) => {
+    const w = await hear(steps(['unheard', 1, 0, 8 + how], ['sync', 1]), 3);
+    const [bill] = [...w.typed.values()].filter(({ op, phone }) => {
+      return phone === 'p1' && op.k === 'expense.put';
+    });
+    const { mine, nobodys } = await reviewList(w.phone(1).memory);
+    // The person who typed it sees it in the group, or that something is there that nobody claims.
+    expect(w.landed.has(bill?.op.id ?? '')).toBe(isSent);
+    expect([mine, nobodys.ids]).toEqual([[], isSent ? [] : [bill?.op.id]]);
   });
 
   it(`new stories, of seed ${fresh}`, { timeout: 600_000 + share * PER_STORY }, () =>

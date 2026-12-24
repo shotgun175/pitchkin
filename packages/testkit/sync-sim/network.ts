@@ -52,7 +52,7 @@ export type Jar = { cookie: string | null };
 /** What the network does to one phone. */
 type Line = {
   isOffline: boolean;
-  once: ('none' | 'lose' | 'double' | 'fail')[];
+  once: ('none' | 'lose' | 'cut' | 'drop' | 'double' | 'fail')[];
   fault: Fault | null;
 };
 
@@ -100,6 +100,16 @@ export class Network {
   /** Lets the answer to the next request get lost; the server has done the work. */
   loseNext(phone: string): void {
     this.line(phone).once.push('lose');
+  }
+
+  /** Lets the answer to the next request break off after its head: the browser has the cookie, and no more. */
+  cutNext(phone: string): void {
+    this.line(phone).once.push('cut');
+  }
+
+  /** Lets the next request get lost before it arrives. */
+  dropNext(phone: string): void {
+    this.line(phone).once.push('drop');
   }
 
   /** Lets the next request arrive a second time, at any moment; nobody hears the second answer. */
@@ -158,6 +168,7 @@ export class Network {
     };
     if (line.isOffline) return lost(null);
     const mishap = line.once.shift();
+    if (mishap === 'drop') return lost(null);
     const { fault } = line;
     const first = fault?.before?.(sent) ?? sent;
     const early = mishap === 'fail' ? errorPage(500) : 'status' in first ? first : null;
@@ -176,7 +187,8 @@ export class Network {
     await this.stage.schedule(Promise.resolve(), `${phone} to server`);
     const answer = await this.server(request);
     await this.stage.schedule(Promise.resolve(), `${phone} back`);
-    if (mishap === 'lose' || line.isOffline) return lost(answer);
+    if (mishap === 'cut' && answer.cookie !== undefined) jar.cookie = answer.cookie;
+    if (mishap === 'lose' || mishap === 'cut' || line.isOffline) return lost(answer);
     const heard = fault?.after?.(sent, answer) ?? answer;
     this.exchanges.push({
       phone,
