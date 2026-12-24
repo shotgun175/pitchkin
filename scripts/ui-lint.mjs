@@ -27,9 +27,17 @@ import { below, everything, isNode, readTree } from './lib/svelte-tree.mjs';
  * @type {Record<string, { uses: string[], why: string }>}
  */
 export const BY_HAND = {
+  'apps/web/src/hooks.client.ts': {
+    uses: ['goto'],
+    why: 'goes to the path of a link of ours that was opened in the same tab, which links.ts has read by its shape',
+  },
+  'apps/web/src/lib/app/links.ts': {
+    uses: ['location', 'history'],
+    why: 'takes the secret of a link out of the address before anything else can read it there',
+  },
   'apps/web/src/lib/app/page.ts': {
-    uses: ['location'],
-    why: 'loads the page again for a new version of the app',
+    uses: ['location', 'document.visibilityState', 'document.addEventListener'],
+    why: 'loads the page again for a new version of the app, and hears when it is hidden or seen',
   },
   'apps/web/src/lib/i18n/catalog-plugin.ts': {
     uses: ['node:'],

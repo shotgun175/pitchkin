@@ -56,7 +56,7 @@ function isKnown(name: string): boolean {
  * that a phone set to British English does not get American dates. Any other way would not go with the words.
  */
 function regionOf(shown: Locale, browser: readonly string[]): string {
-  if (shown === 'en-XA') return 'en';
+  if (__PK_PSEUDO__ && shown === 'en-XA') return 'en';
   return browser.find((one) => one.toLowerCase().split('-')[0] === shown && isKnown(one)) ?? shown;
 }
 
