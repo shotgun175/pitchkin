@@ -57,6 +57,7 @@ export class Question {
   /** Takes the end back that a question has by itself. */
   private keepQuestion: (() => void) | null = null;
   private isEntering = false;
+  private isNoted = false;
   /** Since when another tab has had a question open, as far as this one saw. */
   private heedsSince: number | null = null;
   /** Says that the person left the screen that asks while the answer was on its way. */
@@ -70,6 +71,10 @@ export class Question {
   /** Says that this tab has a question open. */
   get isHere(): boolean {
     return this.isAsking;
+  }
+  /** Says that the request under way has taken note of what it gives up, in the place of any older note. */
+  get hasNoted(): boolean {
+    return this.isNoted;
   }
   /** Says that a request is on its way now. */
   get isUnderWay(): boolean {
@@ -109,6 +114,7 @@ export class Question {
     } finally {
       letGo();
       this.isEntering = false;
+      this.isNoted = false;
       if (!this.isAsking) this.p.goOn(hasEntered || this.hasLeft);
     }
   }
@@ -166,6 +172,7 @@ export class Question {
     try {
       await this.p.client().changeWho(async () => {
         const takeBack = await this.p.gives(givenUp);
+        this.isNoted = true;
         const answer = await ask().catch((error: unknown) => {
           hasFailed = true;
           throw error;

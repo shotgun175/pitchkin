@@ -630,7 +630,8 @@ export class App {
     this.signIns += 1;
     this.isSignedOut = false;
     this.isSettled = false;
-    this.gaveUp.yield();
+    // The word may be late: what a request of this tab has given up since stands in the place of the older.
+    if (!this.question.hasNoted) this.gaveUp.yield();
     await this.look().catch(() => undefined);
     this.question.endByOther();
     this.follow();

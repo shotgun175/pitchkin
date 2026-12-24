@@ -377,6 +377,61 @@ describe('what was given up for a sign-in whose answer was lost', { timeout: 30_
       await isClean();
     });
 
+    describe('and the word that somebody came in another tab', () => {
+      let word: BroadcastChannel;
+      beforeEach(() => (word = new BroadcastChannel('pitchkin')));
+      afterEach(() => word.close());
+      const isFull = (): void => {
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+          throw new DOMException('full', 'QuotaExceededError');
+        });
+      };
+
+      it.each([false, true])('takes a newer one back no more (no room: %s)', async (hasNoRoom) => {
+        const app = await typed(ANA, true);
+        if (hasNoRoom) isFull();
+        const looks = vi.spyOn(app.store, 'read');
+        await app.enter(async () => {
+          const { length } = looks.mock.calls;
+          word.postMessage({ t: 'who' });
+          await until(() => looks.mock.calls.length > length);
+          return asks(world, ANA)();
+        }, GIVEN);
+        await world.pass(35 * SECOND);
+        expect(landed()).toEqual([KEPT]);
+        expect(app).toMatchObject({ discarded: 0, undropped: 0 });
+        await isClean();
+      });
+
+      it('takes an older one back while the newer request waits its turn', async () => {
+        const app = await typed(ANA, true);
+        isFull();
+        await loses(app, null);
+        let letGo = (): void => undefined;
+        await new Promise<void>((held) => {
+          void navigator.locks.request('pitchkin-sync', async () => {
+            held();
+            await new Promise<void>((done) => (letGo = done));
+          });
+        });
+        const ask = vi.fn(() => Promise.resolve({ ok: false as const, code: 'wrong_code' }));
+        const refused = app.enter(ask);
+        await until(async () => ((await navigator.locks.query()).pending ?? []).length > 0);
+        // Ana came in there and gave nothing up.
+        world.session = ANA;
+        await app.store.commit({ meta: { identity: ANA, asked: false } });
+        word.postMessage({ t: 'who' });
+        await until(() => app.identity?.account === ANA.account);
+        expect(ask).not.toHaveBeenCalled();
+        letGo();
+        await refused;
+        await world.pass(35 * SECOND);
+        expect(landed()).toEqual([first, second, KEPT]);
+        expect(app).toMatchObject({ discarded: 0, undropped: 0 });
+        await isClean();
+      });
+    });
+
     it('when a guest whose sign-in failed joins instead, on the same screen', async () => {
       const app = await typed(GUEST, false);
       await loses(app, GUEST);
