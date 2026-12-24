@@ -119,8 +119,8 @@ export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline' | '
   try {
     const isOver = await endSession(p);
     p.close();
-    const failed = await wipePhone(p.name, p.channel);
-    if (isOver && !failed.includes('database')) clearMarker();
+    const left = await wipePhone(p.name, p.channel);
+    if (isOver && left.length === 0) clearMarker();
     // The wipe has made room for it on a phone that was full.
     else if (!setMarker()) return 'unfinished';
     return isOver ? 'online' : 'offline';
@@ -139,8 +139,8 @@ export async function finishLeaving(p: ExitPorts): Promise<'none' | 'done' | 'wa
   if (letGo === null) return 'waiting';
   try {
     if (!hasMarker()) return 'none';
-    const failed = await wipePhone(p.name, p.channel);
-    if (!(await endSession(p)) || failed.includes('database')) return 'waiting';
+    const left = await wipePhone(p.name, p.channel);
+    if (!(await endSession(p)) || left.length > 0) return 'waiting';
     clearMarker();
     return 'done';
   } finally {

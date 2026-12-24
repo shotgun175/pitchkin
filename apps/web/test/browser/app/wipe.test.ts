@@ -112,7 +112,10 @@ describe('the wipe', () => {
       const broken = vi.spyOn(holder, method).mockImplementation(() => {
         throw new Error('no');
       });
-      expect(await wipePhone(name)).toEqual([step]);
+      const said = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      // A word that was not told leaves nothing, and a browser that shows no caches has kept none.
+      expect(await wipePhone(name)).toEqual(step === 'database' ? [step] : []);
+      expect(said.mock.calls.map(([event]) => event as unknown)).toEqual([`wipe_failed_${step}`]);
       broken.mockRestore();
       const left = await leftovers(name);
       expect(left).not.toContain('storage:other');

@@ -431,6 +431,102 @@ describe('a sign-out that was not finished', () => {
   });
 });
 
+describe('a sign-out that could not delete everything', () => {
+  /** A worker that is there, and whose parts refuse to go. */
+  const worker = (refuses: 'unregister' | 'unsubscribe'): void => {
+    const no = (): Promise<never> => Promise.reject(new Error('no'));
+    const yes = (): Promise<true> => Promise.resolve(true);
+    const subscription = { unsubscribe: refuses === 'unsubscribe' ? no : yes };
+    const registration = {
+      scope: `${location.origin}/`,
+      getNotifications: () => Promise.resolve([]),
+      pushManager: {
+        getSubscription: () => Promise.resolve(refuses === 'unsubscribe' ? subscription : null),
+      },
+      unregister: refuses === 'unregister' ? no : yes,
+    } as unknown as ServiceWorkerRegistration;
+    vi.spyOn(navigator.serviceWorker, 'getRegistrations').mockResolvedValue([registration]);
+  };
+  const refusals: [string, () => void][] = [
+    ['push', () => worker('unsubscribe')],
+    ['caches', () => vi.spyOn(CacheStorage.prototype, 'delete').mockRejectedValue(new Error('no'))],
+    ['worker', () => worker('unregister')],
+    [
+      'storage',
+      () => {
+        const real = Storage.prototype.removeItem;
+        vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key) {
+          if (key === 'other') throw new Error('no');
+          real.call(this, key);
+        });
+      },
+    ],
+  ];
+
+  it.each(refusals)('stays to be finished when %s failed, and says which', async (step, refuse) => {
+    world.before = signsOut;
+    const app = await world.started();
+    localStorage.setItem('other', '1');
+    await caches.open('receipts');
+    refuse();
+    const said = vi.spyOn(console, 'warn');
+    expect(await app.signOut(null)).toEqual({ ended: 'online' });
+    expect(hasMarker()).toBe(true);
+    expect(said.mock.calls.map(([event]) => event as unknown)).toEqual([`wipe_failed_${step}`]);
+    await world.stop(app);
+    const next = await world.started();
+    expect(next).toMatchObject({ phase: 'signed_out', pending: true });
+
+    vi.restoreAllMocks();
+    await world.pass(61 * SECOND);
+    await until(() => !next.pending);
+    expect(hasMarker()).toBe(false);
+    expect(await caches.keys()).toEqual([]);
+    expect(localStorage.getItem('other')).toBeNull();
+  });
+
+  it('locks nobody out where the browser has nothing to delete and only refuses to look', async () => {
+    world.before = signsOut;
+    const app = await world.started();
+    const no = (): never => {
+      throw new DOMException('no', 'SecurityError');
+    };
+    vi.spyOn(CacheStorage.prototype, 'keys').mockImplementation(no);
+    vi.spyOn(navigator.serviceWorker, 'getRegistrations').mockImplementation(no);
+    await app.signOut(null);
+    vi.restoreAllMocks();
+    expect(hasMarker()).toBe(false);
+  });
+
+  it('says so when the phone cannot remember that something is left', async () => {
+    world.before = signsOut;
+    const app = await world.started();
+    await caches.open('receipts');
+    vi.spyOn(CacheStorage.prototype, 'delete').mockRejectedValue(new Error('no'));
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    expect(await app.signOut(null)).toEqual({ ended: 'unfinished' });
+    expect(went).toBe(0);
+  });
+
+  it('is finished at the next start also when the phone was signed out from elsewhere', async () => {
+    const app = await world.started();
+    await caches.open('receipts');
+    world.before = () => problem(401, 'device_revoked');
+    vi.spyOn(CacheStorage.prototype, 'delete').mockRejectedValue(new Error('no'));
+    await world.pass(31 * SECOND);
+    await until(() => app.phase === 'ended');
+    expect(hasMarker()).toBe(true);
+    vi.restoreAllMocks();
+    await world.stop(app);
+    world.before = () => problem(401, 'signed_out');
+    const next = await world.started();
+    expect(next).toMatchObject({ phase: 'signed_out', pending: false });
+    expect(await leftovers(world.name)).toEqual([`database:${world.name}`]);
+  });
+});
+
 describe('a phone that was signed out from elsewhere', () => {
   it('is emptied without a request, and says how much was lost', async () => {
     const app = await world.started();

@@ -48,7 +48,7 @@ import { goHome, isPageSeen, reloadPage, watchPage, type PageEvent } from './pag
 import { Triggers, type Ended } from './triggers';
 import { dropItem, dropNobodys, unsentOf, type Taken, type Unsent } from './unsent';
 
-import { dropReceipts, hasMarker, wipePhone } from './wipe';
+import { dropReceipts, hasMarker, setMarker, wipePhone } from './wipe';
 
 export type { ChangeAnswer };
 
@@ -762,7 +762,7 @@ export class App {
     if (this.isOver()) return;
     if (status === 'signed_out') {
       this.isSignedOut = true;
-      void dropReceipts().catch(() => log('wipe_failed'));
+      void dropReceipts().catch(() => log('receipts_failed'));
     }
     if (status === 'maintenance' && this.lastOutcome?.status !== status)
       this.lastOutcome = { status, discarded: 0, newOps: 0, gone: [] };
@@ -887,8 +887,9 @@ export class App {
     this.isRevoking = true;
     this.stopFor('ending');
     this.now.db.close();
-    const failed = await wipePhone(this.p.name, this.channel, 'revoked');
-    if (failed.length > 0) log('wipe_failed', { steps: failed.length });
+    const left = await wipePhone(this.p.name, this.channel, 'revoked');
+    // The next start tries again to delete what is left.
+    if (left.length > 0) setMarker();
     this.lostCount = lost;
     this.show('ended', 'revoked');
   }

@@ -1,4 +1,5 @@
 import { DB_NAME } from '../db/peek';
+import { log } from '../ports/logger';
 import { CHANNEL, type Told, type WhyWiped } from './channel';
 
 /** The one key in localStorage: a sign-out was begun, and is not finished before this is gone. */
@@ -10,6 +11,9 @@ export type WipeStep =
 
 /** How long one step may take: a browser that hangs must not keep the others from being done. */
 const PATIENCE = 3_000;
+
+/** The message of an error when something took too long. */
+const TOO_SLOW = 'too_slow';
 
 /** Says that a sign-out was begun on this phone. */
 export const hasMarker = (): boolean => localStorage.getItem(PENDING) !== null;
@@ -32,7 +36,7 @@ export const clearMarker = (): void => localStorage.removeItem(PENDING);
 /** Waits for something, but not for longer than a time; it rejects when that is over. */
 export function within<T>(ms: number, work: Promise<T>): Promise<T> {
   return new Promise((done, fail) => {
-    const timer = setTimeout(() => fail(new Error('too_slow')), ms);
+    const timer = setTimeout(() => fail(new Error(TOO_SLOW)), ms);
     work.then(done, fail).finally(() => clearTimeout(timer));
   });
 }
@@ -87,12 +91,12 @@ const stepsFor = (
 
 /**
  * Deletes all that the app keeps on this phone, but for the marker of a sign-out. Every step is tried,
- * whatever becomes of the others.
+ * whatever becomes of the others; one that fails is logged by its name.
  *
  * @param name The database.
  * @param own The channel of this tab, which does not hear what it says itself.
  * @param why What the other tabs are told.
- * @returns The steps that failed; none when the phone is clean.
+ * @returns The steps that failed and whose data may still be there; none when the phone is clean.
  */
 export async function wipePhone(
   name: string = DB_NAME,
@@ -107,9 +111,36 @@ export async function wipePhone(
     try {
       await within(PATIENCE, run());
     } catch {
+      log(`wipe_failed_${step}`);
       failed.push(step);
     }
-  return failed;
+  const left: WipeStep[] = [];
+  for (const step of failed) if (await isLeft(step, name)) left.push(step);
+  return left;
+}
+
+/** Says whether something of the person is still there after a step that failed. */
+async function isLeft(step: WipeStep, name: string): Promise<boolean> {
+  const look = async (): Promise<boolean> => {
+    switch (step) {
+      case 'push':
+      case 'worker':
+        return (await workers()).length > 0;
+      case 'caches':
+        return (await caches.keys()).length > 0;
+      case 'database':
+        return (await indexedDB.databases()).some((each) => each.name === name);
+      case 'storage':
+        return Object.keys(localStorage).some((key) => key !== PENDING);
+      default:
+        return false;
+    }
+  };
+  // Where the browser refuses the look too, the app could keep nothing, and nobody may be locked out for
+  // that. A browser that does not answer, or that keeps a database, may have something.
+  return within(PATIENCE, look()).catch(
+    (error: unknown) => step === 'database' || (error as Error).message === TOO_SLOW,
+  );
 }
 
 /** Lists what the app has on this phone still, for the tests and the diagnostics. */
