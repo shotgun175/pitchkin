@@ -336,3 +336,20 @@ CREATE INDEX passkeys_account ON passkeys (account_id);
 CREATE INDEX seats_account ON seats (account_id, group_id) WHERE account_id IS NOT NULL;
 
 CREATE INDEX seats_active ON seats (group_id, account_id, id, name) WHERE status = 'active';
+
+-- set: receipts
+
+CREATE TABLE blobs (
+  owner_id TEXT NOT NULL,
+  file_id TEXT NOT NULL,
+  part INTEGER NOT NULL DEFAULT 0,
+  data TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, file_id, part)
+);
+
+CREATE TABLE slot_meta (
+  environment TEXT NOT NULL,
+  slot INTEGER NOT NULL,
+  PRIMARY KEY (slot)
+);

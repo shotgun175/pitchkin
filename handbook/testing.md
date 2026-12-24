@@ -152,7 +152,7 @@ The log of the Worker is one line of JSON for each request, one for each run of 
 
 ## What is stored, and why
 
-`inventory.json` in the root has an entry for every column of the database, with four texts: `purpose` (what it is for), `seen_by`, `kept` (how long) and `deleted_by`. A fifth part, `statements`, names the statements of `packages/db/src/statements.ts` that delete the row or empty the column. The privacy notice is written from this file. `apps/worker/test/inventory/inventory.test.ts` compares it with the migrated database and fails for a column without an entry, an entry without a column, an empty text, and a list of statements that is not what the statements do. What nothing deletes yet says with which piece of the app that comes. So a migration that adds a column needs an entry in the same pull request. Write it for somebody who wants to know what Pitchkin has about them, and say so when it holds an id, a name or an address. An index needs no entry.
+`inventory.json` in the root has an entry for every column of the database, with four texts: `purpose` (what it is for), `seen_by`, `kept` (how long) and `deleted_by`. A fifth part, `statements`, names the statements of `packages/db/src/statements.ts` that delete the row or empty the column; for the receipt databases they are in `BLOB_STATEMENTS` in `apps/worker/src/ports/blob-store.ts`. The privacy notice is written from this file. `apps/worker/test/inventory/inventory.test.ts` compares it with the migrated database and fails for a column without an entry, an entry without a column, an empty text, and a list of statements that is not what the statements do. What nothing deletes yet says with which piece of the app that comes. So a migration that adds a column needs an entry in the same pull request. Write it for somebody who wants to know what Pitchkin has about them, and say so when it holds an id, a name or an address. An index needs no entry.
 
 ## The SQL of the owner's routes
 
@@ -184,13 +184,13 @@ When a size is above its budget, first look at what made it grow: `npx wrangler 
 
 ## The database schema
 
-Migrations live in `packages/db/migrations/ledger/`, numbered `0001`, `0002` and so on with no gap. The rules:
+Migrations live in `packages/db/migrations/ledger/` and, for the databases that hold the bytes of receipts, in `packages/db/migrations/receipts/`. Each folder is numbered `0001`, `0002` and so on with no gap. The rules:
 
 - Expand only: add tables, columns and indexes, and never rename anything. A table, column or index is dropped only by name in a contract migration (`*_contract.sql`) of a later release, once no released code uses it. A released migration is frozen; change the schema with a new file. So is every migration on `main` once `packages/db/d1-facts.json` says `"stagingApplied": true`, because the staging database never runs a file twice.
 - Key columns are declared `NOT NULL`. A new column on an existing table is nullable or has a plain value as its `DEFAULT`, and it carries no `CHECK`, because anything else can fail once the table has rows. A `UNIQUE` index on a table that an earlier file created needs a contract migration, because it fails on rows that repeat a value. A table built again in a contract migration keeps its constraints and options.
-- Every migration ends by writing its own number to `meta.schema_version`.
+- Every migration of the ledger ends by writing its own number to `meta.schema_version`. A receipt database has no `meta`, so its migrations do not.
 - No transactions and no triggers, and nothing else the lint cannot read.
-- Until `packages/db/d1-facts.json` says `"migrationApply": "atomic"`, every statement must be safe to run twice (`IF NOT EXISTS`, or an insert whose `ON CONFLICT` does nothing or only sets `x = excluded.x`), so a file that stopped part way can simply run again. For now that also rules out `ALTER TABLE`, `UPDATE` and `DELETE`.
+- D1 applies a migration file all or nothing: a file with an invalid last statement left nothing behind on Cloudflare, and the files after it did not run. `packages/db/d1-facts.json` records that as `"migrationApply": "atomic"`, so `ALTER TABLE` is allowed. With any other value there, the lint asks that every statement be safe to run twice.
 - A migration does not change data without a plan. Every statement of these kinds needs a dated comment in the same file, `-- write-plan: YYYY-MM-DD <the rows it touches, and how the day's write headroom was checked>`, in contract migrations too:
   - every `UPDATE`, `DELETE` and `DROP TABLE`, whatever its `WHERE` says, and every `REPLACE`, `INSERT OR REPLACE` and `UPDATE OR REPLACE`, because a replaced or deleted row can take rows of other tables with it (deleting an account deletes its devices and passkeys);
   - every `INSERT` into a table that the same file does not create;
@@ -199,7 +199,7 @@ Migrations live in `packages/db/migrations/ledger/`, numbered `0001`, `0002` and
 - The lint cannot tell how many rows a `WHERE` matches: whoever writes a backfill states the number in the write plan, and the reviewer checks it.
 - Allowed values and ranges are checked by the engine and the Worker, not by `CHECK` constraints, which could never be relaxed without rebuilding the table.
 
-After adding a migration, describe its tables and columns in `packages/db/src/rows.ts`, update what the tests in `packages/db/test/` expect, then run:
+After adding a migration, describe its tables and columns in `packages/db/src/rows.ts`, update what the tests in `packages/db/test/` expect (one of them runs every statement twice, so a file with a statement that cannot, such as `ALTER TABLE`, needs an exception there), then run:
 
 ```bash
 npm run db:snapshot
@@ -210,7 +210,7 @@ npm run test:db
 A new table also has to be named in these places. A test or `npm run typecheck` fails until it is, so you can let them lead you:
 
 - `inventory.json`, with an entry for each column (above, "What is stored, and why").
-- `EVERY_TABLE` in `apps/worker/test/helpers/db.ts`, `KEYS` in `apps/worker/test/authz/ledger.ts` and `ADDED` in `packages/db/test/additive.test.ts`.
+- For a table of the ledger, `EVERY_TABLE` in `apps/worker/test/helpers/db.ts`, `KEYS` in `apps/worker/test/authz/ledger.ts` and `ADDED` in `packages/db/test/additive.test.ts`.
 - The purge, when the table has a column `group_id`, `owner_id` or `account_id`. A deleted group is erased completely, and the purge (`apps/worker/src/jobs/purge-group.ts`) knows its tables by name. A table whose key starts with the group goes into `CHILDREN`, and into the statement `purgeLeft`, which counts what is left of it; one that names a group in any other way goes into `MENTIONS`, with a statement that finds it page by page. `apps/worker/test/dispatcher/purge-schema.test.ts` fails for a table that is in neither. If the purge has no business with it, say why in `OTHERWISE` in that test. The test then wants a row of the table in the group that it erases: add one to `mentions` in `apps/worker/test/helpers/purge.ts`.
 
 Always call the column that holds the id of a group `group_id`, or `owner_id` when it may be an account as well: the test finds a table by these names. Nothing finds an id inside a text, such as the `payload` of a job.

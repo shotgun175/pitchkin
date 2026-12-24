@@ -1,5 +1,5 @@
 {
-  "$comment": "What Pitchkin stores, column by column: what it is for, who sees it, how long it is kept and what deletes it. A test fails when a column of the database has no entry here, or when \"statements\" leaves out a statement that deletes the row or empties the column. \"With piece N\" marks what is not built yet, and until then neither happens nor shows anything to anyone: 2 is the money core, 3 receipts, 4 people, friends and account deletion, 5 extras such as contacts and currencies, 6 notices and reminders, 7 import, export and backup downloads, 8 the languages, pictures and the privacy page. \"With the owner's screens\" marks the same for those, which no piece has yet. \"The life of the group\" ends 90 days after somebody deletes the group. \"Backups\" are the 7 days that Cloudflare can go back, the daily encrypted export (28 days) and the owner's encrypted copies (35 days at most); the last two start when the backup job runs.",
+  "$comment": "What Pitchkin stores, column by column: what it is for, who sees it, how long it is kept and what deletes it. A test fails when a column of the database has no entry here, or when \"statements\" leaves out a statement that deletes the row or empties the column. \"With piece N\" marks what is not built yet, and until then neither happens nor shows anything to anyone: 2 is the money core, 3 receipts, 4 people, friends and account deletion, 5 extras such as contacts and currencies, 6 notices and reminders, 7 import, export and backup downloads, 8 the languages, pictures and the privacy page. \"With the owner's screens\" marks the same for those, which no piece has yet. \"The life of the group\" ends 90 days after somebody deletes the group. \"Backups\" are the 7 days that Cloudflare can go back, the daily encrypted export (28 days) and the owner's encrypted copies (35 days at most); the last two start when the backup job runs. \"ledger\" is the main database and \"receipts\" is every database that holds files, whose backups are the same but for the daily export.",
   "ledger": {
     "meta": {
       "key": {
@@ -1638,6 +1638,61 @@
         "seen_by": "Nobody in the app",
         "kept": "Never stored",
         "deleted_by": "Nothing to delete",
+        "statements": []
+      }
+    }
+  },
+  "receipts": {
+    "blobs": {
+      "owner_id": {
+        "purpose": "The group, or the account, that the file belongs to. Nothing writes this table yet; files come with piece 3",
+        "seen_by": "Nobody in the app",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["removeFiles"]
+      },
+      "file_id": {
+        "purpose": "Names the file, as its row in the ledger does",
+        "seen_by": "Nobody in the app",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["removeFiles"]
+      },
+      "part": {
+        "purpose": "Which part of the file it is; a big file is stored in several",
+        "seen_by": "Nobody in the app",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["removeFiles"]
+      },
+      "data": {
+        "purpose": "The bytes of a receipt or a picture themselves, with everything that can be seen on it",
+        "seen_by": "The group; with piece 8 the person, for the picture of an account",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["removeFiles"]
+      },
+      "created_at": {
+        "purpose": "When the part was uploaded",
+        "seen_by": "Nobody in the app",
+        "kept": "As long as its bill; 90 days after it was taken off or the bill was deleted; 24 hours if it was never on one; 1 hour if the upload stopped half way: all with piece 3. Until then as long as the group",
+        "deleted_by": "Group erasure; the erasure of the file by itself, which every phone hears of, with piece 3; account deletion, for a picture of an account, with piece 4; then backups",
+        "statements": ["removeFiles"]
+      }
+    },
+    "slot_meta": {
+      "environment": {
+        "purpose": "Says whether the database is for real use, for trying things out or for a computer of somebody who works on Pitchkin, so that a mix-up is noticed",
+        "seen_by": "Nobody in the app",
+        "kept": "The life of the database",
+        "deleted_by": "Nothing; it is about storage and names nobody",
+        "statements": []
+      },
+      "slot": {
+        "purpose": "The number of the database, for the same reason",
+        "seen_by": "Nobody in the app",
+        "kept": "The life of the database",
+        "deleted_by": "Nothing; it is about storage and names nobody",
         "statements": []
       }
     }

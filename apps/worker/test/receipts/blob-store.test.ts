@@ -145,12 +145,16 @@ describe('parts that are there already', () => {
   });
 
   it('are not read back after any other failure', async () => {
-    await env.RECEIPTS_1.prepare('DROP TABLE blobs').run();
-    const { db, bound } = watched(env.RECEIPTS_1);
-    await expect(new D1BlobStore(db).put(OWNER, FILE, 0, photo(1), NOW)).rejects.toMatchObject({
-      kind: 'other',
-    });
-    expect(bound).toHaveLength(1);
+    await env.RECEIPTS_1.prepare('ALTER TABLE blobs RENAME TO away').run();
+    try {
+      const { db, bound } = watched(env.RECEIPTS_1);
+      await expect(new D1BlobStore(db).put(OWNER, FILE, 0, photo(1), NOW)).rejects.toMatchObject({
+        kind: 'other',
+      });
+      expect(bound).toHaveLength(1);
+    } finally {
+      await env.RECEIPTS_1.prepare('ALTER TABLE away RENAME TO blobs').run();
+    }
   });
 });
 

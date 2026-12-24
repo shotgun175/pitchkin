@@ -2,32 +2,13 @@ import { env } from 'cloudflare:workers';
 import { seededRng } from '@pitchkin/testkit';
 import { d1Db, type Db, type Param } from '../../src/ports/db';
 
-/** The two tables of a receipt database, until there is a migration that makes them. */
-const TABLES = [
-  `CREATE TABLE IF NOT EXISTS blobs (
-    owner_id TEXT NOT NULL,
-    file_id TEXT NOT NULL,
-    part INTEGER NOT NULL DEFAULT 0,
-    data TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    PRIMARY KEY (owner_id, file_id, part)
-  )`,
-  `CREATE TABLE IF NOT EXISTS slot_meta (
-    environment TEXT NOT NULL,
-    slot INTEGER NOT NULL,
-    PRIMARY KEY (slot)
-  )`,
-] as const;
-
-/** Makes the tables of both receipt databases, and empties them. */
+/** Empties both receipt databases, also of the rows that say which slots they are. */
 export async function emptyReceipts(): Promise<void> {
-  for (const database of [env.RECEIPTS_1, env.RECEIPTS_2]) {
-    await database.batch(TABLES.map((sql) => database.prepare(sql)));
+  for (const database of [env.RECEIPTS_1, env.RECEIPTS_2])
     await database.batch([
       database.prepare('DELETE FROM blobs'),
       database.prepare('DELETE FROM slot_meta'),
     ]);
-  }
 }
 
 /** Writes a row of slot_meta. */

@@ -1,5 +1,5 @@
 {
   "$comment": "What is known about Cloudflare D1 (spec 14.3), read by scripts/migration-lint.mjs and scripts/migration-check.mjs. migrationApply says how D1 applies a migration file: 'atomic' when all or nothing, 'partial' when a failure can leave earlier statements applied, 'unverified' until a test on Cloudflare has shown which. Until it is 'atomic', every migration statement must be safe to run twice. stagingApplied is true once the staging database has applied the migrations of main: from then on no migration file on main may change or go, and the value never goes back to false.",
-  "migrationApply": "unverified",
+  "migrationApply": "atomic",
   "stagingApplied": false
 }

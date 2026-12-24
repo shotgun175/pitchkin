@@ -1,11 +1,13 @@
-// The ledger's table spec and row types (spec 7.1, 7.3), then its hot statements (spec 12.4).
+// The table specs and row types of the databases (spec 7.1, 7.3, 7.4), then the hot statements of the ledger (spec 12.4).
 export {
   LEDGER_INDEXES,
   LEDGER_TABLES,
+  RECEIPT_TABLES,
   type AccountEventRow,
   type AccountRow,
   type AuthLinkRow,
   type BatchGuardRow,
+  type BlobRow,
   type BlockRow,
   type ColumnSpec,
   type ContactRow,
@@ -29,6 +31,7 @@ export {
   type RecoveryCodeRow,
   type RowOf,
   type SeatRow,
+  type SlotMetaRow,
   type SqlType,
   type UsageDailyRow,
 } from './rows';

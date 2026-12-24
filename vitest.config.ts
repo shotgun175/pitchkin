@@ -50,16 +50,15 @@ const ENGINE_EVERYWHERE = ['golden', 'upcast', 'regressions', 'vectors', 'runtim
   (folder) => `packages/engine/test/${folder}/**/*.test.ts`,
 );
 
-/** One migration set for a test-only binding; none until its folder exists. */
+/** One migration set for a test-only binding. */
 async function migrations(
   set: 'ledger' | 'receipts',
 ): Promise<Awaited<ReturnType<typeof readD1Migrations>>> {
-  const folder = join(ROOT, 'packages', 'db', 'migrations', set);
-  return existsSync(folder) ? readD1Migrations(folder) : [];
+  return readD1Migrations(join(ROOT, 'packages', 'db', 'migrations', set));
 }
 
 /** The committed schema snapshot, compared with what local D1 builds; empty until it exists. */
-function ledgerSnapshot(): string {
+function schemaSnapshot(): string {
   const file = join(ROOT, 'packages', 'db', 'schema.snapshot.sql');
   return existsSync(file) ? readFileSync(file, 'utf8') : '';
 }
@@ -220,10 +219,11 @@ export default defineConfig({
           cloudflareTest(async () => ({
             miniflare: {
               compatibilityDate: COMPATIBILITY_DATE,
-              d1Databases: ['LEDGER'],
+              d1Databases: ['LEDGER', 'RECEIPTS'],
               bindings: {
                 LEDGER_MIGRATIONS: await migrations('ledger'),
-                LEDGER_SNAPSHOT: ledgerSnapshot(),
+                RECEIPTS_MIGRATIONS: await migrations('receipts'),
+                SCHEMA_SNAPSHOT: schemaSnapshot(),
               },
             },
           })),
