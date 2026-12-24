@@ -10,7 +10,7 @@ import type {
 import { liveQuery } from 'dexie';
 import { DB_NAME, openDb, type PitchkinDb } from '../db/schema';
 import { SettingsStore } from '../db/settings';
-import { DexieStore } from '../db/store';
+import { DexieStore, isFullError } from '../db/store';
 import { systemClock } from '../ports/clock';
 import { log } from '../ports/logger';
 import { systemRng } from '../ports/rng';
@@ -742,15 +742,20 @@ export class App {
     }
   }
 
+  /** Takes note of an error of the store, when it says that the phone has no room left. */
+  private noteFull(error: unknown): void {
+    if (isFullError(error)) this.isFull = true;
+  }
+
   /** Runs what the client does; null when the store took no more. */
   private async tryTo<T>(fn: () => Promise<T>): Promise<T | null> {
     try {
       const answer = await fn();
       this.isFull = false;
       return answer;
-    } catch {
+    } catch (error) {
       if (!this.isOver()) {
-        this.isFull = true;
+        this.noteFull(error);
         log('round_failed');
       }
       return null;
@@ -846,7 +851,7 @@ export class App {
         return LOST.includes(answer.code) ? undefined : 'refused';
       });
     } catch (error) {
-      if (!hasFailed && !this.isOver()) this.isFull = true;
+      if (!hasFailed && !this.isOver()) this.noteFull(error);
       throw error;
     }
     return held.answer as R;
@@ -891,7 +896,7 @@ export class App {
       return answer;
     } catch (error) {
       if (!(error instanceof AppError || error instanceof QueueError) && !this.isOver()) {
-        this.isFull = true;
+        this.noteFull(error);
         log('save_failed');
       }
       throw error;

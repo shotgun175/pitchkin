@@ -218,6 +218,31 @@ describe('a new thing', () => {
     await app.create(addBill(1));
     expect(app.full).toBe(false);
   });
+
+  it.each([
+    ['a connection that was dropped', new DOMException('Connection lost', 'UnknownError'), false],
+    [
+      'an error of the database around the one that says it',
+      Object.assign(new Error('x'), {
+        name: 'AbortError',
+        inner: new DOMException('full', 'QuotaExceededError'),
+      }),
+      true,
+    ],
+  ])('is not kept after %s, and only a full phone is said to be full', async (_, error, isFull) => {
+    const app = await world.started();
+    await world.pass(5 * SECOND);
+    const commit = vi.spyOn(DexieStore.prototype, 'commit').mockRejectedValue(error);
+    await expect(app.create(addBill(1))).rejects.toThrow();
+    expect(app.full).toBe(isFull);
+    await world.pass(60 * SECOND);
+    expect(app.full).toBe(isFull);
+    await expect(app.enter(asks(world, ANA))).rejects.toThrow();
+    expect(app.full).toBe(isFull);
+    commit.mockRestore();
+    await app.create(addBill(1));
+    expect(app.full).toBe(false);
+  });
 });
 
 describe('a round', () => {

@@ -22,6 +22,18 @@ function isLost(error: unknown): boolean {
   return LOST_NAMES.has(name) || (name === 'UnknownError' && /connection|lost/i.test(message));
 }
 
+/** Says whether an error means that the phone has no room left. Dexie may put the browser's own inside another. */
+export function isFullError(error: unknown): boolean {
+  const { name, inner, failures } = (error ?? {}) as {
+    name?: unknown;
+    inner?: unknown;
+    failures?: unknown;
+  };
+  if (name === 'QuotaExceededError') return true;
+  if (Array.isArray(failures) && failures.some(isFullError)) return true;
+  return inner !== undefined && inner !== error && isFullError(inner);
+}
+
 /** The phone's copy in IndexedDB, behind the port of the sync. */
 export class DexieStore implements LocalStore {
   private readonly db: PitchkinDb;
