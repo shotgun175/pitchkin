@@ -12,6 +12,8 @@ const INTERNAL_CODES = [
   'statement',
   'value',
   'cap_not_listed',
+  /** A route of the owner ran a statement that it does not name. */
+  'owner_statement',
   /** A write was refused twice by a guard: others changed the group again and again. */
   'stale_guard',
   /** A write was refused twice by a key that exists, which no change of others explains for long. */

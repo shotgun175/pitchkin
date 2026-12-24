@@ -50,4 +50,5 @@ export {
   type SweepStatement,
   type WriteEntityRow,
 } from './statements';
+export { OWNER_STATEMENTS, type OwnerStatement } from './owner-statements';
 export { epochBump } from './epoch';
