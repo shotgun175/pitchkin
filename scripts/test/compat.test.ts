@@ -263,6 +263,13 @@ describe('lostIndexes', () => {
   });
 });
 
+/** The test files of the Worker of this repository, below its folder of tests. */
+const workerTests = (): string[] =>
+  readdirSync(join(ownRoot(), 'apps/worker/test'), { recursive: true, encoding: 'utf8' })
+    .map((path) => path.replaceAll('\\', '/'))
+    .filter((path) => path.endsWith('.test.ts'))
+    .sort();
+
 describe('leftOut', () => {
   it('finds the tests of a schema by a word of their path, and only those of the Worker', () => {
     const kept = [
@@ -280,6 +287,51 @@ describe('leftOut', () => {
     ];
     expect(leftOut([...kept, ...out])).toEqual(out);
   });
+
+  it('leaves out these tests of this repository and no other', () => {
+    // A test that is left out proves nothing about a rollback. So a longer list needs a reason.
+    expect(leftOut(workerTests().map((path) => `apps/worker/test/${path}`))).toEqual(
+      [
+        'budgets/abuse',
+        'budgets/cost-day',
+        'budgets/counting',
+        'budgets/full-group',
+        'budgets/jobs',
+        'budgets/metrics',
+        'budgets/refusals',
+        'dispatcher/heavy-schema',
+        'dispatcher/purge-schema',
+        'inventory/inventory',
+      ].map((path) => `apps/worker/test/${path}.test.ts`),
+    );
+    const named = workerTests().filter(
+      (path) =>
+        leftOut([`apps/worker/test/${path}`]).length === 0 &&
+        leftOutByName(readFileSync(join(ownRoot(), 'apps/worker/test', path), 'utf8')).length > 0,
+    );
+    // Of these files only the tests whose name has the word budget.
+    expect(named).toEqual(
+      [
+        'auth/fresh',
+        'auth/invites',
+        'auth/lost-answer',
+        'auth/passkeys',
+        'auth/pwned',
+        'auth/recovery',
+        'auth/reset',
+        'auth/signin',
+        'auth/signout',
+        'auth/signup',
+        'dispatcher/budget',
+        'push/subscription',
+        'routes/bootstrap',
+        'routes/history',
+        'routes/join',
+        'routes/peek',
+        'routes/sync',
+      ].map((path) => `${path}.test.ts`),
+    );
+  });
 });
 
 describe('leftOutByName', () => {
@@ -295,11 +347,8 @@ describe("the budget's row", f); it('budgetary', f); const budget = 'budget';`;
 
   it('has every test of the Worker that counts rows written under that word', () => {
     const folder = join(ownRoot(), 'apps/worker/test');
-    const paths = readdirSync(folder, { recursive: true, encoding: 'utf8' })
-      .map((path) => path.replaceAll('\\', '/'))
-      .filter((path) => path.endsWith('.test.ts'));
     let counting = 0;
-    const unnamed = paths
+    const unnamed = workerTests()
       .filter((path) => leftOut([`apps/worker/test/${path}`]).length === 0)
       .flatMap((path) => {
         const file = ts.createSourceFile(
