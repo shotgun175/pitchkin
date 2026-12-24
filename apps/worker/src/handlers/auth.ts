@@ -72,7 +72,7 @@ async function accountOf(ctx: Ctx, { iss, sub }: IdToken): Promise<AuthLinkAccou
 }
 
 /** What every sign-in with a password has in common. */
-function passwordMint(ctx: Ctx, token: IdToken, account: AuthLinkAccountRow, locale: string): Mint {
+function passwordMint(ctx: Ctx, account: AuthLinkAccountRow, locale: string): Mint {
   return {
     accountId: account.account_id,
     eventSeq: account.event_seq,
@@ -81,7 +81,7 @@ function passwordMint(ctx: Ctx, token: IdToken, account: AuthLinkAccountRow, loc
     fresh: true,
     label: labelOf(ctx),
     locale,
-    last: [stmt(HOT_STATEMENTS.touchAuthLink, token.iss, token.sub, ctx.now)],
+    last: [],
   };
 }
 
@@ -104,7 +104,7 @@ export async function signIn(ctx: Ctx, { idToken, locale }: Signin): Promise<Res
     requireNoOther(ctx, account.account_id);
     // A second plan asks again: the password may have been reset since the first.
     const at = await requirePasswordTime(ctx, idToken);
-    const mint = passwordMint(ctx, token, account, locale);
+    const mint = passwordMint(ctx, account, locale);
     noticePassword(mint, account, at);
     return { name: account.display_name, mint };
   });
@@ -147,7 +147,7 @@ async function prove(ctx: Ctx, idToken: string, changed: boolean): Promise<Respo
     const account = await accountOf(ctx, token);
     if (account === null || account.account_id !== session.accountId) fail('forbidden');
     const at = await requirePasswordTime(ctx, idToken);
-    const mint = passwordMint(ctx, token, account, session.locale ?? 'en');
+    const mint = passwordMint(ctx, account, session.locale ?? 'en');
     const { pw_updated_at: known } = account;
     if (!changed) noticePassword(mint, account, at);
     else if (known === null || at > known) mint.bumpEpoch = { how: 'app', pwUpdatedAt: at };

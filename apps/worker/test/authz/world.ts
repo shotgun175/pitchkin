@@ -242,7 +242,6 @@ async function addAccount<A extends Actor | Bystander>(
   await makeLink(account, subject);
   await setPasswordTime(account, PASSWORD_AT);
   await run('UPDATE accounts SET email = ?2 WHERE id = ?1', account, email);
-  await run('UPDATE auth_links SET email = ?2 WHERE account_id = ?1', account, email);
   await storePasskey(account, passkey, 7);
   await makeCode(account, code);
   const [phone, contact] = [`Phone ${actor}.`, `Contact ${actor}.`];

@@ -90,9 +90,7 @@ export const LEDGER_TABLES = {
     issuer: req('TEXT', { pk: 1 }),
     subject: req('TEXT', { pk: 2 }),
     account_id: req('TEXT'),
-    email: opt('TEXT'),
     created_at: req('INTEGER'),
-    last_used_at: opt('INTEGER'),
   },
   passkeys: {
     credential_id: req('TEXT', { pk: 1 }),
@@ -120,7 +118,6 @@ export const LEDGER_TABLES = {
     account_id: opt('TEXT', { references: accounts }),
     session_epoch: opt('INTEGER'),
     auth_at: opt('INTEGER'),
-    challenge_hash: opt('BLOB'),
     label: opt('TEXT'),
     locale: opt('TEXT'),
     created_at: req('INTEGER'),
@@ -297,7 +294,6 @@ export const LEDGER_TABLES = {
     bytes_used: req('INTEGER', { default: '0' }),
     file_count: req('INTEGER', { default: '0' }),
     created_at: req('INTEGER'),
-    full_at: opt('INTEGER'),
   },
   jobs: {
     id: req('TEXT', { pk: 1 }),

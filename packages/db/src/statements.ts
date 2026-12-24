@@ -813,8 +813,6 @@ ORDER BY c.key`,
   revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL,
   old_secret_hash = NULL
 WHERE id = ?1 AND secret_hash = ?3 AND revoked_at IS NULL`,
-  /** Notes when a login was last used. */
-  touchAuthLink: 'UPDATE auth_links SET last_used_at = ?3 WHERE issuer = ?1 AND subject = ?2',
 
   // Passkeys.
 
@@ -844,8 +842,8 @@ VALUES (?1->>'id', ?1->>'account', ?2, ?1->>'alg', ?1->>'count', ?1->>'transport
 VALUES (?1->>'id', ?1->>'name', ?1->>'email', ?1->>'locale', ?1->>'role', ?1->>'invited_by',
   ?1->>'pw_updated_at', ?1->>'now', ?1->>'now')`,
   /** Lets a login of another service open an account. */
-  insertAuthLink: `INSERT INTO auth_links (issuer, subject, account_id, email, created_at, last_used_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?5)`,
+  insertAuthLink: `INSERT INTO auth_links (issuer, subject, account_id, created_at)
+VALUES (?1, ?2, ?3, ?4)`,
   /** The ten recovery codes of account ?2: ?1 is their hashes, one after the other, 32 bytes each. */
   insertCodes: `INSERT INTO recovery_codes (code_hash, account_id, created_at)
 SELECT substr(?1, 32 * value + 1, 32), ?2, ?3 FROM json_each('[0,1,2,3,4,5,6,7,8,9]')`,

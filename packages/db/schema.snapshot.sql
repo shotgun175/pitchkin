@@ -40,9 +40,7 @@ CREATE TABLE auth_links (
   issuer TEXT NOT NULL,
   subject TEXT NOT NULL,
   account_id TEXT NOT NULL,
-  email TEXT NULL,
   created_at INTEGER NOT NULL,
-  last_used_at INTEGER NULL,
   PRIMARY KEY (issuer, subject)
 );
 
@@ -91,7 +89,6 @@ CREATE TABLE devices (
   account_id TEXT NULL REFERENCES accounts (id) ON DELETE CASCADE,
   session_epoch INTEGER NULL,
   auth_at INTEGER NULL,
-  challenge_hash BLOB NULL,
   label TEXT NULL,
   locale TEXT NULL,
   created_at INTEGER NOT NULL,
@@ -283,8 +280,7 @@ CREATE TABLE receipt_slots (
   status TEXT NOT NULL,
   bytes_used INTEGER NOT NULL DEFAULT 0,
   file_count INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL,
-  full_at INTEGER NULL
+  created_at INTEGER NOT NULL
 );
 
 CREATE TABLE recovery_codes (

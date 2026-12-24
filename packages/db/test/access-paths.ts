@@ -249,9 +249,6 @@ export const ACCESS_PATHS: Readonly<Record<HotStatement, readonly string[]>> = {
     'SEARCH d USING INDEX sqlite_autoindex_devices_1 (id=?)',
   ],
   revokeDevice: ['SEARCH devices USING INDEX sqlite_autoindex_devices_1 (id=?)'],
-  touchAuthLink: [
-    'SEARCH auth_links USING INDEX sqlite_autoindex_auth_links_1 (issuer=? AND subject=?)',
-  ],
   insertPasskey: [],
   usePasskey: ['SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (credential_id=?)'],
   useChallenge: [],
