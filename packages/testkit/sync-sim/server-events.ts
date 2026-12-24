@@ -120,15 +120,25 @@ export async function claim(w: World, a: number, b: number): Promise<boolean> {
   return seat !== undefined && isThere && claimAs(w, seat.group_id, seat.id, account);
 }
 
-/** Links one name of a group to an account. */
-export function claimAs(w: World, g: string, seat: string, account: string): Promise<boolean> {
+/** Links one name of a group to an account. Its guests are signed out of it, unless told otherwise. */
+export function claimAs(
+  w: World,
+  g: string,
+  seat: string,
+  account: string,
+  { isKept = false } = {},
+): Promise<boolean> {
   return changeSeat(w, g, seat, {
     kind: 'seat.claim',
     state: (before) => ({ ...before, acct: account }),
     sql: 'UPDATE seats SET account_id = ?3, claimed_at = last_seq WHERE group_id = ?1 AND id = ?2',
     value: account,
-    signOut:
-      'UPDATE guest_grants SET revoked_at = ?3 WHERE group_id = ?1 AND seat_id = ?2 AND revoked_at IS NULL',
+    ...(isKept
+      ? {}
+      : {
+          signOut:
+            'UPDATE guest_grants SET revoked_at = ?3 WHERE group_id = ?1 AND seat_id = ?2 AND revoked_at IS NULL',
+        }),
   });
 }
 
