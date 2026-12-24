@@ -705,7 +705,7 @@ describe('the way in', () => {
       // Nor in another tab, whose round would find the session over.
       const other = await world.started();
       await world.network(true);
-      await world.pass(120 * SECOND);
+      await world.pass(110 * SECOND);
       expect(world.requests).toHaveLength(length);
       expect(await app.store.groups()).toHaveLength(1);
       app.askWho();
@@ -726,6 +726,75 @@ describe('the way in', () => {
     await world.pass(5 * SECOND);
     expect(world.requests.length).toBeGreaterThan(length);
     expect(app.asking).toBe(false);
+  });
+
+  it('of a guest in another tab ends a question too, though the client still asks', async () => {
+    const one = await welcome();
+    const two = await world.started();
+    world.server.addName(G, seat(3), 'Mom');
+    world.server.enter(G, `d:${GUEST.tag}`, seat(3));
+    await one.enter(() => Promise.resolve({ ok: false, code: 'offline' }));
+    // Nothing is stored that says so: no look at the store ends the question.
+    const { length } = world.syncs;
+    world.before = () => ({ kind: 'offline' });
+    await two.enter(asks(world, GUEST, joined(GUEST)));
+    await until(() => !one.asking);
+    expect((await one.store.meta()).asked).toBe(true);
+    world.before = () => null;
+    await world.pass(31 * SECOND);
+    expect(world.syncs.length).toBeGreaterThan(length);
+    expect((await one.store.meta()).asked).toBe(false);
+    expect([one.phase, two.phase]).toEqual(['ready', 'ready']);
+  });
+
+  it('in another tab ends a question whose answer was lost', async () => {
+    const one = await welcome();
+    const two = await world.started();
+    await one.enter(() => Promise.resolve({ ok: false, code: 'offline' }));
+    expect(one.asking).toBe(true);
+    await two.enter(asks(world, ANA));
+    await until(() => !one.asking);
+    expect(one).toMatchObject({ phase: 'ready', identity: ANA });
+    await two.create(addBill(1));
+    await world.pass(5 * SECOND);
+    expect(world.sent).toEqual([uuid('op', 1)]);
+    expect(await one.store.groups()).toHaveLength(1);
+  });
+
+  it('is asked by another tab after two minutes, when the one that asked sleeps', async () => {
+    const app = await world.started();
+    const sleeper = await world.started({ after: () => () => undefined });
+    await sleeper.enter(() => Promise.resolve({ ok: false, code: 'offline' }));
+    const { length } = world.requests;
+    await world.pass(110 * SECOND);
+    await app.create(addBill(1));
+    expect(await app.change(edit(1, 20))).toEqual({ ok: false, why: 'later' });
+    expect(await app.history(G)).toEqual({ problem: 'busy' });
+    expect(world.requests).toHaveLength(length);
+    await world.pass(20 * SECOND);
+    expect(world.sent).toEqual([uuid('op', 1)]);
+    // Its answer says who is here, so the question is over in the tab that asked it.
+    await until(() => !sleeper.asking);
+    expect(sleeper).toMatchObject({ phase: 'ready', identity: ANA });
+  });
+
+  it('gives each question of another tab two minutes of its own', async () => {
+    await world.started();
+    const sleeper = await world.started({ after: () => () => undefined });
+    const ask = (): Promise<unknown> =>
+      sleeper.enter(() => Promise.resolve({ ok: false, code: 'offline' }));
+    await ask();
+    await world.pass(100 * SECOND);
+    await ask();
+    sleeper.askWho();
+    await world.quiet();
+    expect((await sleeper.store.meta()).asked).toBe(false);
+    await ask();
+    const { length } = world.requests;
+    await world.pass(110 * SECOND);
+    expect(world.requests).toHaveLength(length);
+    await world.pass(45 * SECOND);
+    expect(world.requests.length).toBeGreaterThan(length);
   });
 
   it('can be tried again after a lost answer', async () => {

@@ -101,11 +101,16 @@ export class AppError extends Error {
 
 /**
  * The lock of a tab that asked for something that can change who is here and has no answer to go by. No
- * tab starts a round while it is held: the old session may be over, and a round would empty the phone.
+ * other tab starts a round for a while then: the old session may be over, and a round would empty the phone.
  */
 const ASKING = 'pitchkin-asking';
 /** How long the server keeps the old session's place for an answer that was lost. */
 const PLACE = 600_000;
+/**
+ * How long another tab waits for the answer to that question. The tab that asked may sleep for days, and
+ * what is typed here must not wait for it.
+ */
+const HEED = 120_000;
 /** How often a sign-out that the server does not know of yet is tried again. */
 const AGAIN = 60_000;
 /** How long a request may take, because a round lets nobody else start one until it has ended. */
@@ -191,6 +196,8 @@ export class App {
   /** Takes the end back that a question has by itself. */
   private keepQuestion: (() => void) | null = null;
   private isEntering = false;
+  /** Since when another tab has had a question open, as far as this one saw. */
+  private heedsSince: number | null = null;
   /** Says that the person left the screen that asks while the answer was on its way. */
   private hasLeft = false;
 
@@ -317,7 +324,7 @@ export class App {
 
   /** Makes a change that only the server can take, and says what came of it. */
   async change(op: PhoneOp): Promise<ChangeAnswer> {
-    if (this.shownPhase !== 'ready' || this.isAsking || (await isHeld(ASKING)))
+    if (this.shownPhase !== 'ready' || (await this.isOpenQuestion()))
       return { ok: false, why: 'later' };
     if (!this.p.isOnline()) return { ok: false, why: 'offline' };
     const me = this.identity;
@@ -335,8 +342,7 @@ export class App {
 
   /** Brings older changes of a group; `more` says whether there are still older ones. */
   async history(g: string): Promise<{ more: boolean } | { problem: string }> {
-    if (this.shownPhase !== 'ready' || this.isAsking || (await isHeld(ASKING)))
-      return { problem: 'busy' };
+    if (this.shownPhase !== 'ready' || (await this.isOpenQuestion())) return { problem: 'busy' };
     return this.work(async (before) => {
       const answer = await this.tryTo(() => this.now.client.history(g));
       const problem = answer !== null && 'problem' in answer ? answer.problem : null;
@@ -641,7 +647,15 @@ export class App {
     this.isSignedOut = false;
     this.isSettled = false;
     await this.look().catch(() => undefined);
+    this.endOwnQuestion();
     this.follow();
+  }
+
+  /** Ends the question of this tab because another one had an answer, unless a request is on its way. */
+  private endOwnQuestion(): void {
+    if (!this.isAsking || this.isEntering) return;
+    this.closeQuestion();
+    this.goOn(true);
   }
 
   /** Reads all that the app shows of itself, in one transaction. */
@@ -661,6 +675,7 @@ export class App {
       look.items.length === 0 &&
       (this.isEmptied || (seen?.meta.identity ?? null) !== null);
     if (!this.isEmptied) this.held = look.items.length;
+    this.heedsSince = look.meta.asked ? (this.heedsSince ?? this.p.clock.now()) : null;
     this.seen = look;
   }
 
@@ -673,6 +688,8 @@ export class App {
 
   /** Follows what another tab found out about who is here. */
   private follow(): void {
+    // Whichever tab got a good answer stored that nothing is asked any more.
+    if (this.seen?.meta.asked === false) this.endOwnQuestion();
     if (this.working > 0 || this.isAsking || this.isOver()) return;
     if (this.identity !== null && this.shownPhase !== 'ready') this.show('ready');
     else if (this.identity === null && this.shownPhase === 'ready')
@@ -728,13 +745,26 @@ export class App {
     }
   }
 
+  /** Says whether this tab asks who is here, or another one does and nobody has had an answer yet. */
+  private async isOpenQuestion(): Promise<boolean> {
+    if (this.isAsking) return true;
+    if (!(await isHeld(ASKING)) || !(await this.store.meta()).asked) {
+      this.heedsSince = null;
+      return false;
+    }
+    const now = this.p.clock.now();
+    this.heedsSince ??= now;
+    // A clock that was set back since says nothing.
+    return now >= this.heedsSince && now - this.heedsSince < HEED;
+  }
+
   /** Makes one round, unless a tab asks who is here. */
   private async round(): Promise<Ended> {
     if (this.isOver()) return 'done';
     // Another tab has begun to sign the phone out.
     if (await isCertain()) this.gone();
     if (this.isOver()) return 'done';
-    if (this.isAsking || (await isHeld(ASKING))) {
+    if (await this.isOpenQuestion()) {
       if (this.shownPhase === 'booting') this.showWho(null);
       return 'busy';
     }
