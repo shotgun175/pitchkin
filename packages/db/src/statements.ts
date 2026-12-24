@@ -529,10 +529,12 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE meta.value <> exclu
    * Up to 5 of the light ones are alerts, by turns: one due alert of an account, and first the account
    * that was not served for the longest time. So an account neither holds up others by having many alerts
    * nor falls behind by it. The accounts are those of alertWalk. Of an account the alert of the lowest rank
-   * comes first: 0 with copied addresses, for phones that lost their session, and 2 without; a rank is
+   * comes first: 0 when it tells of a write that ended the other sessions, and 2 for any other; a rank is
    * odd once nobody is left to reach but who was tried. Those come after the others, but for the one that
-   * waits longest, so that accounts which nothing reaches hold up nobody. Each rank is looked up by
-   * itself, since a list of them costs three rows more for each account.
+   * waits longest, so that accounts which nothing reaches hold up nobody. Within a rank the one that was
+   * due first goes first, and an alert that goes on keeps that time while somebody is left who was not
+   * tried: it is done before one that was made after it starts. Each rank is looked up by itself, since a
+   * list of them costs three rows more for each account.
    *
    * Of the other light kinds the 100 oldest are looked at. Each part repeats the words of its index,
    * which SQLite only uses for a condition that is the same, so that a thousand heavy jobs that wait cost
@@ -655,8 +657,11 @@ ON CONFLICT (day, metric) DO UPDATE SET value = max(value, excluded.value)`,
   /**
    * Queues a security alert ?2 of account ?1 at ?5, unless no device but ?4 is signed in to it. It is due
    * a minute later for each alert of the account that waits already, 30 at most: the first one of anybody
-   * goes before the many of somebody else. With ?6 at 1 the payload ?3 takes a copy of the push
-   * subscriptions of the 20 devices that were made first, for a write that then clears them.
+   * goes before the many of somebody else. With ?6 above 0 the payload ?3 takes a copy of the push
+   * subscriptions of the 20 devices that came to the account first, for a write that then clears or
+   * changes them. With ?6 at 1 the same write ends the other sessions: the alert is due at once and goes
+   * before every other of the account. At 2 it only takes the copy and stands with the others, since
+   * whoever knows the password can make as many of those as they like.
    */
   queueAlert: `WITH firsts AS MATERIALIZED (
   SELECT s.push_endpoint, s.push_p256dh, s.push_auth FROM accounts o JOIN devices s ON s.account_id = o.id
@@ -666,7 +671,7 @@ ON CONFLICT (day, metric) DO UPDATE SET value = max(value, excluded.value)`,
 INSERT INTO jobs (id, kind, due_at, ref_id, payload, rank, created_at)
 SELECT ?2, 'alert', CASE WHEN ?6 = 1 THEN ?5 ELSE ?5 + 60000 * (SELECT count(*) FROM (
     SELECT 1 FROM jobs w WHERE w.id >= 'alert:' || ?1 || ':' AND w.id < 'alert:' || ?1 || ';' LIMIT 30)) END,
-  ?1, CASE WHEN ?6 = 1 THEN json_set(?3, '$.subs', json((SELECT json_group_array(json_object(
+  ?1, CASE WHEN ?6 > 0 THEN json_set(?3, '$.subs', json((SELECT json_group_array(json_object(
       'endpoint', push_endpoint, 'keys', json_object('p256dh', push_p256dh, 'auth', push_auth)))
     FROM firsts))) ELSE ?3 END, CASE WHEN ?6 = 1 THEN 0 ELSE 2 END, ?5
 FROM accounts a
@@ -690,8 +695,10 @@ VALUES (?1->>'id', ?2, 'account', ?1->>'account', ?1->>'epoch', ?1->>'auth', ?1-
   /**
    * Signs a device that is there in to an account, with a new secret; its grants and its counts stay. Its
    * push subscription stays only on a device of the same account: another may be of whoever used the
-   * browser before. ?3 is the hash it was planned on, so a device signed out or signed in anew since keeps
-   * what it has. ?4 is the hash of the secret that the phone came with, for when the answer gets lost.
+   * browser before. For the same reason a device that comes from elsewhere counts as made now: the alerts
+   * of an account go to the devices that it had first, and a guest of long ago is none of them. ?3 is the
+   * hash it was planned on, so a device signed out or signed in anew since keeps what it has. ?4 is the
+   * hash of the secret that the phone came with, for when the answer gets lost.
    */
   adoptDevice: `UPDATE devices SET kind = 'account', account_id = ?1->>'account', session_epoch = ?1->>'epoch',
   auth_at = ?1->>'auth', secret_hash = ?2, label = ?1->>'label', locale = ?1->>'locale',
@@ -699,6 +706,7 @@ VALUES (?1->>'id', ?2, 'account', ?1->>'account', ?1->>'epoch', ?1->>'auth', ?1-
   push_endpoint = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_endpoint END,
   push_p256dh = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_p256dh END,
   push_auth = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN push_auth END,
+  created_at = CASE WHEN kind = 'account' AND account_id = ?1->>'account' THEN created_at ELSE ?1->>'now' END,
   old_secret_hash = ?4
 WHERE id = ?1->>'id' AND secret_hash = ?3 AND revoked_at IS NULL`,
   /** Ends every session of account ?1 for a password last changed at ?2; that time never moves back. */

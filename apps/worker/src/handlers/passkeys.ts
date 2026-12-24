@@ -159,7 +159,7 @@ async function addPasskey(ctx: Ctx, ceremony: Challenge, input: PasskeyVerify): 
       const { id: accountId, event_seq: seq, session_epoch: epoch } = account;
       const label = labelOf(ctx);
       const added = { ...event('passkey.added', { l: label }), device_id: deviceId };
-      const alert = { accountId, deviceId, seq: seq + 1, kind: added.kind, label };
+      const alert = { accountId, deviceId, seq: seq + 1, kind: 'passkey.added' as const, label };
       const committed = await commitWrites(deps.db, now, {
         ...emptyWriteSet(),
         first: [

@@ -193,8 +193,8 @@ describe('the alert about an account', () => {
     const push = fakeSender(({ endpoint }) => (endpoint.startsWith(APPLE) ? answers : 201));
     await runAt(QUIET, undefined, { push });
     expect(push.sent).toHaveLength(5);
-    // One of Google's was too many for the run and goes a minute later.
-    expect(await rowsOf('jobs')).toMatchObject([{ due_at: QUIET + MINUTE }]);
+    // One of Google's was too many for the run: the alert keeps its place, and the next run goes on.
+    expect(await rowsOf('jobs')).toMatchObject([{ due_at: QUIET - MINUTE }]);
     await runAt(QUIET + MINUTE, undefined, { push });
     expect(push.sent.slice(5).map(({ to }) => to.endpoint)).toEqual([`${GOOGLE}4`]);
     expect(await rowsOf('jobs')).toMatchObject([{ due_at: QUIET + 10 * MINUTE }]);
@@ -254,9 +254,9 @@ describe('the alert about an account', () => {
     );
     expect((await runAt(QUIET, undefined, { push })).outcomes).toEqual(['again', 'again']);
     expect(toWhom(push)).toEqual(['a']);
-    // The other one was never answered: it goes a minute later, and no try was counted.
+    // The other one was never answered: it keeps its place for the next run, and no try was counted.
     const jobs = await waiting();
-    expect(jobs['alert:b:1']).toMatchObject({ due_at: QUIET + MINUTE });
+    expect(jobs['alert:b:1']).toMatchObject({ due_at: 1 });
     expect(String((jobs['alert:b:1'] as { payload: string }).payload)).not.toContain('runs');
     // No service holds up an alert for more than a quarter of an hour.
     expect(jobs['alert:a:1']).toMatchObject({ due_at: QUIET + 15 * MINUTE });

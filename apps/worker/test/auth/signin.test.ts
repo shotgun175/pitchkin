@@ -135,6 +135,8 @@ describe('signing in with a password', () => {
       locale: 'es',
       last_seen_at: TEST_EPOCH,
       expires_at: TEST_EPOCH + NINETY_DAYS,
+      // It is the newest device of the account, however long it was a guest: alerts go to the oldest.
+      created_at: TEST_EPOCH,
       // Whoever used this browser before may have put a subscription of their own there.
       push_endpoint: null,
       push_p256dh: null,
@@ -174,11 +176,14 @@ describe('signing in with a password', () => {
   });
 
   it('on a device of the same account keeps the device and replaces its secret', async () => {
-    const known = await makeDevice({ account, authAt: TEST_EPOCH - 9_000_000 });
+    const [authAt, lastSeenAt] = [TEST_EPOCH - 9_000_000, TEST_EPOCH - 5_000];
+    const known = await makeDevice({ account, authAt, lastSeenAt });
     const other = await makeDevice({ account });
     const cookie = cookieOf(await signIn(known.cookie)) as string;
     expect(cookie.split('.')[0]).toBe(known.id);
     expect(await deviceRow(known.id)).toMatchObject({ auth_at: TEST_EPOCH, account_id: account });
+    // It keeps its place among the devices of the account, the oldest of which the alerts go to.
+    expect(await deviceRow(known.id)).toMatchObject({ created_at: lastSeenAt });
     expect((await rowsOf('devices')).length).toBe(2);
     expect(await eventsOf(account)).toHaveLength(1);
     // It is no new device, so nobody is alarmed.

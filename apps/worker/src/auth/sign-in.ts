@@ -8,6 +8,7 @@ import type { AuthLevel, Ctx } from '../route';
 import { commitWrites } from '../write/commit';
 import { InternalError } from '../write/internal';
 import { emptyWriteSet, type WriteSet } from '../write/types';
+import { alertMode, type AlertKind } from './alert-kinds';
 import { meOf } from './alias';
 import { readSessionCookie, SESSION_SECONDS, sessionCookie } from './cookies';
 import { sha256 } from './keys';
@@ -100,30 +101,31 @@ async function knownDevice(ctx: Ctx, m: Mint): Promise<KnownDevice | null> {
   return row && { id, stored: new Uint8Array(row.secret_hash), sent, epoch: m.epoch };
 }
 
-/** The event that the other devices are told of, by its place in the write: the gravest one. */
-function alarming(m: Mint, events: WriteSet['events']): number {
-  if (m.bumpEpoch !== undefined) return events.findIndex(({ kind }) => kind === 'password.changed');
-  if (m.how === 'code') return events.findIndex(({ kind }) => kind === 'code.used');
-  return events.length - 1;
+/** The event that the other devices are told of, the gravest one, and its place in the write. */
+function alarming(m: Mint, events: WriteSet['events']): { at: number; kind: AlertKind } {
+  if (m.bumpEpoch === undefined && m.how !== 'code')
+    return { at: events.length - 1, kind: 'device.signin' };
+  const kind = m.bumpEpoch === undefined ? 'code.used' : 'password.changed';
+  return { at: events.findIndex((each) => each.kind === kind), kind };
 }
 
 /**
- * Queues the notice for the other devices of an account about its event of number seq. With copy it
- * holds the subscriptions as they are before the write, so it still reaches devices that the same write
- * signs out. With own the device behind it is told too, where it was told until then: a copy as well,
- * since whoever has the device now can change its subscription before the notice goes out.
+ * Queues the notice for the other devices of an account about its event of number seq. Its kind says
+ * where it stands among the alerts of the account. One of a kind that ends the other sessions holds the
+ * subscriptions as they are before the write, so it still reaches the devices that the same write signs
+ * out. With own the device behind it is told too, where it was told until then: a copy as well, since
+ * whoever has the device now can change its subscription before the notice goes out.
  */
 export function queueAlert(
-  ctx: Ctx,
+  ctx: Pick<Ctx, 'now'>,
   a: {
     accountId: string;
     deviceId: string;
     seq: number;
-    kind: string;
+    kind: AlertKind;
     label: string;
     own?: boolean;
   },
-  copy = false,
 ): Stmt {
   const { own = false } = a;
   return stmt(
@@ -133,7 +135,7 @@ export function queueAlert(
     JSON.stringify({ e: a.kind, l: a.label }),
     own ? '' : a.deviceId,
     ctx.now,
-    copy || own ? 1 : 0,
+    alertMode(a.kind, own),
   );
 }
 
@@ -167,12 +169,12 @@ export async function mintAccountSession(ctx: Ctx, m: Mint): Promise<Me | 'stale
   // A device that is signed in already and proves the same person again alarms nobody. One that comes
   // without its session does, whatever the reason.
   const again = session?.accountId === accountId && !bumpEpoch && m.how !== 'code';
-  const at = alarming(m, events);
+  const { at, kind } = alarming(m, events);
   const alert = {
     accountId,
     deviceId: made.id,
     seq: m.eventSeq + at + 1,
-    kind: events[at]?.kind ?? 'device.signin',
+    kind,
     label,
     // A replaced secret may have been copied, and then the phone that is left out is the one to tell.
     own: known !== null && session === null,
@@ -196,7 +198,7 @@ export async function mintAccountSession(ctx: Ctx, m: Mint): Promise<Me | 'stale
       ...(known ? [stmt(H.guardDevice, known.id, known.stored, known.epoch)] : []),
       ...(m.first ?? []),
       // Before the epoch moves on: the notice looks for the devices of the old one.
-      ...(again ? [] : [queueAlert(ctx, alert, bumpEpoch !== undefined)]),
+      ...(again ? [] : [queueAlert(ctx, alert)]),
     ],
     last: [
       ...(bumpEpoch

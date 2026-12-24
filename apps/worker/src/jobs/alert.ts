@@ -4,8 +4,6 @@ import type { Subscription } from '../push/subscription';
 import { liveDevices, metaOf, pushTo, ROTATED, targetOf, timeOf } from './push';
 import type { JobDef, LeasedJob, Run } from './types';
 
-/** How soon the targets come next whose turn it was not, in milliseconds. */
-const NEXT_MS = 60_000;
 /** The longest that a push service may hold up an alert, in seconds. */
 const MAX_WAIT = 900;
 
@@ -110,7 +108,10 @@ export const alert: JobDef = {
     if (job.ref_id !== null) run.served.add(job.ref_id);
     const left = [...result.left, ...later];
     if (left.length === 0) return { result: { r: 'done' }, writes };
-    const dueAt = Math.min(...left.map(({ at }) => at ?? now + NEXT_MS));
+    // While somebody is left whose turn it was not, the alert keeps the time it was due at, which is its
+    // place among those of its account: one that was made later does not get in before it. The next run
+    // takes it again.
+    const dueAt = Math.min(...left.map(({ at }) => at ?? job.due_at));
     const payload = JSON.stringify({
       e,
       l,
