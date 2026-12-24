@@ -3,7 +3,8 @@
   "rows": [
     {
       "case": "seat.set",
-      "as": "op"
+      "as": "op",
+      "lands": ["seats.name"]
     },
     {
       "case": "seat.set, the name somebody claimed",
@@ -18,7 +19,8 @@
     },
     {
       "case": "seat.set, the household of a claimed name",
-      "as": "op"
+      "as": "op",
+      "lands": ["seats.household"]
     }
   ]
 }

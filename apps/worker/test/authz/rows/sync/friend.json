@@ -11,7 +11,8 @@
         "ok": "result 404 not_found",
         "account": "ok",
         "accountOther": "ok"
-      }
+      },
+      "lands": ["groups.name"]
     },
     {
       "case": "seat.add in a friend link",
@@ -23,7 +24,8 @@
         "ok": "result 404 not_found",
         "account": "ok",
         "accountOther": "ok"
-      }
+      },
+      "lands": ["seats"]
     },
     {
       "case": "expense.put in a friend link",
@@ -35,7 +37,8 @@
         "ok": "result 404 not_found",
         "account": "ok",
         "accountOther": "ok"
-      }
+      },
+      "lands": ["entities", "groups.balances"]
     },
     {
       "case": "comment.add in a friend link",
@@ -47,7 +50,8 @@
         "ok": "result 404 not_found",
         "account": "ok",
         "accountOther": "ok"
-      }
+      },
+      "lands": ["entities"]
     },
     {
       "case": "undo in a friend link",
@@ -59,7 +63,8 @@
         "ok": "result 404 not_found",
         "account": "ok",
         "accountOther": "ok"
-      }
+      },
+      "lands": ["entities.rev"]
     },
     {
       "case": "link.reset in a friend link",
@@ -71,7 +76,8 @@
         "ok": "result 404 not_found",
         "account": "ok",
         "accountOther": "ok"
-      }
+      },
+      "lands": ["groups.link_secret", "groups.link_epoch"]
     }
   ]
 }
