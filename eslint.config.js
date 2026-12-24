@@ -349,6 +349,20 @@ export default defineConfig([
     },
   },
   {
+    files: ['e2e/ports/clock.ts'],
+    rules: {
+      'no-restricted-properties': ['error', ...RANDOM_PROPERTIES],
+      'no-restricted-syntax': ['error', ...RANDOM],
+    },
+  },
+  {
+    files: ['e2e/ports/rng.ts'],
+    rules: {
+      'no-restricted-properties': ['error', ...CLOCK_PROPERTIES],
+      'no-restricted-syntax': ['error', ...CLOCK],
+    },
+  },
+  {
     files: ['apps/worker/src/ports/logger*.ts', 'apps/web/src/**/ports/logger*.ts'],
     rules: { 'no-console': 'off' },
   },

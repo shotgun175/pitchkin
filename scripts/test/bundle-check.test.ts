@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { bundleOf, bundleProblems, codeIn, sizesOf } from '../bundle-check.mjs';
+import { bundleOf, bundleProblems, codeIn, lacksBuild, sizesOf } from '../bundle-check.mjs';
 import { ownRoot } from '../lib/git.mjs';
 
 const BUDGETS = { workerUpload: 2_000, workerGzip: 1_000 };
@@ -36,6 +36,14 @@ describe('bundle-check', () => {
     expect(bundleProblems(SIZES, { workerUpload: 2_000 }, 'x')).toEqual([
       'size-budgets.json: workerGzip is not a number of bytes',
     ]);
+  });
+
+  it('says what to run first when the app is not built, which the upload brings along', () => {
+    const seen: string[] = [];
+    const look = (path: string): boolean => (seen.push(path.replaceAll('\\', '/')), false);
+    expect(lacksBuild('/repo', look)).toBe('Run npm run build first.');
+    expect(seen).toEqual(['/repo/apps/web/build/index.html']);
+    expect(lacksBuild('/repo', () => true)).toBeNull();
   });
 
   it('reads every file of a bundle that is code', () => {

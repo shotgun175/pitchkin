@@ -87,7 +87,7 @@ const INLINE_ADDRESS = /^\s*(?:data:[\w+.-]*(?:\/[\w+.-]+)?[;,]|javascript:)/;
  * proves nothing once a mark has another name. The check asks for a line here as soon as a build holds a mark
  * in a new place; _app stands for all the hashed scripts.
  */
-export const PROVEN = ['floor.js: en-XA'];
+export const PROVEN = ['floor.js: en-XA', '_app: en-XA'];
 
 /** What an SVG file may hold: shapes and colors. */
 const SVG_TAGS = new Set(

@@ -80,6 +80,7 @@ describe('eslint.config.js (spec 12.2)', () => {
       'apps/worker/src/handlers/sync.ts',
       'apps/web/src/lib/x.ts',
       'packages/engine/src/money/x.ts',
+      'e2e/specs/x.spec.ts',
     ])
       for (const read of reads)
         expect(await ruleIds(path, `export const x = ${read};`), `${path}: ${read}`).toHaveLength(
@@ -107,7 +108,7 @@ describe('eslint.config.js (spec 12.2)', () => {
       'crypto.getRandomValues(new Uint8Array(4))',
       'globalThis.crypto.randomUUID()',
     ];
-    for (const ports of ['apps/worker/src/ports', 'apps/web/src/lib/ports']) {
+    for (const ports of ['apps/worker/src/ports', 'apps/web/src/lib/ports', 'e2e/ports']) {
       const found = async (file: string, call: string): Promise<number> =>
         (await ruleIds(`${ports}/${file}`, `export const x = ${call};`)).length;
       for (const call of clock) {

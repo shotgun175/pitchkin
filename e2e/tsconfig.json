@@ -8,6 +8,7 @@
     "lib": ["es2023", "dom"],
     "types": ["node"]
   },
+  "references": [{ "path": "../packages/engine" }],
   "include": ["**/*.ts"],
   "exclude": ["dist", "test-results"]
 }

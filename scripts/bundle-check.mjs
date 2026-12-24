@@ -1,7 +1,8 @@
 // The size and the content of the Worker as production gets it: built as a deploy would, and sent
 // nowhere. It fails when the bundle is above a budget of size-budgets.json, or holds code that only
-// tests or the computer of whoever works on this may have.
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+// tests or the computer of whoever works on this may have. The app is uploaded with the Worker, so it has to
+// be built first.
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isMain, report } from './lib/cli.mjs';
@@ -63,6 +64,19 @@ export function bundleProblems(sizes, budgets, code) {
 }
 
 /**
+ * Says whether the app still has to be built, without which wrangler stops with a message of its own.
+ *
+ * @param {string} root The repository root.
+ * @param {(path: string) => boolean} [exists] Says whether a file is there.
+ * @returns {string | null} What to do, or null when it is built.
+ */
+export function lacksBuild(root, exists = existsSync) {
+  return exists(join(root, 'apps', 'web', 'build', 'index.html'))
+    ? null
+    : 'Run npm run build first.';
+}
+
+/**
  * Reads the code of a bundle.
  *
  * @param {string} folder The folder it was written to.
@@ -94,6 +108,8 @@ if (isMain(import.meta.url)) {
   let problems;
   let note = '';
   try {
+    const first = lacksBuild(ownRoot());
+    if (first !== null) throw new Error(first);
     const { sizes, code } = await bundleOf('');
     const budgets = JSON.parse(readFileSync(join(ownRoot(), 'size-budgets.json'), 'utf8'));
     problems = bundleProblems(sizes, budgets, code);

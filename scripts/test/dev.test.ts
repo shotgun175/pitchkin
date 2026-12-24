@@ -1,12 +1,12 @@
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readEnvironment } from '../db-seed-meta.mjs';
-import { end, endGroup, missing, parts, runParts, startAll } from '../dev.mjs';
+import { DEV_PORTS, end, endGroup, missing, parts, runParts, startAll } from '../dev.mjs';
 
 /** A server that says which process it is, and starts one more, as wrangler does. */
 const SERVER = `
@@ -212,6 +212,21 @@ describe('npm run dev', () => {
     });
   });
 
+  it('serves the app at the address that the Worker expects, with the rest of its folder', () => {
+    const [, , app, ...more] = parts('/repo');
+    expect(more).toEqual([]);
+    expect(app?.name).toBe('app');
+    expect(app?.args).toHaveLength(1);
+    expect(app?.args[0]?.replaceAll('\\', '/')).toMatch(/\/node_modules\/vite\/bin\/vite\.js$/);
+    expect(app?.cwd).toBe(join('/repo', 'apps', 'web'));
+    // Vite reads its port and its proxy from its own config.
+    const config = readFileSync('apps/web/vite.config.ts', 'utf8');
+    const { port, hostname } = new URL(readEnvironment('.', 'dev').marks.app_origin);
+    expect(config).toContain(`host: '${hostname}'`);
+    expect(config).toContain(`port: ${port}`);
+    expect(config).toContain("'/api': 'http://localhost:8787'");
+  });
+
   it('starts the sign-in emulator and the Worker, on this computer only', () => {
     const [emulator, worker] = parts('/repo');
     expect(emulator?.args.slice(1)).toEqual([
@@ -240,6 +255,10 @@ describe('npm run dev', () => {
     expect(await lacks('.dev.vars')).toContain('npm run dev:keys');
     expect(await lacks('.wrangler/state')).toContain('npm run db:local');
     expect(await missing('/repo', () => true, [])).toBeNull();
+  });
+
+  it('needs the ports of all three', () => {
+    expect(DEV_PORTS).toEqual([9099, 8787, 5173]);
   });
 
   it.each(['127.0.0.1', '::1'])('says which port is taken at %s', async (host) => {

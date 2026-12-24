@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes you from a fresh clone to green checks, and to the server running on your computer with an account signed in, on Windows, macOS or Linux. On Windows, run every command in Git Bash.
+This page takes you from a fresh clone to green checks, and to the app and its server running on your computer with an account signed in, on Windows, macOS or Linux. On Windows, run every command in Git Bash.
 
 ## What you need
 
@@ -54,7 +54,7 @@ npx --no-install playwright install chromium firefox webkit
 | `npm run check:migrations`     | The migration lint, the schema snapshot, and against the last `v*` tag and `main` the expand-only and frozen-migration checks                            |
 | `npm run check:append-only`    | Golden and upcaster fixtures against their index files, and these and the authorization rows against the last `v*` tag                                   |
 | `npm run check:owner-sql`      | The statements that the owner's routes can run, against the closed list of what the owner may see                                                        |
-| `npm run check:bundle`         | The Worker built as for a deploy, and sent nowhere: its size against `size-budgets.json`, and no code of tests or of the sign-in emulator in it          |
+| `npm run check:bundle`         | After `npm run build`: the Worker built as for a deploy, and sent nowhere. Its size against `size-budgets.json`, no code of tests or of the emulator     |
 | `npm run test:compat -- <tag>` | The Worker tests of a release on the migrations of today, in a folder of their own (5 to 10 minutes)                                                     |
 | `npm run test:engine`          | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                                                          |
 | `npm run test:db`              | The ledger schema on local D1: columns, keys, indexes, query plans, running a migration twice, the snapshot                                              |
@@ -68,7 +68,7 @@ Code comments, messages and test names cite "spec 12.8", "T14", "S5", "Review Fo
 
 ## Run it on your computer
 
-The server side runs whole on your computer: the Worker with a local copy of its database, and an emulator that stands in for Firebase, which signs people in. No account anywhere is needed. Installing asks npm for the packages. After that both servers run without the internet: `npm run dev` turns off the messages, statistics and update checks that wrangler and the emulator would ask for. The Worker itself still asks other services for three things, and only when you use them: `POST /api/auth/pwned-range` sends the first five characters of a password's hash to `api.pwnedpasswords.com`, a push message goes to the push service of the browser that asked for it, and a sign-in with a signed token fetches Google's public keys. The emulator's tokens are not signed, so on this computer that last one does not happen by itself. The app has no screens yet, so for now you talk to the Worker with `curl`.
+Everything runs whole on your computer: the app, the Worker with a local copy of its database, and an emulator that stands in for Firebase, which signs people in. No account anywhere is needed. Installing asks npm for the packages. After that all three run without the internet: `npm run dev` turns off the messages, statistics and update checks that wrangler and the emulator would ask for. The Worker itself still asks other services for three things, and only when you use them: `POST /api/auth/pwned-range` sends the first five characters of a password's hash to `api.pwnedpasswords.com`, a push message goes to the push service of the browser that asked for it, and a sign-in with a signed token fetches Google's public keys. The emulator's tokens are not signed, so on this computer that last one does not happen by itself. The app has no screens yet, so for now it shows its name, and you talk to the Worker with `curl`.
 
 **Once**, install the emulator, make keys and make the database:
 
@@ -82,21 +82,24 @@ npm run db:local
 - `dev:keys` writes new random keys to `.dev.vars`, which git ignores, and prints only their names. Wrangler reads them from there. It leaves a file that is there alone; `npm run dev:keys -- --force` makes new ones. Sessions go on; push subscriptions made with the old key stop working.
 - `db:local` runs the migrations and marks the database as that of `dev`. The database lives under `.wrangler/state`. Run it again after you pull new migrations; it does no harm.
 
-**Each time**, start both servers and leave them running in their own terminal:
+**Each time**, start all three and leave them running in their own terminal:
 
 ```bash
 npm run dev
 ```
 
-It takes about 10 seconds until you see `Ready on http://127.0.0.1:8787` and `All emulators ready!`. Wrangler warns that `secrets` and `ai` are not on `env.dev`; that is intended. Ctrl+C stops both, and when one of them fails, the other stops too.
+It takes about 10 seconds until you see `Ready on http://127.0.0.1:8787`, `All emulators ready!` and `Local: http://localhost:5173/`. Then open <http://localhost:5173>. Use this address and no other: passkeys and the Worker know the app by it, and the app passes everything under `/api` on to the Worker. A change in `apps/web` shows at once.
+
+Wrangler warns that `secrets` and `ai` are not on `env.dev`; that is intended. Ctrl+C stops all three, and when one of them fails, the others stop too.
 
 **In a second terminal**, look whether the Worker is well:
 
 ```bash
 curl -s http://localhost:8787/api/health
+curl -s http://localhost:5173/api/health
 ```
 
-The answer holds `"ok":true`.
+Both answers hold `"ok":true`; the second one came through the app.
 
 ### A signed-in account
 
@@ -191,12 +194,17 @@ Stop `npm run dev`, delete the folder `.wrangler/state` and run `npm run db:loca
 
 ## End-to-end tests
 
-These run in the browsers installed above.
+These run in the browsers installed above, against the built app, the real Worker and the emulator, which has to be installed too (see above). Build the app first, and again after every change to it:
 
 ```bash
+npm run build:e2e
 npm run test:e2e
 npm run test:e2e -- --project=iphone-webkit
 ```
+
+The run starts its own servers and stops them at the end. Their databases are new each time and live under `.wrangler/e2e-state`, so your data of `npm run dev` stays as it is; stop `npm run dev` first, because both need the ports 5173 and 9099. When only 5173 is taken by another program, `E2E_PORT=6200 npm run test:e2e` uses another port; the emulator's cannot be changed. To look at the same app by hand, start the servers alone with `node scripts/e2e-stack.mjs`.
+
+Each test makes its own people and groups with the helpers of `e2e/people.ts`: `account`, `guest`, `group`, `invite`, `sendOps`, `api` and `mailLink`.
 
 | Project             | Profile                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------- |
@@ -227,7 +235,9 @@ End-to-end tests reach `localhost` only. A proxy setting that leads nowhere bloc
 - `check:bundle` says a size is above its budget: read "The size of the Worker" in [testing.md](testing.md).
 - `apps/worker/test/inventory` says that a column has no entry: read "What is stored, and why" in [testing.md](testing.md).
 - `check:append-only` names a golden case: read "Adding a golden case" in CONTRIBUTING.md. When it names a file under `apps/worker/test/authz/rows`, read "The authorization matrix" in `handbook/testing.md`.
-- `npm run dev` says that a port is taken: another `npm run dev` may still run, or another program uses 8787 or 9099. Stop it first.
+- `npm run dev` says that a port is taken: another `npm run dev` or a run of the end-to-end tests may still go on, or another program uses 5173, 8787 or 9099. Stop it first.
+- `npm run test:e2e` says that a port or an address is used already: the same. When it says only that the server exited early or did not start in time, run `node scripts/e2e-stack.mjs` to see why.
+- `npm run check:bundle` says `Run npm run build first.`: it uploads nothing, but reads the built app beside the Worker.
 - The Worker answers 503 `misconfigured`: `.dev.vars` or the database is missing, damaged or does not fit. Run `npm run dev:keys -- --force`, then `npm run db:local`, and start `npm run dev` again.
 - The Worker answers 403 `bad_origin`: add the header `Origin: http://localhost:5173`.
 - `engine-webkit` cannot start a browser: run `npx --no-install playwright install webkit`.

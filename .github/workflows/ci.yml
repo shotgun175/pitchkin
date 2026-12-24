@@ -234,7 +234,6 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run test:worker
       - run: npm run test:db
-      - run: npm run check:bundle
 
   compat:
     name: compat
@@ -291,6 +290,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm run check:build
+      - run: npm run check:bundle
       - run: npm run test:app
 
   e2e:
@@ -336,6 +336,8 @@ jobs:
           cache: npm
       - if: env.RUN_E2E == 'true'
         run: npm ci --ignore-scripts
+      - if: env.RUN_E2E == 'true'
+        run: npm ci --ignore-scripts --prefix tools/firebase-emulator
       - id: playwright
         if: env.RUN_E2E == 'true'
         run: |
@@ -356,8 +358,11 @@ jobs:
           BROWSER: ${{ matrix.browser }}
         run: npx --no-install playwright install-deps "$BROWSER"
       - if: env.RUN_E2E == 'true'
+        run: npm run build:e2e
+      - if: env.RUN_E2E == 'true'
         env:
           PROJECT: ${{ matrix.project }}
+          E2E_ROUTES: ${{ needs.changes.outputs.routes }}
         run: npm run test:e2e -- --project="$PROJECT"
       - if: failure() && env.RUN_E2E == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
