@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../../src/lib/app/app.svelte';
 import { type Reply } from '../../../src/lib/sync';
+import { DexieStore } from '../../../src/lib/db/store';
 import { addBill, bill, G, seat, uuid } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
 import { problem, World, edit, syncsGet } from './tab';
@@ -156,6 +157,20 @@ describe('a change that only the server can take', () => {
       link: { secret: 'M'.repeat(22), epoch: 2 },
     });
     expect(await app.change(op)).toEqual({ ok: false, why: 'conflict' });
+  });
+});
+
+describe('a store that cannot say whether another tab asks who is here', () => {
+  it('lets no change and no older page out, and says that it is for later', async () => {
+    const app = await world.started();
+    const other = await world.started();
+    await other.enter(() => Promise.resolve({ ok: false, code: 'offline' }));
+    vi.spyOn(DexieStore.prototype, 'meta').mockRejectedValue(new Error('no'));
+    const { length } = world.requests;
+    expect(await app.change(edit(1, 20))).toEqual({ ok: false, why: 'later' });
+    expect(await app.history(G)).toEqual({ problem: 'busy' });
+    expect(world.requests).toHaveLength(length);
+    vi.restoreAllMocks();
   });
 });
 

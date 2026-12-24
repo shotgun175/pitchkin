@@ -102,6 +102,9 @@ export class Question {
       });
     } catch (error) {
       this.close();
+      // The request may have left before it broke, so a round asks at once who is here.
+      this.hasLeft = true;
+      this.p.left();
       throw error;
     } finally {
       letGo();

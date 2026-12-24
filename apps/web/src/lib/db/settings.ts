@@ -13,6 +13,9 @@ export type GoneGroup = {
   at: number;
 };
 
+/** A sign-up by what it gave the person to sign in with, and by the id of its invite. */
+export type UnseenCodes = { by: 'passkey' | 'password'; invite: string };
+
 /** What the app remembers of itself on this phone. It outlasts every wipe but a full sign-out. */
 export type Settings = {
   theme: 'system' | 'light' | 'dark';
@@ -25,8 +28,8 @@ export type Settings = {
   goneOf: Identity | null;
   /** The account the notices were switched on for. */
   pushFor: string | null;
-  /** Says that a passkey sign-up was sent and its codes were not shown to the end. */
-  codesUnseen: boolean;
+  /** The sign-ups that were sent and whose recovery codes were not shown to the end. */
+  codesUnseen: UnseenCodes[];
 };
 
 /** The settings of a phone on which nobody changed any. */
@@ -39,7 +42,7 @@ export const DEFAULTS: Settings = {
   goneGroups: [],
   goneOf: null,
   pushFor: null,
-  codesUnseen: false,
+  codesUnseen: [],
 };
 
 /** Reads and changes the settings. */
