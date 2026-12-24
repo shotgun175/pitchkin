@@ -2,7 +2,7 @@ import { reviewList } from '../../../apps/web/src/lib/sync/outbox';
 import type { Identity } from '../../../apps/web/src/lib/sync/types';
 import { viewGroup } from '../../../apps/web/src/lib/sync/view';
 import { sha256 } from '../../../apps/worker/src/auth/keys';
-import type { Snapshot } from './ledger';
+import type { GroupRow, Snapshot } from './ledger';
 import {
   Book,
   flat,
@@ -245,8 +245,16 @@ function checkRows(w: World): void {
 /** Checks that nothing left the ledger but what belongs to a group that was due to be erased. */
 function checkNothingLost(w: World, before: Snapshot, since: Since): void {
   const { groups, seats, entities, grants } = w.ledger;
+  // A group whose time the story let run out may still wait for its turn, for the jobs do one step a run.
+  // Restored, it is safe, and deleted anew it has all of its time again.
+  const isOver = ({ id, deleted_at, purge_after, purging_at }: GroupRow): boolean =>
+    purging_at !== null ||
+    (deleted_at !== null &&
+      w.overdue.get(id) === deleted_at &&
+      purge_after !== null &&
+      purge_after <= w.clock.now());
   const isErased = (g: string): boolean =>
-    since.due.has(g) || before.groups.some(({ id, purging_at }) => id === g && purging_at !== null);
+    since.due.has(g) || before.groups.some((group) => group.id === g && isOver(group));
   const left = {
     group: new Set(groups.map(({ id }) => id)),
     name: new Set(seats.map(({ group_id, id }) => `${group_id}/${id}`)),

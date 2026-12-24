@@ -113,6 +113,14 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
     3,
     steps(['bill', 1], ['stop', 1, 44], ['expire', 1]),
   ],
+  'a group whose time ran out, and whose turn comes when another one is due': [
+    4,
+    [
+      ...steps(['reprieve', 0, 369], ['groupDelete', 2]),
+      { do: 'together', steps: steps(['purge', 1, 291]), order: [] },
+      ...steps(['purge', 2, 4, 382]),
+    ],
+  ],
 };
 
 describe('phones against the real server', () => {

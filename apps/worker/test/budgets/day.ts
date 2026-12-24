@@ -322,7 +322,10 @@ class Generator {
       ...(old === null ? { b: 0 } : { b: old.rev, ep: local?.epoch ?? 0 }),
     };
     this.changes.push(id);
-    if (old === null) return phone.type(change);
+    if (old === null) {
+      await phone.type(change);
+      return;
+    }
     expect(await phone.send(change)).toMatchObject({ result: { status: 200 } });
     this.edits += 1;
     this.listen();

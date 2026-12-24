@@ -369,6 +369,8 @@ export async function purgeGroup(w: World, g: string, times: number): Promise<vo
     },
     { sql: "UPDATE jobs SET due_at = ?2 WHERE id = 'purge_group:' || ?1", params: [g, now] },
   ]);
+  const group = await w.server.ledger.first<GroupRow>(GROUP, g);
+  if (group !== null && group.deleted_at !== null) w.overdue.set(g, group.deleted_at);
   await runJobs(w, times);
 }
 

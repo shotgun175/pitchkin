@@ -232,6 +232,8 @@ export class World {
   readonly misled = new Set<string>();
   /** The groups that are being erased, each with its head when that began: nothing lands there anymore. */
   readonly erased = new Map<string, number>();
+  /** The groups whose time the story let run out, each with when it was deleted. */
+  readonly overdue = new Map<string, number>();
   /** How often each command did something. */
   readonly tally = new Map<string, number>();
   /** The word that is in every text of a group and nowhere else. */
