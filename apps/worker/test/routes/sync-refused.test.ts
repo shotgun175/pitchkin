@@ -239,11 +239,12 @@ describe('an op that its device or its group has no room for today', () => {
 
   /**
    * The most rows that the refusal of one op may take, as the database counts them: its thing, the op
-   * that made it what it is, its first op, and the place in the list that the three are found by.
+   * that made it what it is, its first op, the place in the list that the three are found by, and as
+   * much again for what it points to: the bill of a comment, the op that an undo takes back.
    */
-  const MOST = 4;
+  const MOST = 8;
 
-  it('is refused for at most 4 rows, whatever its kind and however old and full the group', async () => {
+  it('is refused for at most 8 rows, whatever its kind and however old and full the group', async () => {
     const { g, e, c, ana } = await old();
     await fillDay();
     await spend(ana);
@@ -369,7 +370,7 @@ describe('an op that its device or its group has no room for today', () => {
     expect(results).toMatchObject([{ status: 200 }, { status: 200 }]);
   });
 
-  it('is refused 50 at a time, in 50 groups, for 4 rows each', async () => {
+  it('is refused 50 at a time, in 50 groups, for 8 rows each at most', async () => {
     const { g, e, ana } = await old();
     const groups = [g, ...(await inGroups(ana, 49))];
     await run(
@@ -410,14 +411,17 @@ describe('the groups that a phone names and is not in', () => {
     );
     const cursors = Object.fromEntries(groups.map((g) => [g, 3]));
     for (const who of [await visitor(), await person()]) {
-      // Past the rows of its day too, since a sync is never refused for them.
-      for (const rows of [0, 100_000]) {
+      // Past the rows of its day too, since a sync is never refused for them: then for 10 of them.
+      for (const [rows, most] of [
+        [0, 50],
+        [100_000, 10],
+      ] as const) {
         await spend(who, rows);
         await sync(who);
         const idle = readLast();
         const { gone } = await sync(who, { cursors });
-        expect(gone).toHaveLength(50);
-        expect(readLast() - idle).toBeLessThanOrEqual(50 * 4);
+        expect(gone).toHaveLength(most);
+        expect(readLast() - idle).toBeLessThanOrEqual(most * 4);
       }
     }
   });

@@ -14,7 +14,7 @@ import {
 } from '@pitchkin/engine';
 import { DAY_MS, utcDay } from '../day';
 import { balancesWith, capReason, countsAfter, countsOf, type GroupCounts } from './group-caps';
-import type { EntityHead, PlanInput } from './input';
+import { Missing, sinceKey, type EntityHead, type PlanInput } from './input';
 import { InternalError } from './internal';
 import { omit } from './omit';
 import { isDeviceSpent } from './quota';
@@ -81,6 +81,66 @@ function filesOf(state: unknown): string | null {
 }
 
 /**
+ * The names of a group of which only those were read that ops are about. Whoever asks for another one,
+ * or goes through them all, hears that the rest is missing: a name that was not read is not a name that
+ * does not exist.
+ */
+class FewNames extends Map<string, SeatRow> {
+  #g = '';
+  /** The names that were looked for, by '<group>/<name>'. */
+  #asked: ReadonlySet<string> = new Set();
+
+  /** Starts from the names of a group that were read, and from which ones were looked for. */
+  static of(g: string, rows: readonly SeatRow[], asked: ReadonlySet<string>): FewNames {
+    const names = new FewNames(rows.map((seat) => [seat.id, seat]));
+    names.#g = g;
+    names.#asked = asked;
+    return names;
+  }
+
+  /** Says that the other names are needed. */
+  #missing(): never {
+    throw new Missing({ names: this.#g });
+  }
+
+  /** A name, or undefined when it was looked for and is not there. */
+  override get(id: string): SeatRow | undefined {
+    return this.has(id) ? super.get(id) : undefined;
+  }
+
+  /** Says whether a name is there, when it was looked for or an op of this request made it. */
+  override has(id: string): boolean {
+    if (super.has(id)) return true;
+    return this.#asked.has(keyOf(this.#g, id)) ? false : this.#missing();
+  }
+
+  /** All of them are not here. */
+  override keys(): never {
+    return this.#missing();
+  }
+
+  /** All of them are not here. */
+  override values(): never {
+    return this.#missing();
+  }
+
+  /** All of them are not here. */
+  override entries(): never {
+    return this.#missing();
+  }
+
+  /** All of them are not here. */
+  override forEach(): never {
+    return this.#missing();
+  }
+
+  /** All of them are not here. */
+  override [Symbol.iterator](): never {
+    return this.#missing();
+  }
+}
+
+/**
  * What a request has read and what its ops made of it so far. An op sees those before it, and what it
  * adds is written at the end, all in one commit. An op that does not land leaves everything as it was.
  */
@@ -138,13 +198,59 @@ export class Working {
       seatId,
       via,
       row: this.#quota(omit(row, 'seat_id', 'via', 'balances')),
-      seats: new Map((this.input.seats.get(g) ?? []).map((seat) => [seat.id, seat])),
+      seats: this.#names(g),
       balances: JSON.parse(row.balances) as Effect,
       counts: null,
       start: { head: row.head_seq, deleted: row.deleted_at !== null },
     };
     this.#groups.set(g, group);
     return group;
+  }
+
+  /** The names of a group as they were read: all of them, or those that ops are about. */
+  #names(g: string): Map<string, SeatRow> {
+    const { seats, read } = this.input;
+    const rows = seats.get(g) ?? [];
+    if (read !== undefined && !read.names.has(g)) return FewNames.of(g, rows, read.asked);
+    return new Map(rows.map((seat) => [seat.id, seat]));
+  }
+
+  /** Where a thing was when the request began: its revision and the seq of its last op. */
+  #stored(g: string, kind: EntityKind, e: string): { rev: number; seq: number } | undefined {
+    const { groupOps, seats, entities } = this.input;
+    if (kind === 'group') return e === g ? groupOps.get(g) : undefined;
+    if (kind === 'seat') {
+      const seat = seats.get(g)?.find(({ id }) => id === e);
+      return seat && { rev: seat.rev, seq: seat.last_seq };
+    }
+    const head = entities.get(keyOf(g, e));
+    return head && { rev: head.rev, seq: head.lastSeq };
+  }
+
+  /**
+   * The ops of a thing since a revision, oldest first, as far as they were read.
+   *
+   * @throws {Missing} When there are some and they were not asked for yet.
+   */
+  chainOf({ g }: GroupWork, kind: EntityKind, e: string, base: number): readonly OpRecord[] {
+    const { chains, read } = this.input;
+    const stored = read?.since ? this.#stored(g, kind, e) : undefined;
+    if (read?.since && stored !== undefined && base < stored.rev) {
+      const since = { g, s: stored.seq, b: base };
+      if (!read.since.has(sinceKey(since))) throw new Missing({ since });
+    }
+    return chains.get(keyOf(g, e)) ?? [];
+  }
+
+  /**
+   * How many places of guests a reset of a group's link ends.
+   *
+   * @throws {Missing} When they were not counted yet.
+   */
+  guestsOf(g: string): number {
+    const { grants, read } = this.input;
+    if (read !== undefined && !read.counted.has(g)) throw new Missing({ guests: g });
+    return grants.get(g) ?? 0;
   }
 
   /** Adds a group. It exists from here on, so nothing may refuse its first ops any more. */
@@ -313,11 +419,13 @@ export class Working {
     change: Change,
     delta: Effect,
     balances: Effect,
-  ): GroupCounts | CapReason {
+  ): GroupCounts | CapReason | null {
     const { caps } = this.input;
     const own = change.entityKind === 'seat' ? change.entityId : null;
     const touched = Object.values(delta).flatMap((row) => Object.keys(row));
     if (own !== null) touched.push(own);
+    // What touches no name and no money leaves the counts as they are, and needs none of the names.
+    if (touched.length === 0) return group.counts;
     const before = group.counts ?? countsOf([...group.seats.values()], group.balances);
     const active = (seat: string): boolean => group.seats.get(seat)?.status === 'active';
     const after = countsAfter(

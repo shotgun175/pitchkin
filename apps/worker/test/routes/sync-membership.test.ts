@@ -118,6 +118,25 @@ describe('a group that is still to be made', () => {
 });
 
 describe('a group the phone holds and is no longer in', () => {
+  it('is one of the 50 that a sync looks at, or of the 10 once the rows of the day are read', async () => {
+    const who = await visitor();
+    const groups = Array.from({ length: 60 }, newId);
+    const cursors = Object.fromEntries(groups.map((g) => [g, 0]));
+    const first = await sync(who, { cursors });
+    // The others get no answer, and are asked for again in the next round.
+    expect(first.gone).toEqual(groups.slice(0, 50).map((g) => ({ g, why: 'unknown' })));
+    // A phone drops what it hears is gone, so the rest comes next.
+    const rest = Object.fromEntries(groups.slice(50).map((g) => [g, 0]));
+    expect((await sync(who, { cursors: rest })).gone.map(({ g }) => g)).toEqual(groups.slice(50));
+
+    await change(
+      "UPDATE devices SET rows_day = '2026-10-15', rows_n = 100000 WHERE id = ?1",
+      who.device,
+    );
+    const slow = await sync(who, { cursors });
+    expect(slow.gone.map(({ g }) => g)).toEqual(groups.slice(0, 10));
+  });
+
   it('is gone also when the op that made it is sent once more', async () => {
     const [ana, g] = [await person(), newId()];
     const make = { ...creates(g), id: newId() };
