@@ -14,6 +14,8 @@ declare module 'vitest' {
     simPhones: number;
     /** The seed of the stories that are new in each run. A failure prints it. */
     simSeed: number;
+    /** 1 has the Worker also play the two whole days of its cost model. */
+    costFull: number;
   }
 }
 

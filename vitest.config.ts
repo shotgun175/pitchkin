@@ -14,6 +14,7 @@ declare module 'vitest' {
     simRuns: number;
     simPhones: number;
     simSeed: number;
+    costFull: number;
   }
 }
 
@@ -168,6 +169,8 @@ export default defineConfig({
             simRuns: fromEnvironment('SIM_RUNS', IS_LONG_SIM ? 20_000 : 100, 1),
             simPhones: fromEnvironment('SIM_PHONES', IS_LONG_SIM ? 12 : 6, 3),
             simSeed: fromEnvironment('SIM_SEED', randomInt(2 ** 31 - 1), 0),
+            // 1 also plays the two whole days of the cost model, which takes minutes.
+            costFull: fromEnvironment('COST_FULL', 0, 0),
           },
         },
       },

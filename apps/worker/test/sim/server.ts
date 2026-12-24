@@ -27,6 +27,10 @@ export type ServerOptions = {
   db?: (inner: Db) => Db;
   /** Does something right before a request gets there. */
   arrives?: (r: SimRequest) => Promise<void>;
+  /** Hears the log line of each request, with the request. */
+  hears?: (line: RequestLine, r: SimRequest) => void;
+  /** Takes the place of other parts of the server. */
+  parts?: Partial<Omit<Deps, 'db' | 'env' | 'log'>>;
 };
 
 /**
@@ -42,6 +46,7 @@ export class SimServer implements Server {
   private readonly lines = new Map<string, RequestLine>();
   private readonly env: Deps['env'];
   private readonly arrives: (r: SimRequest) => Promise<void>;
+  private readonly hears: NonNullable<ServerOptions['hears']>;
 
   /** Puts the parts of a story into the Worker, for every request that follows. */
   constructor(
@@ -51,9 +56,12 @@ export class SimServer implements Server {
       limits = {},
       db = (inner) => inner,
       arrives = () => Promise.resolve(),
+      hears = () => undefined,
+      parts: others = {},
     }: ServerOptions = {},
   ) {
     this.arrives = arrives;
+    this.hears = hears;
     const made = makeDeps(env as Env);
     this.paused = pausingDb(this.ledger, turns);
     const ledger = db(this.paused);
@@ -81,6 +89,7 @@ export class SimServer implements Server {
         passwordUpdatedAt: () => Promise.resolve({ at: TEST_EPOCH - 1 }),
         sendReset: () => Promise.resolve('sent'),
       },
+      ...others,
       // Read anew for every request, so that each counts its own queries.
       get db() {
         return new CountingDb(ledger);
@@ -117,8 +126,9 @@ export class SimServer implements Server {
     const response = await worker.fetch(request, env as Env, context);
     await waitOnExecutionContext(context);
     const text = await response.text();
-    const queries = this.lines.get(ray)?.q ?? null;
+    const line = this.lines.get(ray);
     this.lines.delete(ray);
+    if (line !== undefined) this.hears(line, r);
     const [cookie] = response.headers.getSetCookie();
     const value = cookie === undefined ? undefined : (/^pk_s=([^;]*)/.exec(cookie)?.[1] ?? '');
     return {
@@ -127,7 +137,7 @@ export class SimServer implements Server {
       retryAfter: response.headers.get('retry-after'),
       cookie: value === '' ? null : value,
       text,
-      queries,
+      queries: line?.q ?? null,
     };
   };
 }
