@@ -45,6 +45,7 @@ export {
   type InviteCheckRow,
   type MembershipRowDb,
   type PasskeyAccountRow,
+  type ResetStateRow,
   type SessionRow,
   type SignInRow,
   type SweepPage,

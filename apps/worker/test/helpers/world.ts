@@ -19,18 +19,25 @@ async function run(sql: string, ...values: (string | number | null | Uint8Array)
 
 /** Adds an account and gives its id. */
 export async function makeAccount(
-  options: { role?: 'member' | 'owner'; status?: string; epoch?: number; name?: string } = {},
+  options: {
+    role?: 'member' | 'owner';
+    status?: string;
+    epoch?: number;
+    name?: string;
+    email?: string;
+  } = {},
 ): Promise<string> {
   const id = newEntityId(clock, rng);
-  const { role = 'member', status = 'active', epoch = 1, name = 'Ana' } = options;
+  const { role = 'member', status = 'active', epoch = 1, name = 'Ana', email = null } = options;
   await run(
-    'INSERT INTO accounts (id, display_name, role, status, session_epoch, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)',
+    'INSERT INTO accounts (id, display_name, role, status, session_epoch, created_at, updated_at, email) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)',
     id,
     name,
     role,
     status,
     epoch,
     TEST_EPOCH,
+    email,
   );
   return id;
 }

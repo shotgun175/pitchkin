@@ -670,7 +670,7 @@ const CASES: Case[] = [
       return post('/api/auth/reset', { email: 'ana@example.com', locale: 'en' }, w.phone.cookie);
     },
     '429 reset_busy',
-    4,
+    3,
     0,
   ],
 

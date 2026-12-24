@@ -407,6 +407,13 @@ ON CONFLICT (bucket, window_start) DO UPDATE SET n = n + 1 WHERE counters.n < ?4
   startCounters: `INSERT INTO counters (bucket, window_start, n, expires_at)
 SELECT value, 0, 1, ?2 FROM json_each(?1) WHERE true
 ON CONFLICT (bucket, window_start) DO UPDATE SET expires_at = excluded.expires_at`,
+  /**
+   * What decides on a reset email, in one step for every address: how many of a day, which starts at ?3,
+   * the counters ?1 and ?2 have used, and whether an account here has the address ?4, in capitals or not.
+   */
+  resetState: `SELECT coalesce((SELECT n FROM counters WHERE bucket = ?1 AND window_start = ?3), 0) AS known_used,
+  coalesce((SELECT n FROM counters WHERE bucket = ?2 AND window_start = ?3), 0) AS other_used,
+  EXISTS (SELECT 1 FROM accounts WHERE email = ?4 COLLATE NOCASE) AS is_known`,
   /** The place of a device in a group, also one that is over. */
   grantOf: `SELECT device_id, group_id, seat_id, link_epoch, notify, created_at, revoked_at
 FROM guest_grants WHERE device_id = ?1 AND group_id = ?2`,
@@ -1131,6 +1138,9 @@ export type SignInRow = Pick<
 
 /** A row of authLink. */
 export type AuthLinkAccountRow = SignInRow & Pick<AccountRow, 'pw_updated_at'>;
+
+/** The row of resetState. */
+export type ResetStateRow = { known_used: number; other_used: number; is_known: 0 | 1 };
 
 /** A row of codeByHash. */
 export type CodeAccountRow = SignInRow & Pick<RecoveryCodeRow, 'used_at'>;

@@ -33,7 +33,7 @@
         "statements": []
       },
       "email": {
-        "purpose": "The address of a password sign-in, as Google verified it; an account with passkeys alone has none",
+        "purpose": "The address of a password sign-in, as Google verified it; an account with passkeys alone has none. A request for a reset email looks whether an account has the address, to know which daily limit it counts against",
         "seen_by": "The person; Google; never members. The owner with the owner's screens: masked, and once in full after a fresh sign-in, which the person's security history shows",
         "kept": "Until account deletion or removal of the email, with piece 4; Google removes its copy within 180 days of that",
         "deleted_by": "Account deletion or removal of the email, with piece 4; then backups",

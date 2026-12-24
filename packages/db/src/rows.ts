@@ -331,6 +331,7 @@ export const LEDGER_TABLES = {
 
 /** The ledger's secondary indexes; every other lookup uses a primary key. */
 export const LEDGER_INDEXES = {
+  accounts_email: { table: 'accounts', columns: ['email'], partial: true },
   passkeys_account: { table: 'passkeys', columns: ['account_id'], partial: false },
   devices_account: { table: 'devices', columns: ['account_id'], partial: true },
   guest_grants_group: {

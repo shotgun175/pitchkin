@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   PRIMARY KEY (id)
 );
 
+CREATE INDEX IF NOT EXISTS accounts_email ON accounts (email COLLATE NOCASE) WHERE email IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS auth_links (
   issuer TEXT NOT NULL,
   subject TEXT NOT NULL,

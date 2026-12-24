@@ -1,4 +1,4 @@
-import { HOT_STATEMENTS } from '@pitchkin/db';
+import { HOT_STATEMENTS, type ResetStateRow } from '@pitchkin/db';
 import { DAY_MS, nextUtcDay, utcDay } from './day';
 import type { Config } from './env';
 import { fail } from './mw/problem';
@@ -19,6 +19,7 @@ export type CapName =
   | 'push_sub'
   | 'reset'
   | 'reset_all'
+  | 'reset_other'
   | 'recovery_fail'
   | 'pwned'
   | 'pwned_all'
@@ -29,7 +30,7 @@ export type CapName =
 /** A limit: how many in a UTC day, and the code of a refusal. */
 export type Cap = {
   n: number;
-  /** Null for the one whose refusal must look like a success. */
+  /** Null for those whose refusal must look like a success. */
   code: 'rate_limited' | 'daily_cap' | 'reset_busy' | null;
 };
 
@@ -46,8 +47,11 @@ export const CAPS = {
   push_sub: { n: 20, code: 'rate_limited' },
   // A refusal here would tell a stranger that an address was asked for before.
   reset: { n: 3, code: null },
-  // The setting CAP_RESET_DAY takes the place of this number.
+  // Emails to addresses that belong to an account here. The setting CAP_RESET_DAY takes the place of the
+  // number, and OTHER_RESETS times as many requests for all other addresses are passed on to Google, so
+  // that made-up ones keep nobody from an email.
   reset_all: { n: 50, code: 'reset_busy' },
+  reset_other: { n: 200, code: null },
   recovery_fail: { n: 10, code: 'rate_limited' },
   pwned: { n: 10, code: 'rate_limited' },
   pwned_all: { n: 300, code: 'rate_limited' },
@@ -62,8 +66,11 @@ export const CAPS = {
  */
 export const GROUP_COUNTERS = ['join', 'rejoin', 'bootstrap', 'newjoin', 'reset_watch'] as const;
 
+/** How many requests for addresses of nobody here there may be for each reset email of a day. */
+const OTHER_RESETS = 4;
+
 /** The caps that answer with a code; the others are taken with takeCap alone. */
-export type RefusingCap = Exclude<CapName, 'reset'>;
+export type RefusingCap = Exclude<CapName, 'reset' | 'reset_other'>;
 
 /** What a device and a group may do in a UTC day, before CAP_SCALE. */
 export const DAILY = {
@@ -101,7 +108,10 @@ export function bucketName(cap: CapName, ...ids: string[]): string {
 
 /** How many a cap allows with these settings. */
 function limitOf(cap: CapName, config: Config): number {
-  return (cap === 'reset_all' ? config.capResetDay : CAPS[cap].n) * config.capScale;
+  const { capResetDay, capScale } = config;
+  if (cap === 'reset_all') return capResetDay * capScale;
+  if (cap === 'reset_other') return capResetDay * OTHER_RESETS * capScale;
+  return CAPS[cap].n * capScale;
 }
 
 /** The UTC day a time is in, in which a cap counts. */
@@ -144,14 +154,25 @@ export async function requireCap(ctx: Ctx, cap: RefusingCap, ...ids: string[]): 
 }
 
 /**
- * Ends the request as requireCap would when nothing of a cap is left, but takes none. For a request that
- * uses nothing up and must still answer as one that does.
+ * Asks which limit a request for a reset email counts against, and whether that has room. It asks the
+ * same one question for every address, and takes nothing.
  */
-export async function requireLeft(ctx: Ctx, cap: RefusingCap, ...ids: string[]): Promise<void> {
-  const { start } = windowOf(ctx.now);
-  const wanted = JSON.stringify([{ b: bucketName(cap, ...ids), w: start }]);
-  const row = await ctx.deps.db.first<{ n: number }>(HOT_STATEMENTS.countersRead, wanted);
-  if ((row?.n ?? 0) >= limitOf(cap, ctx.deps.env)) refuseCap(ctx, cap);
+export async function resetState(
+  { deps, now }: Ctx,
+  address: string,
+): Promise<{ cap: 'reset_all' | 'reset_other'; hasRoom: boolean; isBusy: boolean }> {
+  const { start } = windowOf(now);
+  const buckets = [bucketName('reset_all'), bucketName('reset_other')] as const;
+  const row = await deps.db.first<ResetStateRow>(
+    HOT_STATEMENTS.resetState,
+    ...buckets,
+    start,
+    address,
+  );
+  const { known_used = 0, other_used = 0, is_known = 0 } = row ?? {};
+  const isBusy = known_used >= limitOf('reset_all', deps.env);
+  const cap = is_known === 1 ? 'reset_all' : 'reset_other';
+  return { cap, hasRoom: is_known === 1 || other_used < limitOf(cap, deps.env), isBusy };
 }
 
 /** Says whether a device has read all the rows it may read today. */

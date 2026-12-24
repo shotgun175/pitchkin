@@ -113,6 +113,16 @@ D1 has no transaction that reads, decides and then writes. So each batch starts 
 
 The lines with `full` in `BUDGETS` say what each costs in a group with as many names as one may have.
 
+## Reset emails
+
+`POST /api/auth/reset` must not tell anybody whether an address has an account here. It answers after one question to the database, the same for every address, and does the rest behind the answer (`requestReset` in `src/handlers/auth.ts`). Three daily limits apply:
+
+- 3 for each address. Past them the answer stays the same and no email goes out.
+- 50 for all addresses that belong to an account (`CAP_RESET_DAY`; 10 on staging). Once they are used up, everybody gets 429 `reset_busy`, whatever the address.
+- Four times as many, 200, for all other addresses together. Past them the answer stays the same, Google is not asked and nothing is written. They are counted apart, so that made-up addresses use up nobody's email.
+
+The log shows the number of queries of each request, so every path takes the same number. A test holds that.
+
 ## Jobs
 
 The cron trigger calls the Worker once a minute. `src/jobs/dispatcher.ts` adds the jobs that the clock asks for, leases up to eight that are due for two minutes, at most one heavy one among them, and does as many as its budget of queries and written rows covers. The rest goes back. The table `jobs` is the queue: a row holds a kind, a due time and what the job must remember.

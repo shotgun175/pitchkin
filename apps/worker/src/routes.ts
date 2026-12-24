@@ -135,7 +135,7 @@ export const ROUTES: readonly RouteDef[] = [
     auth: 'none',
     body: SMALL,
     prefilter: 'reset',
-    limits: ['reset', 'reset_all'],
+    limits: ['reset', 'reset_all', 'reset_other'],
     schema: () => ResetSchema,
     handler: requestReset,
   }),

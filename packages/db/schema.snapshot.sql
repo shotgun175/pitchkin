@@ -315,6 +315,8 @@ CREATE TABLE usage_daily (
   PRIMARY KEY (day, metric)
 );
 
+CREATE INDEX accounts_email ON accounts (email COLLATE NOCASE) WHERE email IS NOT NULL;
+
 CREATE INDEX devices_account ON devices (account_id) WHERE account_id IS NOT NULL;
 
 CREATE INDEX guest_grants_group ON guest_grants (group_id, link_epoch);
