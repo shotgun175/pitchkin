@@ -193,10 +193,11 @@ export class App {
       work: (fn) => this.work(fn),
       stop: () => this.triggers.stop(),
       goOn: (isNews) => this.goOn(isNews),
-      came: (givenUp) => {
+      gives: async (ids) => this.gaveUp.ask(ids, (await this.store.meta()).identity),
+      came: () => {
         this.signIns += 1;
         // Before it is stored who is here: from then on another tab could send them.
-        this.gaveUp.add(givenUp);
+        this.gaveUp.settle();
       },
       welcome: (before) => this.welcome(before),
       left: () => (this.isSignedOut = false),
@@ -275,8 +276,9 @@ export class App {
     return this.strandedCount;
   }
   /**
-   * How many changes that the person gave up could not be deleted yet. Nothing is sent until they are, so
-   * that none of them goes out after all.
+   * How many changes that the person gave up are still here: the store did not delete them yet, and then
+   * nothing is sent until it has, or nobody can say whether the request worked for which they were given
+   * up. Those stay unsent until the next good answer to a request to come in, or until they are removed.
    */
   get undropped(): number {
     return this.undroppedCount;
@@ -395,7 +397,8 @@ export class App {
    *
    * @param ask Sends the one request that can change who is here, and nothing that waits for a person.
    * @param givenUp The ids of the changes that the person gives up if it works. They are deleted before
-   *   anything is sent; when that fails, `undropped` says so.
+   *   anything is sent; when that fails, `undropped` says so. After an answer that was lost they wait until
+   *   the server says who is here.
    */
   async enter<R extends Entry>(ask: () => Promise<R>, givenUp: readonly string[] = []): Promise<R> {
     if (!['booting', 'signed_out', 'ready'].includes(this.shownPhase))
@@ -483,6 +486,7 @@ export class App {
       diag,
       signIns: () => this.signIns,
       pause,
+      givenUp: { ids: () => this.gaveUp.all, decide: (me) => this.hearGivenUp(me) },
     });
     return { db, store, settings: new SettingsStore(db), client };
   }
@@ -623,7 +627,7 @@ export class App {
       (this.isEmptied || (seen?.meta.identity ?? null) !== null);
     if (this.undroppedCount > 0) {
       // Another tab may have managed to delete them.
-      const { ids } = this.gaveUp;
+      const ids = [...this.gaveUp.ids, ...this.gaveUp.held];
       this.undroppedCount = look.items.filter(({ id }) => ids.includes(id)).length;
     }
     if (!this.isEmptied) this.held = look.items.length;
@@ -712,8 +716,15 @@ export class App {
         this.undroppedCount = length;
         return false;
       }
-    this.undroppedCount = 0;
+    this.undroppedCount = this.gaveUp.held.length;
     return true;
+  }
+
+  /** Lets go of what was given up, or not, by what the server says of who is here. */
+  private async hearGivenUp(me: Identity | null): Promise<void> {
+    await this.gaveUp.hear(this.store, me);
+    // The round ends here, so nothing is sent beside them.
+    if (!(await this.dropGivenUp())) throw new AppError('busy');
   }
 
   /** Makes one round, unless a tab asks who is here. */

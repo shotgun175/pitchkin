@@ -35,8 +35,10 @@ export type QuestionPorts = Pick<AppPorts, 'after' | 'clock' | 'hold' | 'limit'>
   stop: () => void;
   /** Lets rounds start again, and one at once when it matters who is here. */
   goOn: (isNews: boolean) => void;
-  /** Takes note that somebody came, before it is stored who, with the changes that they gave up. */
-  came: (givenUp: readonly string[]) => void;
+  /** Takes note of what is given up if the request works, before it leaves; gives what takes that back. */
+  gives: (ids: readonly string[]) => Promise<() => void>;
+  /** Takes note that somebody came, before it is stored who. */
+  came: () => void;
   /** Shows the app to whoever came. */
   welcome: (before: Look) => Promise<void>;
   /** Takes note that the person left the question, so that it is open who is here. */
@@ -160,16 +162,19 @@ export class Question {
     let hasFailed = false;
     try {
       await this.p.client().changeWho(async () => {
+        const takeBack = await this.p.gives(givenUp);
         const answer = await ask().catch((error: unknown) => {
           hasFailed = true;
           throw error;
         });
         held.answer = answer;
         if (answer.ok) {
-          this.p.came(givenUp);
+          this.p.came();
           return answer.body;
         }
-        return LOST.includes(answer.code) ? undefined : 'refused';
+        if (LOST.includes(answer.code)) return undefined;
+        takeBack();
+        return 'refused';
       });
     } catch (error) {
       if (!hasFailed) this.p.failed(error);
