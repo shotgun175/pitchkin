@@ -342,7 +342,7 @@ const ORDINARY_FORM = [
   '<script lang="ts">\nchannel.postMessage(\'changed\');\n</script>\n',
   '<script lang="ts">\nchannel.postMessage({ kind: \'changed\', id });\n</script>\n',
   '<script lang="ts">\nwindow.addEventListener(\'online\', retry);\n</script>\n',
-  '<script lang="ts">\nreturn () => removeEventListener(\'online\', retry);\n</script>\n',
+  '<script lang="ts">\nconst stop = () => removeEventListener(\'online\', retry);\n</script>\n',
   '<script lang="ts">\na.localeCompare(b, undefined, { sensitivity: \'base\' });\n</script>\n',
   '<script lang="ts">\nconst open = counts.get(\'open\') ?? 0;\n</script>\n',
   '<script lang="ts">\nlet state = $state(\'idle\');\n</script>\n',
