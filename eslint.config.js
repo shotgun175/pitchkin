@@ -164,6 +164,22 @@ const APP_MESSAGE =
 /** SvelteKit's own modules stay out of the components, which tests run without it. */
 const APP_MODULES = { regex: '^\\$(?:app/|service-worker)', message: APP_MESSAGE };
 
+/** Playwright's own test, also as its default export, which would run without the guard of e2e/fixtures.ts. */
+const PLAYWRIGHT_TEST = ['@playwright/test', 'playwright/test'].map((name) => ({
+  name,
+  importNames: ['test', 'default'],
+  message:
+    'Import test from fixtures.ts: it refuses and records what leaves this machine (spec 12.1).',
+}));
+
+/** A context with a proxy of its own would go around the one that records (spec 12.1). */
+const OWN_PROXY = ['Property[key', 'MemberExpression[property'].flatMap((start) =>
+  ['name', 'value'].map((part) => ({
+    selector: `${start}.${part}='proxy']`,
+    message: 'fixtures.ts sets the proxy, which records what leaves this machine (spec 12.1).',
+  })),
+);
+
 /** The same modules behind import(). */
 const APP_CALLS = importCalls('^\\$(app\\W|service-worker)', APP_MESSAGE);
 
@@ -349,17 +365,25 @@ export default defineConfig([
     },
   },
   {
+    files: ['e2e/**/*.ts'],
+    ignores: ['e2e/fixtures.ts', 'e2e/playwright.config.ts', 'e2e/policy.config.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: PLAYWRIGHT_TEST }],
+      'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...OWN_PROXY],
+    },
+  },
+  {
     files: ['e2e/ports/clock.ts'],
     rules: {
       'no-restricted-properties': ['error', ...RANDOM_PROPERTIES],
-      'no-restricted-syntax': ['error', ...RANDOM],
+      'no-restricted-syntax': ['error', ...RANDOM, ...OWN_PROXY],
     },
   },
   {
     files: ['e2e/ports/rng.ts'],
     rules: {
       'no-restricted-properties': ['error', ...CLOCK_PROPERTIES],
-      'no-restricted-syntax': ['error', ...CLOCK],
+      'no-restricted-syntax': ['error', ...CLOCK, ...OWN_PROXY],
     },
   },
   {

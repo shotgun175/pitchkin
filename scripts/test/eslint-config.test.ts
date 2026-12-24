@@ -122,6 +122,46 @@ describe('eslint.config.js (spec 12.2)', () => {
     }
   });
 
+  it('keeps every end-to-end test behind the proxy that records (spec 12.1)', async () => {
+    const guarded = ['e2e/specs/x.spec.ts', 'e2e/specs-policy/x.spec.ts', 'e2e/people.ts'];
+    const free = ['e2e/fixtures.ts', 'e2e/playwright.config.ts', 'e2e/policy.config.ts'];
+    for (const code of [
+      "import { test } from '@playwright/test';",
+      "import { expect, test as base } from '@playwright/test';",
+      "import base from '@playwright/test';",
+      "import * as playwright from '@playwright/test';",
+      "import { test } from 'playwright/test';",
+    ]) {
+      for (const path of guarded)
+        expect(await ruleIds(path, code), `${path}: ${code}`).toEqual(['no-restricted-imports']);
+      for (const path of free) expect(await ruleIds(path, code), `${path}: ${code}`).toEqual([]);
+    }
+    for (const code of [
+      "export const x = { proxy: { server: 'per-context' } };",
+      "export const x = { 'proxy': undefined };",
+      "export const x = { ['proxy']: undefined };",
+      'export const f = (proxy: object) => ({ proxy });',
+      'export const f = (x: { proxy?: object }) => { x.proxy = {}; };',
+      "export const f = (x: { proxy?: object }) => { x['proxy'] = {}; };",
+    ]) {
+      for (const path of [...guarded, 'e2e/ports/clock.ts', 'e2e/ports/rng.ts'])
+        expect(await ruleIds(path, code), `${path}: ${code}`).toEqual(['no-restricted-syntax']);
+      for (const path of free) expect(await ruleIds(path, code), `${path}: ${code}`).toEqual([]);
+    }
+    for (const path of [...guarded, ...free]) {
+      expect(await ruleIds(path, 'export const t = Date.now();')).toEqual([
+        'no-restricted-properties',
+      ]);
+      expect(await ruleIds(path, 'export const t = new Date();')).toEqual(['no-restricted-syntax']);
+      expect(await ruleIds(path, 'export const n = globalThis.Math.random();')).toEqual([
+        'no-restricted-syntax',
+      ]);
+      expect(await ruleIds(path, "import { expect, type Page } from '@playwright/test';")).toEqual(
+        [],
+      );
+    }
+  });
+
   it('allows console only in the logger adapter and the scripts', async () => {
     expect(await ruleIds('apps/worker/src/handlers/sync.ts', "console.log('x');")).toEqual([
       'no-console',
