@@ -3,7 +3,7 @@ export { errorPage, makeNetwork, Network, type Exchange, type Fault, type Jar } 
 export type { ServerFetch, SimRequest, SimResponse } from './network';
 export { Killed, makePhone, SimPhone, type Left, type PhoneOptions } from './phone';
 export { pausingDb } from './scheduler-db';
-export { Stage, StageLock, type Turns } from './stage';
+export { Stage, StageLock, type Order, type Turns } from './stage';
 export {
   COMMANDS,
   doStep,
@@ -14,12 +14,28 @@ export {
   type Together,
 } from './commands';
 export { checkInvariants, checkQuiescent, sessionOf } from './invariants';
-export { Book, Broken, makeWorld, must, World, type Server, type WorldOptions } from './model';
+export {
+  Book,
+  Broken,
+  flat,
+  makeWorld,
+  must,
+  World,
+  type LogOp,
+  type Server,
+  type WorldOptions,
+} from './model';
 export {
   claim,
+  claimAs,
   dormant,
   expire,
+  forget,
+  FORGOTTEN,
   purge,
+  purgeFile,
+  purgeGroup,
+  removeName,
   removeSeat,
   revoke,
   runJobs,

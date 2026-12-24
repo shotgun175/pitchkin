@@ -455,12 +455,16 @@ function checkAnswers(w: World, since: Since): void {
         must(place?.seq === result.seq, 'it is where they are told it is', () => [op.k, place]);
       continue;
     }
-    const isCut = result.status === 409 && result.code === 'conflict' && result.more === 1;
-    must(place === undefined || isCut, 'what a person is told was refused is not there', () => [
-      phone.name,
-      op.k,
-      result,
-    ]);
+    // A list of what happened since that was cut tells nothing, and one that names the change says it landed.
+    const mayBeThere =
+      result.status === 409 &&
+      result.code === 'conflict' &&
+      (result.more === 1 || result.since.some(({ op_id }) => op_id === op.id));
+    must(
+      place === undefined || mayBeThere,
+      'what a person is told was refused is not there',
+      () => [phone.name, op.k, result],
+    );
     // Who is told that somebody else was faster can see it: the thing moved on, or an older ledger came.
     if (result.status === 409 && result.code === 'conflict' && 'b' in op && !since.isShared) {
       const last = w.books.get(op.g)?.last('e' in op ? op.e : op.g);

@@ -51,6 +51,8 @@ export class SimPhone {
   readonly lock: StageLock;
   /** Everything that ever left the queue. */
   readonly left: Left[] = [];
+  /** The files whose bytes the store was told to forget. */
+  readonly droppedFiles: string[] = [];
   /** How many commits still land before the app is stopped; null for no stop. */
   commitsLeft: number | null = null;
   /** How long the client waited inside its rounds. */
@@ -99,15 +101,19 @@ export class SimPhone {
     const seats = new Map(groups.map(({ id, member }) => [id, member.seat]));
     for (const item of before)
       if (!kept.has(item.id)) this.left.push({ item, me: identity, seats });
+    this.droppedFiles.push(...(c.dropFiles ?? []));
     if (this.commitsLeft !== null) this.commitsLeft -= 1;
   }
 
-  /** Opens another tab: a client that remembers nothing, on the same store. */
-  tab(): SyncClient {
+  /**
+   * Opens another tab: a client that remembers nothing, on the same store. A browser that shares no locks
+   * gives each tab its own.
+   */
+  tab(lock = this.lock): SyncClient {
     const { clock, rng, version = '1.0.0' } = this.o;
     return new SyncClient({
       store: this.store,
-      lock: this.lock,
+      lock,
       transport: this.transport,
       clock: this.clock,
       rng,
@@ -130,6 +136,12 @@ export class SimPhone {
   restart(): void {
     this.commitsLeft = null;
     this.client = this.tab();
+  }
+
+  /** Starts the app again as another version of itself. */
+  update(version: string): void {
+    this.o.version = version;
+    this.restart();
   }
 
   /** Sets the phone's clock right or wrong by so much. */

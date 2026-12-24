@@ -1,10 +1,10 @@
-import { deriveId } from '@pitchkin/engine';
+import { deriveId, redactOp, type OpRecord, type RedactState } from '@pitchkin/engine';
 import { epochBump } from '../../db/src/epoch';
 import { newDevice } from '../../../apps/worker/src/auth/mint';
 import { runDispatcher } from '../../../apps/worker/src/jobs/dispatcher';
 import { commitWrites } from '../../../apps/worker/src/write/commit';
 import { omit } from '../../../apps/worker/src/write/omit';
-import { emptyWriteSet } from '../../../apps/worker/src/write/types';
+import { emptyWriteSet, type NewOp, type WriteSet } from '../../../apps/worker/src/write/types';
 import type { GroupRow, SeatRow } from './ledger';
 import type { Json, World } from './model';
 import type { SimPhone } from './phone';
@@ -24,6 +24,8 @@ const GROUP = 'SELECT * FROM groups WHERE id = ?1 AND purging_at IS NULL';
 const SEAT = 'SELECT * FROM seats WHERE group_id = ?1 AND id = ?2';
 const MARKED = 'SELECT id, head_seq FROM groups WHERE purging_at IS NOT NULL';
 const STATE = 'SELECT state FROM ops WHERE group_id = ?1 AND seq = ?2';
+const OPS_OF = `SELECT seq, state, patch FROM ops
+  WHERE group_id = ?1 AND entity_kind = 'seat' AND entity_id = ?2 ORDER BY seq`;
 
 /** What happens to a name by the server's hand, until the phones have an op of their own for it. */
 type SeatChange = {
@@ -37,59 +39,155 @@ type SeatChange = {
   signOut?: string;
 };
 
+/** An op that the server itself writes, as far as it is not the same for all of them. */
+type OwnOp = Pick<NewOp, 'kind' | 'entity_kind' | 'entity_id' | 'rev' | 'prev_seq'> & {
+  state: object;
+  /** The name it speaks for, null for nobody. */
+  seat: string | null;
+};
+
+/** The columns of a group that a write does not touch by itself. */
+const restOf = (row: GroupRow) => omit(row, 'id', 'epoch', 'purging_at');
+
 /**
- * Changes a name the way the Worker writes everything: planned on what is there, guarded, in one batch.
- * False when somebody else was faster.
+ * Writes ops of the server's own the way the Worker writes everything: planned on what is there, guarded,
+ * in one batch with whatever goes with them. False when somebody else was faster.
  */
-async function changeSeat(w: World, g: string, e: string, change: SeatChange): Promise<boolean> {
-  const { ledger, paused, clock } = w.server;
-  const now = clock.now();
-  const row = await ledger.first<GroupRow>(GROUP, g);
-  const seat = await ledger.first<SeatRow>(SEAT, g, e);
-  if (row === null || seat === null || row.deleted_at !== null) return false;
-  const stored = await ledger.first<{ state: string }>(STATE, g, seat.last_seq);
-  const before = JSON.parse(stored?.state ?? '{}') as Json;
-  const [seq, rev] = [row.head_seq + 1, seat.rev + 1];
-  const rest = omit(row, 'id', 'epoch', 'purging_at');
-  w.since.seats.add(`${g}/${e}`);
-  const { kind, state, sql, value, signOut } = change;
-  const { name, household, group_id, id, merged_into, status, created_seq, created_op_id } = seat;
-  const after = { group_id, id, name, household, merged_into, status, created_seq, created_op_id };
-  const committed = await commitWrites(paused, now, {
+async function commitOwn(
+  w: World,
+  row: GroupRow,
+  list: readonly OwnOp[],
+  rest: Partial<WriteSet> = {},
+): Promise<boolean> {
+  const now = w.clock.now();
+  const { id: g, head_seq: head } = row;
+  const ops = list.map(({ state, seat, ...op }, i): NewOp => ({
+    ...op,
+    g,
+    seq: head + 1 + i,
+    op_id: deriveId(w.newId(), op.kind),
+    undoes_seq: null,
+    actor_seat_id: seat,
+    actor_kind: 'system',
+    device_id: null,
+    state: JSON.stringify(state),
+    patch: null,
+    delta: null,
+    client_at: null,
+    created_at: now,
+    schema_v: 1,
+    bundle_id: null,
+  }));
+  const after = { g, head_seq: head + ops.length, last_activity_at: now };
+  const committed = await commitWrites(w.server.paused, now, {
     ...emptyWriteSet(),
-    heads: [{ g, h: row.head_seq, del: 0 }],
-    seatRevs: [{ g, e, r: seat.rev }],
-    ops: [
-      {
-        g,
-        seq,
-        op_id: deriveId(w.newId(), kind),
-        kind,
-        entity_kind: 'seat',
-        entity_id: e,
-        rev,
-        prev_seq: seat.last_seq,
-        undoes_seq: null,
-        actor_seat_id: e,
-        actor_kind: 'system',
-        device_id: null,
-        state: JSON.stringify(state(before)),
-        patch: null,
-        delta: null,
-        client_at: null,
-        created_at: now,
-        schema_v: 1,
-        bundle_id: null,
-      },
-    ],
-    seatUpdates: [{ ...after, account_id: seat.account_id, claimed_at: null, rev, last_seq: seq }],
-    groupsAfter: [{ ...rest, g, head_seq: seq, last_activity_at: now }],
-    last: [
-      { sql, params: value === null ? [g, e] : [g, e, value] },
-      ...(signOut === undefined ? [] : [{ sql: signOut, params: [g, e, now] }]),
-    ],
+    heads: [{ g, h: head, del: 0 }],
+    ops,
+    groupsAfter: [{ ...restOf(row), ...after }],
+    ...rest,
   });
   return committed === 'ok';
+}
+
+/** A group that is neither deleted nor being erased, and one of its names with its state; null without. */
+async function findSeat(
+  w: World,
+  g: string,
+  e: string,
+): Promise<{ row: GroupRow; seat: SeatRow; before: Json } | null> {
+  const { ledger } = w.server;
+  const row = await ledger.first<GroupRow>(GROUP, g);
+  const seat = await ledger.first<SeatRow>(SEAT, g, e);
+  if (row === null || seat === null || row.deleted_at !== null) return null;
+  const stored = await ledger.first<{ state: string }>(STATE, g, seat.last_seq);
+  return { row, seat, before: JSON.parse(stored?.state ?? '{}') as Json };
+}
+
+/** The next op of a name, and its row after it. */
+function nextOf(row: GroupRow, seat: SeatRow, kind: OwnOp['kind'], state: Json) {
+  const [e, rev] = [seat.id, seat.rev + 1];
+  const op: OwnOp = {
+    kind,
+    entity_kind: 'seat',
+    entity_id: e,
+    rev,
+    prev_seq: seat.last_seq,
+    state,
+    seat: e,
+  };
+  return { op, seat: { ...seat, rev, last_seq: row.head_seq + 1 } };
+}
+
+/** Changes a name by the server's hand. False when somebody else was faster. */
+async function changeSeat(w: World, g: string, e: string, change: SeatChange): Promise<boolean> {
+  const found = await findSeat(w, g, e);
+  if (found === null) return false;
+  const { row, before } = found;
+  w.since.seats.add(`${g}/${e}`);
+  const { kind, state, sql, value, signOut } = change;
+  const { op, seat } = nextOf(row, found.seat, kind, state(before));
+  return commitOwn(w, row, [op], {
+    seatRevs: [{ g, e, r: found.seat.rev }],
+    seatUpdates: [{ ...seat, claimed_at: null }],
+    last: [
+      { sql, params: value === null ? [g, e] : [g, e, value] },
+      ...(signOut === undefined ? [] : [{ sql: signOut, params: [g, e, w.clock.now()] }]),
+    ],
+  });
+}
+
+/** The label of a person whose name was forgotten. */
+export const FORGOTTEN = 'Former member';
+
+/**
+ * Forgets a person: the name gets a neutral label, the label of the household goes, and both leave every
+ * op of the name there ever was. One event lists those ops for the phones.
+ */
+export async function forget(w: World, g: string, e: string): Promise<boolean> {
+  const found = await findSeat(w, g, e);
+  if (found === null) return false;
+  const { row, before } = found;
+  const now = omit({ ...before, name: FORGOTTEN } as Json, 'hh');
+  const { op, seat } = nextOf(row, found.seat, 'seat.forget', now);
+  const stored = await w.server.ledger.all<{ seq: number; state: string; patch: string | null }>(
+    OPS_OF,
+    g,
+    e,
+  );
+  const redaction: RedactState = {
+    e,
+    ek: 'seat',
+    seqs: stored.map(({ seq }) => seq),
+    set: { name: FORGOTTEN },
+    unset: ['hh'],
+  };
+  const event = { kind: 'redact', entity_kind: 'event', entity_id: g, rev: 0 } as const;
+  // The logs change behind the back of the model, which has to read them anew.
+  w.forget();
+  return commitOwn(w, row, [op, { ...event, prev_seq: null, state: redaction, seat: null }], {
+    seatRevs: [{ g, e, r: found.seat.rev }],
+    seatUpdates: [{ ...seat, name: FORGOTTEN, household: null }],
+    rewrites: stored.map(({ seq, state, patch }) => {
+      const old = { entity_id: e, entity_kind: 'seat', seq, state: JSON.parse(state) as Json };
+      const said = patch === null ? null : (JSON.parse(patch) as Json);
+      const clean = redactOp({ ...old, patch: said } as OpRecord, redaction);
+      return {
+        g,
+        s: seq,
+        state: JSON.stringify(clean.state),
+        patch: clean.patch === null ? null : JSON.stringify(clean.patch),
+      };
+    }),
+  });
+}
+
+/** Says in the log of a group that the bytes of a file are gone. */
+export async function purgeFile(w: World, g: string, id: string): Promise<boolean> {
+  const row = await w.server.ledger.first<GroupRow>(GROUP, g);
+  const event = { kind: 'file.purge', entity_kind: 'event', entity_id: g, rev: 0 } as const;
+  return (
+    row !== null && commitOwn(w, row, [{ ...event, prev_seq: null, state: { id }, seat: null }])
+  );
 }
 
 /** Makes an invite of the first person, good for a day. */
@@ -117,14 +215,28 @@ export async function claim(w: World, a: number, b: number): Promise<boolean> {
   const seat = pick(free, a);
   // An account may be gone with everything else that an older ledger does not have.
   const isThere = (await w.server.ledger.first(ACCOUNT, account)) !== null;
-  if (seat === undefined || !isThere) return false;
-  return changeSeat(w, seat.group_id, seat.id, {
+  return seat !== undefined && isThere && claimAs(w, seat.group_id, seat.id, account);
+}
+
+/** Links one name of a group to an account. Its guests are signed out of it, unless told otherwise. */
+export function claimAs(
+  w: World,
+  g: string,
+  seat: string,
+  account: string,
+  { isKept = false } = {},
+): Promise<boolean> {
+  return changeSeat(w, g, seat, {
     kind: 'seat.claim',
     state: (before) => ({ ...before, acct: account }),
     sql: 'UPDATE seats SET account_id = ?3, claimed_at = last_seq WHERE group_id = ?1 AND id = ?2',
     value: account,
-    signOut:
-      'UPDATE guest_grants SET revoked_at = ?3 WHERE group_id = ?1 AND seat_id = ?2 AND revoked_at IS NULL',
+    ...(isKept
+      ? {}
+      : {
+          signOut:
+            'UPDATE guest_grants SET revoked_at = ?3 WHERE group_id = ?1 AND seat_id = ?2 AND revoked_at IS NULL',
+        }),
   });
 }
 
@@ -152,8 +264,12 @@ export async function removeSeat(w: World, a: number): Promise<boolean> {
     w.ledger.seats.filter(({ status }) => status === 'active'),
     a,
   );
-  if (seat === undefined) return false;
-  return changeSeat(w, seat.group_id, seat.id, {
+  return seat !== undefined && removeName(w, seat.group_id, seat.id);
+}
+
+/** Removes one name of a group. */
+export function removeName(w: World, g: string, seat: string): Promise<boolean> {
+  return changeSeat(w, g, seat, {
     kind: 'seat.remove',
     state: (before) => ({ ...before, st: 'removed' }),
     sql: "UPDATE seats SET status = 'removed' WHERE group_id = ?1 AND id = ?2",
