@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BUDGETS } from '../../src/budgets';
 import { overrideDeps } from '../../src/deps';
 import { visitor } from '../helpers/apply';
-import { ANA, askJoin, askPeek, BO, newId, run, shared } from '../helpers/join';
+import { ANA, asNew, askJoin, askPeek, BO, newId, run, shared } from '../helpers/join';
 import { call, problemOf } from '../helpers/request';
 import { given, log } from '../helpers/sync';
 import { KeptNames } from '../../src/write/names';
@@ -66,7 +66,7 @@ describe('a stranger with the link of a group that has as many names as one may 
     const g = await full(200);
     await call('/api/health');
     for (const scenario of ['full-no-room', 'full-no-room-again']) {
-      const refused = await askJoin(g, { newSeatName: 'Eve' });
+      const refused = await askJoin(g, asNew('Eve'));
       expect(await problemOf(refused)).toEqual([422, 'rejected', { reason: 'seat_cap' }]);
       const read = within(`POST /api/join#${scenario}`);
       if (scenario.endsWith('again')) expect(read * A_DAY).toBeLessThan(DAY_ROWS / 15);
@@ -83,7 +83,7 @@ describe('a stranger with the link of a group that has as many names as one may 
   it('adds the last name that a link may for all of them once', async () => {
     const g = await full(149);
     await call('/api/health');
-    expect((await askJoin(g, { newSeatName: 'Eve' })).status).toBe(200);
+    expect((await askJoin(g, asNew('Eve'))).status).toBe(200);
     within('POST /api/join#full-new-name');
   });
 

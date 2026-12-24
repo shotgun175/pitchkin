@@ -8,7 +8,6 @@ import {
 } from '@pitchkin/db';
 import {
   newEntityId,
-  newShortId,
   type Join,
   type JoinPeek,
   type JoinPeekReply,
@@ -140,6 +139,9 @@ const dayOf = (now: number): { start: number; end: number } => {
 /** The counter of the phones that are new in a group, which starts again when an account resets the link. */
 const freshBucket = ({ id, join_epoch }: GroupLinkRow): string => `newjoin:${id}:${join_epoch}`;
 
+/** The id of the name that a join asks for: of one that is there, or of its own, which may be there too. */
+const askedFor = ({ seat, newSeat }: Join): string => seat ?? newSeat?.id ?? '';
+
 /** Opens the group and reads what a join needs of it. */
 async function find(ctx: Ctx, input: Join): Promise<Found> {
   const { deps, now, session } = ctx;
@@ -153,7 +155,7 @@ async function find(ctx: Ctx, input: Join): Promise<Found> {
   const statements: Stmt[] = [
     {
       sql: H.joinSeats,
-      params: [g, input.seat ?? null, session?.deviceId ?? null, session?.accountId ?? null],
+      params: [g, askedFor(input), session?.deviceId ?? null, session?.accountId ?? null],
     },
     { sql: H.countersRead, params: [JSON.stringify(counters)] },
   ];
@@ -177,21 +179,18 @@ async function find(ctx: Ctx, input: Join): Promise<Found> {
 
 /**
  * The name the caller holds already, for which nothing is to be done, or null: the one its account
- * claimed, whatever it picked, or the one its phone is a guest as, picked again. A new name that is just
- * that one was sent twice, and must not become a second one. In a group that was put away nobody is done:
+ * claimed, whatever it picked, or the one its phone is a guest as, picked again. A new name that has the
+ * id of that one, or is called the same, was sent twice, and must not become a second one. In a group that was put away nobody is done:
  * it has to come back first.
  */
-function heldSeat(
-  { row, seats, own, grant, dormant }: Found,
-  { seat, newSeatName }: Join,
-): string | null {
+function heldSeat({ row, seats, own, grant, dormant }: Found, input: Join): string | null {
   if (dormant) return null;
   if (own !== null) return own;
   if (grant === null || grant.revoked_at !== null) return null;
   if (grant.link_epoch !== row.link_epoch) return null;
   const held = seats.find(({ id }) => id === grant.seat_id);
   if (held?.status !== 'active' || !isOpen(held)) return null;
-  return held.id === seat || held.name === newSeatName ? held.id : null;
+  return held.id === askedFor(input) || held.name === input.newSeat?.name ? held.id : null;
 }
 
 /** Checks that a phone may be the name it picked. */
@@ -224,9 +223,12 @@ async function writesOf(
   const { deps, now, session } = ctx;
   const { row, settings, dormant, seats, own, grant, newJoins } = found;
   const { id: g } = row;
-  const { seat: picked } = input;
-  const newName = own === null ? (input.newSeatName ?? null) : null;
-  const seatId = own ?? (picked === undefined ? newShortId(deps.rng) : requireOpen(seats, picked));
+  const asked = askedFor(input);
+  // A new name whose id is there was added by this join before, when the answer was lost: it is picked now,
+  // whatever it is called since.
+  const isNew = input.newSeat !== undefined && !seats.some(({ id }) => id === asked);
+  const newName = own === null && isNew ? (input.newSeat?.name ?? null) : null;
+  const seatId = own ?? (isNew ? asked : requireOpen(seats, asked));
   const via = own === null ? 'guest' : 'account';
   const deviceId = deviceOf(ctx, guest);
   const deviceKind = session?.kind ?? 'guest';

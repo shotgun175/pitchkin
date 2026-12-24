@@ -651,7 +651,7 @@ const MAKERS: Record<string, Record<string, Make>> = {
     },
     'a name somebody claimed': joins((group) => ({ seat: claimed(group).e })),
     'a name that was removed': joins(({ seats }) => ({ seat: seats.accountRemoved })),
-    'as a new name': joins(() => ({ newSeatName: 'Newcomer' })),
+    'as a new name': joins(() => ({ newSeat: { id: 'newc0mer00', name: 'Newcomer' } })),
     'a group whose link is off': after(turnsOff, joins(asFree)),
     'a group that was put away too long ago': after(
       runsOut,

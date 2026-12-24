@@ -40,8 +40,6 @@ type Field = {
   tooLong: 'name_invalid' | 'rejected' | 'invalid';
   /** The columns that hold the text beside the op, as table.column. */
   columns: readonly string[];
-  /** Takes away what cannot be there together with the field. */
-  without?: string;
 };
 
 const FIELDS: Readonly<Record<string, Field>> = {
@@ -85,10 +83,9 @@ const FIELDS: Readonly<Record<string, Field>> = {
     ...{ request: 'comment.add', as: 'guest', path: ['s', 'text'], limit: LIMITS.comment },
     ...{ lines: true, tooLong: 'rejected', columns: [] },
   },
-  'POST /api/join newSeatName': {
-    ...{ request: 'POST /api/join, base', as: 'anonymous', path: ['newSeatName'] },
+  'POST /api/join newSeat.name': {
+    ...{ request: 'POST /api/join, as a new name', as: 'anonymous', path: ['newSeat', 'name'] },
     ...{ limit: LIMITS.seatName, tooLong: 'name_invalid', columns: ['seats.name'] },
-    without: 'seat',
   },
   'POST /api/auth/signup displayName': {
     ...{ request: 'POST /api/auth/signup, base', as: 'anonymous', path: ['displayName'] },
@@ -280,7 +277,6 @@ async function sendText(field: Field, text: string): Promise<{ answer: Answer; b
   const sent = await REQUESTS[keyOf(field)]?.({ ...setting, config: prepare() });
   if (sent === undefined) throw new Error('no such request');
   const body = structuredClone(sent.body) as Json;
-  if (field.without !== undefined) delete body[field.without];
   put(
     field.request.startsWith('POST') ? body : ((body['ops'] as Json[])[0] as Json),
     field.path,
@@ -316,7 +312,7 @@ function stored({ request, path, columns }: Field, changes: readonly Change[]): 
       change.table === table && (change.before === null || change.columns.includes(column));
     return changes.find(isNew)?.after?.[column];
   });
-  const key = path.at(-1) === 'newSeatName' ? 'name' : (path.at(-1) as string);
+  const key = path.at(-1) as string;
   const isSeat = path.includes('seat');
   const ops = changes
     .filter(({ table }) => table === 'ops')

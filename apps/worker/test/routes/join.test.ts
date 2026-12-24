@@ -11,6 +11,7 @@ import { dumpAll, ledger } from '../helpers/db';
 import { keepingUsage, recordingDb } from '../helpers/fakes';
 import {
   ANA,
+  asNew,
   askJoin,
   BO,
   bystander,
@@ -22,6 +23,7 @@ import {
   join,
   newId,
   opsFrom,
+  putAway,
   run,
   shared,
   shutLinks,
@@ -129,7 +131,7 @@ describe('a phone that joins for the first time', () => {
 
   it('can bring a name of its own, which two ops tell', async () => {
     const { g } = await shared();
-    const { seat, phone } = await join(g, { newSeatName: '  Zoe\u{308}   Lee ' });
+    const { seat, phone } = await join(g, asNew('  Zoe\u{308}   Lee '));
     expect(seat).toMatch(/^[0-9a-hjkmnp-tv-z]{10}$/);
     expect(await opsFrom(g, 7)).toMatchObject([
       {
@@ -210,11 +212,14 @@ describe('a name that cannot be picked', () => {
   });
 
   it.each([
-    [{ newSeatName: ' \u{200B} ' }, 422, 'name_invalid'],
-    [{ newSeatName: 'x'.repeat(41) }, 422, 'name_invalid'],
-    [{ newSeatName: 7 }, 422, 'name_invalid'],
+    [asNew(' \u{200B} '), 422, 'name_invalid'],
+    [asNew('x'.repeat(41)), 422, 'name_invalid'],
+    [{ newSeat: { id: seatNo(9), name: 7 } }, 422, 'name_invalid'],
+    [{ newSeat: 'Eve' }, 400, 'invalid'],
+    [{ newSeat: { name: 'Eve' } }, 400, 'invalid'],
+    [{ newSeat: { id: 'eve', name: 'Eve' } }, 400, 'invalid'],
     [{}, 400, 'invalid'],
-    [{ seat: BO, newSeatName: 'Bo' }, 400, 'invalid'],
+    [{ seat: BO, ...asNew('Bo') }, 400, 'invalid'],
     [{ seat: 'nobody' }, 400, 'invalid'],
     [{ seat: BO, actor_kind: 'account' }, 400, 'invalid'],
     [{ seat: BO, locale: 'x' }, 400, 'invalid'],
@@ -234,21 +239,112 @@ describe('a name that cannot be picked', () => {
     ] as const)
       await apply(ana, more(from, to));
     const guest = await visitor(g, BO);
-    await join(g, { newSeatName: 'Last' });
+    await join(g, asNew('Last'));
     const before = await dumpAll();
     for (const cookie of [undefined, guest.cookie])
-      expect(await refusal(await askJoin(g, { newSeatName: 'Eve' }, cookie))).toEqual(
-        no('seat_cap'),
-      );
+      expect(await refusal(await askJoin(g, asNew('Eve'), cookie))).toEqual(no('seat_cap'));
     expect(await dumpAll()).toEqual(before);
     await join(g, { seat: CY });
     // Neither may the phone of an account whose place comes from the link; the group's own people may.
     const friend = await person('Fay');
-    expect(await refusal(await askJoin(g, { newSeatName: 'Fay' }, friend.cookie))).toEqual(
-      no('seat_cap'),
-    );
+    expect(await refusal(await askJoin(g, asNew('Fay'), friend.cookie))).toEqual(no('seat_cap'));
     expect((await apply(ana, [adds(seatNo(149), 'Fay', { g })])).results).toMatchObject([
       { status: 200 },
+    ]);
+  });
+});
+
+describe('a join with a new name that is sent again', () => {
+  const EVE = { id: seatNo(20), name: 'Eve' };
+  const LISTED = { newSeat: EVE };
+  /** The names of a group with the id that the phone made. */
+  const madeOf = async (g: string): Promise<unknown[]> =>
+    (await stored(g)).seats.filter(({ id }) => id === EVE.id);
+
+  it('adds the name once for a phone that never heard the answer, and gives it a place each time', async () => {
+    const { g } = await shared();
+    // Without a cookie, because the answer that carried it was lost.
+    const phones = [];
+    for (let i = 0; i < 3; i += 1) phones.push(await join(g, LISTED));
+    expect(phones.map(({ seat }) => seat)).toEqual([EVE.id, EVE.id, EVE.id]);
+    expect(new Set(phones.map(({ phone }) => phone.device)).size).toBe(3);
+    for (const { phone } of phones)
+      expect(await grantOf(phone, g)).toMatchObject({ seat_id: EVE.id, revoked_at: null });
+    expect(await madeOf(g)).toMatchObject([{ name: 'Eve', status: 'active', rev: 1 }]);
+    expect((await opsFrom(g, 7)).map(({ kind, state }) => [kind, state])).toEqual([
+      ['seat.add', '{"name":"Eve","st":"active"}'],
+      ['device.join', `{"s":"${EVE.id}","n":1}`],
+      ['device.join', `{"s":"${EVE.id}","n":0}`],
+      ['device.join', `{"s":"${EVE.id}","n":0}`],
+    ]);
+    checkRows(await stored(g));
+  });
+
+  it('adds it once when both arrive at the same moment', async () => {
+    const { g } = await shared();
+    const both = await Promise.all([askJoin(g, LISTED), askJoin(g, LISTED)]);
+    expect(both.map(({ status }) => status)).toEqual([200, 200]);
+    expect((await opsFrom(g, 7)).filter(({ kind }) => kind === 'seat.add')).toHaveLength(1);
+    checkRows(await stored(g));
+  });
+
+  it('is nothing to do for a phone that has a session', async () => {
+    const { g } = await shared();
+    const { phone } = await join(g, LISTED);
+    const before = await dumpAll();
+    expect((await join(g, LISTED, phone)).seat).toBe(EVE.id);
+    expect(await dumpAll()).toEqual(before);
+  });
+
+  it('takes the name as it is by now, whatever it is called', async () => {
+    const { g, ana } = await shared();
+    await join(g, LISTED);
+    await apply(ana, [renames(EVE.id, 1, { name: 'Evelyn' }, { g })]);
+    expect((await join(g, LISTED)).seat).toBe(EVE.id);
+    expect(await madeOf(g)).toMatchObject([{ name: 'Evelyn', rev: 2 }]);
+  });
+
+  it('is refused as a listed name would be when it was claimed or removed since', async () => {
+    const { g, ana } = await shared();
+    await join(g, LISTED);
+    const set = 'UPDATE seats SET account_id = ?3, status = ?4 WHERE group_id = ?1 AND id = ?2';
+    for (const [account, status, reason] of [
+      [ana.account, 'active', 'seat_taken'],
+      [null, 'removed', 'seat_inactive'],
+      [null, 'merged', 'seat_inactive'],
+    ] as const) {
+      await run(set, g, EVE.id, account, status);
+      const before = await dumpAll();
+      expect(await refusal(await askJoin(g, LISTED))).toEqual(no(reason));
+      expect(await dumpAll()).toEqual(before);
+    }
+  });
+
+  it('counts the ids of a group by itself, as adding a name does', async () => {
+    const [{ g, ana }, { g: other }] = [await shared(), await shared()];
+    await join(other, LISTED);
+    expect((await join(g, LISTED)).seat).toBe(EVE.id);
+    expect(await madeOf(other)).toHaveLength(1);
+    const { g: third, ana: cleo } = await shared();
+    expect((await apply(cleo, [adds(EVE.id, 'Al', { g: third })])).results).toMatchObject([
+      { status: 200 },
+    ]);
+    // An id that this group has is refused there, and a join takes the name that has it.
+    expect((await apply(ana, [adds(EVE.id, 'Al', { g })])).results).toMatchObject([
+      { status: 422, reason: 'id_taken' },
+    ]);
+  });
+
+  it('brings a group back once, and joins it after that', async () => {
+    const { g } = await shared();
+    await putAway(g);
+    for (let i = 0; i < 2; i += 1)
+      expect((await join(g, { ...LISTED, restore: true })).seat).toBe(EVE.id);
+    expect((await opsFrom(g, 8)).map(({ kind }) => kind)).toEqual([
+      'group.restore',
+      'seat.add',
+      'device.join',
+      'device.join',
     ]);
   });
 });
@@ -257,10 +353,10 @@ describe('a phone that joins again', () => {
   it('writes nothing for the name it holds, by its id or by its name', async () => {
     const { g } = await shared();
     const { phone } = await join(g, { seat: BO });
-    const own = await join(g, { newSeatName: 'Eve' });
+    const own = await join(g, asNew('Eve'));
     const before = await dumpAll();
     expect((await join(g, { seat: BO }, phone)).seat).toBe(BO);
-    expect((await join(g, { newSeatName: ' Eve ' }, own.phone)).seat).toBe(own.seat);
+    expect((await join(g, asNew(' Eve '), own.phone)).seat).toBe(own.seat);
     expect(await dumpAll()).toEqual(before);
     expect(log.requests.slice(-2).map(({ rw }) => rw)).toEqual([0, 0]);
   });
@@ -268,7 +364,7 @@ describe('a phone that joins again', () => {
   it('gets the claimed name of its account, whatever it picks, and nothing is written', async () => {
     const { g, ana } = await shared();
     const before = await dumpAll();
-    for (const body of [{ seat: ANA }, { seat: BO }, { newSeatName: 'Ana' }])
+    for (const body of [{ seat: ANA }, { seat: BO }, asNew('Ana')])
       expect((await join(g, body, ana)).seat).toBe(ANA);
     expect(await dumpAll()).toEqual(before);
   });
@@ -560,10 +656,7 @@ describe('a join while others write', () => {
 
   it('lands together with another one', async () => {
     const { g } = await shared();
-    const [first, second] = await Promise.all([
-      askJoin(g, { seat: BO }),
-      askJoin(g, { newSeatName: 'Eve' }),
-    ]);
+    const [first, second] = await Promise.all([askJoin(g, { seat: BO }), askJoin(g, asNew('Eve'))]);
     expect([first.status, second.status]).toEqual([200, 200]);
     const { ops, seats } = await stored(g);
     expect(ops.slice(6).filter(({ kind }) => kind === 'device.join')).toHaveLength(2);
@@ -574,7 +667,7 @@ describe('a join while others write', () => {
   it('is planned once more after a change of the group, and takes one of the 30', async () => {
     const { g, ana } = await shared();
     meanwhile(() => apply(ana, [renames(CY, 1, { name: 'Cyn' }, { g })]));
-    const { phone } = await join(g, { newSeatName: 'Eve' });
+    const { phone } = await join(g, asNew('Eve'));
     expect((await opsFrom(g, 7)).map(({ kind }) => kind)).toEqual([
       'seat.set',
       'seat.add',
@@ -749,7 +842,7 @@ describe('what a join costs', () => {
     const left = read();
     expect([full, taken, left].filter((rows) => rows > 12)).toEqual([]);
     given();
-    expect(await refusal(await askJoin(g, { newSeatName: 'Eve' }))).toEqual(no('seat_cap'));
+    expect(await refusal(await askJoin(g, asNew('Eve')))).toEqual(no('seat_cap'));
     expect(read()).toBeLessThanOrEqual(200 + 12);
   });
 
@@ -767,9 +860,9 @@ describe('what a join costs', () => {
       Array.from({ length: 10 }, (_, i) => [seatNo(140 + i), i % 2 === 0 ? 5 : -5]),
     );
     await run('UPDATE groups SET balances = ?2 WHERE id = ?1', g, JSON.stringify({ USD: owing }));
-    expect(await refusal(await askJoin(g, { newSeatName: 'Eve' }))).toEqual(no('seat_cap'));
+    expect(await refusal(await askJoin(g, asNew('Eve')))).toEqual(no('seat_cap'));
     await run("UPDATE groups SET balances = '{}' WHERE id = ?1", g);
-    expect((await askJoin(g, { newSeatName: 'Eve' })).status).toBe(200);
+    expect((await askJoin(g, asNew('Eve'))).status).toBe(200);
   });
 
   it('stays in its budget, new and again', async () => {
@@ -786,7 +879,7 @@ describe('what a join costs', () => {
     within('new');
     await join(g, { seat: BO }, phone);
     within('again');
-    await join(g, { newSeatName: 'Eve' });
+    await join(g, asNew('Eve'));
     within('new-name');
     expect(JSON.stringify([log.requests, log.errors])).not.toMatch(
       new RegExp([g, SECRET, phone.device, 'Eve'].join('|')),

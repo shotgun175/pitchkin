@@ -103,7 +103,7 @@ const STEPS: readonly ((run: Run) => void | Promise<void>)[] = [
 ];
 
 /** The fields that hold a name a person typed. */
-const NAME_FIELDS = new Set(['name', 'displayName', 'newSeatName']);
+const NAME_FIELDS = new Set(['name', 'displayName']);
 
 /** Says whether an issue is about a name, which the person can mend. */
 function aboutName({ path, code }: Issue): boolean {

@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { newEntityId, type JoinPeekReply, type JoinReply } from '@pitchkin/engine';
+import { newEntityId, newShortId, type JoinPeekReply, type JoinReply } from '@pitchkin/engine';
 import { seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { expect } from 'vitest';
 import { apply, person, visitor, type Who } from './apply';
@@ -11,6 +11,10 @@ const rng = seededRng(21);
 const clock = testClock(TEST_EPOCH);
 /** A new id of a group or a thing. */
 export const newId = (): string => newEntityId(clock, rng);
+/** What a phone sends that joins with a name of its own: it makes the id. */
+export const asNew = (name: string): { newSeat: { id: string; name: string } } => ({
+  newSeat: { id: newShortId(rng), name },
+});
 
 /** The names every group of these tests has: Ana, who claimed hers, and three that are free. */
 export const [ANA, BO, CY, DI] = [seatNo(0), seatNo(1), seatNo(2), seatNo(3)] as const;

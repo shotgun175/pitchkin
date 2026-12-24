@@ -48,7 +48,12 @@ async function known(): Promise<{ cookie: string; g: string; invite: object }> {
 const requests = async (g: string, invite: object): Promise<Record<string, object | null>> => ({
   '/api/health': null,
   '/api/join/peek': { group: g, secret: WRONG },
-  '/api/join': { group: g, secret: WRONG, locale: 'en', newSeatName: 'Eve' },
+  '/api/join': {
+    group: g,
+    secret: WRONG,
+    locale: 'en',
+    newSeat: { id: 's000000009', name: 'Eve' },
+  },
   '/api/auth/signin': { idToken: await makeToken({ sub: 'nobody' }), locale: 'en' },
   '/api/auth/reset': { email: 'eve@example.com', locale: 'en' },
   '/api/auth/pwned-range': { prefix: 'ABCDE' },

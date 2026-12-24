@@ -6,6 +6,7 @@ import { apply, interrupted, stored, visitor } from '../helpers/apply';
 import { dumpAll } from '../helpers/db';
 import {
   ANA,
+  asNew,
   askJoin,
   BO,
   CY,
@@ -72,7 +73,7 @@ describe('a group that was put away', () => {
   it('comes back with a new name as well', async () => {
     const { g } = await shared();
     await putAway(g);
-    const { seat, phone } = await join(g, { newSeatName: 'Eve', restore: true });
+    const { seat, phone } = await join(g, { ...asNew('Eve'), restore: true });
     expect((await opsFrom(g, 8)).map(({ kind }) => kind)).toEqual([
       'group.restore',
       'seat.add',
@@ -113,7 +114,7 @@ describe('a group that was put away', () => {
     expect(await problemOf(await askJoin(g, { seat: ANA }, ana.cookie))).toEqual([409, 'conflict']);
     expect(await dumpAll()).toEqual(before);
     // Whatever it picks, it is who it is, and no phone is new.
-    const { seat } = await join(g, { newSeatName: 'Eve', restore: true }, ana);
+    const { seat } = await join(g, { ...asNew('Eve'), restore: true }, ana);
     expect(seat).toBe(ANA);
     const after = await stored(g);
     expect(after.group).toMatchObject({ deleted_at: null, purge_after: null });

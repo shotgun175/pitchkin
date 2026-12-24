@@ -350,7 +350,9 @@ const join =
     );
     const seat = pick(names, s.b)?.id;
     if (!isNew && seat === undefined) return false;
-    const as = isNew ? { newSeatName: w.text(g, 'Joined') } : { seat: seat ?? '' };
+    const as = isNew
+      ? { newSeat: { id: w.newSeat(), name: w.text(g, 'Joined') } }
+      : { seat: seat ?? '' };
     await phone.join({
       group: g,
       secret: secret ?? '',
