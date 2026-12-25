@@ -31,7 +31,7 @@ const expectNone = (found: readonly string[], what: string): void =>
 async function openScreen(screen: Screen, worldIn: WorldIn, locale: string): Promise<Swept> {
   const faults: string[] = [];
   const world = worldIn({ locale, reducedMotion: 'reduce', colorScheme: 'light' }, (context) =>
-    listen(context, faults),
+    listen(context, faults, screen.isOffline === true),
   );
   const page = await screen.open(world);
   await page.evaluate(() => document.fonts.ready);
@@ -42,11 +42,14 @@ async function openScreen(screen: Screen, worldIn: WorldIn, locale: string): Pro
 /** Holds the page to the width of the phone, and every text to its place. */
 async function expectLayout({ checks }: Swept, how: string): Promise<void> {
   const width = test.info().project.use.viewport?.width;
-  const seen = await checks.evaluate((all) => ({ widths: all.widths(), cut: all.cutTexts() }));
+  const seen = await checks.evaluate((all) => ({
+    ...{ widths: all.widths(), cut: all.cutTexts(), controls: all.cutControls() },
+  }));
   expect
     .soft(seen.widths, `the width of the page, ${how}`)
     .toEqual({ inner: width, scroll: width });
   expectNone(seen.cut, `texts that are cut off, ${how}`);
+  expectNone(seen.controls, `controls that are cut off, ${how}`);
 }
 
 /** Checks the layout as it is, with letters twice as large, and with more space between them. */

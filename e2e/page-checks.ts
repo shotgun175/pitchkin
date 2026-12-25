@@ -117,14 +117,30 @@ function inThePage(target: number) {
     return innerHeight + scrollHeight - clientHeight;
   }
 
-  /** A link in a sentence is as high as its line. A row of links alone is no sentence. */
+  const isInline = (element: Element): boolean =>
+    ['inline', 'contents'].includes(styleOf(element).display);
+
+  /**
+   * A link in a sentence is as high as its line. The sentence is what stands beside the link up to the next
+   * block or <br>: a paragraph above the link is none, and neither is a row of links alone.
+   */
   function inSentence(element: Element): boolean {
     if (element.tagName !== 'A' || styleOf(element).display !== 'inline') return false;
-    const block = upFrom(element).find((each) => styleOf(each).display !== 'inline');
-    const letters = (text: string): number => text.replace(/[^\p{L}\p{N}]/gu, '').length;
-    const linked = [...(block?.querySelectorAll('a') ?? [])];
-    const inLinks = linked.reduce((sum, link) => sum + letters(link.textContent), 0);
-    return letters(block?.textContent ?? '') > inLinks;
+    const block = upFrom(element).find((each) => !isInline(each));
+    let words = '';
+    let isHere = false;
+    /** Goes through what stands in the block. Gives true at the end of the sentence with the link. */
+    const isOver = (node: Node): boolean => {
+      if (node instanceof Text && node.parentElement?.closest('a') === null) words += node.data;
+      if (!(node instanceof Element)) return false;
+      if (node === element) isHere = true;
+      if (node.tagName !== 'BR' && isInline(node)) return [...node.childNodes].some(isOver);
+      if (isHere) return true;
+      words = '';
+      return false;
+    };
+    [...(block?.childNodes ?? [])].some(isOver);
+    return /[\p{L}\p{N}]/u.test(words);
   }
 
   /** Lists the controls that a finger can miss. */
@@ -145,6 +161,69 @@ function inThePage(target: number) {
       });
   }
 
+  type Holder = { around: Element; style: CSSStyleDeclaration; isPage: boolean; isFixed: boolean };
+  /** The blocks that an element stands in, from the inside out: what can cut it off. */
+  function holders(element: Element): Holder[] {
+    const found: Holder[] = [];
+    let position = 'static';
+    for (const around of upFrom(element)) {
+      const style = styleOf(around);
+      if (isInline(around)) continue;
+      const isPage = around === document.documentElement;
+      // What is taken out of the page is cut only by what it is placed in.
+      const escapes =
+        !isPage &&
+        (position === 'fixed' || (position === 'absolute' && style.position === 'static'));
+      if (escapes) continue;
+      found.push({ around, style, isPage, isFixed: position === 'fixed' });
+      if (position === 'static' || style.position !== 'static') position = style.position;
+    }
+    return found;
+  }
+
+  /**
+   * Lists the controls of which something cuts off a part, or that lie outside the page. A list that can be
+   * scrolled to the control cuts nothing off. Only a strip goes sideways: a list that also scrolls in height
+   * was not meant to.
+   */
+  function cutControls(): string[] {
+    const problems: string[] = [];
+    for (const element of controls()) {
+      // The lines of a link in a sentence are held as texts.
+      if (styleOf(element).display === 'inline' && element.textContent.trim() !== '') continue;
+      const place = element.getBoundingClientRect();
+      let [sideways, vertical] = [true, true];
+      for (const { around, style, isPage, isFixed } of holders(element)) {
+        if (around === element) continue;
+        const say = (what: string): unknown =>
+          problems.push(`${nameOf(element)} is ${what} than its place, ${nameOf(around)}`);
+        const box = around.getBoundingClientRect();
+        const isStrip =
+          !isPage && scrolls(style.overflowX) && around.scrollHeight <= around.clientHeight + 1;
+        const isList = isPage ? !isFixed : scrolls(style.overflowY);
+        if (sideways && (isPage || hides(style.overflowX))) {
+          const left = isPage
+            ? 0
+            : box.left + around.clientLeft - (isStrip ? around.scrollLeft : 0);
+          const right = left + (isStrip ? around.scrollWidth : around.clientWidth);
+          if (place.left < left - 1 || place.right > right + 1) say('wider');
+        }
+        if (vertical && (isPage || hides(style.overflowY))) {
+          const start = isPage ? 0 : box.top + around.clientTop;
+          const top = start - (isList ? around.scrollTop : 0);
+          const bottom =
+            isPage && isFixed
+              ? innerHeight
+              : top + around[isList ? 'scrollHeight' : 'clientHeight'];
+          if (place.top < top - 1 || place.bottom > bottom + 1) say('higher');
+        }
+        if (isStrip) sideways = false;
+        if (isList) vertical = false;
+      }
+    }
+    return problems;
+  }
+
   /**
    * Lists the texts of which a part is cut off, or that stick out of their block. A name that a person typed
    * may end after some lines, where its component says so with line-clamp.
@@ -156,16 +235,7 @@ function inThePage(target: number) {
       const isName = parent.closest('[data-raw]') !== null;
       let isBlock = true;
       let vertical = true;
-      let position = 'static';
-      for (const around of upFrom(parent)) {
-        const style = styleOf(around);
-        if (style.display === 'inline' || style.display === 'contents') continue;
-        const isPage = around === document.documentElement;
-        // What is taken out of the page is cut only by what it is placed in.
-        const escapes =
-          !isPage &&
-          (position === 'fixed' || (position === 'absolute' && style.position === 'static'));
-        if (escapes) continue;
+      for (const { around, style, isPage } of holders(parent)) {
         const box = around.getBoundingClientRect();
         const left = isPage ? 0 : box.left + around.clientLeft;
         const right = left + around.clientWidth;
@@ -184,7 +254,6 @@ function inThePage(target: number) {
           if (lines.some(isCut)) say(`is higher than its place, ${nameOf(around)}`);
         }
         isBlock = false;
-        if (position === 'static' || style.position !== 'static') position = style.position;
       }
     }
     return [...problems];
@@ -271,7 +340,7 @@ function inThePage(target: number) {
 
   /** The controls that Tab has to reach, in the order of the page. */
   let wanted: HTMLElement[] = [];
-  let last: { place: DOMRect; scrolled: number; name: string } | null = null;
+  let last: { place: DOMRect; scrolled: Map<Element, number>; name: string } | null = null;
   let start: HTMLElement | null = null;
 
   /** Puts the focus before the first control. Gives how many there are. */
@@ -356,12 +425,17 @@ function inThePage(target: number) {
       return null;
     const problems = ringProblems(element);
     const place = element.getBoundingClientRect();
-    const scrolled = scrollY;
     // What stays in its place has none in the order of the page.
     if (hold(element, front()) === 'none') {
+      const scrolled = new Map(upFrom(element).map((each) => [each, each.scrollTop]));
+      // What holds both may have scrolled since the last one. A list with only one of them moves nothing else.
+      const up = [...scrolled].reduce(
+        (sum, [each, top]) => sum + top - (last?.scrolled.get(each) ?? top),
+        0,
+      );
       const isBack =
         last !== null &&
-        place.bottom + scrolled <= last.place.top + last.scrolled + 1 &&
+        place.bottom + up <= last.place.top + 1 &&
         place.left < last.place.right - 1;
       if (isBack) problems.push(`comes after ${last?.name ?? ''}, which is below it`);
       last = { place, scrolled, name: nameOf(element) };
@@ -405,7 +479,7 @@ function inThePage(target: number) {
   };
 
   return {
-    ...{ widths, wholeHeight, smallTargets, cutTexts, untranslated, covered },
+    ...{ widths, wholeHeight, smallTargets, cutControls, cutTexts, untranslated, covered },
     ...{ beforeTheFirst, stop, neverReached, movement, toTap },
   };
 }

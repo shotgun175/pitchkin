@@ -8,6 +8,8 @@ export type Screen = {
   route: string;
   /** Swept for every pull request, whatever it changed. */
   core?: true;
+  /** Its phone has no network, so the browser may say that a request to the API did not arrive. */
+  isOffline?: true;
   /** Opens it on a phone of the world, and comes back when all of it is there. */
   open(w: World): Promise<Page>;
 };
