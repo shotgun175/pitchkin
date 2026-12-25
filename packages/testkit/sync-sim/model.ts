@@ -193,6 +193,8 @@ export type RoundSeen = {
   requests: number;
   /** The time on the phone when it ended. */
   at: number;
+  /** How many requests all phones had made by then since the model last looked. */
+  asked: number;
 };
 
 /** What is wrong on the line of a phone until it is mended. */
@@ -270,6 +272,10 @@ export class World {
   readonly landed = new Map<string, { g: string; seq: number }>();
   /** The ops whose place in a log was lost when an older ledger came back. */
   readonly undone = new Set<string>();
+  /** Every name, bill and comment that a log ever held, by its id. */
+  readonly everMade = new Set<string>();
+  /** Those that an older ledger did not have and that were sent again: for a while nobody knew of them. */
+  readonly cameBack = new Set<string>();
   /** The ops that a phone took back before it ever sent them. */
   readonly neverSent = new Set<string>();
   /** The ops that a phone let go of without sending them, each for a reason that was checked. */
@@ -518,7 +524,8 @@ export class World {
     const before = this.net.exchanges.length;
     const outcome = await phone.sync(o.client);
     const requests = this.net.exchanges.length - before;
-    this.since.rounds.push({ phone, outcome, requests, at: phone.clock.now() });
+    const asked = this.net.exchanges.length;
+    this.since.rounds.push({ phone, outcome, requests, at: phone.clock.now(), asked });
     this.heardOf(phone, outcome.status);
     if (outcome.status === 'done') this.renamed.delete(phone.name);
     const trouble = this.trouble.get(phone.name);
