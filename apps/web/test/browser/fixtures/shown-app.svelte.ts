@@ -21,7 +21,8 @@ type Told = Pick<
   | 'identity'
   | 'refusedIn'
   | 'time'
-  | 'answered'
+  | 'nextTry'
+  | 'tried'
 >;
 
 /** The time of an app that a test sets. */
@@ -47,7 +48,8 @@ export class ShownApp implements Told {
   identity = $state.raw<App['identity']>({ tag: 'tag', account: 'someone' });
   refusedIn = $state<string | null>(null);
   time = $state(NOW);
-  answered = $state(true);
+  nextTry = $state(0);
+  tried = $state(true);
   readonly settings: SettingsStore;
 
   constructor(settings: SettingsStore) {

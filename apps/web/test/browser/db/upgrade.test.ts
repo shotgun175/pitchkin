@@ -35,7 +35,7 @@ describe('a database of version 1', () => {
     await writeV1(name);
     const db = connect({ name });
     const store = new DexieStore(db);
-    expect(await store.meta()).toEqual(V1.meta);
+    expect(await store.meta()).toEqual({ ...V1.meta, listed: false });
     expect(await store.groups()).toEqual([V1.group]);
     expect(await store.seats(G)).toEqual([V1.seat]);
     expect(await store.entities(G)).toEqual([V1.entity]);

@@ -90,7 +90,9 @@
   a {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     min-width: 44px;
     min-height: 44px;
+    text-align: center;
   }
 </style>

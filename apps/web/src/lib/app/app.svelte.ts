@@ -16,6 +16,7 @@ import {
   type PushBrowser,
 } from '../push/browser';
 import {
+  dueAt,
   enqueue,
   OUTBOX_LOCK,
   QueueError,
@@ -106,6 +107,8 @@ export type AppPorts = {
 
 /** How often what goes by the time is worked out anew. */
 const MINUTE = 60_000;
+/** How long another tab may be at the first round before this one stops waiting for it. */
+const OTHERS = 30_000;
 const isSame = (a: Identity | null, b: Identity | null): boolean =>
   a?.tag === b?.tag && a?.account === b?.account;
 
@@ -156,6 +159,12 @@ export class App {
   private undroppedCount = $state(0);
   /** Says that the server has answered since somebody came, so what is nobody's by now stays so. */
   private isSettled = $state(false);
+  /** Says that the first round has ended since somebody came or since the start, whatever came of it. */
+  private hasTried = $state(false);
+  /** Says that the last round found another tab at it, whose answer is still to come. */
+  private isOthers = false;
+  /** Lets go of the end of the wait for another tab. */
+  private dropWait = (): void => undefined;
   private seen = $state.raw<Look | null>(null);
   /** Counts the minutes that somebody watches. */
   private minutes = $state(0);
@@ -333,6 +342,10 @@ export class App {
   get answered(): boolean {
     return this.isSettled;
   }
+  /** Says whether that first round has ended, or could not even begin: nobody has to wait for it now. */
+  get tried(): boolean {
+    return this.hasTried;
+  }
   /** The group of the first change that the server refused. */
   get refusedIn(): string | null {
     return this.seen?.review.mine.find(({ reason }) => reason !== null)?.g ?? null;
@@ -361,17 +374,28 @@ export class App {
     return this.started;
   }
 
-  /** Works out every minute anew what goes by the time, until the function that it gives is called. */
-  watchTime(): () => void {
+  /**
+   * Works out every minute anew what goes by the time, until the function that it gives is called.
+   *
+   * @param first In how many milliseconds it does so for the first time.
+   */
+  watchTime(first = MINUTE): () => void {
     let drop = (): void => undefined;
-    const wait = (): void => {
-      drop = this.p.after(MINUTE, () => {
+    const wait = (ms: number): void => {
+      drop = this.p.after(ms, () => {
         this.minutes += 1;
-        wait();
+        wait(MINUTE);
       });
     };
-    wait();
+    wait(first);
     return () => drop();
+  }
+
+  /** When the next round may start; 0 when nothing holds it back. A tap does not start one before. */
+  get nextTry(): number {
+    const { time, seen } = this;
+    const at = seen === null ? time : dueAt(seen.meta, 'visible', time);
+    return at > time ? at : 0;
   }
 
   /** Asks for a round, as when the person pulls the page down. */
@@ -576,6 +600,7 @@ export class App {
     this.triggers.stop();
     this.question.close();
     this.pendingOut.rest();
+    this.dropWait();
     for (const letGo of this.letGoOf.splice(0)) letGo();
     this.channel?.close();
     this.now.db.close();
@@ -682,7 +707,20 @@ export class App {
     if (first.meta.identity !== null) this.show('ready');
     else if (!this.p.isOnline()) this.showWho('offline');
     this.triggers.start();
-    void this.triggers.fire('open');
+    void this.tryFirst('open');
+  }
+
+  /** Asks for the first round since somebody came or since the start, and takes note of its end. */
+  private async tryFirst(trigger: 'open' | 'change'): Promise<void> {
+    this.isOthers = false;
+    this.dropWait();
+    try {
+      await this.triggers.fire(trigger);
+    } finally {
+      // The next round of this tab says more. The other one may never end, as when the phone put it to sleep.
+      if (!this.isOthers) this.hasTried = true;
+      else if (!this.isClosed) this.dropWait = this.p.after(OTHERS, () => (this.hasTried = true));
+    }
   }
 
   /** Hears of the page and of the other tabs. */
@@ -748,6 +786,7 @@ export class App {
     this.signIns += 1;
     this.isSignedOut = false;
     this.isSettled = false;
+    this.hasTried = false;
     // The word may be late: what a request of this tab has given up since stands in the place of the older.
     if (!this.question.hasNoted) this.gaveUp.yield();
     await this.look().catch(() => undefined);
@@ -755,7 +794,7 @@ export class App {
     this.follow();
     // Where nobody was, no clock runs that would ask for the first round. Whether that is so cannot be told
     // here: the store may have said who came before this word did.
-    void this.triggers.fire('change');
+    void this.tryFirst('change');
   }
 
   /** Reads all that the app shows of itself, in one transaction. */
@@ -904,8 +943,10 @@ export class App {
       await this.settle(before, outcome?.status ?? null, outcome ?? undefined);
       // Only an answer from after the last sign-in says what the server knows of this session.
       if (this.answers > answers) void this.settlePush();
+      this.isOthers = outcome?.status === 'busy';
+      if (!this.isOthers) this.hasTried = true;
       if (outcome === null) throw new AppError('busy');
-      return outcome.status === 'busy' ? 'busy' : 'done';
+      return this.isOthers ? 'busy' : 'done';
     });
   }
 
@@ -976,6 +1017,7 @@ export class App {
   private async welcome(before: Look): Promise<void> {
     this.isSignedOut = false;
     this.isSettled = false;
+    this.hasTried = false;
     await this.dropGivenUp();
     const now = await this.look();
     await this.keepList(before, now).catch(() => undefined);
@@ -991,7 +1033,7 @@ export class App {
     if (this.isOver()) return;
     this.triggers.start();
     // Not as `open`, which a round that is just ending would seem to answer.
-    if (isNews) void this.triggers.fire('change');
+    if (isNews) void this.tryFirst('change');
   }
 
   /** Changes the queue as the only one who does. */
