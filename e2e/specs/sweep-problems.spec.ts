@@ -25,6 +25,10 @@ const screen = (body: string, title = 'Pitchkin', script = ''): Screen => ({
     await page.route(/\/(?:faulty|other)$/, (route) =>
       route.fulfill({ contentType: 'text/html; charset=utf-8', body: html }),
     );
+    await page.route(/\/slow$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await route.fulfill({ contentType: 'text/html', body: html });
+    });
     await page.goto('/faulty');
     return page;
   },
@@ -159,7 +163,15 @@ test('the tap stays on the page, or says that it did not', async ({ worldIn }) =
   expect(problems).toEqual({
     'what moves after a tap': [expect.stringContaining('button "Again" loads a new page')],
   });
+  // Also when the new page takes its time.
+  const slow = '<button onclick="location.href = \'/slow\'">Again</button>';
+  expect((await tap(screen(slow)))[0]).toEqual(problems);
   const loadsAnew = 'it is a test';
+  const moving = `addEventListener('load', () => document.body.animate({ opacity: 0 }, 9_000))`;
+  expect(await tap({ ...screen(load, 'Pitchkin', moving), loadsAnew })).toEqual([
+    { 'what moves after a tap': ['the page moves'] },
+    '/faulty',
+  ]);
   expect(await tap({ ...screen(load), loadsAnew })).toEqual([{}, '/faulty']);
   // The next control is tapped instead.
   const next = `<button onclick="document.body.animate({ opacity: 0 }, 9_000)">Move</button>`;

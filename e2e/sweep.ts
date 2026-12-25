@@ -162,14 +162,15 @@ export async function tapProblems(
   page.on('request', (request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) isLeft = true;
   });
-  const away = `${name} loads a new page. If it is meant to, say so with loadsAnew in screens.ts`;
   try {
     await control.tap();
-    const moved = await checks.evaluate((all) => all.movement());
-    return only({ [what]: isLeft ? [away] : moved });
+    return only({ [what]: await checks.evaluate((all) => all.movement()) });
   } catch (error) {
+    // The checks went away with the page that they were in.
     if (!isLeft) throw error;
-    return { [what]: [away] };
+    return {
+      [what]: [`${name} loads a new page. If it is meant to, say so with loadsAnew in screens.ts`],
+    };
   }
 }
 
