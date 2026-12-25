@@ -129,8 +129,7 @@
       else if (answer.why === 'offline' || answer.why === 'later') {
         last = { op, state: 'open', round: app.last };
         said = 'link.unsure';
-        // The next round brings the link as it is.
-        // i18n-lint words: the name of the trigger, the one that is content with no round from before this
+        // The next round brings the link as it is. This trigger is content with no round from before.
         void app.syncNow('change');
       } else {
         last = null;

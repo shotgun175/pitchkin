@@ -360,6 +360,22 @@ describe('the list of groups', () => {
       await expectNoAxe(container);
     });
 
+    it('promises no way back when it was deleted for good', async () => {
+      addShared(world.server, G2);
+      const app = await world.started();
+      await world.network(false);
+      await app.create(addBill(1, undefined, { g: G2 }));
+      world.server.leave(G2, `a:${ANA.account}`, 'purged');
+      await world.network(true);
+      await world.pass(5 * SECOND);
+      const { container } = await show(app);
+      await vi.waitFor(() =>
+        expect(container.innerText.replace(/\s+/g, ' ')).toContain(
+          '1 change was never sent. The group was deleted for good.',
+        ),
+      );
+    });
+
     it('tells whoever comes next nothing of it', async () => {
       world.session = GUEST;
       world.server.addName(G, seat(3), 'Bo');

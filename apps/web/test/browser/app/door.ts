@@ -2,6 +2,7 @@ import type { Join, JoinPeek, JoinReply, OpenSeat, PhoneOp, SyncReply } from '@p
 import { FakeWeb, type Answer } from '../../node/auth/web';
 import { G } from '../../node/sync/helpers/make';
 import type { Request } from '../../node/sync/helpers/phone';
+import type { LinkOp } from '../../../src/lib/groups/links';
 import type { Reply } from '../../../src/lib/sync';
 import type { World } from './tab';
 
@@ -109,7 +110,7 @@ export function takesLinks(world: World): (r: Request) => Reply | null {
   return (r) => {
     if (r.path !== '/api/sync' || world.session === null || !world.isOnline) return null;
     const body = r.body as { ops: PhoneOp[] };
-    const changes = body.ops.filter((op) => op.k === 'link.set');
+    const changes = body.ops.filter((op): op is LinkOp => op.k === 'link.set');
     if (changes.length === 0) return null;
     const results = changes.map((op) => {
       const group = world.server.groups.get(op.g);

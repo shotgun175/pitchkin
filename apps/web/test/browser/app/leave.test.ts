@@ -7,6 +7,7 @@ import { leave, type Go } from '../../../src/lib/app/leave.svelte';
 import { opened, type Link } from '../../../src/lib/app/links';
 import { hold, isHeld, type HoldReason } from '../../../src/lib/app/update.svelte';
 import { deleteDatabase, newName, until } from '../db/names';
+import { G } from '../../node/sync/helpers/make';
 import LeaveHost from '../fixtures/LeaveHost.svelte';
 import { expectNoAxe } from '../ui/axe';
 import { expectNoOverflow, find, smallTargets } from '../ui/look';
@@ -68,6 +69,42 @@ it('goes on from a screen that is done, takes its place, and asks nothing', () =
   expect(leave.asks).toBe(false);
   expect(go.mock.calls).toEqual([['/g/one', true]]);
   letGo();
+});
+
+describe('the link of a group', () => {
+  const GROUP: Link = { kind: 'group', id: G, secret: 'L'.repeat(22) };
+  const { href } = location;
+  afterEach(() => history.replaceState(history.state, '', href));
+  /** The router shows the screen of a path. */
+  const arriveAt = (path: string): void => {
+    history.replaceState(history.state, '', path);
+    leave.arrived();
+  };
+
+  it('is forgotten once its screen was left for another one', () => {
+    opened.put(GROUP);
+    arriveAt(`/g/${G}`);
+    expect(opened.link).toEqual(GROUP);
+    arriveAt('/');
+    expect(opened.link).toBeNull();
+    opened.put(GROUP);
+    arriveAt(`/g/${G}/settings`);
+    expect(opened.link).toBeNull();
+  });
+
+  it.each(['/signin', '/privacy', '/help/safety'])('waits while the person is at %s', (path) => {
+    opened.put(GROUP);
+    arriveAt(path);
+    expect(opened.link).toEqual(GROUP);
+    arriveAt(`/g/${G}`);
+    expect(opened.link).toEqual(GROUP);
+  });
+
+  it('is not the invite, whose screens see to it themselves', () => {
+    opened.put(LINK);
+    arriveAt('/you');
+    expect(opened.link).toEqual(LINK);
+  });
 });
 
 describe('a tap on a notice while the app is open', () => {

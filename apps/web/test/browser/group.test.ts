@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { App } from '../../src/lib/app/app.svelte';
-import { opened } from '../../src/lib/app/links';
 import { update } from '../../src/lib/app/update.svelte';
 import { watchForms } from '../../src/lib/app/typing';
 import { i18n } from '../../src/lib/i18n/index.svelte';
@@ -36,7 +35,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   stopForms();
-  opened.clear();
   await world.end();
   vi.restoreAllMocks();
 });
@@ -214,21 +212,6 @@ describe('the screen of a group', () => {
     expect(document.documentElement.scrollWidth).toBe(innerWidth);
     expectNoOverflow(container);
   });
-
-  it('is done with the link that led here once the group is on the phone', async () => {
-    const app = await world.started();
-    opened.put({ kind: 'group', id: G, secret: SECRET });
-    await showGroup(app);
-    await vi.waitFor(() => expect(opened.link).toBeNull());
-  });
-
-  it('leaves alone a link that was opened for another group', async () => {
-    const app = await world.started();
-    const { unmount } = await showGroup(app);
-    opened.put({ kind: 'group', id: G2, secret: SECRET });
-    await unmount();
-    expect(opened.link?.id).toBe(G2);
-  });
 });
 
 describe('how Loading ends', () => {
@@ -320,9 +303,15 @@ describe('a group that left the phone', () => {
     it('counts what was kept, and asks before that goes', async () => {
       const app = await left(why, addBill(1), addBill(2));
       await showGroup(app);
-      await says('2 changes you made there were never sent.');
-      const open = why === 'unknown' ? "Open the group's link again" : 'Open a new link';
-      await expect.element(button(open)).toBeVisible();
+      if (why === 'purged') {
+        // A link would promise a way back that there is not.
+        await says("2 changes you made there were never sent, and can't be now.");
+        expect(text()).not.toMatch(/link/i);
+      } else {
+        await says('2 changes you made there were never sent.');
+        const open = why === 'unknown' ? "Open the group's link again" : 'Open a new link';
+        await expect.element(button(open)).toBeVisible();
+      }
       await button('Remove from the list').click();
       await says('Remove 2 changes too?');
       expect(await app.store.outbox()).toHaveLength(2);
@@ -341,6 +330,12 @@ describe('a group that left the phone', () => {
     }));
     await showGroup(app);
     await says('A member signed this phone out of a group you were in.');
+  });
+
+  it('that the phone knows nothing of may be a link that was cut off', async () => {
+    await showGroup(await world.started(), G2);
+    await says('If a link brought you here, its last part is missing.');
+    await expect.element(button('Paste a group link')).toBeVisible();
   });
 
   it('takes nothing out when the group came back meanwhile', async () => {
