@@ -8,6 +8,7 @@ import { setMarker } from '../../src/lib/app/wipe';
 import { firebaseClient } from '../../src/lib/auth/firebase';
 import { endPasskeys } from '../../src/lib/auth/passkey';
 import type { OutboxItem } from '../../src/lib/sync';
+import PasskeyOffer from '../../src/lib/ui/PasskeyOffer.svelte';
 import SignIn from '../../src/lib/ui/SignIn.svelte';
 import { CONFIG, FakeGoogle, refuse, subjectOf } from '../node/auth/google';
 import { FakeWeb, type Answer } from '../node/auth/web';
@@ -390,9 +391,12 @@ describe('a new password', () => {
     await button('Forgot your password?').click();
     await field('Email').fill(EMAIL);
     let answer: (a: Answer) => void = () => undefined;
-    web.answer = () => new Promise((done) => (answer = done));
+    web.answer = (r) =>
+      r.url === '/api/auth/reset' ? new Promise((done) => (answer = done)) : ours(r.url);
     await button('Send the link').click();
+    await soon(() => expect(sentTo('/api/auth/reset')).toHaveLength(1));
     await button('Sign in another way').click();
+    await expect.element(heading('Sign in')).toBeVisible();
     answer({ json: {} });
     await pause();
     await expect.element(heading('Sign in')).toBeVisible();
@@ -458,7 +462,7 @@ type Ask = { signal: AbortSignal; mediation?: string };
 /** A browser with passkeys, whose prompts a test answers. */
 class FakePrompts {
   /** What the next prompts do that somebody tapped for; the last one stays. */
-  answers: (() => unknown)[] = [() => PASSKEY];
+  answers: ((signal: AbortSignal) => unknown)[] = [() => PASSKEY];
   /** Answers the prompt that waits below the field. */
   pick: (answer: unknown) => void = () => undefined;
   /** What a prompt below the field does at once; it waits for a person otherwise. */
@@ -483,7 +487,7 @@ class FakePrompts {
     this.asked.push(isWaiting ? 'field' : 'tap');
     if (!isWaiting) {
       const next = this.answers.length > 1 ? this.answers.shift() : this.answers[0];
-      return Promise.resolve(next?.());
+      return Promise.resolve(next?.(signal));
     }
     if (this.waiting !== null) return this.waiting();
     return new Promise((done, fail) => {
@@ -498,6 +502,49 @@ describe('a passkey', () => {
   let prompts: FakePrompts;
   beforeEach(() => (prompts = new FakePrompts()));
   const taps = (): number => prompts.asked.filter((each) => each === 'tap').length;
+
+  it('waits for nothing on the phone between the tap and the prompt', async () => {
+    await show();
+    await world.quiet();
+    const read = vi.spyOn(app.store, 'read');
+    let reads = -1;
+    prompts.answers = [
+      () => {
+        reads = read.mock.calls.length;
+        return PASSKEY;
+      },
+    ];
+    await button('Use a passkey').click();
+    await hasGone();
+    expect(reads).toBe(0);
+  });
+
+  it('has its prompt taken away with the offer to add one', async () => {
+    world.session = ANA;
+    app = await world.started();
+    let isAway = false;
+    prompts.answers = [
+      (signal) =>
+        new Promise((_, fail) => {
+          signal.addEventListener('abort', () => {
+            isAway = true;
+            fail(signal.reason as Error);
+          });
+        }),
+    ];
+    const ondone = vi.fn();
+    const way = {
+      enter: app.enter.bind(app),
+      finishSignOut: app.finishSignOut.bind(app),
+      settings: () => app.settings,
+    };
+    const { unmount } = await render(PasskeyOffer, { way, ondone });
+    await button('Add a passkey').click();
+    await soon(() => expect(taps()).toBe(1));
+    void unmount();
+    await soon(() => expect(isAway).toBe(true));
+    expect(ondone).not.toHaveBeenCalled();
+  });
 
   it('signs in, and asks nothing more', async () => {
     hasPasskey = true;
@@ -743,7 +790,7 @@ describe('a phone with changes that a guest left', () => {
 
   it('does not count what nobody or an account made, and leaves it there', async () => {
     await more(7, { by: { tag: null, account: null, seat: null }, reason: 'identity' });
-    await more(8, { by: { ...ANA, seat: seat(1) } });
+    await more(8, { by: { ...ANA, seat: seat(1) }, reason: null });
     await screen();
     await signIn();
     await expect.element(page.getByRole('heading', { name: TITLE })).toBeVisible();
@@ -753,6 +800,7 @@ describe('a phone with changes that a guest left', () => {
     await world.quiet();
     // That of the account is on its way, and that of nobody waits for a word of the person.
     expect(await queue()).toContain(uuid('op', 7));
+    await soon(() => expect(world.sent).toContain(uuid('op', 8)));
     expect(app).toMatchObject({ discarded: 0, undropped: 0 });
   });
 });
@@ -813,6 +861,29 @@ describe('a guest who is still in a group', () => {
     expect(app.discarded).toBe(0);
   });
 
+  it('is not asked again after putting the question away while they are sent', async () => {
+    await screen();
+    world.before = busy;
+    await signIn();
+    await listens();
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((done) => (letGo = done));
+    const before = world.syncs.length;
+    world.before = async (r) => {
+      await held;
+      return busy(r);
+    };
+    world.timers.clock.advance(20 * MINUTE);
+    await button('Try sending them again').click();
+    await soon(() => expect(world.syncs.length).toBeGreaterThan(before));
+    await page.getByRole('button', { name: 'Close' }).click();
+    letGo();
+    await expect.element(button('Sign in')).toBeEnabled();
+    await pause();
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    expect(web.sent).toEqual([]);
+  });
+
   it('can sign in all the same', async () => {
     await screen();
     world.before = busy;
@@ -821,6 +892,27 @@ describe('a guest who is still in a group', () => {
     await button('Sign in anyway').click();
     await hasGone();
     expect(tokens()).toHaveLength(1);
+  });
+
+  it('keeps a recovery code when the screen is left while they are sent', async () => {
+    const { unmount } = await screen();
+    const before = world.syncs.length;
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((done) => (letGo = done));
+    world.before = async () => {
+      await held;
+      return null;
+    };
+    await button('Use a recovery code').click();
+    await field('Recovery code').fill(CODE);
+    await button('Sign in').click();
+    await soon(() => expect(world.syncs.length).toBeGreaterThan(before));
+    void unmount();
+    letGo();
+    await until(() => app.unsent.waiting === 0);
+    await pause();
+    expect(sentTo('/recovery')).toEqual([]);
+    expect(app.identity).toEqual(GUEST);
   });
 
   it('is told to tap again when the prompt did not open after the wait', async () => {
