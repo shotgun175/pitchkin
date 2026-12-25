@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '../../../src/lib/app/app.svelte';
 import { GaveUp } from '../../../src/lib/app/gave-up';
 import { leftovers } from '../../../src/lib/app/wipe';
@@ -7,7 +7,7 @@ import { addBill, addComment, addSeat, bill, G, seat, uuid } from '../../node/sy
 import { ANA } from '../../node/sync/helpers/phone';
 import type { Session } from '../../node/sync/helpers/server';
 import { until } from '../db/names';
-import { asks, GUEST, joined, MOM, World } from './tab';
+import { asks, GUEST, joined, MOM, World, type Past } from './tab';
 
 const SECOND = 1_000;
 /** The person said that these two may go, and nothing of a third one. */
@@ -15,6 +15,32 @@ const GIVEN = [uuid('op', 1), uuid('op', 2)];
 const KEPT = uuid('op', 3);
 
 let world: World;
+/** A phone of each that has three changes, which were typed without a network. */
+const pasts = new Map<Session, Past>();
+
+/** Lets a guest into the group that Ana and Bruno share. */
+const letIn = (as = seat(3)): void => world.server.enter(G, `d:${GUEST.tag}`, as);
+/** Who had the phone at first, and Mom's name in the group. */
+function had(who: Session): void {
+  world.server.addName(G, seat(3), 'Mom');
+  if (who.account === null) letIn();
+  world.session = who;
+}
+
+// It takes WebKit seconds, and each test goes on from a copy.
+beforeAll(async () => {
+  for (const who of [ANA, GUEST]) {
+    world = new World();
+    had(who);
+    const app = await world.started();
+    await world.pass(5 * SECOND);
+    await world.network(false);
+    for (const n of [1, 2, 3]) await app.create(addBill(n));
+    await world.stop(app);
+    pasts.set(who, await world.past());
+    await world.end();
+  }
+}, 30_000);
 beforeEach(() => {
   world = new World();
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -27,21 +53,13 @@ afterEach(async () => {
 
 // Each of these is a phone with a past, and WebKit writes slowly.
 describe('what was given up for a sign-in whose answer was lost', { timeout: 30_000 }, () => {
-  /** Lets a guest into the group that Ana and Bruno share. */
-  const letIn = (as = seat(3)): void => world.server.enter(G, `d:${GUEST.tag}`, as);
-
   /** A phone with three changes that were not sent, and with a session that goes on or is over. */
   async function typed(who: Session, isOver: boolean): Promise<App> {
-    world.server.addName(G, seat(3), 'Mom');
-    if (who.account === null) letIn();
-    world.session = who;
-    const app = await world.started();
-    await world.pass(5 * SECOND);
-    await world.network(false);
-    for (const n of [1, 2, 3]) await app.create(addBill(n));
+    had(who);
+    await world.begin(pasts.get(who) as Past);
     if (isOver) world.session = null;
     world.before = ({ path }) => (path === '/api/sync' && !isOver ? { kind: 'offline' } : null);
-    await world.network(true);
+    const app = await world.started();
     await world.pass(5 * SECOND);
     expect(app.phase).toBe(isOver ? 'signed_out' : 'ready');
     expect(await queue(app)).toHaveLength(3);
