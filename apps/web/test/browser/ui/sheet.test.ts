@@ -103,29 +103,43 @@ describe('Sheet', () => {
   });
 
   describe('right after it opened', () => {
+    /** Has the time stand still, but for what a test lets pass. */
+    const stopTime = (): void =>
+      void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    // eslint-disable-next-line no-restricted-properties -- events carry this clock, not the time of day
+    const now = (): number => performance.now();
+    /** Sends an event that the browser took note of at a time, by the clock of the test. */
+    const send = (to: Element, event: Event, at = now()): void => {
+      Object.defineProperty(event, 'timeStamp', { value: at });
+      to.dispatchEvent(event);
+    };
     /** Taps a point as a finger does, and says what it hit. */
-    const tap = (x: number, y: number): Element => {
+    const tap = (x: number, y: number, at?: number): Element => {
       const hit = document.elementFromPoint(x, y) ?? document.body;
       const init = { bubbles: true, cancelable: true, clientX: x, clientY: y, detail: 1 };
-      hit.dispatchEvent(new PointerEvent('pointerdown', init));
-      hit.dispatchEvent(new MouseEvent('mousedown', init));
-      hit.dispatchEvent(new MouseEvent('click', init));
+      send(hit, new PointerEvent('pointerdown', init), at);
+      send(hit, new MouseEvent('mousedown', init), at);
+      send(hit, new MouseEvent('click', init), at);
       return hit;
     };
-    /** Opens the sheet, waits and taps once more on the middle of what the selector names. */
-    const tapAgain = async (after: number, selector: string | null) => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    /**
+     * Opens the sheet, waits and taps once more on the middle of what the selector names. With `busy` the tap
+     * came so much later still, but the page was too busy for its timers.
+     */
+    const tapAgain = async (after: number, selector: string | null, busy = 0) => {
+      stopTime();
       const onclose = vi.fn();
       const { container } = await render(SheetHost, { onclose });
       find(container, 'button').click();
       const dialog = find<HTMLDialogElement>(container, 'dialog');
-      await vi.waitFor(() => {
-        expect(dialog.open).toBe(true);
-      });
+      // Not `vi.waitFor`, which lets time pass by itself.
+      await vi.advanceTimersByTimeAsync(0);
+      expect(dialog.open).toBe(true);
       for (const one of dialog.getAnimations()) one.finish();
       await vi.advanceTimersByTimeAsync(after);
       const box = selector === null ? null : find(dialog, selector).getBoundingClientRect();
-      const hit = box ? tap(box.x + box.width / 2, box.y + box.height / 2) : tap(20, 20);
+      const at = now() + busy;
+      const hit = box ? tap(box.x + box.width / 2, box.y + box.height / 2, at) : tap(20, 20, at);
       expect(hit === dialog).toBe(selector === null);
       await vi.advanceTimersByTimeAsync(0);
       return { dialog, onclose };
@@ -141,7 +155,7 @@ describe('Sheet', () => {
     });
 
     it('hears the keyboard at once', async () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      stopTime();
       const { container } = await render(SheetHost, { onclose: vi.fn() });
       find(container, 'button').click();
       const dialog = find<HTMLDialogElement>(container, 'dialog');
@@ -167,9 +181,7 @@ describe('Sheet', () => {
       await wait(0);
       expect(dialog.open).toBe(true);
       const again = (): void =>
-        void cancel.dispatchEvent(
-          new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }),
-        );
+        send(cancel, new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
       await wait(300);
       again();
       await wait(0);
@@ -178,6 +190,16 @@ describe('Sheet', () => {
       again();
       await wait(0);
       expect(dialog.open).toBe(false);
+    });
+
+    it('hears one after 400 ms also on a phone that is too busy to have seen them pass', async () => {
+      expect((await tapAgain(0, CANCEL, DEAF)).dialog.open).toBe(false);
+      expect((await tapAgain(0, null, DEAF)).onclose).toHaveBeenCalledTimes(1);
+      expect((await tapAgain(0, CANCEL, DEAF - 1)).dialog.open).toBe(true);
+    });
+
+    it('hears one after 400 ms also in a browser that does not say when it was', async () => {
+      expect((await tapAgain(DEAF, CANCEL, -DEAF)).dialog.open).toBe(false);
     });
 
     it('hears one after 400 ms', async () => {

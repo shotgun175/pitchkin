@@ -34,6 +34,8 @@
 
   let dialog: HTMLDialogElement | undefined = $state();
   let hears = false;
+  /** When it opened, by the clock of the events. */
+  let openedAt = 0;
   /** Whether a tap began on the page behind, so that marking a text and letting go outside closes nothing. */
   let outside = false;
 
@@ -52,6 +54,8 @@
     shown?.showModal();
     up = true;
     hears = false;
+    // eslint-disable-next-line no-restricted-properties -- events carry this clock, not the time of day
+    openedAt = performance.now();
     const timer = setTimeout(() => (hears = true), DEAF);
     return () => {
       clearTimeout(timer);
@@ -79,7 +83,9 @@
 
   /** Stops a tap that comes too early; a press of the keyboard is always meant. */
   function early(event: MouseEvent): void {
-    if (hears || event.detail === 0) return;
+    // On a busy phone the timer comes late, but the browser took note of when the finger was there. The timer is
+    // for a browser that takes no good note.
+    if (hears || event.detail === 0 || event.timeStamp - openedAt >= DEAF) return;
     event.preventDefault();
     event.stopPropagation();
   }
