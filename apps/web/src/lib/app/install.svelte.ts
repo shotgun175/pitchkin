@@ -12,7 +12,7 @@ export type InstallHint = 'none' | 'ios' | 'android' | 'safari' | 'chrome';
  * Instagram, Snapchat, TikTok, LinkedIn, LINE and WeChat, and on Android whatever says that it is a view.
  */
 const INSIDE =
-  /\bFB(?:AN|AV|_IAB)\b|\b(?:Instagram|Snapchat|musical_ly|BytedanceWebview|LinkedInApp|Line|MicroMessenger)\b|; wv\)/;
+  /\bFB(?:AN|AV|_IAB)\b|\b(?:Instagram|Snapchat|BytedanceWebview|LinkedInApp|Line|MicroMessenger)\b|; wv\)|\bmusical_ly/;
 
 /** The event with which a browser offers to install the app. The types of the browser do not have it. */
 type InstallEvent = Event & { prompt: () => Promise<unknown> };

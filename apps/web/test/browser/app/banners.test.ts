@@ -523,6 +523,21 @@ describe('the banners of the running app', () => {
     await say(`${ONLY_HERE} Pitchkin will try again later.`);
   });
 
+  it('offer nothing that cannot help while the server refuses this version', async () => {
+    const app = await world.started();
+    world.server.config.min_version = '2.0.0';
+    await app.create(addBill(1));
+    await world.pass(12 * SECOND);
+    await show(app, TAB);
+    expect(app.last?.status).toBe('refresh');
+    await say(ONLY_HERE);
+    await expect.element(button('Send now')).not.toBeInTheDocument();
+    // In the short rest after a round it would not be tried again in a few minutes either.
+    await app.syncNow('visible');
+    await moment();
+    expect(shown()).toEqual([ONLY_HERE]);
+  });
+
   it('name the server at work, and no missing network, for a change of yesterday', async () => {
     const app = await world.started();
     world.before = syncsGet(problem(503, 'maintenance'));

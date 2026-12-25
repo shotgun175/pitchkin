@@ -79,6 +79,8 @@
 
   /** Says that what is added now is kept, to be sent later. */
   const isKeeping = $derived(app.phase === 'ready' && !app.full);
+  /** Says that the server takes nothing from this version. No tap changes that, and no wait. */
+  const isTooOld = $derived(app.last?.status === 'refresh');
   /** How long nothing is sent, because the server or the last failure says so. A tap changes nothing then. */
   const wait = $derived(app.nextTry === 0 ? 0 : app.nextTry - app.time);
   $effect(() => (app.nextTry === 0 ? undefined : app.watchTime(app.nextTry - app.time)));
@@ -177,7 +179,7 @@
       if (refusedIn === null || path === `/g/${refusedIn}`) return undefined;
       return { label: t('banner.refused_go'), run: () => leave.to(`/g/${refusedIn}`) };
     }
-    if (kind === 'only_here' && app.online && wait === 0)
+    if (kind === 'only_here' && app.online && !isTooOld && wait === 0)
       return { label: t('banner.send_now'), run: () => void send(), busy: isSending };
     if (kind === 'install' && (hint === 'ios' || hint === 'android'))
       return { label: t('banner.install_go'), run: () => (sheet = 'install'), isLink: true };
@@ -230,8 +232,8 @@
       key={isApple ? 'banner.only_here_apple' : 'banner.only_here'}
       args={{ n: app.unsent.waiting }}
     />
-    {#if app.online && wait > LONG}<Msg key="banner.again_later" />
-    {:else if app.online && wait > 0}<Msg key="banner.again_soon" />{/if}
+    {#if app.online && !isTooOld && wait > LONG}<Msg key="banner.again_later" />
+    {:else if app.online && !isTooOld && wait > 0}<Msg key="banner.again_soon" />{/if}
   {:else if shown.kind === 'install'}
     {#if hint === 'safari'}<Msg key="banner.install_safari" />
     {:else if hint === 'chrome'}<Msg key="banner.install_chrome" />

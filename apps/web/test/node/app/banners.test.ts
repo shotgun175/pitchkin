@@ -172,7 +172,11 @@ describe('changes that wait', () => {
     (_, app, more, why) => {
       const all = { ...waits(25 * 60 * MINUTE), ...app };
       expect(names(all, more)).toEqual(why);
-      expect(names(all, { ...more, isInstalled: false })).toEqual([...why, 'only_here']);
+      // "Keep this page open" would contradict an update for which the page has to go.
+      const isUpdate = more.update !== undefined;
+      expect(names(all, { ...more, isInstalled: false })).toEqual(
+        isUpdate ? why : [...why, 'only_here'],
+      );
     },
   );
 

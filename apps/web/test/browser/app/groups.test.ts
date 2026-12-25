@@ -4,8 +4,10 @@ import { render } from 'vitest-browser-svelte';
 import type { App } from '../../../src/lib/app/app.svelte';
 import { i18n } from '../../../src/lib/i18n/index.svelte';
 import GroupList from '../../../src/lib/ui/GroupList.svelte';
+import { SYNC_LOCK } from '../../../src/lib/sync';
 import { addBill, createGroup, G, G2, seat } from '../../node/sync/helpers/make';
 import { addShared, ANA } from '../../node/sync/helpers/phone';
+import { closeFrames, openFrame } from '../frame';
 import { expectNoAxe } from '../ui/axe';
 import { expectNoOverflow } from '../ui/look';
 import { asks, GUEST, MOM, problem, syncsGet, World } from './tab';
@@ -19,6 +21,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await world.end();
+  closeFrames();
   vi.restoreAllMocks();
 });
 
@@ -198,7 +201,50 @@ describe('the list of groups', () => {
       await world.quiet();
       await vi.waitFor(() => expect(rows()).toEqual(['B Book club 2 people']));
       watch.disconnect();
-      expect(said.filter((each) => each.includes(NONE))).toEqual([]);
+      expect(said.filter((each) => each.includes(NONE) || each.includes(NOT_YET))).toEqual([]);
+    });
+
+    /** Lets Ana in while another tab waits for its turn to sync, which it then has until this is called. */
+    async function enterBeside(app: App): Promise<() => void> {
+      let letGo: () => void = () => undefined;
+      const over = new Promise<void>((done) => (letGo = done));
+      // The locks of a frame are those of the page, but "quiet" does not wait for them.
+      const { locks } = (await openFrame()).navigator;
+      await app.enter(() => {
+        void locks.request(SYNC_LOCK, () => over);
+        return asks(world, ANA)();
+      });
+      await world.quiet();
+      expect(app.last?.status).toBe('busy');
+      return letGo;
+    }
+
+    it('waits while another tab loads them, but not without an end', async () => {
+      world.session = null;
+      const app = await world.started();
+      const letGo = await enterBeside(app);
+      await show(app);
+      await vi.waitFor(() => expect(text()).toContain('New group'));
+      await world.pass(10 * SECOND);
+      expect(text()).toContain('Loading');
+      expect(text()).not.toContain(NOT_YET);
+      // The browser may have put that tab to sleep.
+      await world.pass(25 * SECOND);
+      await vi.waitFor(() => expect(text()).toContain(NOT_YET));
+      letGo();
+      await world.pass(35 * SECOND);
+      await vi.waitFor(() => expect(text()).toContain(NONE));
+    });
+
+    it('finds out by itself when the other tab got nowhere', async () => {
+      world.session = null;
+      const app = await world.started();
+      const letGo = await enterBeside(app);
+      failSyncs();
+      await show(app);
+      letGo();
+      await world.pass(5 * SECOND);
+      await vi.waitFor(() => expect(text()).toContain(NOT_YET));
     });
 
     it('says that they could not be loaded when the first answer fails, until one comes', async () => {

@@ -100,7 +100,8 @@ export function bannersFor(facts: Facts): Shown[] {
     app.last?.status === 'maintenance' && { kind: 'maintenance' },
     isLater && { kind: 'later' },
     unsent.over24h && isCutOff && { kind: 'unsent' },
-    isInTab && (!online || age >= SENDING) && { kind: 'only_here' },
+    // For an update the page has to go, and this asks to keep it open.
+    isInTab && !isHeldUp && (!online || age >= SENDING) && { kind: 'only_here' },
     ...(app.config?.notices ?? []).map(
       (notice): false | Shown =>
         settings !== null &&

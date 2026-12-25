@@ -74,6 +74,7 @@ describe('the way to the Home Screen', () => {
     ['Messenger', 'safari', `${IPHONE} Mobile/22F76 [FBAN/MessengerForiOS;FBAV/500.0]`],
     ['Messenger', 'chrome', `${PIXEL} Chrome/140.0 Mobile Safari/537.36 [FB_IAB/Orca-Android;]`],
     ['Instagram', 'safari', `${IPHONE} Mobile/22F76 Instagram 390.0 (iPhone17,1; iOS 18_5)`],
+    ['TikTok', 'safari', `${IPHONE} Mobile/22F76 musical_ly_39.1.0 JsSdk/2.0 NetType/WIFI`],
     ['some app', 'chrome', `${PIXEL.replace(')', '; wv)')} Version/4.0 Chrome/140.0`],
     ['no app', 'ios', `${IPHONE} Version/18.5 Mobile/15E148 Safari/604.1`],
     ['no app, but Chrome', 'ios', `${IPHONE} CriOS/140.0 Mobile/15E148 Safari/604.1`],

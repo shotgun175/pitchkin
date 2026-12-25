@@ -107,6 +107,8 @@ export type AppPorts = {
 
 /** How often what goes by the time is worked out anew. */
 const MINUTE = 60_000;
+/** How long another tab may be at the first round before this one stops waiting for it. */
+const OTHERS = 30_000;
 const isSame = (a: Identity | null, b: Identity | null): boolean =>
   a?.tag === b?.tag && a?.account === b?.account;
 
@@ -159,6 +161,10 @@ export class App {
   private isSettled = $state(false);
   /** Says that the first round has ended since somebody came or since the start, whatever came of it. */
   private hasTried = $state(false);
+  /** Says that the last round found another tab at it, whose answer is still to come. */
+  private isOthers = false;
+  /** Lets go of the end of the wait for another tab. */
+  private dropWait = (): void => undefined;
   private seen = $state.raw<Look | null>(null);
   /** Counts the minutes that somebody watches. */
   private minutes = $state(0);
@@ -594,6 +600,7 @@ export class App {
     this.triggers.stop();
     this.question.close();
     this.pendingOut.rest();
+    this.dropWait();
     for (const letGo of this.letGoOf.splice(0)) letGo();
     this.channel?.close();
     this.now.db.close();
@@ -705,10 +712,14 @@ export class App {
 
   /** Asks for the first round since somebody came or since the start, and takes note of its end. */
   private async tryFirst(trigger: 'open' | 'change'): Promise<void> {
+    this.isOthers = false;
+    this.dropWait();
     try {
       await this.triggers.fire(trigger);
     } finally {
-      this.hasTried = true;
+      // The next round of this tab says more. The other one may never end, as when the phone put it to sleep.
+      if (!this.isOthers) this.hasTried = true;
+      else if (!this.isClosed) this.dropWait = this.p.after(OTHERS, () => (this.hasTried = true));
     }
   }
 
@@ -932,8 +943,10 @@ export class App {
       await this.settle(before, outcome?.status ?? null, outcome ?? undefined);
       // Only an answer from after the last sign-in says what the server knows of this session.
       if (this.answers > answers) void this.settlePush();
+      this.isOthers = outcome?.status === 'busy';
+      if (!this.isOthers) this.hasTried = true;
       if (outcome === null) throw new AppError('busy');
-      return outcome.status === 'busy' ? 'busy' : 'done';
+      return this.isOthers ? 'busy' : 'done';
     });
   }
 
