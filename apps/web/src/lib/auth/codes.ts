@@ -6,6 +6,9 @@ import { problemOf, type Problem } from './errors';
 /** The settings of the app, as far as the recovery codes need them. */
 export type CodesSettings = Pick<SettingsStore, 'all' | 'update'>;
 
+/** The lock of the tab that has recovery codes, from before it asks for them until the person is done with them. */
+export const CODES_LOCK = 'pitchkin-codes';
+
 const isSame = (one: UnseenCodes, other: UnseenCodes): boolean =>
   one.key === other.key && one.invite === other.invite;
 

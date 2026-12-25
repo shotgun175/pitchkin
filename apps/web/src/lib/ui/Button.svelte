@@ -9,6 +9,8 @@
     disabled?: boolean;
     /** Makes it a link. */
     href?: string;
+    /** Has the link saved as a file with this name, instead of opened. */
+    download?: string;
     type?: 'button' | 'submit';
     onclick?: (event: MouseEvent) => void;
     children: Snippet;
@@ -18,6 +20,7 @@
     busy = false,
     disabled = false,
     href,
+    download,
     type = 'button',
     onclick,
     children,
@@ -51,9 +54,10 @@
   >
 {:else}
   <!-- Without its address a link leads nowhere. It stays the same one, so a busy one keeps the focus. -->
-  <!-- ui-lint href: the caller holds it to the same rule -->
+  <!-- ui-lint href download: the caller holds it to the same rule -->
   <a
     href={busy || disabled ? undefined : href}
+    {download}
     role={busy || disabled ? 'link' : undefined}
     tabindex={busy ? 0 : undefined}
     data-kind={kind}

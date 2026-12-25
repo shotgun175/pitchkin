@@ -11,3 +11,13 @@ export async function readCopied(): Promise<string> {
     return '';
   }
 }
+
+/** Copies a text, which only a tap may do. It says whether the browser took it. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}

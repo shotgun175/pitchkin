@@ -1,7 +1,11 @@
 {
   "app.leave.body": {
     "message": "What you haven't saved here will be lost.",
-    "note": "The text below app.leave.title. It may be a bill that is half typed, a sign-up, or recovery codes."
+    "note": "The text below app.leave.title. It may be a bill that is half typed, or a sign-up."
+  },
+  "app.leave.codes": {
+    "message": "Your recovery codes are shown only here, and only now.",
+    "note": "The text below app.leave.title when the screen shows the recovery codes of a new account, or is about to."
   },
   "app.leave.go": {
     "message": "Leave",
@@ -16,12 +20,12 @@
     "note": "The question when somebody taps a notice of the phone while the app is open on a screen that holds something they did not save."
   },
   "auth.codes.unseen_passkey": {
-    "message": "Your recovery codes were never shown. Making new ones comes in a later version. Keep this passkey safe.",
-    "note": "Shown once after somebody signed in with a passkey, when the answer to their sign-up was lost and the ten recovery codes with it. A passkey is what the phone signs in with by face, finger or PIN: use the word your phone uses."
+    "message": "You may not have your recovery codes. Making new ones comes in a later version. Keep this passkey safe.",
+    "note": "Shown once to a person who made an account with a passkey, when the answer with the recovery codes was lost, or when they left before they said that they saved them."
   },
   "auth.codes.unseen_password": {
-    "message": "Your recovery codes were never shown. Making new ones comes in a later version. Add a passkey as your second way in.",
-    "note": "Shown once after somebody signed in with an email and a password, when the answer to their sign-up was lost and the ten recovery codes with it."
+    "message": "You may not have your recovery codes. Making new ones comes in a later version. Add a passkey as your second way in.",
+    "note": "Shown once to a person who made an account with an email and a password, when the answer with the recovery codes was lost, or when they left before they said that they saved them."
   },
   "auth.error.again": {
     "message": "That didn't go through. Try again in a moment.",
@@ -118,6 +122,10 @@
   "auth.passkey.already": {
     "message": "This phone has a passkey for your account. You can sign in with it.",
     "note": "Shown when somebody adds a passkey and the phone has one for the same account."
+  },
+  "auth.passkey.owner_unsupported": {
+    "message": "This phone or browser can't use a passkey here. Open the link on another phone or computer.",
+    "note": "For the person who runs the app, whose first link works with a passkey only."
   },
   "auth.passkey.unsupported": {
     "message": "This phone or browser can't use a passkey here. Use an email and password instead.",
@@ -331,6 +339,14 @@
     "message": "Signing out finishes when you close the other tabs with Pitchkin.",
     "note": "A banner: the person signed out, and another tab of the browser still holds something of the app."
   },
+  "banner.signup": {
+    "message": "Your account isn't finished yet.",
+    "note": "A banner for somebody who began to sign up with an email and has not finished."
+  },
+  "banner.signup_go": {
+    "message": "Finish signing up",
+    "note": "The button in the banner banner.signup. It leads to the screen where the sign-up goes on."
+  },
   "banner.typed": {
     "message": "You've been signed out. What you typed here can't be saved. Copy it if you need it.",
     "note": "A banner above a form that is half filled in, when the session ended meanwhile."
@@ -394,6 +410,78 @@
   "broken.title": {
     "message": "Pitchkin can't start",
     "note": "The heading of the screen when the app cannot use this browser."
+  },
+  "codes.copied": {
+    "message": "Copied. Now paste the codes somewhere safe.",
+    "note": "After a tap on codes.copy."
+  },
+  "codes.copy": {
+    "message": "Copy",
+    "note": "The third button below the recovery codes: it copies all of them."
+  },
+  "codes.copy_failed": {
+    "message": "Your browser didn't let us copy them. Download them, or write them down.",
+    "note": "After a tap on codes.copy that did not work."
+  },
+  "codes.done": {
+    "message": "Done",
+    "note": "The last button of the screen with the recovery codes: they are gone then, and the app opens."
+  },
+  "codes.download": {
+    "message": "Download as text",
+    "note": "The second button below the recovery codes: it saves a small text file."
+  },
+  "codes.file.made": {
+    "message": "Made on {day}",
+    "note": "The third line of the text with the recovery codes, below the address of the app. {day} is a date, such as December 25, 2026."
+  },
+  "codes.file.title": {
+    "message": "Pitchkin recovery codes for {name}",
+    "note": "The first line of the text with the recovery codes, which a person keeps as a file or pastes somewhere. {name} is their own name, as plain text."
+  },
+  "codes.file.use": {
+    "message": "Each code works once. On the sign-in screen, tap \"Use a recovery code\" and type one.",
+    "note": "The last line of the text with the recovery codes. The words in quotes are signin.code."
+  },
+  "codes.filed": {
+    "message": "Look for {file} in your downloads.",
+    "note": "After a tap on codes.download. {file} is the name of the file."
+  },
+  "codes.manager": {
+    "message": "Save to your password manager",
+    "note": "The first button below the recovery codes. The phone then asks whether to save them."
+  },
+  "codes.offered": {
+    "message": "If your phone asked to save them, say yes. If it didn't ask, save the codes another way.",
+    "note": "After a tap on codes.manager. The app cannot know whether the phone asked."
+  },
+  "codes.password_label": {
+    "message": "Recovery codes",
+    "note": "The label of a field that nobody sees; a password manager may show it when it saves the recovery codes."
+  },
+  "codes.picture": {
+    "message": "A screenshot goes to your photo library and maybe the cloud.",
+    "note": "A warning below the recovery codes: a picture of the screen is no good place for them."
+  },
+  "codes.saved": {
+    "message": "I saved them",
+    "note": "The label of the switch below the recovery codes. Only then can the person go on."
+  },
+  "codes.title": {
+    "message": "Save your recovery codes",
+    "note": "The title of the screen that shows ten recovery codes, once, right after somebody made an account."
+  },
+  "codes.username": {
+    "message": "Recovery codes ({name})",
+    "note": "Under this name the password manager of the phone keeps the recovery codes, beside the real password of the account. {name} is the person's own name, as plain text."
+  },
+  "codes.username_label": {
+    "message": "Name",
+    "note": "The label of a field that nobody sees; a password manager may show it when it saves the recovery codes."
+  },
+  "codes.why": {
+    "message": "They are the only way back in if you lose your passkey or password. Each one works once, and you see them only now.",
+    "note": "Below codes.title."
   },
   "ended.emptied": {
     "message": "This browser removed everything Pitchkin kept here. What was sent before is safe.",
@@ -587,13 +675,113 @@
     "message": "Changes that haven't been sent don't move to the Home Screen app. Stay here until they are sent.",
     "note": "The first line below install.title while something was not sent yet."
   },
+  "invite.expired": {
+    "message": "An invite works for 14 days. Ask for a new invite.",
+    "note": "Below invite.expired_title."
+  },
+  "invite.expired_title": {
+    "message": "This invite is too old",
+    "note": "The title when the time of an invite is over."
+  },
+  "invite.guest": {
+    "message": "The groups on this phone stay.",
+    "note": "On the screen of an invite, for somebody who already uses the app on this phone as a guest."
+  },
+  "invite.here": {
+    "message": "You're signed in as {name}. To make another account, sign out first.",
+    "note": "Below invite.here_title. {name} is the person's own name."
+  },
+  "invite.here_title": {
+    "message": "You're already signed in",
+    "note": "The title when somebody with an account opens an invite."
+  },
+  "invite.home": {
+    "message": "Go to your groups",
+    "note": "The button below invite.here."
+  },
+  "invite.invalid": {
+    "message": "A part of it may be missing. Copy the whole message and paste it, or ask for a new invite.",
+    "note": "Below invite.invalid_title."
+  },
+  "invite.invalid_title": {
+    "message": "This invite link isn't valid",
+    "note": "The title when the server does not know the invite."
+  },
+  "invite.line": {
+    "message": "Make an account to share costs with friends.",
+    "note": "Below invite.title."
+  },
+  "invite.none": {
+    "message": "Tap the link in your message once more. If you land here again, the link may be cut off: copy the whole message and paste it.",
+    "note": "Below invite.none_title."
+  },
+  "invite.none_title": {
+    "message": "Open the invite link again",
+    "note": "The title when the page was opened without the secret part of the invite link, or was loaded again."
+  },
+  "invite.owner": {
+    "message": "Make the first account. It works with a passkey only.",
+    "note": "Below invite.title, for the person who runs the app and opens their own first link."
+  },
+  "invite.paste": {
+    "message": "Paste the invite link",
+    "note": "A button that takes a copied invite link."
+  },
+  "invite.retry": {
+    "message": "Check the invite again",
+    "note": "A small button below the button signin.go, for somebody whose sign-in does not work."
+  },
+  "invite.revoked": {
+    "message": "Ask for a new invite.",
+    "note": "Below invite.revoked_title."
+  },
+  "invite.revoked_title": {
+    "message": "This invite was taken back",
+    "note": "The title when whoever made the invite has taken it back."
+  },
+  "invite.signin_title": {
+    "message": "Sign in to go on",
+    "note": "The title when an account may have been made though its answer was lost. A sentence below says how to sign in."
+  },
+  "invite.stopped": {
+    "message": "This sign-up can't go on",
+    "note": "The title when a sign-up with an email has ended without an account. The reason stands below."
+  },
+  "invite.title": {
+    "message": "You're invited to Pitchkin",
+    "note": "The title of the screen that a good invite link opens."
+  },
+  "invite.unchecked": {
+    "message": "We can't check your invite",
+    "note": "The title when the server could not be asked about the invite. The reason stands below."
+  },
+  "invite.used": {
+    "message": "Each invite makes one account. Ask for a new invite.",
+    "note": "Below invite.used_title."
+  },
+  "invite.used_signin": {
+    "message": "If you finished signing up already, sign in instead.",
+    "note": "Below invite.used, above the button signin.go."
+  },
+  "invite.used_title": {
+    "message": "This invite is used",
+    "note": "The title when an account was made with the invite already."
+  },
   "kept.agree_signin": {
     "message": "Sign in and remove them",
     "note": "The last button below kept.title. The changes are deleted only when the sign-in has worked."
   },
+  "kept.agree_signup": {
+    "message": "{n, plural, one {Sign up and remove it} other {Sign up and remove them}}",
+    "note": "The last button below kept.body_signup."
+  },
   "kept.body_signin": {
     "message": "{n, plural, one {It is from {day}. It will be removed if you sign in. To send it, open the group's link again and pick the same name.} other {The oldest is from {day}. They will be removed if you sign in. To send them, open the group's link again and pick the same name.}}",
     "note": "Below kept.title. day is a date, such as December 24, 2026."
+  },
+  "kept.body_signup": {
+    "message": "{n, plural, one {It is from {day}. It will be removed if you sign up. To send it, open the group's link again and pick the same name.} other {The oldest is from {day}. They will be removed if you sign up. To send them, open the group's link again and pick the same name.}}",
+    "note": "Below kept.title, before somebody makes an account. {day} is a date."
   },
   "kept.link": {
     "message": "Open the group's link instead",
@@ -827,6 +1015,62 @@
     "message": "No account yet",
     "note": "The heading of the screen when the email and the password are right, but nobody finished signing up with them. Below it is auth.error.no_account."
   },
+  "signup.back": {
+    "message": "Back to the sign-up",
+    "note": "A button that leads back to the form."
+  },
+  "signup.by_passkey": {
+    "message": "Use a passkey instead",
+    "note": "A small button that shows the first form again."
+  },
+  "signup.by_password": {
+    "message": "Use an email and password instead",
+    "note": "A small button that shows the other form."
+  },
+  "signup.email_missing": {
+    "message": "Type your email.",
+    "note": "An error at the field for the email."
+  },
+  "signup.go": {
+    "message": "Create account",
+    "note": "The button of the sign-up with an email and a password."
+  },
+  "signup.name": {
+    "message": "Your name",
+    "note": "The label of a field."
+  },
+  "signup.name_hint": {
+    "message": "Your friends see it in your groups.",
+    "note": "Below signup.name."
+  },
+  "signup.name_missing": {
+    "message": "Type your name.",
+    "note": "An error at the field signup.name."
+  },
+  "signup.passkey": {
+    "message": "Create a passkey",
+    "note": "The main button of the sign-up. The phone then asks for a face, a finger or a PIN."
+  },
+  "signup.passkey_hint": {
+    "message": "Your face, your finger or your screen lock opens your account. There is no password to remember.",
+    "note": "Below the button signup.passkey."
+  },
+  "signup.password_hint": {
+    "message": "At least 15 characters. Three or four random words work well.",
+    "note": "Below the label of the field for a new password."
+  },
+  "signup.password_missing": {
+    "message": "Type your password.",
+    "note": "An error at the field for the password."
+  },
+  "signup.reset": {
+    "message": "Reset the password",
+    "note": "A small button, and the title of the screen it opens, for somebody whose email has a login with another password."
+  },
+  "signup.signin": {
+    "message": "I have an account already",
+    "note": "A small button that leads to the sign-in."
+  },
   "tab.activity": {
     "message": "Activity",
     "note": "A tab at the bottom of the screen, in small letters, so keep it short: what happened in the groups."
@@ -878,6 +1122,50 @@
   "unsent.title": {
     "message": "{n, plural, one {# change on this phone hasn't been sent} other {# changes on this phone haven't been sent}}",
     "note": "The title of a question to a person who used a group without an account, and now signs in."
+  },
+  "verify.again": {
+    "message": "Send it again",
+    "note": "A button that sends the email once more."
+  },
+  "verify.junk": {
+    "message": "It can take a few minutes. If it doesn't come, look in your junk folder for an address that ends in {sender}.",
+    "note": "Below verify.sent and verify.look. {sender} is a part of an email address."
+  },
+  "verify.look": {
+    "message": "Look for our email to {email}. Tap the link in it, then come back here.",
+    "note": "Below verify.title when the page was opened again and does not know when the email was sent."
+  },
+  "verify.other": {
+    "message": "Use another email",
+    "note": "A small button that ends this sign-up and leads back to the form."
+  },
+  "verify.password_hint": {
+    "message": "This phone doesn't keep it, so type it once more.",
+    "note": "Below the label of the field for the password, after the page was opened again."
+  },
+  "verify.resent": {
+    "message": "We sent it again.",
+    "note": "After a tap on verify.again."
+  },
+  "verify.sent": {
+    "message": "We sent a link to {email}. Tap it, then come back here.",
+    "note": "Below verify.title."
+  },
+  "verify.tapped": {
+    "message": "I tapped the link",
+    "note": "The main button while the person confirms their email."
+  },
+  "verify.title": {
+    "message": "Check your email",
+    "note": "The title while the person confirms their email."
+  },
+  "verify.unsent": {
+    "message": "The email to {email} isn't sent yet.",
+    "note": "Below verify.title when the email could not be sent. The reason stands below."
+  },
+  "verify.wait": {
+    "message": "{n, plural, one {You can ask for another email in # second.} other {You can ask for another email in # seconds.}}",
+    "note": "After a tap on verify.again that came too early."
   },
   "welcome.again": {
     "message": "Open the group's link again",

@@ -31,10 +31,14 @@ export function find<T extends HTMLElement = HTMLElement>(container: Element, se
   return element;
 }
 
+/** Says whether an element is there for people, and not only for a password manager. */
+const isForPeople = (element: Element): boolean => element.closest('[aria-hidden="true"]') === null;
+
 /** Lists what a person can tap and what is smaller than a finger needs. */
 export function smallTargets(container: Element): string[] {
   const all = [...container.querySelectorAll('a, button, input, [role="switch"]')];
   return all
+    .filter(isForPeople)
     .map((element) => ({ element, box: element.getBoundingClientRect() }))
     .filter(({ box }) => box.width > 0 && (box.width < 44 || box.height < 44))
     .map(({ element, box }) => `${element.outerHTML.slice(0, 60)} ${box.width} x ${box.height}`);
@@ -43,7 +47,8 @@ export function smallTargets(container: Element): string[] {
 /** Expects that nothing is wider than the place it has. */
 export function expectNoOverflow(container: Element): void {
   const wide = [container, ...container.querySelectorAll('*')].filter(
-    (element) => element.clientWidth > 0 && element.scrollWidth > element.clientWidth,
+    (element) =>
+      isForPeople(element) && element.clientWidth > 0 && element.scrollWidth > element.clientWidth,
   );
   expect(wide.map((element) => `${element.outerHTML.slice(0, 60)} ${element.scrollWidth}`)).toEqual(
     [],
