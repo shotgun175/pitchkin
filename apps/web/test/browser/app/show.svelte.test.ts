@@ -119,9 +119,14 @@ describe('a start after an answer that was lost', () => {
     await world.show(false);
     await world.pass(2 * MINUTE);
     await world.show(true);
-    // A try that is refused changes nothing about it.
-    await app.enter(() => Promise.resolve({ ok: false, code: 'wrong_code' }));
+    // A try that is refused changes nothing about it, also when the network goes right after it.
+    await app.enter(() => {
+      world.isOnline = false;
+      return Promise.resolve({ ok: false, code: 'wrong_code' });
+    });
+    await world.quiet();
     expect(app.reason).toBe('unsure');
+    world.isOnline = true;
     await app.enter(asks(world, ANA));
     expect(app).toMatchObject({ phase: 'ready', reason: null });
   });
