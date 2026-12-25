@@ -400,6 +400,13 @@ describe('check-build', () => {
     }
   });
 
+  it('refuses the test language in the service worker of production', () => {
+    writeBuild(flavor('production'), { worker: true });
+    expect(problems()).toEqual([]);
+    write('service-worker.js', workerOf('staging'));
+    expect(problems()).toEqual(['service-worker.js: holds en-xa']);
+  });
+
   it('wants test builds to hold what production must not, once they have it', () => {
     for (const name of ['staging', 'e2e'] as const) {
       writeBuild(flavor(name));
