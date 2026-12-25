@@ -841,8 +841,8 @@ function isRightReason(
   if (isFromBefore(w, typed)) return true;
   const book = w.books.get(g);
   const wasIn = w.everIn.get(phone.name)?.has(g) === true;
-  const named = op.k === 'expense.put' ? namesOn(op.s as unknown as Json) : [];
-  const onBill = (): (Json | undefined)[] => named.map((id) => book?.last(id)?.state);
+  const named = (): string[] => (op.k === 'expense.put' ? namesOn(op.s as unknown as Json) : []);
+  const onBill = (): (Json | undefined)[] => named().map((id) => book?.last(id)?.state);
   const isOut = wasIn && places?.has(g) !== true;
   // Somebody may take a new group back in one tab while they type in it in another.
   const isTakenBack = [...w.typed.values()].some(
@@ -880,7 +880,7 @@ function isRightReason(
     case 'removed':
       return isOut && was(({ state }) => state['st'] !== 'active');
     case 'seat_unknown':
-      return onBill().includes(undefined) || named.some((id) => w.cameBack.has(id));
+      return onBill().includes(undefined) || named().some((id) => w.cameBack.has(id));
     case 'seat_inactive':
       return onBill().some((state) => state !== undefined && state['st'] !== 'active');
     case 'target_missing':
