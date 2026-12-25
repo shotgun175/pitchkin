@@ -77,6 +77,7 @@
           {:else}<Msg key="signout.refused" args={{ n }} />{/if}
         </strong>
       </p>
+      {#if loss.waiting > 0}<p class="lost"><Msg key="signout.lost" /></p>{/if}
     </Live>
   {/if}
   <p>
@@ -106,6 +107,10 @@
 <style>
   p {
     margin: 0;
+  }
+
+  .lost {
+    margin-block-start: var(--space-3);
   }
 
   .aside {

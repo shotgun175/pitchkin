@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { Activity } from '../../../src/lib/activity/activity.svelte';
 import type { App } from '../../../src/lib/app/app.svelte';
 import { openDb } from '../../../src/lib/db/schema';
 import { opened } from '../../../src/lib/app/links';
@@ -61,6 +62,8 @@ describe('what happened', () => {
     const early: FeedApp = { ...answering(app, vi.fn()), store, answered: false, last: null };
     const { rerender } = await render(ActivityList, { app: early });
     await expect.element(page.getByText('Loading')).toBeInTheDocument();
+    // Long enough for the phone's own copy to be read, which is empty.
+    await new Promise((done) => setTimeout(done, 200));
     expect(document.body.innerText).not.toContain('Nothing has happened yet');
     await rerender({ app: { ...early, answered: true } });
     await expect
@@ -97,13 +100,15 @@ describe('Show more', () => {
   it.each(['offline', 'rate_limited'])('says after %s that it needs a connection', async (why) => {
     const app = await world.started();
     await hasOlder();
-    const history = vi.fn(() => Promise.resolve({ problem: why }));
+    const answers: unknown[] = [{ problem: why }, { more: true }];
+    const history = vi.fn(() => Promise.resolve(answers.shift()));
     await render(ActivityList, { app: answering(app, history as unknown as App['history']) });
     await more.click();
     await expect.element(page.getByText('You need a connection for this.')).toBeVisible();
     // It can be tried again.
     await more.click();
     await vi.waitFor(() => expect(history).toHaveBeenCalledTimes(2));
+    await expect.element(page.getByText('You need a connection for this.')).not.toBeInTheDocument();
   });
 
   it('keeps the button while the group is still loading, and says nothing', async () => {
@@ -125,6 +130,15 @@ describe('Show more', () => {
     await more.click();
     await expect.element(more).not.toBeInTheDocument();
     expect(document.body.innerText).not.toContain('You need a connection');
+  });
+
+  it('asks once when it is told twice', async () => {
+    const app = await world.started();
+    await hasOlder();
+    const history = vi.fn(() => Promise.resolve({ more: true }));
+    const activity = new Activity({ store: app.store, history });
+    await Promise.all([activity.more(), activity.more()]);
+    expect(history).toHaveBeenCalledOnce();
   });
 
   it('asks for one group after another', async () => {

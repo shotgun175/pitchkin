@@ -10,6 +10,7 @@ import type { NoticesAnswer } from '../../../src/lib/push/browser';
 import type { Reply } from '../../../src/lib/sync';
 import You from '../../../src/lib/ui/You.svelte';
 import { addBill, createGroup, G, G2, seat } from '../../node/sync/helpers/make';
+import { ShownApp } from '../fixtures/shown-app.svelte';
 import { expectNoAxe } from '../ui/axe';
 import { expectNoOverflow, find, resetPage, smallTargets } from '../ui/look';
 import { GUEST, World } from './tab';
@@ -256,6 +257,7 @@ describe('signing out', () => {
     await vi.waitFor(() => expect(app.unsent.waiting).toBe(n));
     await ask('Sign out');
     expect(sheet()).toContain(question);
+    expect(sheet()).toContain("What hasn't been sent would be lost for good.");
     await button('Wait').click();
     await expect.poll(sheet).toBe('');
     expect(app.phase).toBe('ready');
@@ -301,6 +303,23 @@ describe('signing out', () => {
     ]);
   });
 
+  it('goes by what is seen again once that changes under the open sheet', async () => {
+    const real = await world.started();
+    const shown = new ShownApp(real.settings);
+    const app = Object.assign(shown, {
+      ...{ store: real.store, profile: null, hasNotices: () => false },
+      signOut: () => Promise.resolve({ ask: { waiting: 4, blocked: 0 } }),
+    });
+    shown.unsent = { ...shown.unsent, waiting: 1 };
+    await show(app.asApp);
+    await ask('Sign out');
+    await button('Sign out anyway').click();
+    await expect.poll(sheet).toContain('4 changes');
+    // Another tab adds one, and this one hears of it.
+    shown.unsent = { ...shown.unsent, waiting: 5 };
+    await expect.poll(sheet).toContain("5 changes haven't been sent.");
+  });
+
   it('takes no second tap for an answer to the question that has just changed', async () => {
     const app = await world.started();
     const signOut = vi.fn(() => Promise.resolve({ ask: { waiting: 4, blocked: 0 } }));
@@ -308,8 +327,25 @@ describe('signing out', () => {
     await ask('Sign out');
     await button('Sign out anyway').click();
     await expect.poll(sheet).toContain('4 changes');
-    find(document.body, 'dialog .actions :last-child').click();
+    find(document.body, 'dialog[open] .actions > :last-child').click();
     expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot be closed while the phone is being signed out', async () => {
+    const app = await world.started();
+    let fail = (): void => undefined;
+    const signOut = (): Promise<never> =>
+      new Promise((_, reject) => (fail = () => reject(new AppError('not_ready'))));
+    await show(but(app, { signOut }));
+    await ask('Sign out');
+    await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
+    await button('Go back').click();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(sheet()).not.toBe('');
+    fail();
+    await expect.poll(sheet).toContain("That didn't work");
+    await button('Go back').click();
+    await expect.poll(sheet).toBe('');
   });
 
   it('says so when it could not begin, and can be tried again', async () => {

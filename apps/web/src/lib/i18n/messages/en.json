@@ -971,6 +971,10 @@
     "message": "Leave on this phone?",
     "note": "The question when somebody pressed signout.guest."
   },
+  "signout.lost": {
+    "message": "What hasn't been sent would be lost for good.",
+    "note": "Below signout.waiting: what happens to the changes that were not sent when somebody signs out anyway."
+  },
   "signout.refused": {
     "message": "{n, plural, one {# change couldn't be sent and will be lost.} other {# changes couldn't be sent and will be lost.}} Sign out anyway?",
     "note": "The question before somebody signs out whose phone holds changes that the server did not take. n is how many."

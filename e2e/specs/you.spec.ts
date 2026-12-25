@@ -130,10 +130,13 @@ test('About shows the diagnostics here, which hold no address and no account', a
   account,
 }) => {
   const { page, id, email } = await account('Ana');
+  await page.goto('/');
+  await hasWorker(page);
   await page.goto('/you/about');
   const lines = page.locator('.pk-diagnostics li');
   await expect(lines.first()).toBeVisible();
   await expect(page.locator('.pk-diagnostics')).toContainText('session: account');
+  await expect(lines.filter({ hasText: /^worker:\/$/ })).toHaveCount(1);
   const all = (await lines.allTextContents()).join('\n');
   for (const secret of [id, email, 'localhost', 'http', 'Ana']) expect(all).not.toContain(secret);
 });
