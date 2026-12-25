@@ -172,13 +172,28 @@ const PLAYWRIGHT_TEST = ['@playwright/test', 'playwright/test'].map((name) => ({
     'Import test from fixtures.ts: it refuses and records what leaves this machine (spec 12.1).',
 }));
 
-/** A context with a proxy of its own would go around the one that records (spec 12.1). */
+const OWN_PROXY_MESSAGE =
+  'fixtures.ts sets the proxy, which records what leaves this machine (spec 12.1).';
+
+/** The same test behind import(); a selector cannot hold a slash, so a dot stands for it. */
+const PLAYWRIGHT_TEST_CALLS = importCalls(
+  '^@?playwright.test$',
+  'Import test from fixtures.ts: it refuses and records what leaves this machine (spec 12.1).',
+);
+
+/** A context or a browser with a proxy of its own would go around the one that records (spec 12.1). */
 const OWN_PROXY = ['Property[key', 'MemberExpression[property'].flatMap((start) =>
   ['name', 'value'].map((part) => ({
     selector: `${start}.${part}='proxy']`,
-    message: 'fixtures.ts sets the proxy, which records what leaves this machine (spec 12.1).',
+    message: OWN_PROXY_MESSAGE,
   })),
 );
+/** Chromium's options for a proxy, such as --no-proxy-server. */
+const PROXY_ARGS = ['Literal[value', 'TemplateElement[value.raw'].map((start) => ({
+  selector: `${start}=/^--(no-)?proxy-/]`,
+  message: OWN_PROXY_MESSAGE,
+}));
+const GUARDED = [...OWN_PROXY, ...PROXY_ARGS, ...PLAYWRIGHT_TEST_CALLS];
 
 /** The same modules behind import(). */
 const APP_CALLS = importCalls('^\\$(app\\W|service-worker)', APP_MESSAGE);
@@ -365,25 +380,28 @@ export default defineConfig([
     },
   },
   {
-    files: ['e2e/**/*.ts'],
+    // Playwright takes a spec with any of these endings.
+    files: ['e2e/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'],
+    languageOptions: { parser: tseslint.parser },
     ignores: ['e2e/fixtures.ts', 'e2e/playwright.config.ts', 'e2e/policy.config.ts'],
     rules: {
       'no-restricted-imports': ['error', { paths: PLAYWRIGHT_TEST }],
-      'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...OWN_PROXY],
+      'no-restricted-properties': ['error', ...CLOCK_AND_RANDOM_PROPERTIES],
+      'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...GUARDED],
     },
   },
   {
     files: ['e2e/ports/clock.ts'],
     rules: {
       'no-restricted-properties': ['error', ...RANDOM_PROPERTIES],
-      'no-restricted-syntax': ['error', ...RANDOM, ...OWN_PROXY],
+      'no-restricted-syntax': ['error', ...RANDOM, ...GUARDED],
     },
   },
   {
     files: ['e2e/ports/rng.ts'],
     rules: {
       'no-restricted-properties': ['error', ...CLOCK_PROPERTIES],
-      'no-restricted-syntax': ['error', ...CLOCK, ...OWN_PROXY],
+      'no-restricted-syntax': ['error', ...CLOCK, ...GUARDED],
     },
   },
   {
