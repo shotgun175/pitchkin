@@ -83,7 +83,10 @@ async function show(from = '/g/one'): Promise<ReturnType<typeof render>> {
   app = await world.started();
   return screen(from);
 }
-function screen(from = '/g/one'): ReturnType<typeof render> {
+function screen(
+  from = '/g/one',
+  keeps = (): Promise<boolean> => Promise.resolve(hasPasskey),
+): ReturnType<typeof render> {
   const leave = new Leave();
   leave.start(go);
   leave.arrived();
@@ -94,7 +97,7 @@ function screen(from = '/g/one'): ReturnType<typeof render> {
     ports: {
       firebase: firebaseClient(CONFIG, web.fetch),
       clock: world.timers.clock,
-      hasPasskey: () => Promise.resolve(hasPasskey),
+      hasPasskey: keeps,
     },
   });
 }
@@ -120,6 +123,12 @@ const hasGone = (path = '/g/one'): Promise<void> =>
 function hidePage(): void {
   for (const what of ['pagehide', 'pageshow'])
     dispatchEvent(new PageTransitionEvent(what, { persisted: true }));
+}
+/** Holds something until the test lets it go. */
+function gate(): { held: Promise<void>; letGo: () => void } {
+  let letGo: () => void = () => undefined;
+  const held = new Promise<void>((done) => (letGo = done));
+  return { held, letGo: () => letGo() };
 }
 const pause = (): Promise<void> => new Promise((done) => setTimeout(done, DEAF));
 /** Waits until there is a sheet and it listens. A tap that comes earlier does nothing, and nobody taps again. */
@@ -170,6 +179,15 @@ describe('the screen', () => {
       await button('Sign in another way').click();
       await expect.element(heading('Sign in')).toHaveFocus();
     }
+  });
+
+  it('has no password any more when somebody comes back to it from another step', async () => {
+    await show();
+    await userEvent.fill(passwordField(), PASSWORD);
+    await button('Use a recovery code').click();
+    await button('Sign in another way').click();
+    await expect.element(heading('Sign in')).toBeVisible();
+    expect(passwordField().value).toBe('');
   });
 });
 
@@ -298,6 +316,17 @@ describe('an email and a password', () => {
     await expect.element(field('Recovery code')).toHaveValue('');
   });
 
+  it('are wanted again by a page that was hidden', async () => {
+    await show();
+    says = [BUSY];
+    await signIn();
+    await expect.element(page.getByText(AGAIN)).toBeVisible();
+    hidePage();
+    await button('Try again').click();
+    await expect.element(page.getByText('Type your password again to go on.')).toBeVisible();
+    expect(tokens()).toHaveLength(1);
+  });
+
   it('wait for a sign-out that is not finished, and say so', async () => {
     setMarker();
     world.before = ({ path }) => (path === '/api/auth/signout' ? { kind: 'offline' } : null);
@@ -355,6 +384,13 @@ describe('a login without an account', () => {
   });
 });
 
+it('lets a person go on in a browser that never says whether it can keep a passkey', async () => {
+  app = await world.started();
+  await screen('/g/one', () => new Promise(() => undefined));
+  await signIn();
+  await hasGone();
+});
+
 describe('a new password', () => {
   const SENT = /^If that email has an account, a reset link is on its way/;
   it('is asked for with the email that was typed, and the answer tells nobody whether it is known', async () => {
@@ -384,6 +420,18 @@ describe('a new password', () => {
     await expect.element(page.getByText(/^Reset emails are used up for today/)).toBeVisible();
     await button('Send the link').click();
     await expect.element(page.getByText(SENT)).toBeVisible();
+  });
+
+  it('is asked for once, however often somebody taps', async () => {
+    await show();
+    await field('Email').fill(EMAIL);
+    await button('Forgot your password?').click();
+    await expect.element(button('Send the link')).toBeVisible();
+    const send = button('Send the link').element() as HTMLElement;
+    send.click();
+    send.click();
+    await expect.element(heading('Check your email')).toBeVisible();
+    expect(sentTo('/api/auth/reset')).toHaveLength(1);
   });
 
   it('does not bring back a person who has gone on', async () => {
@@ -581,6 +629,55 @@ describe('a passkey', () => {
     prompts.pick(PASSKEY);
     await hasGone();
     expect(app.phase).toBe('ready');
+  });
+
+  it('can be tried again when its answer was lost', async () => {
+    await show();
+    says = [LOST];
+    await button('Use a passkey').click();
+    const unsure = 'Your sign-in may have gone through. Try again.';
+    await expect.element(page.getByText(unsure)).toBeVisible();
+    await button('Try again').click();
+    await hasGone();
+  });
+
+  it('is not sent beside a password when it is picked there', async () => {
+    await show();
+    await soon(() => expect(prompts.asked).toEqual(['field']));
+    const { held, letGo } = gate();
+    const real = app.finishSignOut.bind(app);
+    const asked = vi.spyOn(app, 'finishSignOut').mockImplementation(async () => {
+      await held;
+      return real();
+    });
+    await signIn();
+    await soon(() => expect(asked).toHaveBeenCalled());
+    prompts.pick(PASSKEY);
+    await pause();
+    letGo();
+    await hasGone();
+    expect(sentTo('/verify')).toEqual([]);
+  });
+
+  it('is offered there only with a network', async () => {
+    app = await world.started();
+    await world.network(false);
+    await screen();
+    await pause();
+    expect(prompts.asked).toEqual([]);
+    expect(sentTo('/passkey/options')).toEqual([]);
+    await world.network(true);
+    await soon(() => expect(prompts.asked).toEqual(['field']));
+  });
+
+  it('is offered there again after a person closed the offer', async () => {
+    let end: (e: Error) => void = () => undefined;
+    prompts.waiting = () => new Promise((_, fail) => (end = fail));
+    await show();
+    await soon(() => expect(prompts.asked).toEqual(['field']));
+    world.timers.clock.advance(2 * MINUTE);
+    end(new DOMException('no', 'NotAllowedError'));
+    await soon(() => expect(prompts.asked).toEqual(['field', 'field']));
   });
 
   it('is offered there again after a way in that did not work', async () => {
@@ -866,8 +963,7 @@ describe('a guest who is still in a group', () => {
     world.before = busy;
     await signIn();
     await listens();
-    let letGo: () => void = () => undefined;
-    const held = new Promise<void>((done) => (letGo = done));
+    const { held, letGo } = gate();
     const before = world.syncs.length;
     world.before = async (r) => {
       await held;
@@ -884,21 +980,56 @@ describe('a guest who is still in a group', () => {
     expect(web.sent).toEqual([]);
   });
 
-  it('can sign in all the same', async () => {
+  it('can sign in all the same, and what the account can send is sent', async () => {
     await screen();
     world.before = busy;
     await signIn();
     await listens();
+    world.before = () => null;
+    world.server.enter(G, `a:${ANA.account}`, seat(3));
     await button('Sign in anyway').click();
     await hasGone();
     expect(tokens()).toHaveLength(1);
+    await world.pass(60_000);
+    // The yes was to what may happen, and here it does not: the account has the name of the guest.
+    const ids = [uuid('op', 1), uuid('op', 2)];
+    expect([...world.server.landed.keys()]).toEqual(expect.arrayContaining(ids));
+    expect(app).toMatchObject({ discarded: 0 });
+  });
+
+  it('is asked before a passkey too when the server refused the changes', async () => {
+    const prompts = new FakePrompts();
+    const items = await app.store.outbox();
+    await app.store.commit({ outboxPut: items.map((item) => ({ ...item, reason: 'seat_cap' })) });
+    await soon(() => expect(app.unsent).toMatchObject({ waiting: 0, blocked: 2 }));
+    await screen();
+    await button('Use a passkey').click();
+    await expect.element(page.getByRole('heading', { name: TITLE })).toBeVisible();
+    expect(prompts.asked).toEqual([]);
+  });
+
+  it('is asked anew when the session ends after the yes', async () => {
+    await screen();
+    world.before = busy;
+    await signIn('a wrong password');
+    await listens();
+    await button('Sign in anyway').click();
+    await expect.element(page.getByText(WRONG)).toBeVisible();
+    world.before = () => null;
+    world.session = null;
+    world.timers.clock.advance(20 * MINUTE);
+    await world.pass(60_000);
+    await soon(() => expect(app.phase).toBe('signed_out'));
+    await signIn();
+    const left = '2 changes were made as a guest';
+    await expect.element(page.getByRole('heading', { name: left })).toBeVisible();
+    expect(tokens()).toEqual([]);
   });
 
   it('keeps a recovery code when the screen is left while they are sent', async () => {
     const { unmount } = await screen();
     const before = world.syncs.length;
-    let letGo: () => void = () => undefined;
-    const held = new Promise<void>((done) => (letGo = done));
+    const { held, letGo } = gate();
     world.before = async () => {
       await held;
       return null;
@@ -975,6 +1106,27 @@ describe('somebody who is in already', () => {
 });
 
 describe('leaving the screen', () => {
+  it('before the answer has the next start say that the codes were never shown', async () => {
+    const { unmount } = await show();
+    const note = { by: 'password', invite: 'one', key: 'uid-1', account: null } as const;
+    const at = world.timers.clock.now();
+    await app.settings.update(() => ({ codesUnseen: [{ ...note, at }] }));
+    const { answer } = web;
+    const { held, letGo } = gate();
+    web.answer = async (r) => {
+      const given = await answer(r);
+      if (r.url === '/api/auth/signin') await held;
+      return given;
+    };
+    await signIn();
+    await soon(() => expect(tokens()).toHaveLength(1));
+    void unmount();
+    letGo();
+    await until(() => app.phase === 'ready');
+    await pause();
+    expect((await app.settings.all()).codesUnseen).toHaveLength(1);
+  });
+
   it('has a round find out who is here after an answer that was lost', async () => {
     const { unmount } = await show();
     says = [LOST];
@@ -992,8 +1144,7 @@ describe('leaving the screen', () => {
   it('while the request is on its way leads nowhere, and the person is in', async () => {
     const { unmount } = await show();
     const { answer } = web;
-    let letGo: () => void = () => undefined;
-    const held = new Promise<void>((done) => (letGo = done));
+    const { held, letGo } = gate();
     web.answer = async (r) => {
       const given = await answer(r);
       if (r.url === '/api/auth/signin') await held;
@@ -1011,8 +1162,7 @@ describe('leaving the screen', () => {
   it('before the password was looked at sends nothing to our server', async () => {
     const { unmount } = await show();
     const { answer } = web;
-    let letGo: () => void = () => undefined;
-    const held = new Promise<void>((done) => (letGo = done));
+    const { held, letGo } = gate();
     web.answer = async (r) => {
       await held;
       return answer(r);
