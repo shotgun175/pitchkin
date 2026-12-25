@@ -55,7 +55,9 @@ test(
     await context.setOffline(true);
     await page.getByRole('link', { name: 'New group' }).tap();
     await page.getByRole('textbox', { name: 'Name of the group' }).fill('Lakeside trip');
-    await page.getByRole('radio', { name: 'Trip' }).tap();
+    // A finger is on the words, which lie over the box.
+    await page.getByText('Trip', { exact: true }).tap();
+    await expect(page.getByRole('radio', { name: 'Trip' })).toBeChecked();
     await button(page, 'Make the group').tap();
     await expect(heading(page, 'Lakeside trip')).toBeVisible();
     await add(page, 'Bo', 'Cleo');
