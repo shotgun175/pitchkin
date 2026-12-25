@@ -232,6 +232,9 @@ function readOps(w: World, isOldLedger: boolean): void {
     if (typed !== undefined && op.kind === 'group.create') started.push([book, typed]);
     else if (typed !== undefined && !(isOldLedger && w.landed.has(row.op_id)))
       checkLanded(w, book, op, typed);
+    const isNew = book.last(op.entity_id) === undefined;
+    if (isNew && !isOldLedger && w.everMade.has(op.entity_id)) w.cameBack.add(op.entity_id);
+    w.everMade.add(op.entity_id);
     book.add(op);
     if (typed === undefined) continue;
     const place = w.landed.get(row.op_id);
@@ -812,8 +815,8 @@ export async function checkInvariants(w: World): Promise<void> {
 }
 
 /** Says whether a thing never was, or was deleted at some time. */
-const isOrWasGone = (book: Book | undefined, id: string): boolean =>
-  book?.things.get(id)?.some(({ state }) => isGone(state)) !== false;
+const isOrWasGone = (w: World, book: Book | undefined, id: string): boolean =>
+  w.cameBack.has(id) || book?.things.get(id)?.some(({ state }) => isGone(state)) !== false;
 
 /** What an older ledger may have changed since somebody typed: names, bills and groups come and go. */
 const isFromBefore = (w: World, typed: Typed | undefined): boolean =>
@@ -833,10 +836,8 @@ function isRightReason(
   if (isFromBefore(w, typed)) return true;
   const book = w.books.get(g);
   const wasIn = w.everIn.get(phone.name)?.has(g) === true;
-  const onBill = (): (Json | undefined)[] =>
-    op.k === 'expense.put'
-      ? namesOn(op.s as unknown as Json).map((id) => book?.last(id)?.state)
-      : [];
+  const named = op.k === 'expense.put' ? namesOn(op.s as unknown as Json) : [];
+  const onBill = (): (Json | undefined)[] => named.map((id) => book?.last(id)?.state);
   const isOut = wasIn && places?.has(g) !== true;
   // Somebody may take a new group back in one tab while they type in it in another.
   const isTakenBack = [...w.typed.values()].some(
@@ -874,11 +875,11 @@ function isRightReason(
     case 'removed':
       return isOut && was(({ state }) => state['st'] !== 'active');
     case 'seat_unknown':
-      return onBill().includes(undefined);
+      return onBill().includes(undefined) || named.some((id) => w.cameBack.has(id));
     case 'seat_inactive':
       return onBill().some((state) => state !== undefined && state['st'] !== 'active');
     case 'target_missing':
-      return op.k === 'comment.add' && isOrWasGone(book, String((op.s as { on: unknown }).on));
+      return op.k === 'comment.add' && isOrWasGone(w, book, String((op.s as { on: unknown }).on));
     case 'group_deleted':
       return book === undefined || book.ops.some(({ kind }) => kind === 'group.delete');
     default:

@@ -270,6 +270,10 @@ export class World {
   readonly landed = new Map<string, { g: string; seq: number }>();
   /** The ops whose place in a log was lost when an older ledger came back. */
   readonly undone = new Set<string>();
+  /** Every name, bill and comment that a log ever held, by its id. */
+  readonly everMade = new Set<string>();
+  /** Those that an older ledger did not have and that were sent again: for a while nobody knew of them. */
+  readonly cameBack = new Set<string>();
   /** The ops that a phone took back before it ever sent them. */
   readonly neverSent = new Set<string>();
   /** The ops that a phone let go of without sending them, each for a reason that was checked. */

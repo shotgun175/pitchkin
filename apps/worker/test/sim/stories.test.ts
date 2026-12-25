@@ -231,6 +231,30 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       },
     ],
   ],
+  'a bill for a name that an older ledger did not have, before the name is sent again': [
+    7,
+    [
+      ...steps(['claim', 9, 5, 728], ['rename', 8, 3, 0], ['person', 6]),
+      {
+        do: 'together',
+        steps: steps(['edit', 1, 829, 463], ['stop', 6, 829, 463]),
+        order: [3, 3, 3, 0, 0, 2, 1, 0, 2, 2, 1, 0],
+      },
+      ...steps(['travel', 0, 652, 456], ['shares', 1, 998, 788]),
+    ],
+  ],
+  'a comment on a bill that an older ledger did not have, before the bill is sent again': [
+    7,
+    [
+      ...steps(['claim', 9, 5, 728], ['rename', 8, 3, 0], ['bill', 6]),
+      {
+        do: 'together',
+        steps: steps(['edit', 1, 829, 463], ['stop', 6, 829, 463]),
+        order: [3, 3, 3, 0, 0, 2, 1, 0, 2, 2, 1, 0],
+      },
+      ...steps(['travel', 0, 652, 456], ['comment', 1, 0, 2]),
+    ],
+  ],
   // The first number means a sign-out and then a join, the second that the answer is lost after its cookie.
   'an account that signs out and a guest who joins on its phone, and neither answer is heard': [
     3,
@@ -425,6 +449,22 @@ describe('phones against the real server', () => {
     await phone.memory.commit({ outboxPut: [{ ...item, reason: 'not_found' }] });
     await expect(checkQuiescent(w)).rejects.toThrow('what was refused was refused rightly');
   });
+
+  // What the older ledger holds, or what was only changed since, was there all the time.
+  it.each(['seat_unknown', 'target_missing'] as const)(
+    'a phone that is told "%s" of what an older ledger had',
+    async (reason) => {
+      const name = reason === 'seat_unknown' ? 'bill' : 'comment';
+      const w = await hear(steps(['bill', 1], ['sync', 1], ['backup'], ['travel']), 3);
+      const phone = w.phone(1);
+      await go(w, steps(['rename', 1], ['edit', 1], [name, 1]));
+      const item = (await phone.memory.outbox()).at(-1) as OutboxItem;
+      expect(item.op.k).toBe(name === 'bill' ? 'expense.put' : 'comment.add');
+      await phone.memory.commit({ outboxPut: [{ ...item, reason }] });
+      await comeToRest(w);
+      await expect(checkQuiescent(w)).rejects.toThrow('what was refused was refused rightly');
+    },
+  );
 
   // It never hears that it was in the group again, so it asks nothing of it and keeps the older reason.
   it('a phone that is told of a removed name, and is in and out again without hearing of it', async () => {
