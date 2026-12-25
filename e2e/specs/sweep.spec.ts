@@ -76,11 +76,22 @@ async function expectAccess({ page }: Swept, id: string): Promise<void> {
   }
 }
 
-async function takePictures({ page }: Swept, id: string, language: string): Promise<void> {
+/**
+ * Takes the pictures that people look at. A long page gets a window that shows all of it: in a picture of the
+ * whole page taken from a small window, the bar of the tabs would lie across the middle.
+ */
+async function takePictures({ page, checks }: Swept, id: string, language: string): Promise<void> {
+  const window = page.viewportSize();
+  if (window === null) throw new Error('the project has no size');
+  await page.setViewportSize({
+    ...window,
+    height: await checks.evaluate((all) => all.wholeHeight()),
+  });
   for (const colorScheme of THEMES) {
     await page.emulateMedia({ colorScheme });
     await page.screenshot({ path: join(PICTURES, `${id}.${colorScheme}.${language}.png`) });
   }
+  await page.setViewportSize(window);
 }
 
 /** Taps the first link or button, which nothing may answer with a movement. */

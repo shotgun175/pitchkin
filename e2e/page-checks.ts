@@ -54,6 +54,7 @@ function inThePage(target: number) {
     return line.length > 40 ? `${line.slice(0, 40)}...` : line;
   };
   const nameOf = (element: Element): string => {
+    if (element.contains(document.body)) return 'the page';
     const words = element.getAttribute('aria-label') ?? element.textContent;
     return `${element.tagName.toLowerCase()} "${short(words)}"`;
   };
@@ -83,11 +84,16 @@ function inThePage(target: number) {
     return found;
   }
 
-  /** Whether an element stays where it is while the page, or the dialog around it, scrolls. */
-  const stays = (element: Element, within: Element): boolean =>
-    upFrom(element)
-      .slice(0, upFrom(element).indexOf(within))
-      .some((each) => ['fixed', 'sticky'].includes(styleOf(each).position));
+  /**
+   * How an element goes along when the page, or the dialog around it, scrolls: not at all when something
+   * it stands in is fixed, up to the edge when that is sticky, and otherwise with everything else.
+   */
+  function hold(element: Element, within: Element): 'fixed' | 'sticky' | 'none' {
+    const around = upFrom(element);
+    const positions = around.slice(0, around.indexOf(within)).map((each) => styleOf(each).position);
+    if (positions.includes('fixed')) return 'fixed';
+    return positions.includes('sticky') ? 'sticky' : 'none';
+  }
 
   /** Finds the bars that lie over the lower end of the page, such as the one of the tabs. */
   const barsBelow = (within: Element): Element[] =>
@@ -102,6 +108,14 @@ function inThePage(target: number) {
     inner: innerWidth,
     scroll: document.documentElement.scrollWidth,
   });
+
+  /** How high the window has to be so that nothing of the page, or of the dialog in front, is left to scroll. */
+  function wholeHeight(): number {
+    const scope = front();
+    const { scrollHeight, clientHeight } =
+      scope === document.body ? document.documentElement : scope;
+    return innerHeight + scrollHeight - clientHeight;
+  }
 
   /** A link in a sentence is as high as its line. A row of links alone is no sentence. */
   function inSentence(element: Element): boolean {
@@ -227,23 +241,30 @@ function inThePage(target: number) {
         element,
         places: () => [element.getBoundingClientRect()],
       })),
-    ].map((thing) => ({ ...thing, fixed: stays(thing.element, scope) }));
+    ].map((thing) => ({ ...thing, held: hold(thing.element, scope) }));
     const bars = barsBelow(scope).map((bar) => bar.getBoundingClientRect().top);
     const below = Math.min(innerHeight - bottom, ...bars);
     const problems = new Set<string>();
 
     const before = scroller.scrollTop;
     scroller.scrollTo({ top: 0, behavior: 'instant' });
-    for (const { name, places, fixed } of things) {
+    for (const { name, places, held } of things) {
       if (places().some((place) => place.width > 0 && place.top < top - 0.5 && place.bottom > 0))
         problems.add(`${name} is under the upper edge`);
-      if (fixed && places().some((place) => place.bottom > innerHeight - bottom + 0.5))
+      if (held === 'fixed' && places().some((place) => place.bottom > innerHeight - bottom + 0.5))
         problems.add(`${name} is under the lower edge`);
     }
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'instant' });
-    for (const { name, places, fixed } of things)
-      if (!fixed && places().some((place) => place.width > 0 && place.bottom > below + 0.5))
+    for (const { name, places, held } of things) {
+      // What sticks to the upper edge is there only now. Going out of the window it is no longer held.
+      if (held === 'sticky' && places().some((place) => place.top > -1 && place.top < top - 0.5))
+        problems.add(`${name} is under the upper edge`);
+      if (
+        held !== 'fixed' &&
+        places().some((place) => place.width > 0 && place.bottom > below + 0.5)
+      )
         problems.add(`${name} is under the lower edge or a bar`);
+    }
     scroller.scrollTo({ top: before, behavior: 'instant' });
     return [...problems];
   }
@@ -312,7 +333,8 @@ function inThePage(target: number) {
       )
         problems.push(`has an outline that ${nameOf(around)} cuts off`);
     }
-    for (const over of document.querySelectorAll('*')) {
+    // A bar behind an open dialog covers nothing of it.
+    for (const over of front().querySelectorAll('*')) {
       if (!['fixed', 'sticky'].includes(styleOf(over).position) || !isSeen(over)) continue;
       if (over.contains(ring) || ring.contains(over)) continue;
       const place = over.getBoundingClientRect();
@@ -336,7 +358,7 @@ function inThePage(target: number) {
     const place = element.getBoundingClientRect();
     const scrolled = scrollY;
     // What stays in its place has none in the order of the page.
-    if (!stays(element, front())) {
+    if (hold(element, front()) === 'none') {
       const isBack =
         last !== null &&
         place.bottom + scrolled <= last.place.top + last.scrolled + 1 &&
@@ -383,7 +405,7 @@ function inThePage(target: number) {
   };
 
   return {
-    ...{ widths, smallTargets, cutTexts, untranslated, covered },
+    ...{ widths, wholeHeight, smallTargets, cutTexts, untranslated, covered },
     ...{ beforeTheFirst, stop, neverReached, movement, toTap },
   };
 }
