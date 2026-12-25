@@ -56,6 +56,9 @@ const text = (): string => document.body.innerText.replace(/\s+/g, ' ');
 /** Waits for a sentence. It may come only after a round, which writes slowly in WebKit on Windows. */
 const says = (words: string): Promise<void> =>
   vi.waitFor(() => expect(text()).toContain(words), { timeout: 10_000 });
+/** The form of a field. A test that sends it itself goes past the button, which is off while something is saved. */
+const formOf = (of: ReturnType<typeof page.getByRole>): HTMLFormElement =>
+  (of.element() as HTMLInputElement).form as HTMLFormElement;
 /** Lets a sheet hear taps, and a second tap be no longer one of two in a row. */
 const rest = (): Promise<void> => new Promise((done) => setTimeout(done, 750));
 
@@ -383,11 +386,21 @@ describe('the sheet for a new person', () => {
     expect(await app.store.outbox()).toHaveLength(1);
   });
 
+  it('makes one person when the form is sent twice before the button is off', async () => {
+    const app = await holding();
+    await openSheet(app);
+    await field().fill('Cleo');
+    for (let n = 0; n < 2; n += 1) formOf(field()).requestSubmit();
+    await says('Added');
+    await world.quiet();
+    expect(await app.store.outbox()).toHaveLength(1);
+  });
+
   it('takes a second tap that comes after the add for one of two, and a later one at its word', async () => {
     const app = await holding();
     await openSheet(app);
     await field().fill('Cleo');
-    const form = (field().element() as HTMLInputElement).form as HTMLFormElement;
+    const form = formOf(field());
     const tapAt = (timeStamp: number): void => {
       const event = new SubmitEvent('submit', { bubbles: true, cancelable: true });
       Object.defineProperty(event, 'timeStamp', { value: timeStamp });
@@ -502,6 +515,20 @@ describe('the screen for a new group', () => {
     });
     expect(went).toEqual([`/g/${ops[0]?.g}`]);
     expect(update.isHeld('typing')).toBe(false);
+  });
+
+  it('makes one group when the form is sent twice, and again before the screen is left', async () => {
+    const app = await holding();
+    await render(NewGroup, { app, leave });
+    await field().fill('Lakeside trip');
+    const form = formOf(field());
+    for (let n = 0; n < 2; n += 1) form.requestSubmit();
+    await vi.waitFor(() => expect(went).not.toEqual([]), { timeout: 10_000 });
+    form.requestSubmit();
+    await world.quiet();
+    const ops = await made(app);
+    expect(ops).toHaveLength(1);
+    expect(new Set(went)).toEqual(new Set([`/g/${ops[0]?.g}`]));
   });
 
   it('begins with the currency of the account', async () => {
