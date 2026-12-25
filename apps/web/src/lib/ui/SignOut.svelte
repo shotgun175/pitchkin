@@ -1,0 +1,118 @@
+<script lang="ts">
+  import type { App } from '../app/app.svelte.ts';
+  import { isApplePhone } from '../app/device.ts';
+  import type { Loss } from '../app/exits.ts';
+  import { live } from '../app/live.svelte.ts';
+  import { t } from '../i18n/index.svelte.ts';
+  import Button from './Button.svelte';
+  import Live from './Live.svelte';
+  import Msg from './Msg.svelte';
+  import Sheet from './Sheet.svelte';
+
+  type Props = {
+    app: Pick<App, 'identity' | 'unsent' | 'store' | 'signOut'>;
+    open: boolean;
+    onclose: () => void;
+    /** Whether the browser and the Home Screen are signed in together. */
+    isApple?: boolean;
+  };
+  const { app, open, onclose, isApple = isApplePhone() }: Props = $props();
+
+  /** How long a question that has just changed takes no answer, as when somebody taps twice. */
+  const DEAF = 400;
+
+  const isGuest = $derived(app.identity?.account === null);
+  const groups = $derived.by(() => {
+    const { store } = app;
+    return live(() => store.groups(), []);
+  });
+
+  /** What would go, as far as the app shows it. */
+  const seen = $derived.by((): Loss => {
+    const { waiting, blocked, kept, nobodys } = app.unsent;
+    return { waiting, blocked: blocked + kept + nobodys.count };
+  });
+  /** What would go as the app said when it was asked to sign out, and what was seen then. */
+  let told = $state.raw<{ loss: Loss; seen: Loss } | null>(null);
+  const loss = $derived(
+    told !== null && told.seen.waiting === seen.waiting && told.seen.blocked === seen.blocked
+      ? told.loss
+      : seen,
+  );
+  const n = $derived(loss.waiting + loss.blocked);
+
+  let isBusy = $state(false);
+  let hasFailed = $state(false);
+
+  /** Signs out with the loss that stands on the sheet. When more would go by now, the sheet asks again. */
+  async function go(): Promise<void> {
+    isBusy = true;
+    hasFailed = false;
+    try {
+      const answer = await app.signOut(loss);
+      // It stays busy: this page is over, and the start is on its way.
+      if (!('ask' in answer)) return;
+      told = { loss: answer.ask, seen };
+      await new Promise((done) => setTimeout(done, DEAF));
+    } catch {
+      hasFailed = true;
+    }
+    isBusy = false;
+  }
+
+  /** Closes the sheet, unless the phone is being signed out by now. */
+  function close(): void {
+    if (isBusy) return;
+    hasFailed = false;
+    onclose();
+  }
+</script>
+
+<Sheet {open} title={t(isGuest ? 'signout.guest_title' : 'signout.title')} onclose={close}>
+  {#if n > 0}
+    <Live role="status">
+      <p>
+        <strong>
+          {#if loss.waiting > 0}<Msg key="signout.waiting" args={{ n }} />
+          {:else}<Msg key="signout.refused" args={{ n }} />{/if}
+        </strong>
+      </p>
+    </Live>
+  {/if}
+  <p>
+    {#if isGuest}<Msg key="signout.groups" args={{ n: groups.value.length }} />
+    {:else}<Msg key="signout.removes" />{/if}
+  </p>
+  {#if isApple}<p><Msg key="signout.apple" /></p>{/if}
+  <p class="aside"><Msg key="ended.history" /></p>
+  {#if hasFailed}<Live role="alert"><p class="failed"><Msg key="signout.failed" /></p></Live>{/if}
+  {#snippet actions()}
+    {#if n > 0}
+      <Button onclick={close}>
+        {#if loss.waiting > 0}<Msg key="signout.wait" />{:else}<Msg key="signout.back" />{/if}
+      </Button>
+      <Button kind="danger" busy={isBusy} onclick={() => void go()}
+        ><Msg key="signout.anyway" /></Button
+      >
+    {:else}
+      <Button kind={isGuest ? 'danger' : 'main'} busy={isBusy} onclick={() => void go()}>
+        {#if isGuest}<Msg key="signout.guest" />{:else}<Msg key="signout.account" />{/if}
+      </Button>
+      <Button kind="quiet" onclick={close}><Msg key="signout.back" /></Button>
+    {/if}
+  {/snippet}
+</Sheet>
+
+<style>
+  p {
+    margin: 0;
+  }
+
+  .aside {
+    color: var(--text2);
+  }
+
+  .failed {
+    color: var(--owe);
+  }
+</style>

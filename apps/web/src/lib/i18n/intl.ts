@@ -72,6 +72,10 @@ export function formatWhen(at: number, now: number, locale: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
 }
 
+/** Gives the name of a language in that language, or its code where the browser does not know it. */
+export const nameOfLanguage = (locale: string): string =>
+  new Intl.DisplayNames([locale], { type: 'language' }).of(locale) ?? locale;
+
 /** Writes a number that counts things. */
 export function formatCount(n: number, locale: string): string {
   return new Intl.NumberFormat(locale).format(n);

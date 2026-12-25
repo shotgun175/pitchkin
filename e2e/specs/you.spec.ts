@@ -1,0 +1,155 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from '../fixtures';
+import type { Link } from '../stack';
+import { hasWorker, queueComments } from '../queue';
+
+// The screen You and what it leads to, on a real phone's browser with the real server.
+
+test.skip(() => test.info().project.name !== 'iphone-webkit', 'one browser of an iPhone is enough');
+
+const background = (page: Page): Promise<string> =>
+  page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+/** The colors that the browser may give its bar. */
+const bars = (page: Page): Promise<string[]> =>
+  page
+    .locator('meta[name="theme-color"]')
+    .evaluateAll((all) => all.map((each) => (each as HTMLMetaElement).content));
+const idOf = ({ path }: Link): string => path.slice('/g/'.length, path.indexOf('#'));
+/** How many changes the phone holds. */
+const held = (page: Page): Promise<number> =>
+  page.evaluate(
+    () =>
+      new Promise<number>((done, failed) => {
+        const open = indexedDB.open('pitchkin');
+        open.onerror = () => failed(new Error('no database'));
+        open.onsuccess = () => {
+          const db = open.result;
+          const count = db.transaction('outbox').objectStore('outbox').count();
+          count.onsuccess = () => {
+            db.close();
+            done(count.result);
+          };
+        };
+      }),
+  );
+
+test('a look that is chosen changes the colors at once, and is there after the page loads again', async ({
+  account,
+}) => {
+  const { page } = await account('Ana');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/you');
+  await expect(page.getByRole('radio', { name: 'Dark' })).toBeVisible();
+  const light = await background(page);
+  await page.getByRole('radio', { name: 'Dark' }).tap();
+  await expect.poll(() => background(page)).not.toBe(light);
+  const dark = await background(page);
+  const [bar] = await bars(page);
+  expect(await bars(page)).toEqual([bar, bar]);
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  expect(await background(page)).toBe(dark);
+  expect(await bars(page)).toEqual([bar, bar]);
+});
+
+test('a language that is chosen changes every text, and stays', async ({ account }) => {
+  const { page } = await account('Ana');
+  await page.goto('/you');
+  const languages = page.getByRole('radiogroup', { name: 'Language' });
+  await expect(languages).toBeVisible();
+  /** The texts of the app, without what is the same in every language. */
+  const texts = (): Promise<string[]> =>
+    page.evaluate(() => {
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      const all: string[] = [];
+      while (walk.nextNode()) {
+        const { parentElement, data } = walk.currentNode as Text;
+        if (/[a-z]{3}/i.test(data) && !parentElement?.closest('[data-raw], bdi, script, style'))
+          all.push(data.trim());
+      }
+      return all;
+    });
+  const english = await texts();
+  expect(english).toContain('Your privacy');
+  await languages.locator('input[value="en-XA"]').tap();
+  await expect(page.getByText('Your privacy', { exact: true })).toBeHidden();
+  const other = await texts();
+  expect(other.filter((text) => english.includes(text))).toEqual([]);
+  await page.reload();
+  await expect(page.locator('input[value="en-XA"]')).toBeChecked();
+  expect(await texts()).toEqual(other);
+});
+
+for (const { n, question } of [
+  { n: 1, question: "1 change hasn't been sent. Sign out anyway, or wait until you're online?" },
+  { n: 3, question: "3 changes haven't been sent. Sign out anyway, or wait until you're online?" },
+])
+  test(`signing out asks about ${n} unsent, and Wait keeps everything`, async ({
+    account,
+    group,
+  }) => {
+    const ana = await account('Ana');
+    const trip = await group(ana, { name: 'Lakeside trip', seats: ['Bo'] });
+    const { page, context } = ana;
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: 'Lakeside trip' })).toContainText('2 people');
+    await hasWorker(page);
+    await context.setOffline(true);
+    await queueComments(page, idOf(trip), n);
+    await page.goto('/you');
+    await page.getByRole('button', { name: 'Sign out', exact: true }).tap();
+    const sheet = page.getByRole('dialog', { name: 'Sign out?' });
+    await expect(sheet).toContainText(question);
+    // The sheet takes no tap in its first moment.
+    await page.waitForTimeout(500);
+    await sheet.getByRole('button', { name: 'Wait' }).tap();
+    await expect(sheet).toBeHidden();
+    expect(await held(page)).toBe(n);
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: 'Lakeside trip' })).toBeVisible();
+  });
+
+test('a guest who leaves has nothing on the phone any more', async ({ account, group, guest }) => {
+  const ana = await account('Ana');
+  const { path } = await group(ana, { name: 'Lakeside trip', seats: ['Bo'] });
+  const { page, context } = await guest(path, 'Bo');
+  await page.goto('/you');
+  await page.getByRole('button', { name: 'Leave on this phone' }).tap();
+  const sheet = page.getByRole('dialog', { name: 'Leave on this phone?' });
+  await expect(sheet).toContainText('This removes 1 group from this phone.');
+  await expect(sheet).toContainText('This also signs out Pitchkin in Safari');
+  await page.waitForTimeout(500);
+  await sheet.getByRole('button', { name: 'Leave on this phone' }).tap();
+  await expect(page.getByRole('heading', { level: 1, name: 'Pitchkin' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/');
+  expect((await context.cookies()).filter(({ name }) => name.endsWith('pk_s'))).toEqual([]);
+  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
+});
+
+test('About shows the diagnostics here, which hold no address and no account', async ({
+  account,
+}) => {
+  const { page, id, email } = await account('Ana');
+  await page.goto('/you/about');
+  const lines = page.locator('.pk-diagnostics li');
+  await expect(lines.first()).toBeVisible();
+  await expect(page.locator('.pk-diagnostics')).toContainText('session: account');
+  const all = (await lines.allTextContents()).join('\n');
+  for (const secret of [id, email, 'localhost', 'http', 'Ana']) expect(all).not.toContain(secret);
+});
+
+test('privacy and safety can be read without signing in, and without a network', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/privacy');
+  await expect(page.getByRole('heading', { level: 1, name: 'Your privacy' })).toBeVisible();
+  await hasWorker(page);
+  await context.setOffline(true);
+  await page.goto('/help/safety');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'If someone in a group is harassing you' }),
+  ).toBeVisible();
+  await page.goto('/privacy');
+  await expect(page.getByRole('heading', { level: 1, name: 'Your privacy' })).toBeVisible();
+});

@@ -1,4 +1,28 @@
 {
+  "about.brand": {
+    "message": "Pitchkin's name and icon are not part of the open-source license.",
+    "note": "A sentence on the screen About, below the links. Others may use the code of the app, but not its name and its icon."
+  },
+  "about.licenses": {
+    "message": "Licenses of what it's made with",
+    "note": "A row on the screen About that leads to a long text: the licenses of the software and the font that the app uses."
+  },
+  "about.open": {
+    "message": "Free and open source",
+    "note": "A heading on the screen About: the app costs nothing, and everybody can read how it is made."
+  },
+  "about.source": {
+    "message": "Source code",
+    "note": "A row on the screen About that leads to the code of the app, on the site GitHub."
+  },
+  "about.title": {
+    "message": "About Pitchkin",
+    "note": "The title of the screen with the version of the app, and the row on the screen You that leads there. Pitchkin is the name of the app."
+  },
+  "about.version": {
+    "message": "Version {version} ({build})",
+    "note": "The version of the app, such as 1.2.0. build is a short code of letters and digits that says exactly which one it is."
+  },
   "app.leave.body": {
     "message": "What you haven't saved here will be lost.",
     "note": "The text below app.leave.title. It may be a bill that is half typed, a sign-up, or recovery codes."
@@ -359,6 +383,22 @@
     "message": "Pitchkin can't start",
     "note": "The heading of the screen when the app cannot use this browser."
   },
+  "diagnostics.copied": {
+    "message": "Copied.",
+    "note": "Shown and read out after somebody pressed diagnostics.copy."
+  },
+  "diagnostics.copy": {
+    "message": "Copy these lines",
+    "note": "A button below the technical lines of diagnostics.title."
+  },
+  "diagnostics.failed": {
+    "message": "This browser didn't let the app copy.",
+    "note": "Shown and read out when the browser refused what diagnostics.copy asks for."
+  },
+  "diagnostics.title": {
+    "message": "Diagnostics",
+    "note": "A heading on the screen About, only in versions for testing. Below it stand technical lines about the app on this phone."
+  },
   "ended.emptied": {
     "message": "This browser removed everything Pitchkin kept here. What was sent before is safe.",
     "note": "Below ended.emptied_title."
@@ -539,6 +579,14 @@
     "message": "{named, select, yes {{name}} other {Someone}} left {group} on a guest phone.",
     "note": "A line on the screen Activity. name is the person who left; named says whether the name is known. group is the name of a group."
   },
+  "feed.empty": {
+    "message": "When someone changes something in one of your groups, it shows up here.",
+    "note": "The text below feed.empty_title."
+  },
+  "feed.empty_title": {
+    "message": "Nothing has happened yet",
+    "note": "A heading on the screen Activity while there is nothing to show."
+  },
   "feed.group.create": {
     "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} started the group {group}.",
     "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. group is the name of a group."
@@ -570,6 +618,14 @@
   "feed.link.reset": {
     "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} reset the link of {group}. {ended, plural, =0 {No guest phone was signed out.} one {# guest phone was signed out.} other {# guest phones were signed out.}}",
     "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. group is the name of a group. ended is how many phones without an account lost their place in the group."
+  },
+  "feed.more": {
+    "message": "Show more",
+    "note": "A button at the end of the list of what happened in the groups. It shows older lines."
+  },
+  "feed.offline": {
+    "message": "You need a connection for this.",
+    "note": "Shown when somebody pressed feed.more and the older lines could not be had."
   },
   "feed.other": {
     "message": "Something changed in {group}.",
@@ -606,6 +662,10 @@
   "frame.ending": {
     "message": "Signing out",
     "note": "Stands alone on the screen for a moment while the phone signs out and deletes what the app kept."
+  },
+  "friends.empty": {
+    "message": "Friends you add bills with will show up here.",
+    "note": "The only text on the screen Friends while nobody is on it."
   },
   "groups.away": {
     "message": "Put away",
@@ -711,6 +771,78 @@
     "message": "That isn't a Pitchkin link.",
     "note": "Below the field of paste.label, when there is no link of ours in what was pasted."
   },
+  "privacy.ads": {
+    "message": "There are no ads and no trackers.",
+    "note": "A paragraph of the page about privacy. "
+  },
+  "privacy.copy": {
+    "message": "Pitchkin also keeps a copy of your groups here, so that it opens without a network, and a cookie that keeps you signed in.",
+    "note": "A paragraph of the page about privacy. It stands below privacy.phone_title. A cookie is a small note in the browser."
+  },
+  "privacy.google": {
+    "message": "If you sign in with an email, Google checks your password and sends the emails for it. Pitchkin's own server never gets your password.",
+    "note": "A paragraph of the page about privacy. "
+  },
+  "privacy.kept": {
+    "message": "The names you type, bills, and your email if you sign up with one, on Cloudflare's servers in the United States.",
+    "note": "A paragraph of the page about privacy. It stands below \"What Pitchkin keeps\" and goes on from it. Cloudflare is the company whose computers the app runs on."
+  },
+  "privacy.kept_title": {
+    "message": "What Pitchkin keeps",
+    "note": "A heading of the page about privacy."
+  },
+  "privacy.later": {
+    "message": "A full page comes before Pitchkin opens to more people.",
+    "note": "A paragraph of the page about privacy. The last one: this page is short because only a few people use the app so far."
+  },
+  "privacy.link": {
+    "message": "Everybody who has a group's link can open it and see the whole group, so share it only with people you trust.",
+    "note": "A paragraph of the page about privacy. "
+  },
+  "privacy.marks": {
+    "message": "It may keep two small marks in the browser: {signout}, when signing out isn't finished yet, and {given}, for changes you gave up.",
+    "note": "A paragraph of the page about privacy. signout and given are the technical names of the two marks, and are the same in every language."
+  },
+  "privacy.others_title": {
+    "message": "Who else is involved",
+    "note": "A heading of the page about privacy."
+  },
+  "privacy.out": {
+    "message": "Open You and tap \"Sign out\", or \"Leave on this phone\" if you are a guest. That removes everything Pitchkin keeps on this phone. Your groups and your account stay on the server.",
+    "note": "A paragraph of the page about privacy. \"You\" is tab.you, \"Sign out\" is signout.account and \"Leave on this phone\" is signout.guest: use the same words."
+  },
+  "privacy.out_title": {
+    "message": "How to remove it",
+    "note": "A heading of the page about privacy: how to take off the phone what privacy.phone_title is about."
+  },
+  "privacy.owner": {
+    "message": "The person who runs Pitchkin can read what is kept there.",
+    "note": "A paragraph of the page about privacy. What is kept is not hidden from the owner of this Pitchkin."
+  },
+  "privacy.phone_title": {
+    "message": "What is only on this phone",
+    "note": "A heading of the page about privacy."
+  },
+  "privacy.phones": {
+    "message": "Also which kind of browser and phone you use, such as Safari on iPhone, and when you last used Pitchkin.",
+    "note": "A paragraph of the page about privacy. It goes on from privacy.kept."
+  },
+  "privacy.push": {
+    "message": "Notices pass through the service of your phone's maker or your browser: Apple, Google, Microsoft or Mozilla. They never hold an amount.",
+    "note": "A paragraph of the page about privacy. "
+  },
+  "privacy.pwned": {
+    "message": "A new password is compared with a list of leaked ones. The service that has the list, Have I Been Pwned, gets five characters of a scrambled form of it, never the password.",
+    "note": "A paragraph of the page about privacy. Have I Been Pwned is the name of the service. The scrambled form is what experts call a hash."
+  },
+  "privacy.title": {
+    "message": "Your privacy",
+    "note": "The title of the page about privacy."
+  },
+  "privacy.unsent": {
+    "message": "Changes that haven't been sent yet are only on this phone. If you lose it, they are lost.",
+    "note": "A paragraph of the page about privacy. "
+  },
   "push.activity": {
     "message": "New activity in Pitchkin",
     "note": "Shown in a notice of the phone, also while it is locked, when there is nothing more exact to say. Below the name of the app."
@@ -771,6 +903,94 @@
     "message": "Your password was changed on {device}. Not you? Sign in with your passkey or a recovery code and check.",
     "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. It may also have been reset by email. This phone is signed out by then, and whoever reads this may not know the new password, so only a passkey or one of the ten recovery codes helps."
   },
+  "safety.help": {
+    "message": "If you are in danger, call your local emergency number. The police or a local help line can also help with threats and stalking.",
+    "note": "Below safety.help_title."
+  },
+  "safety.help_title": {
+    "message": "Get help near you",
+    "note": "A heading of the page about harassment."
+  },
+  "safety.leave": {
+    "message": "Open You and tap \"Leave on this phone\", or \"Sign out\" if you have an account. This removes every group from this phone. Your name stays in the groups, and the others can still see it.",
+    "note": "Below safety.leave_title. \"You\" is tab.you, \"Leave on this phone\" is signout.guest and \"Sign out\" is signout.account: use the same words."
+  },
+  "safety.leave_title": {
+    "message": "Leave on this phone",
+    "note": "A heading of the page about harassment."
+  },
+  "safety.link": {
+    "message": "Ask someone you trust in the group to change its link. Then nobody new can join with the old one. People who are in the group already stay in it.",
+    "note": "Below safety.link_title. Anybody joins a group with its link."
+  },
+  "safety.link_title": {
+    "message": "Ask for a new link",
+    "note": "A heading of the page about harassment."
+  },
+  "safety.save": {
+    "message": "Take screenshots before you do anything else. Once you leave, this phone no longer has the group.",
+    "note": "Below safety.save_title."
+  },
+  "safety.save_title": {
+    "message": "Save what they wrote",
+    "note": "A heading of the page about harassment."
+  },
+  "safety.title": {
+    "message": "If someone in a group is harassing you",
+    "note": "The title of the page about harassment."
+  },
+  "signout.account": {
+    "message": "Sign out",
+    "note": "The button at the end of the screen You for somebody with an account, and the one in the sheet that it opens."
+  },
+  "signout.anyway": {
+    "message": "Sign out anyway",
+    "note": "A button below signout.waiting or signout.refused: the phone is signed out, and what was not sent is lost."
+  },
+  "signout.apple": {
+    "message": "This also signs out Pitchkin in Safari and on your Home Screen.",
+    "note": "In the sheet that asks about signing out, on an iPhone or iPad only: the app in the browser and the one on the Home Screen are signed in together."
+  },
+  "signout.back": {
+    "message": "Go back",
+    "note": "A button in the sheet that asks about signing out: nothing happens."
+  },
+  "signout.failed": {
+    "message": "That didn't work, and nothing was removed. Try again in a moment.",
+    "note": "In the sheet that asks about signing out, when it could not begin."
+  },
+  "signout.groups": {
+    "message": "{n, plural, =0 {This removes everything Pitchkin keeps on this phone.} one {This removes # group from this phone. You can come back with the group's link.} other {This removes # groups from this phone. You can come back with each group's link.}}",
+    "note": "In the sheet that asks a guest about leaving. n is how many groups are on the phone."
+  },
+  "signout.guest": {
+    "message": "Leave on this phone",
+    "note": "The button at the end of the screen You for a guest, and the one in the sheet that it opens. The person stays in the group; only this phone forgets it."
+  },
+  "signout.guest_title": {
+    "message": "Leave on this phone?",
+    "note": "The question when somebody pressed signout.guest."
+  },
+  "signout.refused": {
+    "message": "{n, plural, one {# change couldn't be sent and will be lost.} other {# changes couldn't be sent and will be lost.}} Sign out anyway?",
+    "note": "The question before somebody signs out whose phone holds changes that the server did not take. n is how many."
+  },
+  "signout.removes": {
+    "message": "This removes everything Pitchkin keeps on this phone. Your groups are there again when you sign in.",
+    "note": "In the sheet that asks somebody with an account about signing out."
+  },
+  "signout.title": {
+    "message": "Sign out?",
+    "note": "The question when somebody pressed signout.account."
+  },
+  "signout.wait": {
+    "message": "Wait",
+    "note": "A button below signout.waiting: nothing happens, and what was not sent stays."
+  },
+  "signout.waiting": {
+    "message": "{n, plural, one {# change hasn't been sent.} other {# changes haven't been sent.}} Sign out anyway, or wait until you're online?",
+    "note": "The question before somebody signs out whose phone holds changes that nobody else has yet. n is how many. They are lost after that."
+  },
   "tab.activity": {
     "message": "Activity",
     "note": "A tab at the bottom of the screen, in small letters, so keep it short: what happened in the groups."
@@ -830,5 +1050,81 @@
   "welcome.signin": {
     "message": "Sign in",
     "note": "The main button of the first screen, for a person who has an account."
+  },
+  "you.guest": {
+    "message": "Sign in or use an invite to keep your groups on every phone.",
+    "note": "The text below you.guest_title. An invite is a link with which one person can make an account."
+  },
+  "you.guest_title": {
+    "message": "You're here as a guest",
+    "note": "A heading at the top of the screen You, for somebody who came by the link of a group and has no account."
+  },
+  "you.language.auto": {
+    "message": "Same as the phone",
+    "note": "A choice below you.language_title: the language of the phone, if the app has it."
+  },
+  "you.language_title": {
+    "message": "Language",
+    "note": "A heading on the screen You: the language of the app."
+  },
+  "you.look.dark": {
+    "message": "Dark",
+    "note": "A choice below you.look_title."
+  },
+  "you.look.light": {
+    "message": "Light",
+    "note": "A choice below you.look_title."
+  },
+  "you.look.system": {
+    "message": "Same as the phone",
+    "note": "A choice below you.look_title: light or dark as the phone is."
+  },
+  "you.look_title": {
+    "message": "Look",
+    "note": "A heading on the screen You: whether the app is light or dark."
+  },
+  "you.notices": {
+    "message": "Notices on this phone",
+    "note": "A switch on the screen You. Notices are what the phone shows of an app while it is not open."
+  },
+  "you.notices.denied": {
+    "message": "Notices are turned off in this phone's settings.",
+    "note": "Shown after somebody turned you.notices on, when the phone does not allow it."
+  },
+  "you.notices.hint": {
+    "message": "For now only about your account, such as a new sign-in.",
+    "note": "Below you.notices, for somebody with an account: which notices there are."
+  },
+  "you.notices.hint_guest": {
+    "message": "For now there are only notices about accounts, so as a guest you won't get any.",
+    "note": "Below you.notices, for somebody without an account."
+  },
+  "you.notices.install": {
+    "message": "Add Pitchkin to your Home Screen first.",
+    "note": "Shown after somebody turned you.notices on in the browser of an iPhone, which has notices only for apps on the Home Screen."
+  },
+  "you.notices.not_yet": {
+    "message": "This phone still gets the notices of whoever used it before you. Try again when you're online.",
+    "note": "Shown after somebody turned you.notices on without a network. The switch stays off, because the phone first has to end the notices of the last person, which needs a network."
+  },
+  "you.notices.offline": {
+    "message": "They start as soon as you're online.",
+    "note": "Shown after somebody turned you.notices on without a network. The switch stays on. They are the notices."
+  },
+  "you.notices.unsupported": {
+    "message": "This browser can't show notices.",
+    "note": "Shown after somebody turned you.notices on."
+  },
+  "you.privacy": {
+    "message": "Your privacy",
+    "note": "A row on the screen You that leads to the page about privacy."
+  },
+  "you.safety": {
+    "message": "If someone is bothering you",
+    "note": "A row on the screen You that leads to the page about harassment in a group."
+  },
+  "you.unsaved": {
+    "message": "This phone couldn't keep that. Try again.",
+    "note": "Shown on the screen You when the phone could not store a choice, such as the look or the notices."
   }
 }

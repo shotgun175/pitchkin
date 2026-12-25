@@ -5,6 +5,7 @@ import Banner from '../../../src/lib/ui/Banner.svelte';
 import Busy from '../../../src/lib/ui/Busy.svelte';
 import Button from '../../../src/lib/ui/Button.svelte';
 import Card from '../../../src/lib/ui/Card.svelte';
+import Choice from '../../../src/lib/ui/Choice.svelte';
 import Empty from '../../../src/lib/ui/Empty.svelte';
 import Field from '../../../src/lib/ui/Field.svelte';
 import Row from '../../../src/lib/ui/Row.svelte';
@@ -77,6 +78,15 @@ const STATES = [
   state('Toggle, off', Toggle, { label: 'Notices', checked: false }),
   state('Toggle, on', Toggle, { label: 'Notices', checked: true, hint: 'On this phone' }),
   state('Card', Card, { title: 'People', children: html('<p>Ana</p>') }),
+  state('Toggle, busy', Toggle, { label: 'Notices', checked: true, busy: true, hint: 'Here' }),
+  state('Choice', Choice as unknown as Component<Record<string, unknown>>, {
+    ...{ label: 'Look', value: 'light', onchoose: nothing },
+    options: [
+      { value: 'system', label: 'Same as the phone' },
+      { value: 'light', label: 'Light' },
+    ],
+  }),
+  state('Row that leads out', Row, { href: '/a.txt', isOutside: true, children: words('Ana') }),
   state('Row as a link', Row, { href: '/g/a', children: words('Ana'), trailing: words('Admin') }),
   state('Row as a button', Row, { onclick: nothing, children: words('Ana') }),
   state('Row, busy', Row, { onclick: nothing, busy: true, children: words('Ana') }),

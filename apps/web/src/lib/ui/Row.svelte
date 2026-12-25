@@ -6,6 +6,8 @@
 
   type Props = {
     href?: string;
+    /** For what is no screen of the app: it opens beside the app, which may have no way back from it. */
+    isOutside?: boolean;
     onclick?: () => void;
     /** While what it does is under way: it ignores taps. */
     busy?: boolean;
@@ -13,7 +15,15 @@
     children: Snippet;
     trailing?: Snippet | undefined;
   };
-  const { href, onclick, busy = false, leading, children, trailing }: Props = $props();
+  const {
+    href,
+    isOutside = false,
+    onclick,
+    busy = false,
+    leading,
+    children,
+    trailing,
+  }: Props = $props();
 
   function press(event: MouseEvent & { currentTarget: HTMLElement }): void {
     if (busy) {
@@ -36,10 +46,12 @@
 {/snippet}
 
 {#if href !== undefined}
-  <!-- ui-lint href: the caller holds it to the same rule -->
+  <!-- ui-lint href target rel: the caller holds the address to the same rule, and the others are written here -->
   <a
     class="row"
     href={busy ? undefined : href}
+    target={isOutside ? '_blank' : undefined}
+    rel={isOutside ? 'noopener noreferrer' : undefined}
     role={busy ? 'link' : undefined}
     tabindex={busy ? 0 : undefined}
     aria-busy={busy || undefined}

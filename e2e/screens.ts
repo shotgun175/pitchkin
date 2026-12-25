@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { hasWorker, queueComments } from './queue';
 import { NAMES, type World } from './world';
 
 /** A screen of the app in one of its states. handbook/testing.md says how to add one. */
@@ -22,6 +23,19 @@ async function openGroups(page: Page, name: string): Promise<Page> {
   await expect(page.getByRole('link', { name })).toBeVisible();
   // Its people come a moment after its name.
   await expect(page.locator('main li small')).toBeVisible();
+  return page;
+}
+
+/** Opens a page with fixed texts, and waits for its title. */
+async function openPage(page: Page, path: string): Promise<Page> {
+  await page.goto(path);
+  await heading(page);
+  return page;
+}
+/** Opens the screen You, and waits until it has read the settings. */
+async function openYou(page: Page): Promise<Page> {
+  await page.goto('/you');
+  await expect(page.getByRole('switch')).toBeVisible();
   return page;
 }
 
@@ -91,6 +105,67 @@ export const SCREENS: readonly Screen[] = [
       await heading(page);
       return page;
     },
+  },
+  {
+    id: 'you',
+    route: '/you',
+    core: true,
+    open: async (w) => openYou(await w.robin()),
+  },
+  { id: 'you-guest', route: '/you', open: async (w) => openYou(await w.bo()) },
+  {
+    id: 'you-signout-ask',
+    route: '/you',
+    isOffline: true,
+    open: async (w) => {
+      const { page, context } = await w.people.account('Sam');
+      const { path } = await w.people.group({ context }, { name: 'Book club', seats: ['Kim'] });
+      await page.goto('/');
+      await expect(page.locator('main li small')).toBeVisible();
+      await hasWorker(page);
+      await context.setOffline(true);
+      await queueComments(page, path.slice('/g/'.length, path.indexOf('#')), 3);
+      await openYou(page);
+      await page.locator('main > button').last().tap();
+      await expect(page.locator('dialog[open] strong')).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'about',
+    route: '/you/about',
+    open: async (w) => {
+      const page = await openPage(await w.robin(), '/you/about');
+      await expect(page.locator('.pk-diagnostics li').first()).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'activity',
+    route: '/activity',
+    open: async (w) => {
+      const page = await openGroups(await w.robin(), NAMES.trip);
+      await page.goto('/activity');
+      await expect(page.locator('main li').first()).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'activity-empty',
+    route: '/activity',
+    open: async (w) => {
+      const { page } = await w.people.account('Sam');
+      await page.goto('/activity');
+      await expect(page.locator('main h2')).toBeVisible();
+      return page;
+    },
+  },
+  { id: 'friends', route: '/friends', open: async (w) => openPage(await w.robin(), '/friends') },
+  { id: 'privacy', route: '/privacy', open: async (w) => openPage(await w.visitor(), '/privacy') },
+  {
+    id: 'safety',
+    route: '/help/safety',
+    open: async (w) => openPage(await w.visitor(), '/help/safety'),
   },
   {
     id: 'floor',

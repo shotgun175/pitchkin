@@ -45,6 +45,10 @@ export const BY_HAND = {
     ],
     why: 'loads the page again or goes to the start of the app, and hears when it is hidden or seen; it compares the path with that of a notice, gives the focus to the heading of a new screen, and reads the addresses of the files of the app from its head',
   },
+  'apps/web/src/lib/app/theme.ts': {
+    uses: ['document.documentElement', 'document.querySelectorAll'],
+    why: 'marks the page with the look that somebody chose, light or dark, and gives the bar of the browser its color, which is one of the tokens',
+  },
   'apps/web/src/lib/app/typing.ts': {
     uses: ['document.documentElement'],
     why: 'sees that a form into which somebody typed has left the page; it changes nothing there',
