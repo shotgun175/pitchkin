@@ -8,9 +8,10 @@ import { PasswordSignIn } from '../../../src/lib/auth/signin';
 import { PasswordSignup } from '../../../src/lib/auth/signup';
 import { CONFIG, FakeGoogle } from '../../node/auth/google';
 import { FakeWeb, type Answer } from '../../node/auth/web';
+import { addBill } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
 import { asks, MOM, signedIn, World } from '../app/tab';
-import { until } from '../db/names';
+import { deleteDatabase, until } from '../db/names';
 
 // The sign-up and the sign-in on the real app: its stores, its sign-out and the locks of the browser.
 
@@ -135,6 +136,60 @@ describe('a request of a screen that is told of a sign-out from elsewhere', () =
     await asked;
     await world.pass(5_000);
     expect(app).toMatchObject({ phase: 'ready', identity: MOM });
+  });
+
+  describe('and hears it late, in a tab that has ended', () => {
+    /** Two tabs of Ana. The second has asked something, and ends before it has the answer. */
+    async function ended(how: string): Promise<() => Promise<void>> {
+      world.session = ANA;
+      const [one, two] = [await world.started(), await world.started()];
+      let answer: (a: Answer) => void = () => undefined;
+      web.answer = () => new Promise((done) => (answer = done));
+      const asked = ask();
+      await until(() => web.sent.length === 1);
+      world.before = ({ path }) => {
+        if (path !== '/api/auth/signout') return null;
+        world.session = null;
+        return { kind: 'ok', body: {} };
+      };
+      if (how === 'the other tab has signed out') await one.signOut(null);
+      else {
+        world.session = null;
+        await deleteDatabase(world.name);
+      }
+      await until(() => two.phase === 'ended');
+      await world.stop(one);
+      return async () => {
+        answer(revoked);
+        await asked;
+        // A wipe would say so to every tab before it deletes anything, and the database is gone soon after.
+        await new Promise((done) => setTimeout(done, 300));
+      };
+    }
+
+    it.each(['the other tab has signed out', 'the browser has emptied its storage'])(
+      'it leaves the next person and their bills alone, when %s',
+      async (how) => {
+        const answer = await ended(how);
+        const next = await world.started();
+        await next.enter(asks(world, MOM));
+        await world.quiet();
+        await world.network(false);
+        await next.create(addBill(1));
+        await answer();
+        expect([next.phase, next.identity, next.unsent.waiting]).toEqual(['ready', MOM, 1]);
+        expect(await next.store.outbox()).toHaveLength(1);
+      },
+    );
+
+    it('it leaves alone what somebody has begun before they are signed in', async () => {
+      const answer = await ended('the other tab has signed out');
+      const next = await world.started();
+      await next.settings.update(() => ({ language: 'en' }));
+      await answer();
+      expect(next.phase).toBe('signed_out');
+      expect(await next.settings.all()).toMatchObject({ language: 'en' });
+    });
   });
 
   it('tells no app that is closed', async () => {

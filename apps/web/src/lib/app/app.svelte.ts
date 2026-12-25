@@ -699,6 +699,9 @@ export class App {
     );
     this.channel = new BroadcastChannel(CHANNEL);
     this.channel.onmessage = ({ data }: MessageEvent<Told>) => {
+      // An answer to what was asked before that is void. A tab that has ended needs this too: it would empty
+      // the phone of whoever has come since.
+      this.signIns += 1;
       if (data.t === 'who') void this.hearWho();
       else if (this.isUsing) this.hearWipe(data.why);
     };
@@ -744,8 +747,6 @@ export class App {
     }
     // The tab with the sign-in may be closed before it has looked at the notices of the phone.
     this.push.isDue = true;
-    // An answer to what was asked before that is void.
-    this.signIns += 1;
     this.isSignedOut = false;
     this.isSettled = false;
     // The word may be late: what a request of this tab has given up since stands in the place of the older.
