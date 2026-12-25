@@ -7,7 +7,7 @@
 
   type Props = {
     tone: 'info' | 'warn' | 'danger';
-    action?: { label: string; run: () => void };
+    action?: { label: string; run: () => void; busy?: boolean } | undefined;
     children: Snippet;
   } & (
     | { ondismiss: () => void; dismissLabel: string }
@@ -30,7 +30,9 @@
     <button type="button" aria-label={dismissLabel} onclick={dismiss}><Icon name="close" /></button>
   {/if}
   {#if action}
-    <div class="action"><Button kind="quiet" onclick={action.run}>{action.label}</Button></div>
+    <div class="action">
+      <Button kind="quiet" busy={action.busy ?? false} onclick={action.run}>{action.label}</Button>
+    </div>
   {/if}
 </div>
 

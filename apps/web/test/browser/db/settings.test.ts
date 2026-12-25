@@ -31,6 +31,7 @@ describe('the settings', () => {
       goneOf: null,
       pushFor: null,
       codesUnseen: [],
+      keepAsked: false,
     });
   });
 

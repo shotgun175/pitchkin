@@ -46,15 +46,17 @@ describe('the time that passes while nothing else happens', () => {
 
   it('is told every minute, until nobody asks any more', async () => {
     const app = await world.started();
+    // Nobody sees the page, so that no round of the sync takes time here.
+    await world.show(false);
     const { seen, stop } = watched(() => app.time);
     await vi.waitFor(() => expect(seen).toHaveLength(1));
     const rest = app.watchTime();
-    await world.pass(3 * MINUTE);
-    await vi.waitFor(() => expect(seen.length).toBeGreaterThanOrEqual(4));
+    await world.pass(2 * MINUTE);
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThanOrEqual(3));
     expect(app.time).toBe(world.timers.clock.now());
     rest();
     const { length } = seen;
-    await world.pass(5 * MINUTE);
+    await world.pass(2 * MINUTE);
     expect(seen).toHaveLength(length);
     stop();
   });

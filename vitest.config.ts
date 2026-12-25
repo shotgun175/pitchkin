@@ -260,6 +260,7 @@ export default defineConfig({
         resolve: {
           alias: {
             '$app/navigation': join(ROOT, 'apps/web/test/browser/fixtures/navigation.ts'),
+            '$app/state': join(ROOT, 'apps/web/test/browser/fixtures/state.svelte.ts'),
           },
         },
         test: {

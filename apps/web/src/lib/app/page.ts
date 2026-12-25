@@ -10,6 +10,10 @@ export const goHome = (): void => location.replace('/');
 /** Says whether the page shows a path now. */
 export const isAt = (path: string): boolean => location.pathname === path;
 
+/** Moves the focus to the heading of the screen, so that a screen reader reads what has changed. */
+export const focusHeading = (): void =>
+  document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
+
 /** Says whether somebody can see the page now. */
 export const isPageSeen = (): boolean => document.visibilityState === 'visible';
 

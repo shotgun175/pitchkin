@@ -7,6 +7,7 @@ export type LogEvent =
   | 'update_failed'
   | 'receipts_failed'
   | 'push_failed'
+  | 'screen_failed'
   | `wipe_failed_${WipeStep}`;
 
 /** Writes an event to the console; no other file does. */

@@ -5,7 +5,7 @@
     label: string;
     value: string;
     hint?: string;
-    error?: string;
+    error?: string | undefined;
     autocomplete?: string;
   };
   // maxlength counts in another way than the engine, so a field for a name cannot have one.
@@ -13,7 +13,7 @@
     (
       | { kind?: 'text'; maxlength?: undefined; showLabel?: undefined; hideLabel?: undefined }
       | {
-          kind: 'email' | 'code';
+          kind: 'email' | 'code' | 'link';
           maxlength?: number;
           showLabel?: undefined;
           hideLabel?: undefined;
@@ -54,6 +54,7 @@
     password: 'current-password',
     'new-password': 'new-password',
     code: 'off',
+    link: 'off',
   } as const;
 
   /** Hides the password again once its form is sent, however far the event gets. */
@@ -77,6 +78,7 @@
       {maxlength}
       autocomplete={(autocomplete ?? FILL[kind]) as 'off'}
       autocapitalize={kind === 'text' ? undefined : kind === 'code' ? 'characters' : 'none'}
+      inputmode={kind === 'link' ? 'url' : undefined}
       autocorrect={kind === 'text' ? undefined : 'off'}
       spellcheck={kind === 'text' ? undefined : false}
       aria-describedby={described || undefined}

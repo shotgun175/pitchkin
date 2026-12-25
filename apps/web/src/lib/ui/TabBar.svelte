@@ -32,6 +32,13 @@
     background: var(--card);
   }
 
+  /* The keyboard of a phone leaves little room, and a slip of the finger would lose what is typed. */
+  @media (pointer: coarse) {
+    :global(html:has(:is(input:not([type='checkbox'], [type='radio']), textarea):focus)) nav {
+      display: none;
+    }
+  }
+
   a {
     display: flex;
     flex: 1 1 0;

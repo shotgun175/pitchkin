@@ -2,6 +2,7 @@ import { peekSetting } from '../db/peek';
 import { i18n } from '../i18n/index.svelte';
 import type { App } from './app.svelte';
 import { leave } from './leave.svelte';
+import { watchInstall } from './install';
 import { giveBack, watchLinks } from './links';
 import { watchTaps } from './page';
 import { watchForms } from './typing';
@@ -22,6 +23,7 @@ export async function begin(go: (path: string) => unknown, app: () => App): Prom
   let running: App;
   try {
     watchForms();
+    watchInstall();
     leave.start(go);
     watchTaps((path) => leave.to(path));
     running = app();

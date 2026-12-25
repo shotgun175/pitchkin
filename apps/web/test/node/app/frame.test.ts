@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import type { Phase } from '../../../src/lib/app/app.svelte';
+import { tabOf, viewOf } from '../../../src/lib/app/frame';
+
+const OPEN = [
+  '/g/some-id',
+  '/i/owner',
+  '/signin',
+  '/privacy',
+  '/help/safety',
+  '/you/about',
+  '/nowhere',
+];
+const NEEDS = ['/', '/new', '/activity', '/friends', '/you', '/you/devices'];
+
+describe('what the frame shows', () => {
+  it('is the screen of the route while somebody is here', () => {
+    for (const path of [...OPEN, ...NEEDS]) expect(viewOf('ready', path, false)).toBe('route');
+  });
+
+  it('is the welcome screen in place of what nobody but a person who is here can use', () => {
+    for (const path of NEEDS) expect(viewOf('signed_out', path, false), path).toBe('welcome');
+    for (const path of OPEN) expect(viewOf('signed_out', path, false), path).toBe('route');
+  });
+
+  it('is still the screen into which somebody was typing when the session ended', () => {
+    expect(viewOf('signed_out', '/new', true)).toBe('route');
+  });
+
+  it('is a screen of its own in every other phase, wherever the person is', () => {
+    const phases: Phase[] = ['booting', 'ending', 'ended', 'broken'];
+    for (const phase of phases)
+      for (const path of ['/', '/signin']) expect(viewOf(phase, path, true)).toBe(phase);
+  });
+});
+
+describe('the tab of a screen', () => {
+  it.each([
+    ['/', '/'],
+    ['/friends', '/friends'],
+    ['/activity', '/activity'],
+    ['/you', '/you'],
+    ['/g/some-id', '/'],
+    ['/g/some-id/settings', null],
+    ['/new', null],
+    ['/you/about', null],
+    ['/signin', null],
+  ])('of %s is %s', (path, tab) => {
+    expect(tabOf(path)).toBe(tab);
+  });
+});

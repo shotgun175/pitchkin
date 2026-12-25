@@ -1,6 +1,13 @@
 import type { AppConfig } from '../config/flavor';
+import type { FailKind } from './lib/app/failed';
 
 declare global {
+  namespace App {
+    /** What the error screen knows of what went wrong. */
+    interface Error {
+      why?: FailKind;
+    }
+  }
   /** Where this build runs. */
   const __PK_CONFIG__: AppConfig;
   /** Whether the build has the made-up test language. */

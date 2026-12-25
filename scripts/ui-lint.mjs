@@ -36,8 +36,13 @@ export const BY_HAND = {
     why: 'takes the secret of a link out of the address before anything else can read it there',
   },
   'apps/web/src/lib/app/page.ts': {
-    uses: ['location', 'document.visibilityState', 'document.addEventListener'],
-    why: 'loads the page again or goes to the start of the app, and hears when it is hidden or seen; it compares the path with that of a notice',
+    uses: [
+      'location',
+      'document.visibilityState',
+      'document.addEventListener',
+      'document.querySelector',
+    ],
+    why: 'loads the page again or goes to the start of the app, and hears when it is hidden or seen; it compares the path with that of a notice, and gives the focus to the heading of a new screen',
   },
   'apps/web/src/lib/app/typing.ts': {
     uses: ['document.documentElement'],

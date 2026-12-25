@@ -305,7 +305,8 @@ describe('Icon', () => {
       const path = svg.querySelector('path');
       const box = path?.getBBox();
       if (!box) throw new Error('there is no path');
-      expect(box.width).toBeGreaterThan(4);
+      // Three dots above one another have a height only.
+      expect(Math.max(box.width, box.height)).toBeGreaterThan(4);
       // Half of a line stands out on each side.
       const edge = filled ? 0 : 1;
       expect(Math.min(box.x, box.y)).toBeGreaterThanOrEqual(edge - 0.01);
