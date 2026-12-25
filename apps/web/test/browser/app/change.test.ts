@@ -179,11 +179,13 @@ describe('an older page of changes', () => {
     const app = await world.started();
     await world.pass(5 * SECOND);
     expect(await app.history(G)).toEqual({ more: false });
-    for (let n = 1; n < 150; n += 1)
+    for (let n = 1; n < 25; n += 1)
       world.server.putBill(G, uuid('thing', n), bill(uuid('thing', n), [seat(1), seat(2)]));
     const next = new World();
     try {
       for (const [id, group] of world.server.groups) next.server.groups.set(id, group);
+      // Pages of the real size would take 150 bills.
+      next.server.limits.recent = 10;
       next.server.limits.history = 10;
       const fresh = await next.started();
       expect(await fresh.history(G)).toEqual({ more: true });
