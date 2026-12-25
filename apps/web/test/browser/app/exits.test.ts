@@ -7,7 +7,7 @@ import { DexieStore } from '../../../src/lib/db/store';
 import { SYNC_LOCK, type Reply } from '../../../src/lib/sync';
 import { addBill, G, queued } from '../../node/sync/helpers/make';
 import { ANA, BRUNO } from '../../node/sync/helpers/phone';
-import { until } from '../db/names';
+import { deleteDatabase, until } from '../db/names';
 import { asks, problem, World } from './tab';
 
 const SECOND = 1_000;
@@ -760,6 +760,29 @@ describe('a sign-out that could not delete everything', () => {
     expect(await app.signOut(null)).toEqual({ ended: 'unfinished' });
     expect(went).toBe(0);
   });
+
+  it.each(['before the phone is emptied', 'while the server answers'])(
+    'is finished at the next start though a screen reads the settings %s',
+    async (when) => {
+      setMarker();
+      const app = world.tab();
+      const reads = (): Promise<unknown> => app.settings.all().catch(() => undefined);
+      world.before = async (r) => {
+        if (r.path !== SIGN_OUT) return null;
+        if (when === 'while the server answers') await reads();
+        // The browser empties itself when it gets this answer.
+        await deleteDatabase(world.name);
+        return signsOut(r);
+      };
+      const first = when === 'before the phone is emptied' ? reads() : null;
+      await app.start();
+      await first;
+      await world.quiet();
+      expect([app.phase, app.reason, app.pending]).toEqual(['signed_out', null, false]);
+      expect(await app.settings.all()).toMatchObject({ language: 'auto' });
+      expect(hasMarker()).toBe(false);
+    },
+  );
 
   it('is finished at the next start also when the phone was signed out from elsewhere', async () => {
     const app = await world.started();

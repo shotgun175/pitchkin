@@ -645,12 +645,13 @@ describe('the running app', () => {
   it('does nothing before the server has said what it knows of this session', async () => {
     await world.stop(await withNotices());
     const { before } = world;
-    world.before = (r) => (r.path === PATH ? before(r) : problem(503, 'maintenance'));
+    const closed = problem(503, 'maintenance', { retryAfter: 60 });
+    world.before = (r) => (r.path === PATH ? before(r) : closed);
     await start();
     await settled();
     expect(fake.log).toEqual([]);
     world.before = before;
-    await world.pass(600_000);
+    await world.pass(121_000);
     await settled();
     expect(fake.log).toEqual([put(1)]);
   });

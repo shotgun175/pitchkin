@@ -239,7 +239,6 @@ export class App {
       },
       restart: async () => {
         this.show('signed_out');
-        this.opened = this.connect();
         await this.open();
       },
       broke: () => this.breakDown('storage'),
@@ -663,6 +662,9 @@ export class App {
 
   /** Opens the database, shows what is there, and starts the first round. */
   private async open(): Promise<void> {
+    if (this.isOver()) return;
+    // A sign-out that had to be finished first has closed it.
+    if (this.now.db.isOver) this.opened = this.connect();
     this.isUsing = true;
     await this.now.db.open();
     const first = await this.look();
