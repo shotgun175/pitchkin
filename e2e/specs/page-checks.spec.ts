@@ -1,0 +1,281 @@
+import type { Page } from '@playwright/test';
+import { isFault } from '../console';
+import { expect, test } from '../fixtures';
+import { axeProblems, checksIn, tabProblems, type Checks } from '../page-checks';
+import { ORIGIN } from '../people';
+
+// The sweep is only worth something when each of its checks finds what it is for and lets good pages pass.
+// So here each gets small pages with one fault, in the two engines that sweep.
+test.skip(
+  () => !['iphone-webkit', 'android-chromium'].includes(test.info().project.name),
+  'the engines of the sweep are enough',
+);
+
+type ListCheck = 'smallTargets' | 'cutTexts' | 'untranslated';
+
+const HEAD = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width">
+  <title>Pitchkin</title><style>
+    body { margin: 0; font: 16px/1.5 sans-serif; }
+    .control { display: block; box-sizing: border-box; width: 200px; height: 44px; margin: 8px; }
+    :focus-visible { outline: 3px solid blue; outline-offset: 2px; }
+  </style>`;
+
+async function show(page: Page, body: string): Promise<void> {
+  await page.setContent(`${HEAD}<body>${body}`);
+}
+
+async function find(page: Page, check: ListCheck, body: string): Promise<string[]> {
+  await show(page, body);
+  return (await checksIn(page)).evaluate((all: Checks, name: ListCheck) => all[name](), check);
+}
+
+const pages: Record<ListCheck, { good: Record<string, string>; bad: [string, string, string][] }> =
+  {
+    smallTargets: {
+      good: {
+        'a large button': '<button class="control">Save</button>',
+        'a small box in a large label':
+          '<label class="control"><input type="checkbox"> Remember me</label>',
+        'a link in a sentence': '<p>Read the <a href="#a">privacy page</a> first.</p>',
+        'what nobody sees': '<button hidden>Save</button><input type="hidden" value="a">',
+        'a place that only tells something': '<p role="status">Saved</p>',
+      },
+      bad: [
+        ['a button of 40 px', '<button style="width: 200px; height: 40px">Save</button>', '40.0'],
+        ['a narrow one', '<button class="control" style="width: 43px">Save</button>', '43.0'],
+        ['a role', '<div role="switch" tabindex="0" style="height: 20px">Dark</div>', 'Dark'],
+        ['a link alone', '<p><a href="#a">Privacy</a> &middot; <a href="#b">Help</a></p>', 'Help'],
+        ['a small label', '<label><input type="checkbox"> Remember me</label>', 'input'],
+        ['a clear box', '<input type="checkbox" style="opacity: 0">', 'input'],
+      ],
+    },
+    cutTexts: {
+      good: {
+        'text that wraps': `<p style="width: 120px">${'some words '.repeat(9)}</p>`,
+        'low lines': '<h1 style="line-height: 1">Going home</h1>',
+        'a list that scrolls': `<div style="height: 60px; overflow-y: auto">${'<p>one</p>'.repeat(9)}</div>`,
+        'a long name after two lines': `<b data-raw style="display: -webkit-box; overflow: hidden;
+          -webkit-box-orient: vertical; -webkit-line-clamp: 2; width: 90px">${'Maximiliana '.repeat(6)}</b>`,
+        'what only a screen reader has':
+          '<p style="position: absolute; width: 1px; height: 1px; overflow: hidden">A long text</p>',
+        'a mark that hangs out of a low box':
+          '<div style="position: relative; height: 40px"><div style="overflow: hidden; height: 20px"><b style="position: absolute; top: 20px">New</b></div></div>',
+      },
+      bad: [
+        [
+          'a wide text',
+          '<p style="width: 500px">Hello</p><p style="width: 500px; text-align: end">Hi there</p>',
+          'Hi there',
+        ],
+        ['a word that sticks out', '<p style="width: 60px">Maximiliana</p>', 'wider'],
+        [
+          'a cut line',
+          '<p style="width: 90px; overflow: hidden; white-space: nowrap">Hello out there</p>',
+          'wider',
+        ],
+        [
+          'an ellipsis',
+          '<p style="width: 90px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">Hello out there</p>',
+          'wider',
+        ],
+        [
+          'a second line that is cut',
+          `<p style="width: 90px; height: 24px; overflow: hidden">Hello out there</p>`,
+          'higher',
+        ],
+        [
+          'a second line that lies on the next text',
+          `<p style="width: 90px; height: 24px">Hello out there</p>`,
+          'higher',
+        ],
+        [
+          'a cut by something further out',
+          `<div style="height: 30px; overflow: hidden"><p>One</p><p>Two</p></div>`,
+          'Two',
+        ],
+        [
+          'a message that ends after two lines',
+          `<p style="display: -webkit-box; overflow: hidden;
+          -webkit-box-orient: vertical; -webkit-line-clamp: 2; width: 90px">${'some words '.repeat(6)}</p>`,
+          'higher',
+        ],
+        ['half of a line', '<p style="height: 12px; overflow: hidden">Hello</p>', 'higher'],
+      ],
+    },
+    untranslated: {
+      good: {
+        'a message': '<p>[H\u00e9llo~~]</p>',
+        'a message with a name in it': '<p>[<bdi data-raw>Robin</bdi> p\u00e5id~~]</p>',
+        'a message with a link in it':
+          '<p>[R\u00e9ad <a href="#a">th\u00ee\u0161</a> n\u00f6w~~]</p>',
+        'a message in a message': '<p>[Y\u00f6u: [\u00f1\u00f6]~]</p>',
+        'the name of the app': '<h1>Pitchkin</h1>',
+        'an amount': '<p data-raw>$12.00</p>',
+        'what SvelteKit tells a screen reader': '<div id="svelte-announcer">Pitchkin home</div>',
+        'signs alone': '<p>[\u00e5]</p><p>&middot;</p>',
+        'a hidden text': '<p hidden>Hello</p>',
+        'a field with a hint': '<input placeholder="[N\u00e5m\u00e9~]">',
+      },
+      bad: [
+        ['a plain text', '<p>Hello</p>', '"Hello" is in no brackets'],
+        ['a number', '<p>12</p>', '12'],
+        ['a text after a message', '<p>[\u00d6n\u00e9~] more</p>', 'more'],
+        [
+          'a text between two messages',
+          '<p>[\u00d6n\u00e9~]</p><b>of</b><p>[T\u0175\u00f6~]</p>',
+          'of',
+        ],
+        ['more than the name of the app', '<p>Pitchkin helps</p>', 'helps'],
+        ['half of a message', '<p>[\u00d6n\u00e9</p><p>[T\u0175\u00f6~]</p>', 'never ends'],
+        ['the other half', '<p>\u00d6n\u00e9~]</p>', 'never began'],
+        ['a hint in a field', '<input placeholder="Name">', 'Name'],
+      ],
+    },
+  };
+
+for (const [check, { good, bad }] of Object.entries(pages) as [
+  ListCheck,
+  (typeof pages)[ListCheck],
+][])
+  test(`${check} finds what it is for, and nothing else`, async ({ page }) => {
+    for (const [what, body] of Object.entries(good))
+      expect.soft(await find(page, check, body), what).toEqual([]);
+    for (const [what, body, words] of bad)
+      expect.soft((await find(page, check, body)).join('\n'), what).toContain(words);
+  });
+
+test('widths sees a page that is wider than the phone', async ({ page, viewport }) => {
+  const width = viewport?.width ?? 0;
+  const widths = async (body: string): Promise<{ inner: number; scroll: number }> => {
+    await show(page, body);
+    return (await checksIn(page)).evaluate((all) => all.widths());
+  };
+  expect(await widths('<p>Hello</p>')).toEqual({ inner: width, scroll: width });
+  expect((await widths('<p style="width: 500px">Hello</p>')).scroll).toBeGreaterThan(width);
+});
+
+test('covered finds what the phone or a bar hides for good', async ({ page }) => {
+  const covered = async (body: string): Promise<string> => {
+    await show(page, body);
+    const found = await (
+      await checksIn(page)
+    ).evaluate((all) => all.covered({ top: 59, bottom: 34 }));
+    return found.join('\n');
+  };
+  const long = '<div>word</div>'.repeat(60);
+  const bar = (height: number, below: number): string =>
+    `<nav style="position: fixed; inset: auto 0 0; background: white; height: ${height}px;
+      padding-bottom: ${below}px"><a href="#a">Groups</a></nav>`;
+  const page100 = (padding: string, inside: string): string =>
+    `<main style="padding: ${padding}">${inside}</main>`;
+  const sheet = (padding: number): string =>
+    `${page100('0', long)}<dialog style="margin: auto 0 0; border: 0; padding: 0 0 ${padding}px;
+      max-height: 60vh; overflow: auto">${long}<button class="control">Done</button></dialog>`;
+  const openSheet = async (padding: number): Promise<string> => {
+    await show(page, sheet(padding));
+    await page.evaluate(() => document.querySelector('dialog')?.showModal());
+    const checks = await checksIn(page);
+    return (await checks.evaluate((all) => all.covered({ top: 59, bottom: 34 }))).join('\n');
+  };
+
+  // A long page goes on below the home bar, and only its end has to come out from under it.
+  expect(await covered(page100('59px 0 34px', long))).toBe('');
+  expect(await covered(page100('50px 0 34px', long))).toBe('"word" is under the upper edge');
+  expect(await covered(page100('59px 0 0', long))).toContain('"word" is under the lower edge');
+  expect(await covered(page100('59px 0 94px', long) + bar(60, 34))).toBe('');
+  expect(await covered(page100('59px 0 94px', long) + bar(20, 0))).toContain(
+    '"Groups" is under the lower edge',
+  );
+  expect(await covered(page100('59px 0 34px', long) + bar(60, 34))).toContain('"word" is under');
+  expect(
+    await covered(page100('59px 0 34px', '<button class="control" style="margin-top: -30px">Up')),
+  ).toContain('button "Up" is under the upper edge');
+  expect(await openSheet(34)).toBe('');
+  expect(await openSheet(0)).toContain('button "Done" is under the lower edge');
+});
+
+test('tabProblems finds what Tab misses, leads astray or does not show', async ({ page }) => {
+  const walk = async (body: string): Promise<string> => {
+    await show(page, body);
+    return (await tabProblems(page, await checksIn(page))).join('\n');
+  };
+  const button = (name: string, more = ''): string =>
+    `<button class="control" ${more}>${name}</button>`;
+  const radios = '<label class="control"><input type="radio" name="a"> one</label>'.repeat(3);
+
+  expect(await walk(button('One') + radios + button('Off', 'disabled') + button('Two'))).toBe('');
+  expect(await walk('<p>Nothing to reach</p>')).toBe('');
+  expect(await walk(button('One') + button('Two', 'tabindex="-1"'))).toBe(
+    'button "Two" is not reached by Tab',
+  );
+  expect(await walk('<div role="button" class="control">Div</div>')).toContain('not reached');
+  expect(await walk(button('One') + button('Two', 'tabindex="1"'))).toBe(
+    'button "Two" is not reached by Tab',
+  );
+  expect(
+    await walk(
+      `<div style="display: flex; flex-direction: column-reverse">${button('One')}${button('Two')}</div>`,
+    ),
+  ).toContain('button "Two" comes after button "One", which is below it');
+  expect(await walk(button('One', 'style="outline: none"'))).toContain('does not show it');
+  expect(
+    await walk(`<div style="overflow: hidden">${button('One', 'style="margin: 0"')}</div>`),
+  ).toContain('cuts off');
+  expect(await walk(button('One', 'style="margin: 0"'))).toContain('leaves the window');
+  const bar = '<nav style="position: fixed; inset: auto 0 0; height: 60px">Tabs</nav>';
+  const tall = '<p style="height: 2000px"></p>';
+  expect(await walk(`${tall}${button('Last')}${bar}`)).toContain('has the focus under nav "Tabs"');
+  expect(
+    await walk(
+      `<style>html { scroll-padding-bottom: 80px }</style>${tall}${button('Last')}<br><br><br><br><br>${bar}`,
+    ),
+  ).toBe('');
+});
+
+test('movement finds what moves by itself and what a tap sets going', async ({ page }) => {
+  const checks = async (body: string) => {
+    await show(page, body);
+    return checksIn(page);
+  };
+  const still = await checks('<button class="control">Go</button>');
+  expect(await still.evaluate((all) => all.movement())).toEqual([]);
+  const beat =
+    '<style>@keyframes a { to { opacity: 0 } }</style><i style="animation: a 9s">Busy</i>';
+  expect(await (await checks(beat)).evaluate((all) => all.movement())).toEqual(['i "Busy" moves']);
+
+  const tapped = await checks('<nav><a href="#a">Tab</a></nav><button class="control">Go</button>');
+  await page.evaluate(() =>
+    document.querySelector('button')?.addEventListener('click', ({ currentTarget }) => {
+      (currentTarget as Element).animate({ opacity: 0 }, 1);
+      (currentTarget as Element).animate({ opacity: 0 }, 9_000);
+    }),
+  );
+  await (await tapped.evaluateHandle((all) => all.toTap())).asElement()?.tap();
+  expect(await tapped.evaluate((all) => all.movement())).toEqual(['button "Go" moves']);
+});
+
+test('axe finds little contrast and a button without a name, but not what is allowed', async ({
+  page,
+}) => {
+  await show(page, '<main><p>Fine</p></main>');
+  expect(await axeProblems(page)).toEqual([]);
+  await show(page, '<main><p style="color: #bbb">Pale</p><button class="control"></button></main>');
+  expect(await axeProblems(page)).toEqual(['button-name: button', 'color-contrast: p']);
+  expect(await axeProblems(page, ['button-name'])).toEqual(['color-contrast: p']);
+});
+
+test('only the refusals of the API are no fault in the console', () => {
+  const message = (type: 'error' | 'warning', text: string, url: string): boolean =>
+    isFault({
+      type: () => type,
+      text: () => text,
+      location: () => ({ url, lineNumber: 0, columnNumber: 0, line: 0, column: 0 }),
+    });
+  const refused = 'Failed to load resource: the server responded with a status of 401 (Refused)';
+  expect(message('error', refused, `${ORIGIN}/api/sync`)).toBe(false);
+  expect(message('warning', 'Something', `${ORIGIN}/`)).toBe(false);
+  expect(message('error', refused, `${ORIGIN}/base.css`)).toBe(true);
+  expect(message('error', refused, 'https://example.com/api/sync')).toBe(true);
+  expect(message('error', refused.replace('401', '500'), `${ORIGIN}/api/sync`)).toBe(true);
+  expect(message('error', 'A sync failed', `${ORIGIN}/api/sync`)).toBe(true);
+});
