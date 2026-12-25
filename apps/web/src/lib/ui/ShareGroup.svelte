@@ -130,8 +130,8 @@
         last = { op, state: 'open', round: app.last };
         said = 'link.unsure';
         // The next round brings the link as it is.
-        // i18n-lint words: the name of the trigger
-        void app.syncNow('visible');
+        // i18n-lint words: the name of the trigger, the one that is content with no round from before this
+        void app.syncNow('change');
       } else {
         last = null;
         if (answer.why !== 'gone') said = SAYS[answer.why];

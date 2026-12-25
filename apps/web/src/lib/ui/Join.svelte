@@ -50,8 +50,11 @@
     leave: Pick<Leave, 'open'>;
     /** The link of the group. The caller makes a new one of these for another link. */
     link: Link;
-    /** Hears whether the screen is still needed when the group is on the phone, or the link is gone. */
-    onstay: (stays: boolean) => void;
+    /**
+     * Hears the link while the screen is needed although the group is on the phone or the link is used up,
+     * and else null.
+     */
+    onstay: (link: Link | null) => void;
     /** Where our links lead. */
     origin?: string;
     hint?: InstallHint;
@@ -90,17 +93,19 @@
   });
   $effect(() => () => joining.leave());
 
+  const isOwnTold = $derived(joining.done && joining.ownSeat !== null);
+  // Before the link goes, or the screen would go with it.
+  $effect(() => onstay(joining.busy || isOwnTold || peek.state === 'closed' ? link : null));
+
   // The secret has done its work, or it opens nothing any more.
   $effect(() => {
     if (!joining.done && peek.state !== 'closed') return;
     if (untrack(() => opened.link) === link) opened.clear();
   });
-  const isOwnTold = $derived(joining.done && joining.ownSeat !== null);
   // Another screen under the same address, so the router moves no focus.
   $effect(() => {
     if (isOwnTold || peek.state === 'closed') void tick().then(focusHeading);
   });
-  $effect(() => onstay(joining.busy || isOwnTold || peek.state === 'closed'));
 
   /** The name that somebody with an account had here already. It comes with the first round. */
   const own = $derived.by(() => {
@@ -196,7 +201,7 @@
       {#if own.value === null}<Msg key="join.already_unknown" />
       {:else}<Msg key="join.already" args={{ name: { raw: own.value } }} />{/if}
     </p>
-    <Button onclick={() => onstay(false)}><Msg key="join.already_go" /></Button>
+    <Button onclick={() => onstay(null)}><Msg key="join.already_go" /></Button>
   </Screen>
 {:else if peek.state === 'closed'}
   <Screen title={t('join.closed_title')} back="/" tabs={app.phase === 'ready'}>

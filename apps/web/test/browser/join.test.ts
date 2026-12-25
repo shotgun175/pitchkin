@@ -1,0 +1,771 @@
+import type { PhoneOp } from '@pitchkin/engine';
+import { HOSTILE_TEXT } from '@pitchkin/testkit';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import type { App } from '../../src/lib/app/app.svelte';
+import type { InstallHint } from '../../src/lib/app/install.svelte';
+import { opened, type Link } from '../../src/lib/app/links';
+import { watchForms } from '../../src/lib/app/typing';
+import { i18n } from '../../src/lib/i18n/index.svelte';
+import OpenedGroup from '../../src/lib/ui/OpenedGroup.svelte';
+import { addSeat, G, G2, seat } from '../node/sync/helpers/make';
+import { addShared, ANA } from '../node/sync/helpers/phone';
+import type { Answer } from '../node/auth/web';
+import { Door, refusal } from './app/door';
+import { GUEST, World } from './app/tab';
+import { expectNoAxe } from './ui/axe';
+import { expectNoOverflow, resetPage, smallTargets, THEMES, useTheme } from './ui/look';
+
+const SECRET = 'L'.repeat(22);
+const OTHER = 'M'.repeat(22);
+const LOST = new TypeError('failed');
+/** The end of a day in January, by which a group can be brought back. */
+const JANUARY = Date.UTC(2027, 0, 20, 9);
+
+vi.setConfig({ testTimeout: 30_000 });
+
+let world: World;
+let door: Door;
+let stopForms: () => void;
+let given: Link[];
+const leave = {
+  open: (link: Link): void => {
+    given.push(link);
+    opened.put(link);
+  },
+  done: (): void => undefined,
+};
+
+beforeEach(async () => {
+  world = new World();
+  world.session = null;
+  world.server.addName(G, seat(3), 'Kim');
+  world.server.addName(G, seat(4), 'Bo');
+  door = new Door(world);
+  given = [];
+  stopForms = watchForms();
+  await i18n.use('en');
+  await page.viewport(390, 664);
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+});
+afterEach(async () => {
+  stopForms();
+  opened.clear();
+  resetPage();
+  await world.end();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** Waits for something. WebKit on Windows looks at the store slowly. */
+const soon = (is: () => void): Promise<void> => vi.waitFor(is, { timeout: 10_000 });
+/** What stands in an element, without the signs that hold the direction of a name. */
+const wordsOf = (element: HTMLElement | null): string =>
+  (element?.innerText ?? '').replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ');
+const text = (): string => wordsOf(document.body);
+/** Lets time pass until something is so: the round after a join comes up to two seconds later. */
+async function later(is: () => void): Promise<void> {
+  for (let n = 0; n < 8; n += 1) {
+    await world.pass(3_000);
+    try {
+      return is();
+    } catch {
+      // Not yet.
+    }
+  }
+  is();
+}
+const says = (words: string): Promise<void> => soon(() => expect(text()).toContain(words));
+const sheet = (): HTMLElement | null => document.querySelector('dialog[open]');
+const sheetText = (): string => wordsOf(sheet());
+const asks = (words: string): Promise<void> => soon(() => expect(sheetText()).toContain(words));
+const heading = (): string => document.querySelector('main h1')?.textContent.trim() ?? '';
+const rows = (): string[] =>
+  [...document.querySelectorAll<HTMLElement>('main li')].map((each) =>
+    each.innerText.replace(/\s+/g, ' ').trim(),
+  );
+const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
+/** Presses a button with the keyboard, to which a sheet that has just opened listens. */
+async function press(name: string | RegExp): Promise<void> {
+  await soon(() => expect(button(name).query()).not.toBeNull());
+  (button(name).element() as HTMLElement).focus();
+  await userEvent.keyboard('{Enter}');
+}
+const pick = async (name: string): Promise<void> => {
+  await soon(() => expect(rows().some((row) => row.startsWith(name))).toBe(true));
+  await button(new RegExp(`^${name}`)).click();
+};
+const field = () => page.getByRole('textbox', { name: 'Your name' });
+/** Types a new name and sends it. */
+async function typeName(name: string): Promise<void> {
+  await soon(() => expect(button("I'm not on the list").query() ?? field().query()).not.toBeNull());
+  if (field().query() === null) await button("I'm not on the list").click();
+  await field().fill(name);
+  await userEvent.keyboard('{Enter}');
+}
+
+/** Opens a link of the group in an app. */
+async function open(
+  app: App,
+  o: { secret?: string; hint?: InstallHint; g?: string } = {},
+): Promise<ReturnType<typeof render<typeof OpenedGroup>>> {
+  const { secret = SECRET, hint = 'none', g = G } = o;
+  opened.put({ kind: 'group', id: g, secret });
+  return render(OpenedGroup, { app, leave, g, hint });
+}
+/** A phone on which somebody was a guest as Kim, made changes without a network, and was signed out. */
+async function kept(...ops: PhoneOp[]): Promise<App> {
+  world.server.enter(G, `d:${GUEST.tag}`, seat(3));
+  world.session = GUEST;
+  const app = await world.started();
+  await world.network(false);
+  for (const op of ops) await app.create(op);
+  world.session = null;
+  await world.network(true);
+  await later(() => expect(app.phase).toBe('signed_out'));
+  return app;
+}
+const CLEO = addSeat(1, seat(21), { name: 'Cleo' });
+const DARIO = addSeat(2, seat(22), { name: 'Dario' });
+const queue = async (app: App): Promise<string[]> => (await app.store.outbox()).map(({ id }) => id);
+/** The names of the group on the server. */
+const names = (): string[] => door.seats().map(({ name }) => name);
+
+describe('somebody who opens a link for the first time', () => {
+  it('hears what this is and who they could be, and is in after two taps', async () => {
+    const app = await world.started();
+    const { container } = await open(app);
+    await soon(() => expect(rows()).toEqual(['Bo', 'Kim']));
+    expect(heading()).toBe('Book club');
+    expect(container.querySelector('h1 [data-raw]')).not.toBeNull();
+    expect(text()).toContain(
+      "Pitchkin keeps track of who paid for what. Pick your name and you're in, no account needed.",
+    );
+    expect(text()).toContain('Anyone with this link can join and see everything in this group.');
+    expect(document.documentElement.outerHTML).not.toContain(SECRET);
+
+    await pick('Kim');
+    await asks('Join as Kim?');
+    expect(sheetText()).toContain("Only pick a name that's yours.");
+    expect(door.joins).toEqual([]);
+    await press('Join as Kim');
+    await later(() => expect(rows()).toContain('Kim You'));
+    expect(door.joins).toEqual([{ group: G, secret: SECRET, seat: seat(3), locale: 'en' }]);
+    expect(app.identity?.account).toBeNull();
+    // The secret is nowhere any more, and the heading of the group has the focus.
+    expect(opened.link).toBeNull();
+    await soon(() => expect(document.activeElement?.tagName).toBe('H1'));
+    expect(sheet()).toBeNull();
+  });
+
+  it('stays out when they pick another name after all', async () => {
+    await open(await world.started());
+    await pick('Kim');
+    await press('Pick another name');
+    await soon(() => expect(sheet()).toBeNull());
+    await pick('Bo');
+    await asks('Join as Bo?');
+    expect(door.joins).toEqual([]);
+  });
+
+  it('types a new name, which needs no question', async () => {
+    await open(await world.started());
+    await typeName('  Noor ');
+    await later(() => expect(rows()).toContain('Noor You'));
+    const [join] = door.joins;
+    expect(join).toEqual({
+      group: G,
+      secret: SECRET,
+      newSeat: { id: join?.newSeat?.id, name: 'Noor' },
+      locale: 'en',
+    });
+    expect(door.joins).toHaveLength(1);
+  });
+
+  it('is asked for a name at once when none is free', async () => {
+    world.server.enter(G, 'a:one', seat(3));
+    world.server.enter(G, 'a:two', seat(4));
+    await open(await world.started());
+    await says("What's your name?");
+    expect(text()).toContain("Type your name and you're in, no account needed.");
+    expect(button("I'm not on the list").query()).toBeNull();
+    await expect.element(field()).toBeVisible();
+  });
+
+  it('is told what is wrong with a name, before anything is sent', async () => {
+    await open(await world.started());
+    await typeName(' ');
+    await says('Type a name.');
+    await typeName('a'.repeat(41));
+    await says('Use 40 characters or fewer.');
+    expect(door.joins).toEqual([]);
+  });
+
+  it('is asked whether they are the one whose name they typed', async () => {
+    await open(await world.started());
+    await typeName('kím');
+    await asks("There's already a Kim on the list. Is that you?");
+    expect(door.joins).toEqual([]);
+    await press("Yes, that's me");
+    await later(() => expect(rows()).toContain('Kim You'));
+    expect(door.joins.map((join) => join.seat)).toEqual([seat(3)]);
+  });
+
+  it('can be a second one of the same name', async () => {
+    await open(await world.started());
+    await typeName('Kim');
+    await press('No, add another Kim');
+    await later(() => expect(rows()).toContain('Kim You'));
+    expect(door.joins.map((join) => join.newSeat?.name)).toEqual(['Kim']);
+    expect(names()).toEqual(['Bo', 'Kim', 'Kim']);
+  });
+
+  it('is asked about a name of two alphabets', async () => {
+    await open(await world.started());
+    await typeName('Аnna');
+    await asks("This name mixes alphabets. Check that it isn't a lookalike.");
+    expect(door.joins).toEqual([]);
+    await press('Join as Аnna');
+    await soon(() => expect(door.joins).toHaveLength(1));
+  });
+
+  it('is asked once, however often they tap', async () => {
+    let letGo = (): void => undefined;
+    const waits = new Promise<void>((done) => (letGo = done));
+    door.before = async (r) => {
+      if (r.path === '/api/join') await waits;
+      return null as unknown as Answer;
+    };
+    const app = await world.started();
+    await open(app);
+    await pick('Kim');
+    await press('Join as Kim');
+    await soon(() => expect(door.joins).toHaveLength(1));
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{Escape}');
+    expect(sheet()).not.toBeNull();
+    letGo();
+    await later(() => expect(rows()).toContain('Kim You'));
+    expect(door.joins).toHaveLength(1);
+  });
+
+  it('sees a long list cut short, and all of it after a tap', async () => {
+    for (let n = 0; n < 20; n += 1) world.server.addName(G, seat(100 + n), `Person ${100 + n}`);
+    await open(await world.started());
+    await soon(() => expect(rows()).toHaveLength(12));
+    await button('Show all 22 names').click();
+    await soon(() => expect(rows()).toHaveLength(22));
+  });
+
+  it('shows hostile names as text, within the width', async () => {
+    const lines = HOSTILE_TEXT.flatMap(({ line }) => (line === null ? [] : [line.slice(0, 40)]));
+    for (const [n, line] of lines.entries()) world.server.addName(G, seat(100 + n), line);
+    const { container } = await open(await world.started());
+    await button(/^Show all/).click();
+    await soon(() => expect(rows()).toHaveLength(lines.length + 2));
+    expect(container.querySelectorAll('main li :is(script, img, b, a)')).toHaveLength(0);
+    expect(document.documentElement.scrollWidth).toBe(innerWidth);
+    expectNoOverflow(container);
+  });
+
+  it('can sign in instead, or read about their privacy first', async () => {
+    const { container } = await open(await world.started());
+    await soon(() => expect(rows()).toHaveLength(2));
+    const paths = [...container.querySelectorAll('nav a')].map((each) => each.getAttribute('href'));
+    expect(paths).toEqual(['/signin', '/privacy']);
+  });
+});
+
+describe('a refusal', () => {
+  /** Has the door refuse the next joins. */
+  const refuse = (...answers: Answer[]): void => {
+    door.before = (r) => (r.path === '/api/join' ? (answers.shift() ?? null) : null);
+  };
+
+  it('of a name that an account took shows the names of now', async () => {
+    await open(await world.started());
+    await pick('Kim');
+    world.server.enter(G, 'a:one', seat(3));
+    refuse(refusal(422, 'rejected', { reason: 'seat_taken' }));
+    await press('Join as Kim');
+    await asks('Someone with an account uses that name. Sign in, or pick another.');
+    expect(rows()).toEqual(['Bo']);
+    await press('Pick another name');
+    await soon(() => expect(sheet()).toBeNull());
+    await pick('Bo');
+    await press('Join as Bo');
+    await later(() => expect(rows()).toContain('Bo You'));
+  });
+
+  it('of a name that was taken off the list says so', async () => {
+    await open(await world.started());
+    await pick('Kim');
+    refuse(refusal(422, 'rejected', { reason: 'seat_inactive' }));
+    await press('Join as Kim');
+    await asks('That name was just taken off the list. Pick another.');
+    expect(door.asked.map(({ path }) => path)).toEqual([
+      '/api/join/peek',
+      '/api/join',
+      '/api/join/peek',
+    ]);
+  });
+
+  it('of a new name in a full group keeps what was typed', async () => {
+    await open(await world.started());
+    await soon(() => expect(rows()).toHaveLength(2));
+    refuse(refusal(422, 'rejected', { reason: 'seat_cap' }));
+    world.server.addName(G, seat(5), 'Noor B');
+    await typeName('Noor');
+    await says('This group has no room for a new name. If yours is on the list, pick it.');
+    await expect.element(field()).toHaveValue('Noor');
+    expect(rows()).toEqual(['Bo', 'Kim', 'Noor B']);
+    expect(sheet()).toBeNull();
+  });
+
+  it('of the name itself stands with the field', async () => {
+    await open(await world.started());
+    refuse(refusal(422, 'name_invalid'));
+    await typeName('Noor');
+    await says("That name can't be used.");
+    await expect.element(field()).toHaveValue('Noor');
+  });
+
+  it.each([
+    [86_000, 'Too many people joined today. Try again tomorrow.'],
+    [30, 'Too many tries. Try again in 1 minute.'],
+  ])('for %i seconds says how long to wait', async (retry_after, words) => {
+    await open(await world.started());
+    refuse(refusal(429, 'rate_limited', { retry_after }));
+    await pick('Kim');
+    await press('Join as Kim');
+    await asks(words);
+  });
+
+  it('of a busy group can be tried again', async () => {
+    await open(await world.started());
+    refuse(refusal(409, 'busy'));
+    await pick('Kim');
+    await press('Join as Kim');
+    await asks("That didn't go through. Try again in a moment.");
+    await press('Try again');
+    await later(() => expect(rows()).toContain('Kim You'));
+  });
+
+  it('of a link that was changed since says where to get the new one', async () => {
+    await open(await world.started());
+    await pick('Kim');
+    world.server.need(G).link = OTHER;
+    await press('Join as Kim');
+    await soon(() => expect(heading()).toBe("This link doesn't work anymore"));
+    expect(text()).toContain('Ask someone in the group for the new one.');
+    expect(text()).not.toContain('Book club');
+    expect(opened.link).toBeNull();
+    expect(sheet()).toBeNull();
+    // The new one, pasted here, goes on.
+    vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue(
+      `${__PK_CONFIG__.origin}/g/${G}#${OTHER}`,
+    );
+    await button('Open a new link').click();
+    await soon(() => expect(rows()).toEqual(['Bo', 'Kim']));
+    expect(given).toHaveLength(1);
+  });
+});
+
+describe('a link', () => {
+  it('that opens nothing tells no name', async () => {
+    await open(await world.started(), { secret: OTHER });
+    await soon(() => expect(heading()).toBe("This link doesn't work anymore"));
+    expect(opened.link).toBeNull();
+    expect(text()).not.toContain('Book club');
+  });
+
+  it('that was opened without a network waits for it', async () => {
+    const app = await world.started();
+    await world.network(false);
+    await open(app);
+    await says('You need a connection to join.');
+    await world.network(true);
+    await soon(() => expect(rows()).toEqual(['Bo', 'Kim']));
+  });
+
+  it('that the server cannot open now can be tried again', async () => {
+    door.before = () => refusal(503, 'maintenance');
+    await open(await world.started());
+    await says("Pitchkin can't answer right now.");
+    door.before = () => null;
+    await button('Try again').click();
+    await soon(() => expect(rows()).toEqual(['Bo', 'Kim']));
+  });
+
+  it('of which only a part arrived says that the rest is missing', async () => {
+    const app = await world.started();
+    await render(OpenedGroup, { app, leave, g: G, hint: 'none' });
+    await says("This group isn't on this phone.");
+    expect(text()).toContain('its last part is missing');
+    await expect.element(button('Paste a group link')).toBeVisible();
+    expect(door.asked).toEqual([]);
+  });
+});
+
+describe('an answer that was lost', () => {
+  it('has the very same request go out again', async () => {
+    let isLost = true;
+    door.before = (r) => {
+      if (r.path !== '/api/join' || !isLost) return null;
+      isLost = false;
+      door.let(r);
+      return LOST;
+    };
+    const app = await world.started();
+    await open(app);
+    await typeName('Noor');
+    await says('You may have joined already. Try again.');
+    expect(app.asking).toBe(true);
+    await button('Try again').click();
+    await later(() => expect(rows()).toContain('Noor You'));
+    expect(door.joins).toHaveLength(2);
+    expect(door.joins[1]).toEqual(door.joins[0]);
+    expect(names()).toEqual(['Bo', 'Kim', 'Noor']);
+  });
+
+  it('leaves the question who is here to the server when the person goes away', async () => {
+    door.before = (r) => (r.path === '/api/join' ? LOST : null);
+    const app = await world.started();
+    const { unmount } = await open(app);
+    await pick('Kim');
+    await press('Join as Kim');
+    await asks('You may have joined already. Try again.');
+    expect(app.asking).toBe(true);
+    await unmount();
+    await soon(() => expect(app.asking).toBe(false));
+  });
+
+  it('is not what a phone without a network has', async () => {
+    const app = await world.started();
+    await open(app);
+    await pick('Kim');
+    await world.network(false);
+    await press('Join as Kim');
+    await asks('You need a connection to join.');
+    expect(door.joins).toEqual([]);
+    expect(app.asking).toBe(false);
+  });
+});
+
+describe('a group that was put away', () => {
+  it('comes back only when the person says so', async () => {
+    door.until = JANUARY;
+    await open(await world.started());
+    await says(
+      'Book club was put away because nobody used it. You can bring it back until January 20, 2027.',
+    );
+    await pick('Kim');
+    await asks('Bring back Book club and join as Kim?');
+    expect(door.joins).toEqual([]);
+    await press('Bring it back and join');
+    await later(() => expect(rows()).toContain('Kim You'));
+    expect(door.joins).toEqual([
+      { group: G, secret: SECRET, seat: seat(3), restore: true, locale: 'en' },
+    ]);
+  });
+
+  it('asks before a new name brings it back too', async () => {
+    door.until = JANUARY;
+    await open(await world.started());
+    await typeName('Noor');
+    await asks('Bring back Book club and join as Noor?');
+    expect(door.joins).toEqual([]);
+    await press('Bring it back and join');
+    await later(() => expect(rows()).toContain('Noor You'));
+  });
+
+  it('is asked about anew when that happened while they looked', async () => {
+    await open(await world.started());
+    await pick('Kim');
+    await asks('Join as Kim?');
+    const before = sheet();
+    door.until = JANUARY;
+    await press('Join as Kim');
+    await asks('Bring back Book club and join as Kim?');
+    // Another sheet, which does not hear the second of two taps.
+    expect(sheet()).not.toBe(before);
+    expect(door.joins).toHaveLength(1);
+    expect(door.joins[0]).not.toHaveProperty('restore');
+    expect(door.until).toBe(JANUARY);
+  });
+});
+
+describe('changes that a guest left on the phone', () => {
+  it('wait for the name they were made under, and are sent with it', async () => {
+    const app = await kept(CLEO, DARIO);
+    await open(app);
+    await soon(() =>
+      expect(rows()).toEqual(['Kim You, last time 2 changes are waiting for this name.', 'Bo']),
+    );
+    await pick('Kim');
+    await asks('2 changes are waiting for this name.');
+    await press('Join as Kim');
+    await later(() => expect(names()).toEqual(['Bo', 'Cleo', 'Dario', 'Kim']));
+    await soon(() => expect(rows()).toHaveLength(6));
+    expect(app.discarded).toBe(0);
+  });
+
+  it('are lost under another name only after the person has said so', async () => {
+    const app = await kept(CLEO, DARIO);
+    await open(app);
+    await pick('Bo');
+    await asks(
+      '2 changes were made as Kim and never sent. They will be removed if you join as Bo.',
+    );
+    expect(door.joins).toEqual([]);
+    expect(await queue(app)).toHaveLength(2);
+    await press('Join as Bo and remove them');
+    await later(() => expect(rows()).toContain('Bo You'));
+    expect(await queue(app)).toEqual([]);
+    await world.quiet();
+    expect(names()).toEqual(['Bo', 'Kim']);
+    // They were asked, so nothing has to be told.
+    expect(app.discarded).toBe(0);
+  });
+
+  it('are kept by the main way out of the question', async () => {
+    const app = await kept(CLEO);
+    await open(app);
+    await pick('Bo');
+    await press('Join as Kim');
+    await later(() => expect(rows()).toContain('Kim You'));
+    expect(door.joins.map((join) => join.seat)).toEqual([seat(3)]);
+    await later(() => expect(names()).toContain('Cleo'));
+  });
+
+  it('are asked about before a new name is taken too', async () => {
+    const app = await kept(CLEO);
+    await open(app);
+    await typeName('Noor');
+    await asks('1 change was made as Kim and never sent. It will be removed if you join as Noor.');
+    expect(door.joins).toEqual([]);
+    await press('Join as Noor and remove it');
+    await later(() => expect(rows()).toContain('Noor You'));
+    expect(await queue(app)).toEqual([]);
+  });
+
+  it('can be copied, by the names in them', async () => {
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await open(await kept(CLEO, DARIO));
+    await pick('Bo');
+    await press('Copy as text');
+    await asks('Copied.');
+    expect(copy.mock.calls).toEqual([['Book club, as Kim:\nNew person: Cleo\nNew person: Dario']]);
+  });
+
+  it('stay when the join fails, or when its answer is lost', async () => {
+    const answers: Answer[] = [refusal(409, 'busy'), LOST];
+    door.before = (r) => (r.path === '/api/join' ? (answers.shift() ?? null) : null);
+    const app = await kept(CLEO);
+    await open(app);
+    await pick('Bo');
+    await press('Join as Bo and remove it');
+    await asks("That didn't go through.");
+    expect(await queue(app)).toHaveLength(1);
+    await press('Join as Bo and remove it');
+    await asks('You may have joined already.');
+    expect(await queue(app)).toHaveLength(1);
+    await press('Join as Bo and remove it');
+    await later(() => expect(rows()).toContain('Bo You'));
+    expect(await queue(app)).toEqual([]);
+  });
+
+  it('cannot be sent when the name is not free any more, and can still be copied', async () => {
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('no'));
+    const app = await kept(CLEO);
+    world.server.enter(G, 'a:one', seat(3));
+    await open(app);
+    await says(
+      "The name your 1 unsent change was made under isn't free anymore. It can't be sent.",
+    );
+    await button('Copy as text').click();
+    await says("That couldn't be copied. Hold the text to copy it.");
+    expect(document.querySelector<HTMLElement>('.text')?.innerText).toBe(
+      'Book club:\nNew person: Cleo',
+    );
+    expect(copy).toHaveBeenCalledOnce();
+    await pick('Bo');
+    await asks(
+      "1 change on this phone was never sent, and can't be now. It will be removed if you join as Bo.",
+    );
+    expect(button(/^Join as Kim/).query()).toBeNull();
+  });
+
+  it('are asked about again when there is more of them since', async () => {
+    const app = await kept(CLEO);
+    await open(app);
+    await pick('Bo');
+    await asks('1 change was made as Kim');
+    const [item] = await app.store.outbox();
+    if (item === undefined) throw new Error('there is no such item');
+    const more = { ...item, id: DARIO.id, n: item.n + 1, op: DARIO };
+    await app.store.commit({ outboxPut: [more] });
+    await press('Join as Bo and remove it');
+    await asks('2 changes were made as Kim');
+    expect(door.joins).toEqual([]);
+  });
+
+  it('of another group are neither sent nor touched', async () => {
+    addShared(world.server, G2);
+    world.server.addName(G2, seat(5), 'Lee');
+    const app = await kept(CLEO);
+    await open(app, { g: G2 });
+    await soon(() => expect(rows()).toEqual(['Lee']));
+    await pick('Lee');
+    await asks('Only pick a name');
+    await press('Join as Lee');
+    await later(() => expect(rows()).toContain('Lee You'));
+    expect(await queue(app)).toEqual([CLEO.id]);
+    expect(names()).toEqual(['Bo', 'Kim']);
+  });
+
+  it('are told without a name when the link opens nothing', async () => {
+    await open(await kept(CLEO), { secret: OTHER });
+    await says('1 change you made there was never sent. It is still on this phone.');
+    expect(text()).not.toMatch(/Cleo|Kim|Book club/);
+  });
+});
+
+describe('whoever is in the group already', () => {
+  it('sees the group, and the link is done with', async () => {
+    world.session = ANA;
+    const app = await world.started();
+    await open(app);
+    await later(() => expect(rows()).toContain('Ana You'));
+    expect(opened.link).toBeNull();
+    expect(door.asked).toEqual([]);
+  });
+
+  it('sees it with a newer link too, once the server has said that they are in', async () => {
+    world.session = ANA;
+    const app = await world.started();
+    world.server.need(G).link = OTHER;
+    await open(app, { secret: OTHER });
+    await later(() => expect(opened.link).toBeNull());
+    expect(rows()).toContain('Ana You');
+    expect(door.asked).toEqual([]);
+  });
+
+  it('joins anew with the new link when their place has ended with the old one', async () => {
+    world.server.enter(G, `d:${GUEST.tag}`, seat(3));
+    world.session = GUEST;
+    const app = await world.started();
+    world.server.leave(G, `d:${GUEST.tag}`, 'link_reset');
+    world.server.need(G).link = OTHER;
+    await open(app, { secret: OTHER });
+    await later(() => expect(rows()).toEqual(['Bo', 'Kim']));
+    await pick('Bo');
+    await press('Join as Bo');
+    await later(() => expect(rows()).toContain('Bo You'));
+    expect(app.identity?.tag).toBe(GUEST.tag);
+  });
+
+  it('is told of the name that their account has there', async () => {
+    world.session = ANA;
+    world.server.leave(G, `a:${ANA.account}`, 'removed');
+    const app = await world.started();
+    await open(app);
+    await soon(() => expect(rows()).toContain('Kim'));
+    expect(button(/Sign in/).query()).toBeNull();
+    expect(text()).not.toContain('Have an account?');
+    // Meanwhile somebody lets Ana in again, on her other phone.
+    world.server.enter(G, `a:${ANA.account}`, seat(1));
+    await pick('Kim');
+    await press('Join as Kim');
+    await says('You were in this group already, so you keep the name you had there.');
+    await later(() => expect(text()).toContain("You're in this group as Ana."));
+    expect(opened.link).toBeNull();
+    await button('Go to the group').click();
+    await later(() => expect(rows()).toContain('Ana You'));
+  });
+
+  it('is not asked who they are while the server may still say that they are in', async () => {
+    world.session = ANA;
+    await world.stop(await world.started());
+    addShared(world.server, G2);
+    let letGo = (): void => undefined;
+    const waits = new Promise<void>((done) => (letGo = done));
+    world.before = async () => {
+      await waits;
+      return null;
+    };
+    const app = world.tab();
+    void app.start();
+    await soon(() => expect(app.phase).toBe('ready'));
+    await open(app, { g: G2 });
+    await says('Loading');
+    await new Promise((done) => setTimeout(done, 200));
+    expect(door.asked).toEqual([]);
+    letGo();
+    await later(() => expect(rows()).toContain('Ana You'));
+    expect(door.asked).toEqual([]);
+  });
+});
+
+describe('a phone', () => {
+  it.each([
+    ['safari', 'open it in Safari'],
+    ['chrome', 'open it in Chrome'],
+  ] as const)('inside another app gives the link to %s', async (hint, words) => {
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await open(await world.started(), { hint });
+    await says(words);
+    await button('Copy the link').click();
+    await says('Copied. Now paste it in your browser.');
+    expect(copy.mock.calls).toEqual([[`${__PK_CONFIG__.origin}/g/${G}#${SECRET}`]]);
+    expect(document.body.innerHTML).not.toContain(SECRET);
+  });
+
+  it('that does not let us copy shows the link when the person wants it', async () => {
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('no'));
+    await open(await world.started(), { hint: 'safari' });
+    await button('Copy the link').click();
+    await says('Show the link below and copy it by hand.');
+    expect(document.body.innerHTML).not.toContain(SECRET);
+    await button('Show the link').click();
+    await says(SECRET);
+  });
+
+  it('of Apple is told how the app gets to the Home Screen with this group', async () => {
+    await open(await world.started(), { hint: 'ios' });
+    await says('Install Pitchkin first, then open the link from the app.');
+    await button('Show me how').click();
+    await asks('paste the group link there');
+  });
+
+  it('that has the app hears nothing of that', async () => {
+    await open(await world.started());
+    await soon(() => expect(rows()).toHaveLength(2));
+    expect(text()).not.toMatch(/Home Screen|another app/);
+  });
+});
+
+describe.each(THEMES)('the look, %s', (theme) => {
+  it.each([
+    [390, '100%'],
+    [320, '100%'],
+    [390, '200%'],
+  ])('is fine at %i px and %s', async (width, size) => {
+    useTheme(theme);
+    await page.viewport(width, 664);
+    document.documentElement.style.fontSize = size;
+    door.until = JANUARY;
+    const { container } = await open(await kept(CLEO, DARIO), { hint: 'safari' });
+    await soon(() => expect(rows()).toHaveLength(2));
+    await button("I'm not on the list").click();
+    expectNoOverflow(container);
+    expect(smallTargets(container)).toEqual([]);
+    await expectNoAxe(container);
+    await pick('Bo');
+    await asks('They will be removed');
+    expectNoOverflow(document.body);
+    expect(smallTargets(document.body)).toEqual([]);
+    await expectNoAxe(document.body);
+  });
+});

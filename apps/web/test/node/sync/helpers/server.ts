@@ -43,7 +43,8 @@ type Group = {
   id: string;
   ops: OpRecord[];
   epoch: number;
-  link: string;
+  /** The secret of its link; null while that is off. */
+  link: string | null;
   /** The seat of each account (`a:<id>`) and device (`d:<tag>`) in it. */
   places: Map<string, string>;
   /** Why each of those that left did. */

@@ -25,6 +25,7 @@
         | 'sendAgain'
         | 'forgetGroup'
         | 'tried'
+        | 'last'
         | 'asking'
         | 'enter'
         | 'finishSignOut'
@@ -65,6 +66,7 @@
   // Whoever is in the group already has no use for the link. When it is not the one that the phone knows,
   // their place may have ended with the old one, and only a round can say so.
   let asked: Link | null = null;
+  let before: App['last'] = null;
   // The group comes in the place of the screen for joining, and the router knows nothing of it.
   let hasJoined = false;
   $effect(() => {
@@ -78,13 +80,17 @@
       opened.clear();
       return;
     }
-    if (asked === now) return;
-    asked = now;
-    // i18n-lint words: the name of the trigger
-    void untrack(() => app.syncNow('visible')).then(async () => {
-      const isIn = (await app.store.group(g).catch(() => null)) !== null;
-      if (isIn && opened.link === now) opened.clear();
-    });
+    if (asked !== now) {
+      asked = now;
+      before = untrack(() => app.last);
+      // i18n-lint words: the name of the trigger, the one that is content with no round from before this
+      void untrack(() => app.syncNow('change'));
+    } else if (app.last !== before && app.last?.status === 'done')
+      void untrack(async () => {
+        // What the screen reads comes a moment after the end of the round.
+        const isIn = (await app.store.group(g).catch(() => null)) !== null;
+        if (isIn && opened.link === now) opened.clear();
+      });
   });
 </script>
 
@@ -95,7 +101,7 @@
       {leave}
       link={joins}
       {...hint === undefined ? {} : { hint }}
-      onstay={(stays) => (kept = stays ? joins : null)}
+      onstay={(stays) => (kept = stays)}
     />
   {/key}
 {:else if link !== null && where === 'wait'}

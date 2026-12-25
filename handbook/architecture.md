@@ -142,6 +142,16 @@ The list of groups (`lib/ui/GroupList.svelte`) says "No groups yet" only once th
 
 The lines with `full` in `BUDGETS` say what each costs in a group with as many names as one may have.
 
+### On the phone
+
+`OpenedGroup` decides what `/g/[id]` shows: the group to whoever is in it, the screen for joining (`Join`) to whoever opened a link and is not, and `GroupGone` to everybody else. What stands behind the screen for joining is `Joining` in `lib/groups/join.svelte.ts`: one request at a time, one question at a time.
+
+- **The secret of a link** is taken out of the address before the router starts and lives in `opened`, in memory. It goes when the person is in, when the link turns out to be dead, and when they leave for any screen but `/signin`, `/privacy` and `/help/safety`, from which they come back (`Leave.arrived`). It is in the bodies of the two requests, and on a screen only inside `MaskedLink`, after a tap and for a minute.
+- **Nothing is sent before the person knows what they lose.** What a guest made here and never sent belongs to the name it was made under. Another name asks first, and only the ids that the question was about go to `App.enter`, which deletes them once the join has worked. The queue is read once more before the request, and more changes than were asked about ask again.
+- **A lost answer** offers the same request again, with the same id for a new name. When the screen is left instead, `App.askWho` has the server say who is here.
+- **A group that was put away** comes back only by the question that says so. If it was put away while somebody looked at it, the server answers `conflict`, and the question is asked anew in a sheet of its own.
+- **Another link** is made with `link.set`, by anybody in the group. It ends no place in it, and the screen says so. While nobody can say whether a change of the link was made, `ShareGroup` gives no link away.
+
 ## Reset emails
 
 `POST /api/auth/reset` must not tell anybody whether an address has an account here. It answers after one question to the database, the same for every address, and does the rest behind the answer (`requestReset` in `src/handlers/auth.ts`). Three daily limits apply:
