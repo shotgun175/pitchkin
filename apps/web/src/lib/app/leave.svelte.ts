@@ -7,9 +7,15 @@ import { hold, isHeld, type HoldReason } from './update.svelte';
 /** What keeps the page from loading again would be lost with its screen as well. */
 const HOLDS: readonly HoldReason[] = ['typing', 'codes', 'signup', 'session'];
 
+/**
+ * Goes to a path; what it gives settles when the screen is there. With `isInstead` the way back leads past the
+ * screen that is left.
+ */
+export type Go = (path: string, isInstead?: true) => unknown;
+
 /** Leaves a screen, at once or when the person agrees. */
 export class Leave {
-  private go: (path: string) => unknown = () => undefined;
+  private go: Go = () => undefined;
   /** Says that the router has shown a screen; before that it goes nowhere. */
   private isRouted = false;
   /** Where the last tap leads that came before that. */
@@ -21,9 +27,9 @@ export class Leave {
   /**
    * Takes how to go to a path, which only the router knows.
    *
-   * @param go Goes there; what it gives settles when the screen is there.
+   * @param go Goes there.
    */
-  start(go: (path: string) => unknown): void {
+  start(go: Go): void {
     this.go = go;
   }
 
@@ -54,6 +60,12 @@ export class Leave {
     void this.follow(linkPath(link));
   }
 
+  /** Goes on from a screen that has done what it is for, so that there is nothing to ask and no way back to it. */
+  done(path: string): void {
+    this.stay();
+    void this.follow(path, true);
+  }
+
   /** Goes, because the person agreed. A link that is open is given up with its screen. */
   agree(): void {
     const { wanted } = this;
@@ -80,10 +92,10 @@ export class Leave {
   }
 
   /** Goes to a path. Until its screen is there no new version loads the page again at the old one. */
-  private async follow(path: string): Promise<void> {
+  private async follow(path: string, ...how: [] | [true]): Promise<void> {
     const letGo = hold('leaving');
     try {
-      await this.go(path);
+      await this.go(path, ...how);
     } finally {
       letGo();
     }
