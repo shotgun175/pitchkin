@@ -156,7 +156,12 @@ function checkLanded(w: World, book: Book, op: LogOp, typed: Typed): void {
         seat_id === op.actor_seat_id &&
         carriers.some(({ id }) => id === device_id),
     );
-    const isTheirs = claimer !== null || op.actor_seat_id === seat || isJoined;
+    // It may have joined once more in the same step. The log tells by which name it was there until then.
+    const joined = book.ops.findLast(
+      ({ kind: k, device_id }) => k === 'device.join' && device_id === op.device_id,
+    );
+    const wasJoined = joined?.actor_seat_id === op.actor_seat_id;
+    const isTheirs = claimer !== null || op.actor_seat_id === seat || isJoined || wasJoined;
     must(isTheirs, 'in the name of who typed it', () => story);
   } else {
     // A phone hears only with its next round that a restore gave it the name before its last join back.

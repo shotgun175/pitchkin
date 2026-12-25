@@ -255,6 +255,17 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       ...steps(['travel', 0, 652, 456], ['comment', 1, 0, 2]),
     ],
   ],
+  'a bill that lands under a new name nobody heard of, just before the phone joins once more': [
+    5,
+    [
+      { do: 'unheard', p: 9, a: 2, b: 0 },
+      {
+        do: 'together',
+        steps: steps(['unheard', 4, 3, 618], ['lose', 4, 3, 618], ['takeBack', 7, 3, 618]),
+        order: [2, 1],
+      },
+    ],
+  ],
   // The first number means a sign-out and then a join, the second that the answer is lost after its cookie.
   'an account that signs out and a guest who joins on its phone, and neither answer is heard': [
     3,
@@ -448,6 +459,28 @@ describe('phones against the real server', () => {
     const item = (await phone.memory.outbox()).find(({ id }) => id === head.id) as OutboxItem;
     await phone.memory.commit({ outboxPut: [{ ...item, reason: 'not_found' }] });
     await expect(checkQuiescent(w)).rejects.toThrow('what was refused was refused rightly');
+  });
+
+  // The phone joined twice, and then another one did.
+  it.each([
+    ['a name that its phone had before', 3],
+    ['the name of a phone that joined later', 1],
+  ])('a bill that lands under %s', async (_, back) => {
+    const w = await hear(steps(['joinNew', 4], ['joinNew', 4], ['joinNew', 3]), 5);
+    await go(w, steps(['bill', 4]));
+    const [item] = await w.phone(4).memory.outbox();
+    const names = (w.books.get(item?.g ?? '')?.ops ?? [])
+      .filter(({ kind }) => kind === 'device.join')
+      .map(({ actor_seat_id }) => actor_seat_id);
+    expect(new Set(names.slice(-3)).size).toBe(3);
+    await doStep(w, { do: 'sync', p: 4, a: 0, b: 0 });
+    const { changes } = await w.server.ledger.run(
+      'UPDATE ops SET actor_seat_id = ?1 WHERE op_id = ?2',
+      names.at(-back) ?? null,
+      item?.id ?? '',
+    );
+    expect(changes).toBe(1);
+    await expect(checkInvariants(w)).rejects.toThrow('in the name of who typed it');
   });
 
   // What the older ledger holds, or what was only changed since, was there all the time.
