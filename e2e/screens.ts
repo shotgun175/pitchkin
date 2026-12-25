@@ -18,6 +18,8 @@ export type Screen = {
 
 /** Waits for the heading of a screen, whatever the language. */
 const heading = (page: Page): Promise<void> => expect(page.locator('main h1')).toBeVisible();
+/** An invite asks the server one thing more than the other screens before there is anything to see. */
+const CHECKED = { timeout: 15_000 };
 /** Opens the list of groups of a phone, and waits until the trip is in it. */
 async function openGroups(page: Page, name: string): Promise<Page> {
   await page.goto('/');
@@ -38,7 +40,7 @@ async function openSignin(page: Page): Promise<Page> {
 async function openInvite(w: World): Promise<Page> {
   const page = await w.visitor();
   await page.goto((await w.people.invite()).path);
-  await expect(page.locator('main form')).toBeVisible();
+  await expect(page.locator('main form')).toBeVisible(CHECKED);
   return page;
 }
 
@@ -135,7 +137,7 @@ export const SCREENS: readonly Screen[] = [
       const page = await w.visitor();
       const { path } = await w.people.invite();
       await page.goto(`${path.slice(0, -4)}AAAA`);
-      await heading(page);
+      await expect(page.locator('main h1')).toBeVisible(CHECKED);
       return page;
     },
   },

@@ -108,7 +108,7 @@
   ol {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-    gap: var(--space-1) var(--space-4);
+    gap: var(--space-3) var(--space-4);
     margin: 0;
     padding: var(--space-3) var(--space-4);
     border: 1px solid var(--line);
@@ -117,10 +117,14 @@
     list-style: none;
   }
 
+  /* With large letters a code takes two lines, which must stand closer than two codes. */
+  li {
+    line-height: 1.3;
+  }
+
   code {
     font-family: ui-monospace, monospace;
     font-variant-numeric: slashed-zero;
-    line-height: 1.7;
     overflow-wrap: anywhere;
     user-select: all;
   }
