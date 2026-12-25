@@ -622,7 +622,7 @@ const takeBack: Act = async (w, s) => {
 };
 
 /** The refusals of the simulator that pass, by what the others do. */
-const PASSING = ['group_deleted', 'target_missing'];
+const PASSING = ['group_deleted', 'target_missing', 'seat_unknown'];
 
 /**
  * Sends something again that was refused, for a reason that can pass. When nothing was, somebody deletes a

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../../../src/lib/sync/memory-store';
 import {
   BATCH_LIMITS,
+  dependentsOf,
   dropQueued,
   enqueue,
   nextBatch,
@@ -385,6 +386,9 @@ describe('taking a change back', () => {
       addComment(6, uuid('thing', 4)),
       addBill(7, [seat(1), seat(3)], { g: G2 }),
     ]);
+    const gone = dependentsOf(await store.outbox(), uuid('op', 1)).map(({ n }) => n);
+    expect(gone).toEqual([3, 5]);
+    expect(dependentsOf(await store.outbox(), uuid('op', 9))).toEqual([]);
     expect(await dropQueued(store, uuid('op', 1))).toEqual({ dropped: 3, mayHaveLanded: [] });
     expect(places(await store.outbox())).toEqual([2, 4, 6, 7]);
   });
