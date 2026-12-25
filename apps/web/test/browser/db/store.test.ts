@@ -1,5 +1,5 @@
 import { TEST_EPOCH } from '@pitchkin/testkit';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb, type PitchkinDb } from '../../../src/lib/db/schema';
 import { SettingsStore, SignupStore } from '../../../src/lib/db/settings';
 import { DexieStore } from '../../../src/lib/db/store';
@@ -156,16 +156,21 @@ describe('the store in IndexedDB', () => {
       meta: { nextAt: 3 },
     });
     let rows = 0;
-    const count = (): void => {
-      rows += 1;
+    const { put } = IDBObjectStore.prototype;
+    // Not a hook of Dexie, which would first look for each of the rows.
+    const stopped = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...row
+    ) {
+      if (this.name === 'entities') rows += 1;
       if (rows === 250) throw new Error('stopped');
-    };
-    db.entities.hook('creating', count);
+      return put.apply(this, row);
+    });
     const entities = Array.from({ length: 500 }, (_, n) => entity(uuid('thing', n)));
     await expect(
       store.commit({ wipe: 'all', groups: [local(G2)], entities, meta: { nextAt: 9 } }),
     ).rejects.toThrow();
-    db.entities.hook('creating').unsubscribe(count);
+    stopped.mockRestore();
     expect(rows).toBe(250);
     expect((await store.groups()).map(({ id }) => id)).toEqual([G]);
     expect(await store.entities(G)).toEqual([entity(uuid('thing', 900))]);
