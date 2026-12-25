@@ -613,7 +613,6 @@ export class App {
 
   /** Opens the database, shows what is there, and starts the first round. */
   private async open(): Promise<void> {
-    if (this.isOver()) return;
     // A sign-out that had to be finished first has closed it.
     if (this.now.db.isOver) this.opened = this.connect();
     this.isUsing = true;

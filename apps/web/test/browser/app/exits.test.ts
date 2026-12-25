@@ -784,6 +784,19 @@ describe('a sign-out that could not delete everything', () => {
     },
   );
 
+  it('opens nothing on a page that is closed while it finishes', async () => {
+    setMarker();
+    const app = world.tab();
+    world.before = async (r) => {
+      if (r.path === SIGN_OUT) app.close();
+      return signsOut(r);
+    };
+    await app.start();
+    await world.quiet();
+    expect(hasMarker()).toBe(false);
+    expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(world.name);
+  });
+
   it('is finished at the next start also when the phone was signed out from elsewhere', async () => {
     const app = await world.started();
     await caches.open('receipts');
