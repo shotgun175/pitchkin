@@ -47,8 +47,8 @@ import {
 } from './dev.mjs';
 import { main as writeKeys } from './gen-dev-vars.mjs';
 import { isMain } from './lib/cli.mjs';
-import { takeFolder } from './lib/folder-lock.mjs';
-import { isAlive, keptFolder, LOOK_MS as PARENT_LOOK_MS } from './lib/keeper.mjs';
+import { isAlive, takeFolder } from './lib/folder-lock.mjs';
+import { keptFolder, LOOK_MS as PARENT_LOOK_MS } from './lib/keeper.mjs';
 import { d1Execute, runSql } from './lib/wrangler.mjs';
 
 /** @typedef {import('./dev.mjs').Part} Part */
@@ -293,13 +293,11 @@ export async function runStack({ lock, complain, ...stack }) {
   // First of all, since a server takes its port only seconds later.
   const mine = await takeFolder(lock);
   if ('holder' in mine) {
-    complain(
-      `Another run of the stack is at work (process ${mine.holder}). Wait for it, or stop it. If that process is something else, delete ${lock}`,
-    );
+    complain(`Another run of the stack is at work (process ${mine.holder}). Wait until it ends.`);
     return 1;
   }
   try {
-    return await runAlone({ complain, ...stack });
+    return await runAlone({ lock, complain, ...stack });
   } finally {
     await mine.release();
   }
@@ -308,10 +306,11 @@ export async function runStack({ lock, complain, ...stack }) {
 /**
  * Runs the servers once nobody else can.
  *
- * @param {Omit<Parameters<typeof runStack>[0], 'lock'>} stack What to run.
+ * @param {Parameters<typeof runStack>[0]} stack What to run.
  * @returns {Promise<number>} The exit code.
  */
 async function runAlone({
+  lock,
   ports,
   emulator,
   worker,
@@ -334,7 +333,7 @@ async function runAlone({
     complain(taken);
     return 1;
   }
-  const keys = keptFolder();
+  const keys = keptFolder(lock);
   /** @type {ReturnType<typeof startAll>[]} */
   const running = [];
   const stopping = new AbortController();
