@@ -4,7 +4,7 @@ import { opened } from '../../../src/lib/app/links';
 import { webLock } from '../../../src/lib/app/lock';
 import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
 import { DexieStore } from '../../../src/lib/db/store';
-import { SYNC_LOCK, type Reply } from '../../../src/lib/sync';
+import { OUTBOX_LOCK, SYNC_LOCK, type Reply } from '../../../src/lib/sync';
 import { addBill, G, queued } from '../../node/sync/helpers/make';
 import { ANA, BRUNO } from '../../node/sync/helpers/phone';
 import { deleteDatabase, until } from '../db/names';
@@ -813,6 +813,24 @@ describe('a sign-out that could not delete everything', () => {
       expect(await two.settings.all()).toMatchObject({ language: 'auto' });
     },
   );
+
+  it('is no matter for a screen that reads the settings while another tab empties the phone', async () => {
+    setMarker();
+    world.before = signsOut;
+    // The start waits for its turn at the queue before it looks at the marker again.
+    let letGo = (): void => undefined;
+    const held = webLock.run(OUTBOX_LOCK, () => new Promise<void>((done) => (letGo = done)));
+    const app = world.tab();
+    const start = app.start();
+    await until(async () => ((await navigator.locks.query()).pending ?? []).length > 0);
+    await app.settings.all().catch(() => undefined);
+    await deleteDatabase(world.name);
+    letGo();
+    await Promise.all([held, start]);
+    await world.quiet();
+    expect([app.phase, app.reason, app.pending]).toEqual(['signed_out', null, false]);
+    expect(await app.settings.all()).toMatchObject({ language: 'auto' });
+  });
 
   it('opens nothing on a page that is closed while it finishes', async () => {
     setMarker();
