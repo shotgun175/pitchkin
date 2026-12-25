@@ -9,6 +9,9 @@ const TABS = ['/', '/friends', '/activity', '/you'];
 /** Whatever else is of use only to somebody who is here, beside the tabs and what lies below `/you`. */
 const OTHERS = ['/new'];
 
+/** Pages that are the same for everybody. Whoever needs one must not wait until the app has started. */
+const FIXED = ['/privacy', '/help/safety'];
+
 /** Says whether a screen is about the person who is here, so that nobody else can use it. */
 const needsSomebody = (path: string): boolean =>
   TABS.includes(path) ||
@@ -24,6 +27,7 @@ const needsSomebody = (path: string): boolean =>
  */
 export function viewOf(phase: Phase, path: string, isKept: boolean): View {
   if (phase === 'signed_out') return needsSomebody(path) && !isKept ? 'welcome' : 'route';
+  if (phase === 'booting' && FIXED.includes(path)) return 'route';
   return phase === 'ready' ? 'route' : phase;
 }
 

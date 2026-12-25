@@ -62,15 +62,30 @@ describe('the list of groups that left', () => {
     ]);
   });
 
-  it('is emptied when somebody else is here, but for groups with kept changes, without a name', () => {
+  it('has no names once nobody can say who is here, and only groups with kept changes', () => {
     const list = [entry(G), entry(G2)];
     const items = [queued(addBill(1), 1)];
     const names = new Map([[uuid('group', 3), 'Secret']]);
-    for (const me of [B, null, { ...A, account: null }])
+    for (const me of [null, { ...A, account: null }])
       expect(after({ list, items, me, before: { identity: A, names } })).toEqual({
         goneGroups: [entry(G, { name: null })],
         goneOf: me,
       });
+  });
+
+  it('has nothing of the last person when somebody else comes, also while their changes are here', () => {
+    const list = [entry(G), entry(G2, { name: null })];
+    const items = [queued(addBill(1), 1), queued(addBill(2, undefined, { g: G2 }), 2)];
+    const before = { identity: null, names: new Map<string, string>() };
+    for (const owner of [A, null])
+      expect(after({ list, items, owner, me: B, before }).goneGroups).toEqual([]);
+    // Whoever made them comes back.
+    expect(after({ list, items, owner: null, me: A, before }).goneGroups).toHaveLength(2);
+  });
+
+  it('drops a group without a name once nothing of it is kept', () => {
+    const list = [entry(G, { name: null }), entry(G2)];
+    expect(after({ list }).goneGroups).toEqual([entry(G2)]);
   });
 
   it('is of whoever it was stored for, also when the app was stopped before it was emptied', () => {

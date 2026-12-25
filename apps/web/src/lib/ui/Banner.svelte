@@ -7,7 +7,8 @@
 
   type Props = {
     tone: 'info' | 'warn' | 'danger';
-    action?: { label: string; run: () => void; busy?: boolean } | undefined;
+    /** A link is less loud than a button, for what nobody has to do. */
+    action?: { label: string; run: () => void; busy?: boolean; isLink?: boolean } | undefined;
     children: Snippet;
   } & (
     | { ondismiss: () => void; dismissLabel: string }
@@ -29,7 +30,9 @@
   {#if ondismiss}
     <button type="button" aria-label={dismissLabel} onclick={dismiss}><Icon name="close" /></button>
   {/if}
-  {#if action}
+  {#if action?.isLink}
+    <button type="button" class="link" onclick={action.run}>{action.label}</button>
+  {:else if action}
     <div class="action">
       <Button kind="quiet" busy={action.busy ?? false} onclick={action.run}>{action.label}</Button>
     </div>
@@ -95,6 +98,22 @@
     background: transparent;
     color: var(--text);
     cursor: pointer;
+  }
+
+  /* Its place reaches from the words to the edge of the banner, so that the finger finds it. */
+  .link {
+    grid-column: 2;
+    justify-self: start;
+    width: auto;
+    min-width: 44px;
+    margin: calc(-1 * var(--space-3)) 0;
+    place-items: center start;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 600;
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   button:active {

@@ -1,8 +1,8 @@
 import type { MembershipRow, PhoneOp } from '@pitchkin/engine';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
-import { groupRows, type GroupRow } from '../../../src/lib/app/groups';
-import { addBill, createGroup, G, G2, queued, seat, uuid } from '../sync/helpers/make';
+import { groupRows, readGroups, type GroupRow } from '../../../src/lib/app/groups';
+import { addBill, createGroup, G, G2, queued, seat, TAG, uuid } from '../sync/helpers/make';
 import { type Phone, type, world } from '../sync/helpers/phone';
 import type { LedgerServer } from '../sync/helpers/server';
 
@@ -114,5 +114,37 @@ describe('the list of groups', () => {
       name: '',
       people: null,
     });
+  });
+});
+
+describe('what was not sent', () => {
+  it('is counted by group for whoever is here, also in one that left', async () => {
+    const { phone } = await two();
+    const by = { tag: 'other', account: uuid('account', 9), seat: seat(1) };
+    await phone.memory.commit({
+      outboxPut: [
+        queued(addBill(1), 1),
+        queued(addBill(2), 2, { reason: 'seat_cap' }),
+        queued(addBill(3, undefined, { g: G3 }), 3, { reason: 'removed' }),
+        queued(addBill(4, undefined, { g: G3 }), 4, { reason: 'removed', by }),
+      ],
+    });
+    expect([...(await readGroups(phone.memory)).unsent]).toEqual([
+      [G, 2],
+      [G3, 1],
+    ]);
+  });
+
+  it("has a guest's in a group that left, but not what was typed before anybody was here", async () => {
+    const { phone } = await two();
+    await phone.memory.commit({
+      meta: { identity: { tag: TAG, account: null } },
+      dropGroups: [{ g: G, keepOutbox: true }],
+      outboxPut: [
+        queued(addBill(1), 1, { by: { tag: TAG, account: null, seat: seat(1) } }),
+        queued(addBill(2), 2, { by: { tag: null, account: null, seat: null }, reason: 'identity' }),
+      ],
+    });
+    expect([...(await readGroups(phone.memory)).unsent]).toEqual([[G, 1]]);
   });
 });

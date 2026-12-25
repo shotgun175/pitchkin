@@ -2,6 +2,7 @@ import type { JoinReply, PhoneOp, SessionReply, SyncRequest } from '@pitchkin/en
 import { seededRng } from '@pitchkin/testkit';
 import { App, type AppPorts } from '../../../src/lib/app/app.svelte';
 import { realLimit } from '../../../src/lib/app/lock';
+import { clearMarker } from '../../../src/lib/app/wipe';
 import { openDb } from '../../../src/lib/db/schema';
 import { OUTBOX_LOCK, SYNC_LOCK, type Identity, type Reply } from '../../../src/lib/sync';
 import { FakeTimers } from '../../node/app/fake-timers';
@@ -159,6 +160,8 @@ export class World {
     for (const name of [SYNC_LOCK, OUTBOX_LOCK])
       await navigator.locks.request(name, { steal: true }, () => undefined);
     await deleteDatabase(this.name);
+    // The next file may get the same page, and its phones would begin with a sign-out that was not finished.
+    clearMarker();
   }
 }
 

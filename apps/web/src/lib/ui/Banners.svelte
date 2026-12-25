@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { App } from '../app/app.svelte.ts';
-  import { bannersFor, type Shown } from '../app/banners.ts';
+  import { bannersFor, LONG, type Shown } from '../app/banners.ts';
   import { isApplePhone, isInstalled } from '../app/device.ts';
-  import { installHint, type InstallHint } from '../app/install.ts';
+  import { installHint, type InstallHint } from '../app/install.svelte.ts';
   import type { Leave } from '../app/leave.svelte.ts';
   import { live } from '../app/live.svelte.ts';
   import type { Updates } from '../app/update.svelte.ts';
@@ -12,6 +12,7 @@
   import Banner from './Banner.svelte';
   import Button from './Button.svelte';
   import InstallHelp from './InstallHelp.svelte';
+  import Live from './Live.svelte';
   import Msg from './Msg.svelte';
   import Sheet from './Sheet.svelte';
 
@@ -32,30 +33,36 @@
       | 'identity'
       | 'refusedIn'
       | 'settings'
+      | 'nextTry'
       | 'syncNow'
+      | 'watchTime'
       | 'dismissDiscarded'
       | 'removeNobodys'
     >;
     update: Pick<Updates, 'state' | 'asked' | 'isBusy' | 'apply'>;
     leave: Pick<Leave, 'to'>;
+    /** The path of the address. */
+    path: string;
     /** Says that a form stays on the screen although nobody is here any more. */
     isKept?: boolean;
     /** The phone that this runs on. */
     device?: { hint: InstallHint; isInstalled: boolean; isApple: boolean };
   };
-  const {
-    app,
-    update,
-    leave,
-    isKept = false,
-    device = { hint: installHint(), isInstalled: isInstalled(), isApple: isApplePhone() },
-  }: Props = $props();
+  const { app, update, leave, path, isKept = false, device }: Props = $props();
 
-  const canRead = $derived(app.phase === 'ready' || app.phase === 'signed_out');
+  /** While a sign-out waits, the app has no database to read. */
+  const canRead = $derived(app.phase === 'ready' || (app.phase === 'signed_out' && !app.pending));
   const settings = $derived(
     canRead ? live<Settings | null>(() => app.settings.all(), null) : { value: null },
   );
-  const { hint, isInstalled: isOnHomeScreen, isApple } = $derived(device);
+  // Worked out anew once the app was installed from this tab.
+  const {
+    hint,
+    isInstalled: isOnHomeScreen,
+    isApple,
+  } = $derived(
+    device ?? { hint: installHint(), isInstalled: isInstalled(), isApple: isApplePhone() },
+  );
   const banners = $derived(
     bannersFor({
       app,
@@ -70,11 +77,20 @@
     app.unsent.nobodys.oldest === null ? '' : formatDayOf(app.unsent.nobodys.oldest, i18n.region),
   );
 
+  /** Says that what is added now is kept, to be sent later. */
+  const isKeeping = $derived(app.phase === 'ready' && !app.full);
+  /** Says that the server takes nothing from this version. No tap changes that, and no wait. */
+  const isTooOld = $derived(app.last?.status === 'refresh');
+  /** How long nothing is sent, because the server or the last failure says so. A tap changes nothing then. */
+  const wait = $derived(app.nextTry === 0 ? 0 : app.nextTry - app.time);
+  $effect(() => (app.nextTry === 0 ? undefined : app.watchTime(app.nextTry - app.time)));
+
   /** The sheet that is open: the steps to the Home Screen, or what becomes of what is nobody's. */
   let sheet = $state<'install' | 'remove' | 'removed' | null>(null);
   /** How many changes the question was about, and then how many are gone. */
   let removing = $state(0);
   let isRemoving = $state(false);
+  let hasFailed = $state(false);
   let isSending = $state(false);
   let isUpdating = $state(false);
 
@@ -99,9 +115,12 @@
 
   async function remove(): Promise<void> {
     isRemoving = true;
+    hasFailed = false;
     try {
       removing = await app.removeNobodys();
       sheet = 'removed';
+    } catch {
+      hasFailed = true;
     } finally {
       isRemoving = false;
     }
@@ -144,24 +163,26 @@
   /** The button of a banner. */
   function actionOf({
     kind,
-  }: Shown): { label: string; run: () => void; busy?: boolean } | undefined {
+  }: Shown): { label: string; run: () => void; busy?: boolean; isLink?: boolean } | undefined {
     if (kind === 'nobodys')
       return {
         label: t('banner.remove'),
         run: () => {
           removing = app.unsent.nobodys.count;
+          hasFailed = false;
           sheet = 'remove';
         },
       };
     if (kind === 'refused') {
       const { refusedIn } = app;
-      if (refusedIn === null) return undefined;
+      // A button that leads to where the person is would do nothing.
+      if (refusedIn === null || path === `/g/${refusedIn}`) return undefined;
       return { label: t('banner.refused_go'), run: () => leave.to(`/g/${refusedIn}`) };
     }
-    if (kind === 'only_here' && app.online)
+    if (kind === 'only_here' && app.online && !isTooOld && wait === 0)
       return { label: t('banner.send_now'), run: () => void send(), busy: isSending };
-    if (kind === 'install')
-      return { label: t('banner.install_go'), run: () => (sheet = 'install') };
+    if (kind === 'install' && (hint === 'ios' || hint === 'android'))
+      return { label: t('banner.install_go'), run: () => (sheet = 'install'), isLink: true };
     if (kind === 'update' && update.state === 'ready' && !(update.asked && update.isBusy))
       return {
         label: t('banner.update_go'),
@@ -201,7 +222,8 @@
     <Msg key="banner.discarded" args={{ n: app.discarded }} />
   {:else if shown.kind === 'nobodys'}
     <Msg key="banner.nobodys" args={{ n: app.unsent.nobodys.count, day: { raw: day } }} />
-  {:else if shown.kind === 'later'}<Msg key="banner.later" />
+  {:else if shown.kind === 'later'}
+    <Msg key={app.unsent.over24h ? 'banner.later_long' : 'banner.later'} />
   {:else if shown.kind === 'refused'}
     <Msg key="banner.refused" args={{ n: app.unsent.blocked }} />
   {:else if shown.kind === 'unsent'}<Msg key="banner.unsent" />
@@ -210,11 +232,21 @@
       key={isApple ? 'banner.only_here_apple' : 'banner.only_here'}
       args={{ n: app.unsent.waiting }}
     />
-  {:else if shown.kind === 'install'}<Msg key="banner.install" />
+    {#if app.online && !isTooOld && wait > LONG}<Msg key="banner.again_later" />
+    {:else if app.online && !isTooOld && wait > 0}<Msg key="banner.again_soon" />{/if}
+  {:else if shown.kind === 'install'}
+    {#if hint === 'safari'}<Msg key="banner.install_safari" />
+    {:else if hint === 'chrome'}<Msg key="banner.install_chrome" />
+    {:else}<Msg key="banner.install" />{/if}
   {:else if shown.kind === 'notice'}<bdi data-raw>{shown.notice.text}</bdi>
   {:else if shown.kind === 'update'}{@render newer()}
-  {:else if shown.kind === 'maintenance'}<Msg key="banner.maintenance" />
-  {:else}<Msg key="banner.offline" />{/if}
+  {:else if shown.kind === 'maintenance'}
+    <Msg key="banner.maintenance" />
+    {#if isKeeping}<Msg key="banner.maintenance_kept" />{/if}
+  {:else}
+    <Msg key="banner.offline" />
+    {#if isKeeping}<Msg key="banner.offline_kept" />{/if}
+  {/if}
 {/snippet}
 
 {#if banners.length > 0}
@@ -245,6 +277,9 @@
   onclose={() => (sheet = null)}
 >
   <p><Msg key="banner.remove_body" /></p>
+  <Live role="alert"
+    >{#if hasFailed}<p><Msg key="banner.remove_failed" /></p>{/if}</Live
+  >
   {#snippet actions()}
     <Button kind="quiet" onclick={() => (sheet = null)}><Msg key="banner.remove_keep" /></Button>
     <Button kind="danger" busy={isRemoving} onclick={() => void remove()}

@@ -13,6 +13,15 @@ export type GroupRow = {
   isAway: boolean;
 };
 
+/** What the first screen shows of the groups. */
+export type GroupsRead = {
+  rows: GroupRow[];
+  /** Says that the server has said which groups there are, so that no row means no group. */
+  isListed: boolean;
+  /** How many changes of whoever is here were not sent, by group; also of groups that left the phone. */
+  unsent: ReadonlyMap<string, number>;
+};
+
 /** The time that an id was made at: the first 48 bits of a UUIDv7. */
 const madeAt = (id: string): number => Number.parseInt(id.slice(0, 13).replace('-', ''), 16);
 
@@ -49,3 +58,23 @@ export async function groupRows(store: LocalStore): Promise<GroupRow[]> {
     .sort((a, b) => Number(a.row.isAway) - Number(b.row.isAway) || b.last - a.last)
     .map(({ row }) => row);
 }
+
+/** Counts by group what was not sent of whoever is here. What nobody can say the maker of is told elsewhere. */
+async function unsentIn(store: LocalStore): Promise<Map<string, number>> {
+  const { mine, nobodys } = await reviewList(store);
+  // A guest's change in a group that the phone left is among these: it is theirs again once they are back.
+  const maybe = new Set(nobodys.ids);
+  const theirs = (await store.outbox()).filter(
+    ({ id, reason }) => maybe.has(id) && reason !== 'identity',
+  );
+  const counts = new Map<string, number>();
+  for (const { g } of [...mine, ...theirs]) counts.set(g, (counts.get(g) ?? 0) + 1);
+  return counts;
+}
+
+/** Reads all that the first screen shows of the groups. */
+export const readGroups = async (store: LocalStore): Promise<GroupsRead> => ({
+  rows: await groupRows(store),
+  isListed: (await store.meta()).listed,
+  unsent: await unsentIn(store),
+});

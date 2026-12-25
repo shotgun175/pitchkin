@@ -32,6 +32,24 @@ describe('Banner', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it('has a link in the column of its text for what nobody has to do', async () => {
+    const run = vi.fn();
+    const { container } = await render(Banner, {
+      tone: 'info',
+      children: words('A hint'),
+      action: { label: 'Show me how', run, isLink: true },
+    });
+    const link = find(container, 'button');
+    const { left, height, width } = link.getBoundingClientRect();
+    expect(Math.round(left)).toBe(
+      Math.round(find(container, '.words').getBoundingClientRect().left),
+    );
+    expect(Math.min(height, width)).toBeGreaterThanOrEqual(44);
+    expect(getComputedStyle(link).borderTopWidth).toBe('0px');
+    await userEvent.click(link);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
   it('can be put away only when there is a way to', async () => {
     const ondismiss = vi.fn();
     const props = { tone: 'info', children: words('A notice') } as const;

@@ -110,13 +110,17 @@ D1 has no transaction that reads, decides and then writes. So each batch starts 
 
 The root layout draws one component, `lib/ui/Frame.svelte`, around the screen of the route. It decides from the phase of the app (`lib/app/app.svelte.ts`) what shows:
 
-- While the app starts: nothing, and after 400 ms a spinner.
+- While the app starts: nothing, and after 400 ms a spinner. `/privacy` and `/help/safety` do not wait for it.
 - After a sign-out (`ended`) and where the app cannot start (`broken`): a screen of its own.
 - When nobody is signed in: the welcome screen in place of the tabs, of `/new` and of what lies below `/you`, except `/you/about`. Every other route shows as it is. A form into which somebody was typing when the session ended stays until it is left.
 
 `viewOf` and `tabOf` in `lib/app/frame.ts` hold these rules. A new route that only a signed-in person can use goes into the lists there, and so does a new screen with the bar of the tabs, which also gives `Screen` the property `tabs`.
 
 Above every screen stand at most two banners. `bannersFor` in `lib/app/banners.ts` is the list, the most important first, with the condition of each. To add one, give it a `kind` and a line in that list, its words in `lib/ui/Banners.svelte`, and a line in the test of the order. A browser spec finds a banner by `data-banner`, which is the same in every language.
+
+What a banner says has to be true at that moment, so three rules hold in the list. Why nothing is sent (an update that is held up, a server at work) comes before what waits. "Connect to the internet" is said only without a network, or when the last round did not reach the server. The hint about the Home Screen shows only when there is nothing else to say. In `Banners.svelte` the promise that something is kept stands only while the app can save, and "Send now" only while a tap would send: `App.nextTry` says until when a round has to wait, and after the outcome `refresh` no tap helps.
+
+The list of groups (`lib/ui/GroupList.svelte`) says "No groups yet" only once the server has listed the groups of whoever is here. The phone keeps that as `listed` in the settings of the sync (`SyncMeta`): an answer to a sync sets it, a sign-in and a wipe take it back.
 
 ## What the fixed pages say
 

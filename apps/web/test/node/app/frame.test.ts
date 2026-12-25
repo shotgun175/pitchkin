@@ -34,6 +34,13 @@ describe('what the frame shows', () => {
   });
 });
 
+describe('a page that is the same for everybody', () => {
+  it('does not wait until the app has started', () => {
+    for (const path of ['/privacy', '/help/safety'])
+      expect(viewOf('booting', path, false)).toBe('route');
+  });
+});
+
 describe('the tab of a screen', () => {
   it.each([
     ['/', '/'],

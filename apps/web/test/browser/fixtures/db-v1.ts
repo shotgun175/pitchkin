@@ -32,7 +32,10 @@ const TABLES: [string, string | string[], (string | string[])[]][] = [
   ['signup', 'key', []],
 ];
 
-const meta: SyncMeta = {
+/** The settings as they were then. */
+type MetaV1 = Omit<SyncMeta, 'listed'>;
+
+const meta: MetaV1 = {
   identity: { tag: TAG, account: uuid('account', 1) },
   accountSeq: 4,
   accountRev: 2,
@@ -71,7 +74,7 @@ const op: OpRecord = {
 
 /** What the database holds, by table. */
 export const V1: {
-  meta: SyncMeta;
+  meta: MetaV1;
   group: LocalGroup;
   seat: SeatView;
   entity: LocalEntity;

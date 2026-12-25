@@ -5,7 +5,7 @@
   import { takeFocus } from './press.ts';
 
   type Props = {
-    href?: string;
+    href?: string | undefined;
     /** For what is no screen of the app: it opens beside the app, which may have no way back from it. */
     isOutside?: boolean;
     onclick?: () => void;

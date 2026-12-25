@@ -2,7 +2,7 @@ import { peekSetting } from '../db/peek';
 import { i18n } from '../i18n/index.svelte';
 import type { App } from './app.svelte';
 import { leave } from './leave.svelte';
-import { watchInstall } from './install';
+import { watchInstall } from './install.svelte';
 import { giveBack, watchLinks } from './links';
 import { watchTaps } from './page';
 import { useTheme } from './theme';
