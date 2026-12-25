@@ -41,7 +41,8 @@ afterEach(async () => {
 });
 
 const soon = (is: () => void): Promise<void> => vi.waitFor(is, { timeout: 10_000 });
-const text = (): string => document.body.innerText.replace(/\s+/g, ' ');
+const text = (): string =>
+  document.body.innerText.replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ');
 const says = (words: string): Promise<void> => soon(() => expect(text()).toContain(words));
 const sheet = (): HTMLElement | null => document.querySelector('dialog[open]');
 const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -89,7 +90,7 @@ describe('giving the link away', () => {
   it('opens the sheet of the phone, or copies, and shows the link only for a tap', async () => {
     const share = vi.fn<Share>().mockResolvedValue();
     const { container } = await show(await world.started(), share);
-    expect(text()).toContain('Anyone with this link can join and see everything in this group.');
+    await says('Anyone with this link can join Book club and see everything in it.');
     expect(text()).toContain(
       'Copied links can show up on your other devices and in clipboard history.',
     );
@@ -199,7 +200,7 @@ describe('a new link', () => {
     await show(app);
     await button('Make a new link').click();
     await soon(() => expect(sheet()).not.toBeNull());
-    expect(sheet()?.innerText).toContain('The old link stops working at once.');
+    expect(sheet()?.innerText).toContain('the old one stops working at once.');
     expect(sheet()?.innerText).toContain('also someone who came in by the old link');
     expect(linkNow()).toBe(OLD);
     await answer('Make a new link');

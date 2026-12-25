@@ -1,5 +1,10 @@
 import type { Page } from '@playwright/test';
-import { newEntityId, type SyncReply, type SyncRequest } from '@pitchkin/engine';
+import {
+  newEntityId,
+  type BootstrapReply,
+  type SyncReply,
+  type SyncRequest,
+} from '@pitchkin/engine';
 import { expect, test } from '../fixtures';
 import type { People, Phone } from '../people';
 import { clock } from '../ports/clock';
@@ -84,8 +89,8 @@ async function namesOf(
   ).json()) as SyncReply;
   expect(groups.map(({ g }) => g)).toContain(link.id);
   const page = await people.api(context, 'GET', `/api/groups/${link.id}/bootstrap`);
-  const { seats } = (await page.json()) as { seats: { name: string; st: string }[] };
-  return seats.flatMap(({ name, st }) => (st === 'active' ? [name] : [])).sort();
+  const { first } = (await page.json()) as BootstrapReply;
+  return (first?.seats ?? []).flatMap(({ name, st }) => (st === 'active' ? [name] : [])).sort();
 }
 
 test('changes of a guest wait for the same name, and arrive once', async ({ people }) => {
@@ -217,7 +222,7 @@ test('a join whose answer was lost leaves one new name', async ({ people, open }
   await button(page, "I'm not on the list").tap();
   await page.getByRole('textbox', { name: 'Your name' }).fill('Noor');
   await button(page, 'Join').tap();
-  await expect(page.getByText('You may have joined already. Try again.')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('You may have joined already. Try again.');
   await button(page, 'Try again').tap();
   await expect(rows(page).first()).toHaveText(/Noor.*You/, FIRST_TIME);
   expect(await namesOf(people, ana, link)).toEqual(['Ana', 'Bo', 'Kim', 'Noor']);

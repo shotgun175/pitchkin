@@ -168,17 +168,21 @@
     {:else if isUnsent}
       <p><Msg key="link.unsent" /></p>
     {:else}
-      <Live role="status">
-        {#if said !== null && asked === null}
-          <!-- i18n-lint key: none of them has an argument -->
-          <p class="said"><Msg key={said} /></p>
+      <div>
+        <Live role="status">
+          {#if said !== null && asked === null}
+            <!-- i18n-lint key: none of them has an argument -->
+            <p class="said"><Msg key={said} /></p>
+          {/if}
+          {#if isOff && !isOpen}
+            <p class="more"><Msg key={app.online ? 'groups.off.loading' : 'link.offline'} /></p>
+          {/if}
+        </Live>
+        {#if link !== null}
+          <p><Msg key="link.open" args={{ group: { raw: name } }} /></p>
         {/if}
-        {#if isOff && !isOpen}
-          <p class="more"><Msg key={app.online ? 'groups.off.loading' : 'link.offline'} /></p>
-        {/if}
-      </Live>
+      </div>
       {#if link !== null}
-        <p><Msg key="join.open" /></p>
         <Card>
           {#if share !== undefined}
             <Button onclick={() => send(linkText(name, link))}
@@ -190,11 +194,13 @@
             onclick={() => void copy(linkText(name, link))}
             ><Icon name="copy" /><Msg key="link.copy" /></Button
           >
-          <Live role="status">
-            {#if shared === 'copied'}<p><Msg key="link.copied" /></p>
-            {:else if shared === 'failed'}<p class="wrong"><Msg key="link.failed" /></p>{/if}
-          </Live>
-          <small><Msg key="link.copy_note" /></small>
+          <div>
+            <Live role="status">
+              {#if shared === 'copied'}<p><Msg key="link.copied" /></p>
+              {:else if shared === 'failed'}<p class="wrong"><Msg key="link.failed" /></p>{/if}
+            </Live>
+            <small><Msg key="link.copy_note" /></small>
+          </div>
           <MaskedLink {link} />
         </Card>
         <Card title={t('link.change.why')}>
@@ -202,7 +208,7 @@
           <Button kind="quiet" disabled={isOff} onclick={() => (asked = 'change')}
             ><Msg key="link.change" /></Button
           >
-          <p><Msg key="link.off.body" /></p>
+          <p><Msg key="link.off.about" /></p>
           <Button kind="quiet" disabled={isOff} onclick={() => (asked = 'off')}
             ><Msg key="link.off" /></Button
           >
@@ -262,6 +268,11 @@
   small,
   .more {
     color: var(--text2);
+  }
+
+  .said,
+  .more {
+    margin-bottom: var(--space-3);
   }
 
   .said {

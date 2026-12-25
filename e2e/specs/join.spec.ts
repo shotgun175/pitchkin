@@ -138,7 +138,7 @@ test.describe('a link', () => {
     const field = page.getByRole('textbox', { name: 'Your name' });
     await field.fill('Noor');
     await button(page, 'Join').tap();
-    await expect(page.getByText('This group has no room for a new name.')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveText('This group has no room for a new name.');
     await expect(field).toHaveValue('Noor');
     await joinAs(page, 'Person 100');
     await expect(rows(page).first()).toHaveText(/Person 100.*You/, FIRST_TIME);
@@ -212,7 +212,7 @@ test('a link is pasted into the app on the Home Screen', async ({ page, account,
   await field.press('Enter');
   await expect(rows(page)).toHaveText(['Bo', 'Kim']);
   expect(page.url()).not.toContain(secret);
-  await expect(page.getByText('Home Screen')).toHaveCount(0);
+  await expect(page.getByText('Home Screen').filter({ visible: true })).toHaveCount(0);
   await joinAs(page, 'Bo');
   await expect(rows(page)).toHaveText([/Bo.*You/, /Ana/, 'Kim'], FIRST_TIME);
 });

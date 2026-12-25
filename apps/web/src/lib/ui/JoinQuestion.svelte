@@ -58,33 +58,34 @@
     {/if}
   {/if}
   <JoinTold told={joining.told} {isSignedIn} />
+  <!-- A button lays its parts side by side, so words with a name between them are one part. -->
   {#snippet actions()}
     {#if doubt === 'mixed'}
       <Button onclick={() => void joining.isAnother()}
-        ><Msg key="join.ask.go" args={{ name: { raw: name } }} /></Button
+        ><span><Msg key="join.ask.go" args={{ name: { raw: name } }} /></span></Button
       >
     {:else if doubt !== null}
       <Button onclick={() => void joining.isSame()}><Msg key="join.mine" /></Button>
       <Button kind="quiet" onclick={() => void joining.isAnother()}
-        ><Msg key="join.new_same" args={{ name: { raw: name } }} /></Button
+        ><span><Msg key="join.new_same" args={{ name: { raw: name } }} /></span></Button
       >
     {:else if lost.length > 0}
       {#if keeper !== null}
         <Button disabled={joining.busy} onclick={() => void joining.keep()}
-          ><Msg key="join.ask.go" args={{ name: { raw: keeper.name } }} /></Button
+          ><span><Msg key="join.ask.go" args={{ name: { raw: keeper.name } }} /></span></Button
         >
       {/if}
       <CopyText
         text={lost.map((each) => keptText(each, joining.nameOf(each.seat), group)).join('\n\n')}
       />
       <Button kind="danger" busy={joining.busy} onclick={() => void joining.join()}
-        ><Msg key="join.kept_go" args={{ n: count, name: { raw: name } }} /></Button
+        ><span><Msg key="join.kept_go" args={{ n: count, name: { raw: name } }} /></span></Button
       >
     {:else}
       <Button busy={joining.busy} onclick={() => void joining.join()}>
         {#if isAgain}<Msg key="join.again" />
         {:else if until !== null}<Msg key="join.back.go" />
-        {:else}<Msg key="join.ask.go" args={{ name: { raw: name } }} />{/if}
+        {:else}<span><Msg key="join.ask.go" args={{ name: { raw: name } }} /></span>{/if}
       </Button>
       <Button kind="quiet" disabled={joining.busy} onclick={() => joining.cancel()}
         ><Msg key="join.ask.back" /></Button

@@ -34,10 +34,10 @@
 
 <div>
   {#if isShown}
-    <p class="whole">{link}</p>
+    <p class="whole" data-raw>{link}</p>
   {:else}
     <!-- Not a word of it is on the page, so nothing can read it out or copy it. -->
-    <p aria-hidden="true">{COVER}</p>
+    <p aria-hidden="true" data-raw>{COVER}</p>
   {/if}
   <Button kind="quiet" onclick={() => (shown = isShown ? null : link)}
     >{#if isShown}<Msg key="link.hide" />{:else}<Msg key="link.show" />{/if}</Button

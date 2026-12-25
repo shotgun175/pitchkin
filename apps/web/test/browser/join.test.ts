@@ -784,6 +784,11 @@ describe.each(THEMES)('the look, %s', (theme) => {
     await pick('Bo');
     await asks('They will be removed');
     expectNoOverflow(document.body);
+    // A button lays its parts side by side: a name that is one of them would stand in a column of its own.
+    for (const each of sheet()?.querySelectorAll('button') ?? [])
+      expect([...each.childNodes].filter((part) => part.textContent?.trim())).toHaveLength(
+        each.textContent?.trim() ? 1 : 0,
+      );
     expect(smallTargets(document.body)).toEqual([]);
     await expectNoAxe(document.body);
   });

@@ -936,8 +936,8 @@
     "note": "A button below the question join.ask.title: nothing happens."
   },
   "join.ask.body": {
-    "message": "Only pick a name that's yours. Everyone in the group will see what you add as {name}.",
-    "note": "Below the question join.ask.title. Whoever has the link can pick any name that nobody with an account uses."
+    "message": "Only pick a name that's yours. What you add shows up as {name} for everyone in the group.",
+    "note": "Below join.ask.title. name is the name that the person picked."
   },
   "join.ask.go": {
     "message": "Join as {name}",
@@ -952,8 +952,8 @@
     "note": "At the top of the screen on which a person joins a group. Nobody used the group for a year, so Pitchkin put it away; after {day}, which is a date, it is deleted for good."
   },
   "join.back.body": {
-    "message": "Everyone who was in it can use it again. They'll see what you add as {name}.",
-    "note": "Below the question join.back.title."
+    "message": "Everyone who was in it can use it again. What you add shows up as {name} for all of them.",
+    "note": "Below join.back.title. name is the name under which the person joins."
   },
   "join.back.go": {
     "message": "Bring it back and join",
@@ -1148,8 +1148,8 @@
     "note": "A button that gives the group another link. The old one stops working."
   },
   "link.change.body": {
-    "message": "The old link stops working at once. Nobody is signed out: whoever is in the group stays in it, also someone who came in by the old link.",
-    "note": "What the button link.change does. It has to say truly who loses the way in and who does not."
+    "message": "With a new link, the old one stops working at once. Nobody is signed out: whoever is in the group stays in it, also someone who came in by the old link.",
+    "note": "Before a person makes a new link for a group: who loses what."
   },
   "link.change.keep": {
     "message": "Keep the old one",
@@ -1207,6 +1207,10 @@
     "message": "Turn off the link",
     "note": "A button. After it nobody can join the group by a link."
   },
+  "link.off.about": {
+    "message": "You can also turn the link off. Then nobody new can join until you turn it on again.",
+    "note": "Above the button that turns the link of a group off."
+  },
   "link.off.body": {
     "message": "Nobody new can join until you turn it on again.",
     "note": "What the button link.off does."
@@ -1234,6 +1238,10 @@
   "link.on_now": {
     "message": "The link is on again. The one from before stays dead, so send the new one.",
     "note": "Shown after a person turned the link of a group on again."
+  },
+  "link.open": {
+    "message": "Anyone with this link can join {group} and see everything in it.",
+    "note": "At the top of the screen on which a person shares the link of a group. group is its name."
   },
   "link.share": {
     "message": "Share",
