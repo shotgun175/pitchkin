@@ -903,6 +903,30 @@
     "message": "Changes that haven't been sent don't move to the Home Screen app. Stay here until they are sent.",
     "note": "The first line below install.title while something was not sent yet."
   },
+  "kept.text.bill": {
+    "message": "New bill: {name}",
+    "note": "A line of a text that a person copies: a bill they added that could not be sent, by its title."
+  },
+  "kept.text.comment": {
+    "message": "New comment: {text}",
+    "note": "A line of a text that a person copies: a comment they wrote that could not be sent."
+  },
+  "kept.text.group": {
+    "message": "{group}:",
+    "note": "The first line of a text that a person copies: the group in which the changes below were made."
+  },
+  "kept.text.group_as": {
+    "message": "{group}, as {name}:",
+    "note": "The same as kept.text.group, with the name that the person had picked in the group."
+  },
+  "kept.text.other": {
+    "message": "One more change",
+    "note": "A line of a text that a person copies, for a change that this version of the app cannot describe."
+  },
+  "kept.text.person": {
+    "message": "New person: {name}",
+    "note": "A line of a text that a person copies: somebody they added to the group that could not be sent."
+  },
   "paste.go": {
     "message": "Open",
     "note": "The button below the field of paste.label: opens the group or the invite."
