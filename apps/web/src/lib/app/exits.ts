@@ -143,14 +143,15 @@ export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline' | '
 export async function finishLeaving(
   p: ExitPorts,
 ): Promise<'none' | 'done' | 'offline' | 'other_tab'> {
+  if (!hasMarker()) return 'none';
+  // A screen may read the settings already. That would open the database in the middle of a wipe, here or in
+  // the tab that is at it, and the page would end with it.
+  p.close();
   if (!(await isCertain(p.limit))) return 'none';
   const letGo = await lockWithin(SYNC_LOCK, OTHER, p.limit);
   if (letGo === null) return 'other_tab';
   try {
     if (!hasMarker()) return 'none';
-    // A screen may read the settings already. That would open the database in the middle of this, and the page
-    // would end with it.
-    p.close();
     const left = await wipePhone(p.name, { own: p.channel, limit: p.limit });
     if (!(await endSession(p))) return 'offline';
     if (left.length > 0) return 'other_tab';

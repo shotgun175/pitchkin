@@ -784,6 +784,36 @@ describe('a sign-out that could not delete everything', () => {
     },
   );
 
+  it.each(['while the first one is at it', 'as both of them begin'])(
+    'is finished for two tabs though a screen of the second reads the settings %s',
+    async (when) => {
+      setMarker();
+      const [one, two] = [world.tab(), world.tab()];
+      const reads = (): Promise<unknown> => two.settings.all().catch(() => undefined);
+      let read = false;
+      world.before = async (r) => {
+        if (r.path !== SIGN_OUT) return null;
+        if (!read) await reads();
+        read = true;
+        await deleteDatabase(world.name);
+        return signsOut(r);
+      };
+      const starts = [one.start(), two.start()];
+      if (when === 'as both of them begin') {
+        read = true;
+        await reads();
+      }
+      await Promise.all(starts);
+      await world.quiet();
+      await world.pass(3 * SECOND);
+      expect([one, two].map(({ phase, reason }) => [phase, reason])).toEqual([
+        ['signed_out', null],
+        ['signed_out', null],
+      ]);
+      expect(await two.settings.all()).toMatchObject({ language: 'auto' });
+    },
+  );
+
   it('opens nothing on a page that is closed while it finishes', async () => {
     setMarker();
     const app = world.tab();
