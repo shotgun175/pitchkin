@@ -68,7 +68,7 @@ test('the first start without the server shows the welcome screen, and that it i
 test('an address that the app does not have says so, and leads home', async ({ page }) => {
   await page.goto('/nowhere/at/all');
   await expect(heading(page, "There's nothing here")).toBeVisible();
-  await page.getByRole('link', { name: 'Go to your groups' }).tap();
+  await page.getByRole('link', { name: 'Go to the start' }).tap();
   await expect(heading(page, 'Pitchkin')).toBeVisible();
   // A new screen gives the focus to its heading.
   await expect(heading(page, 'Pitchkin')).toBeFocused();
@@ -76,19 +76,22 @@ test('an address that the app does not have says so, and leads home', async ({ p
 
 test('a part of the app that cannot be loaded any more is asked for with a new page', async ({
   browser,
+  account,
 }) => {
-  // Without the worker, which has all the files of its version.
+  // Without the worker, which has all the files of its version. Somebody has to be signed in: for anybody
+  // else the welcome screen stands in place of the list.
   const context = await browser.newContext({ serviceWorkers: 'block', baseURL: ORIGIN });
+  await context.addCookies(await (await account('Ana')).context.cookies());
   const page = await context.newPage();
   await page.goto('/nowhere');
   await expect(heading(page, "There's nothing here")).toBeVisible();
   let isGone = true;
   await page.route('**/_app/immutable/**', (route) => (isGone ? route.abort() : route.fallback()));
-  await page.getByRole('link', { name: 'Go to your groups' }).tap();
+  await page.getByRole('link', { name: 'Go to the start' }).tap();
   await expect(heading(page, 'Pitchkin was updated')).toBeVisible();
   isGone = false;
   await page.getByRole('button', { name: 'Load it again' }).tap();
-  await expect(heading(page, 'Pitchkin')).toBeVisible();
+  await expect(heading(page, 'Groups')).toBeVisible();
   await context.close();
 });
 
@@ -98,7 +101,8 @@ test('a message with a link to a group opens the group', async ({ page, account,
   await page.getByRole('button', { name: 'Paste a group link' }).tap();
   const field = page.getByRole('textbox', { name: 'Link' });
   await field.fill('Look at https://example.com/g/1');
-  await page.getByRole('button', { name: 'Open', exact: true }).tap();
+  // A sheet that has just opened hears no tap, but a key of the keyboard.
+  await field.press('Enter');
   await expect(page.getByText("That isn't a Pitchkin link.")).toBeVisible();
   await field.fill(`Join us for the trip! ${ORIGIN}${path} See you there`);
   await page.getByRole('button', { name: 'Open', exact: true }).tap();

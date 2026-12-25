@@ -2,8 +2,8 @@
   import type { FailKind } from '../app/failed.ts';
   import { t } from '../i18n/index.svelte.ts';
   import Button from './Button.svelte';
+  import Message from './Message.svelte';
   import Msg from './Msg.svelte';
-  import Screen from './Screen.svelte';
 
   type Props = {
     /** Nothing when nobody could tell. */
@@ -18,10 +18,12 @@
 </script>
 
 <!-- It never shows the text of the error, which may hold what somebody typed. -->
-<Screen {title}>
-  {#if why === 'old'}
-    <Button onclick={reload}><Msg key="broken.go" /></Button>
-  {:else}
-    <Button href="/"><Msg key="error.home" /></Button>
-  {/if}
-</Screen>
+<Message icon={why === 'failed' ? 'warning' : 'info'} {title}>
+  {#snippet actions()}
+    {#if why === 'old'}
+      <Button onclick={reload}><Msg key="broken.go" /></Button>
+    {:else}
+      <Button href="/"><Msg key="error.home" /></Button>
+    {/if}
+  {/snippet}
+</Message>

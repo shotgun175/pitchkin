@@ -404,7 +404,7 @@
     "note": "Below ended.title when the phone was emptied, the server does not know of it, and the phone cannot remember that."
   },
   "error.home": {
-    "message": "Go to your groups",
+    "message": "Go to the start",
     "note": "A link on the screens of error.title and error.nothing."
   },
   "error.nothing": {

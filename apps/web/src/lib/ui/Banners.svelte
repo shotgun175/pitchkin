@@ -222,9 +222,12 @@
     {#each banners as shown (shown.kind === 'notice' ? shown.notice.id : shown.kind)}
       {@const dismiss = dismissOf(shown)}
       {@const more = dismiss && { ondismiss: dismiss, dismissLabel: t('banner.dismiss') }}
-      <Banner tone={TONE[shown.kind]} action={actionOf(shown)} {...more}>
-        <p>{@render words(shown)}</p>
-      </Banner>
+      <!-- The name is for the tests, which read no words in the languages that they do not know. -->
+      <div data-banner={shown.kind}>
+        <Banner tone={TONE[shown.kind]} action={actionOf(shown)} {...more}>
+          <p>{@render words(shown)}</p>
+        </Banner>
+      </div>
     {/each}
   </div>
 {/if}

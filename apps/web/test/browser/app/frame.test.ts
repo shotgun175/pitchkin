@@ -17,8 +17,7 @@ import { expectNoOverflow, find, smallTargets } from '../ui/look';
 const GROUP: Link = {
   ...{ kind: 'group', id: '0199f2a0-0000-7000-a000-000000000001', secret: 'k'.repeat(22) },
 };
-/** For how long a sheet does not listen. */
-const deaf = (): Promise<void> => new Promise((done) => setTimeout(done, 450));
+const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const heading = (name: string): ReturnType<typeof page.getByRole> =>
   page.getByRole('heading', { level: 1, name, exact: true });
 const button = (name: string): ReturnType<typeof page.getByRole> =>
@@ -60,6 +59,7 @@ describe('the frame', () => {
   it('shows nothing for a moment while the app starts, and then says that it does', async () => {
     app.phase = 'booting';
     await show();
+    await wait(200);
     expect(text().trim()).toBe('');
     await expect.element(page.getByText('Loading')).toBeVisible();
     app.phase = 'ready';
@@ -114,7 +114,9 @@ describe('the frame', () => {
     await button('Paste a group link').click();
     await page.getByRole('textbox', { name: 'Link' }).fill('no link');
     app.reason = 'expired';
-    await expect.element(heading('Pitchkin')).toBeInTheDocument();
+    await wait(100);
+    // The sheet would be another one, and empty, if the screen had come and gone.
+    await expect.element(page.getByRole('textbox', { name: 'Link' })).toHaveValue('no link');
     expect(text()).not.toContain('Copy it if you need it');
   });
 
@@ -142,7 +144,7 @@ describe('the frame', () => {
     const persist = vi.spyOn(navigator.storage, 'persist').mockResolvedValue(false);
     app.phase = 'signed_out';
     await show('/');
-    await new Promise((done) => setTimeout(done, 50));
+    await wait(50);
     expect(persist).not.toHaveBeenCalled();
     app.phase = 'ready';
     await vi.waitFor(() => expect(persist).toHaveBeenCalledOnce());
@@ -150,7 +152,7 @@ describe('the frame', () => {
     await expect.element(heading('Pitchkin')).toBeVisible();
     app.phase = 'ready';
     await expect.element(heading('The screen')).toBeVisible();
-    await new Promise((done) => setTimeout(done, 50));
+    await wait(50);
     expect(persist).toHaveBeenCalledOnce();
   });
 });
@@ -295,6 +297,5 @@ describe('the error screen', () => {
     await button('Load it again').click();
     expect(reload).toHaveBeenCalledOnce();
     await expectNoAxe(container);
-    void deaf;
   });
 });

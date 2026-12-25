@@ -87,10 +87,10 @@ describe('the list of groups', () => {
   it('ends with a group that was put away', async () => {
     const { phone } = await two();
     const at = TEST_EPOCH + MINUTE;
-    await change(phone, G2, { deleted_at: at, purge_after: at + MINUTE });
+    await change(phone, G, { deleted_at: at, purge_after: at + MINUTE });
     expect((await rowsOf(phone)).map(({ id, isAway }) => [id, isAway])).toEqual([
-      [G, false],
-      [G2, true],
+      [G2, false],
+      [G, true],
     ]);
   });
 

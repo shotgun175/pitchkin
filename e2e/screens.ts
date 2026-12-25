@@ -58,7 +58,7 @@ export const SCREENS: readonly Screen[] = [
     open: async (w) => {
       const page = await openGroups(await w.robin(), NAMES.trip);
       await page.context().setOffline(true);
-      await expect(page.getByRole('status')).toBeVisible();
+      await expect(page.locator('[data-banner="offline"]')).toBeVisible();
       return page;
     },
   },

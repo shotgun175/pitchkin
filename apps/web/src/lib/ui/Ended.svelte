@@ -3,8 +3,8 @@
   import { goHome } from '../app/page.ts';
   import { t } from '../i18n/index.svelte.ts';
   import Button from './Button.svelte';
+  import Message from './Message.svelte';
   import Msg from './Msg.svelte';
-  import Screen from './Screen.svelte';
 
   type Props = {
     app: Pick<App, 'reason' | 'lost' | 'pending' | 'online'>;
@@ -16,7 +16,7 @@
   const isEmptied = $derived(app.reason === 'emptied');
 </script>
 
-<Screen title={t(isEmptied ? 'ended.emptied_title' : 'ended.title')}>
+<Message icon="info" title={t(isEmptied ? 'ended.emptied_title' : 'ended.title')}>
   <p>
     {#if app.reason === 'revoked'}<Msg key="ended.revoked" />
     {:else if app.reason === 'emptied'}<Msg key="ended.emptied" />
@@ -31,10 +31,12 @@
     </p>
   {/if}
   <p class="aside"><Msg key="ended.history" /></p>
-  <!-- Without a network there is nothing to load: the app went from the phone with the rest. -->
-  <Button disabled={!app.online} onclick={home}><Msg key="ended.go" /></Button>
-  {#if !app.online}<p class="aside"><Msg key="ended.offline" /></p>{/if}
-</Screen>
+  {#snippet actions()}
+    <!-- Without a network there is nothing to load: the app went from the phone with the rest. -->
+    <Button disabled={!app.online} onclick={home}><Msg key="ended.go" /></Button>
+    {#if !app.online}<p><Msg key="ended.offline" /></p>{/if}
+  {/snippet}
+</Message>
 
 <style>
   .aside {

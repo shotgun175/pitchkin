@@ -86,7 +86,14 @@ async function takePictures({ page }: Swept, id: string, language: string): Prom
 /** Taps the first link or button, which nothing may answer with a movement. */
 async function expectStillness({ checks }: Swept): Promise<void> {
   await (await checks.evaluateHandle((all) => all.toTap())).asElement()?.tap();
-  expectNone(await checks.evaluate((all) => all.movement()), 'what moves after a tap');
+  const moving = await checks
+    .evaluate((all) => all.movement())
+    .catch((error: Error) => {
+      // The tap loaded another page, and nothing of this one is there to move.
+      if (error.message.includes('Execution context was destroyed')) return [];
+      throw error;
+    });
+  expectNone(moving, 'what moves after a tap');
 }
 
 /** Fails when a page of this phone had an error so far, or did what the content policy forbids. */
