@@ -27,6 +27,10 @@ export const isAt = (path: string): boolean => location.pathname === path;
 export const focusHeading = (): void =>
   document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
 
+/** Moves the focus to the first field that has an error, so that a person can mend it at once. */
+export const focusWrong = (): void =>
+  document.querySelector<HTMLElement>('main [aria-invalid="true"]')?.focus();
+
 /** Says whether somebody can see the page now. */
 export const isPageSeen = (): boolean => document.visibilityState === 'visible';
 

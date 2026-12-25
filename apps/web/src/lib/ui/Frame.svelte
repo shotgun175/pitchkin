@@ -6,6 +6,7 @@
   import { focusHeading } from '../app/page.ts';
   import { askToKeep } from '../app/persist.ts';
   import type { Updates } from '../app/update.svelte.ts';
+  import { Unseen } from '../auth/unseen.svelte.ts';
   import { t } from '../i18n/index.svelte.ts';
   import Banners from './Banners.svelte';
   import Broken from './Broken.svelte';
@@ -34,6 +35,12 @@
   });
   $effect(() => app.watchTime());
 
+  // Whoever signs in later hears it on the screen for that.
+  const word = untrack(() => new Unseen({ app }));
+  $effect(() => {
+    if (app.phase !== 'booting') untrack(() => void word.look());
+  });
+
   // A session can end while somebody types. What they typed is nowhere else, so its screen stays until it
   // is left. What is typed into the welcome screen itself, such as a link, does not count.
   let endedWhileTyping = $state(false);
@@ -49,7 +56,9 @@
     });
   });
 
-  const view = $derived(viewOf(app.phase, path, endedWhileTyping));
+  // i18n-lint words: the name of the hold
+  const hasCodes = $derived(update.isHeld('codes'));
+  const view = $derived(viewOf(app.phase, path, endedWhileTyping, hasCodes));
 
   const isGuest = $derived(app.identity?.account === null);
   const tabs = $derived([
@@ -79,8 +88,9 @@
 </script>
 
 <div class="frame">
-  {#if view !== 'booting' && view !== 'ending' && view !== 'ended'}
-    <Banners {app} {update} {leave} {path} isKept={endedWhileTyping} />
+  <!-- Beside the codes nothing else is worth a word, whatever becomes of the session. -->
+  {#if view !== 'booting' && view !== 'ending' && view !== 'ended' && !hasCodes}
+    <Banners {app} {update} {leave} {path} isKept={endedWhileTyping} {word} />
   {/if}
   <div class="under">
     {#if view === 'booting'}

@@ -50,6 +50,8 @@ const names = (app: Partial<AppFacts>, more: Partial<Omit<Facts, 'app'>> = {}): 
     isKept: false,
     isInstalled: true,
     hint: 'none',
+    hasSignup: false,
+    lacksCodes: false,
     settings: { installHiddenAt: null, hiddenNotices: [] },
     ...more,
   }).map((each) => (each.kind === 'notice' ? each.notice.id : each.kind));
@@ -64,6 +66,15 @@ describe('the banners', () => {
   it.each<[string, Partial<AppFacts>, Partial<Omit<Facts, 'app'>>, string[]]>([
     ['a session that is over', { ...OUT, reason: 'expired' }, {}, ['expired']],
     ['a form that outlives it', { ...OUT, reason: 'expired' }, { isKept: true }, ['typed']],
+    ['a sign-up that waits', OUT, { hasSignup: true }, ['signup']],
+    [
+      'one after a session that is over',
+      { ...OUT, reason: 'expired' },
+      { hasSignup: true },
+      ['expired', 'signup'],
+    ],
+    ['codes that nobody may have', {}, { lacksCodes: true }, ['codes']],
+    ['those of nobody who is here', OUT, { lacksCodes: true }, []],
     ['a lost answer', { ...OUT, reason: 'unsure' }, {}, ['unsure']],
     [
       'one below a form that is still open',

@@ -110,6 +110,35 @@ describe('the banners say', () => {
     await expect.element(page.getByRole('alert')).toBeInTheDocument();
   });
 
+  it('that a sign-up waits, on every screen but its own and to nobody with an account', async () => {
+    app.begun = {
+      ...{ invite: { id: 'one', secret: 's' }, name: 'Lee', email: 'lee@example.com', uid: 'u' },
+      ...{ step: 'verify', made: true, sent: false, startedAt: NOW },
+    };
+    Object.assign(app, { phase: 'signed_out', identity: null });
+    await show(DESK, false, '/privacy');
+    await say("Your account isn't finished yet.");
+    await button('Finish signing up').click();
+    expect(to.mock.calls).toEqual([['/i/one']]);
+    expect(document.body.innerHTML).not.toMatch(/lee@|Lee/);
+    app.identity = { tag: 'tag', account: 'someone' };
+    app.phase = 'ready';
+    await say();
+    app.identity = { tag: 'tag', account: null };
+    await say("Your account isn't finished yet.");
+    document.body.innerHTML = '';
+    await show(DESK, false, '/i/one');
+    await moment();
+    await say();
+  });
+
+  it('nothing of the Home Screen beside an invite', async () => {
+    app.identity = { tag: 'tag', account: null };
+    await show(IPHONE, false, '/i/one');
+    await moment();
+    await say();
+  });
+
   it('that a sign-in may have gone through', async () => {
     Object.assign(app, { phase: 'signed_out', reason: 'unsure' });
     await show();
