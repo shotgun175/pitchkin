@@ -14,13 +14,13 @@ import type { GroupView } from '../sync';
 export type GroupKind = GroupState['t'];
 
 /** Makes the secret of a group's link: 128 random bits as 22 characters of base64url. */
-const newLinkSecret = (rng: Rng): string =>
+export const newLinkSecret = (rng: Rng): string =>
   btoa(String.fromCharCode(...rng.fill(new Uint8Array(16))))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
     .replace(/=+$/, '');
 
-const base = (g: string, clock: Clock, rng: Rng): { id: string; g: string; at: number } => ({
+export const base = (g: string, clock: Clock, rng: Rng): { id: string; g: string; at: number } => ({
   id: newEntityId(clock, rng),
   g,
   at: clock.now(),

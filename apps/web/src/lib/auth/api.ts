@@ -2,6 +2,7 @@ import {
   ERROR_STATUS,
   isObject,
   type ErrorCode,
+  type JoinReply,
   type RejectReason,
   type SessionReply,
 } from '@pitchkin/engine';
@@ -83,7 +84,7 @@ export const isLost = (code: Trouble): boolean =>
  * @param ask Sends the request. What it does before that may throw; then nothing was sent.
  * @returns The answer, or a refusal that is not a lost one when the request never left the phone.
  */
-export async function askInside<T extends SessionReply>(
+export async function askInside<T extends JoinReply | SessionReply>(
   enter: Enter,
   ask: () => Promise<Api<T>>,
 ): Promise<Api<T>> {

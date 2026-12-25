@@ -639,6 +639,10 @@
     "message": "{n, plural, one {# change you made there was never sent. It is still on this phone.} other {# changes you made there were never sent. They are still on this phone.}}",
     "note": "On the screen of a group that left the phone, when something was typed there that did not get out."
   },
+  "groups.gone.kept_purged": {
+    "message": "{n, plural, one {# change you made there was never sent, and can't be now.} other {# changes you made there were never sent, and can't be now.}}",
+    "note": "The same as groups.gone.kept, for a group that was deleted for good."
+  },
   "groups.gone.link_reset": {
     "message": "This group's link was changed. Ask someone in the group for the new one.",
     "note": "On the screen of a group that left the phone, because it was in it by its old link."
@@ -667,6 +671,10 @@
     "message": "This group isn't on this phone.",
     "note": "On the screen of a group that the phone does not have, when nobody knows why."
   },
+  "groups.gone.whole_link": {
+    "message": "If a link brought you here, its last part is missing. Tap the link again, or copy all of it and paste it here.",
+    "note": "Below groups.gone.unknown. Some chat apps cut a long link, and the rest of it is what opens the group."
+  },
   "groups.keeps_trying": {
     "message": "Pitchkin keeps trying.",
     "note": "Below groups.not_loaded, in smaller letters: nobody has to do anything."
@@ -690,6 +698,10 @@
   "groups.kind.trip": {
     "message": "Trip",
     "note": "A kind of group: people who travel together."
+  },
+  "groups.left_purged": {
+    "message": "{n, plural, one {# change was never sent. The group was deleted for good.} other {# changes were never sent. The group was deleted for good.}}",
+    "note": "Below the name of a group in the list of groups. No link brings it back."
   },
   "groups.left_unsent": {
     "message": "{n, plural, one {# change not sent. Open the group's link to send it.} other {# changes not sent. Open the group's link to send them.}}",
@@ -903,6 +915,210 @@
     "message": "Changes that haven't been sent don't move to the Home Screen app. Stay here until they are sent.",
     "note": "The first line below install.title while something was not sent yet."
   },
+  "join.again": {
+    "message": "Try again",
+    "note": "A button beside a sentence that says that joining a group did not work, or that nobody knows whether it did."
+  },
+  "join.already": {
+    "message": "You're in this group as {name}.",
+    "note": "After somebody with an account opened the link of a group and picked a name: they had a name of their own in the group before, and that one counts, whatever they picked. {name} is that name."
+  },
+  "join.already_go": {
+    "message": "Go to the group",
+    "note": "The button below join.already."
+  },
+  "join.already_unknown": {
+    "message": "You were in this group already, so you keep the name you had there.",
+    "note": "The same as join.already, while the app does not know the name yet."
+  },
+  "join.ask.back": {
+    "message": "Pick another name",
+    "note": "A button below the question join.ask.title: nothing happens."
+  },
+  "join.ask.body": {
+    "message": "Only pick a name that's yours. Everyone in the group will see what you add as {name}.",
+    "note": "Below the question join.ask.title. Whoever has the link can pick any name that nobody with an account uses."
+  },
+  "join.ask.go": {
+    "message": "Join as {name}",
+    "note": "The button that joins the group under a name of its list, or a new one."
+  },
+  "join.ask.title": {
+    "message": "Join as {name}?",
+    "note": "A question, after a person tapped a name in the list of a group they want to join."
+  },
+  "join.away": {
+    "message": "{group} was put away because nobody used it. You can bring it back until {day}.",
+    "note": "At the top of the screen on which a person joins a group. Nobody used the group for a year, so Pitchkin put it away; after {day}, which is a date, it is deleted for good."
+  },
+  "join.back.body": {
+    "message": "Everyone who was in it can use it again. They'll see what you add as {name}.",
+    "note": "Below the question join.back.title."
+  },
+  "join.back.go": {
+    "message": "Bring it back and join",
+    "note": "The button that brings the group back and joins it at once."
+  },
+  "join.back.title": {
+    "message": "Bring back {group} and join as {name}?",
+    "note": "The question before a group comes back that was put away because nobody used it."
+  },
+  "join.closed": {
+    "message": "Ask someone in the group for the new one.",
+    "note": "Below join.closed_title. The new one is the new link."
+  },
+  "join.closed_title": {
+    "message": "This link doesn't work anymore",
+    "note": "The title of the screen of a link that was changed or turned off, or whose group was deleted. Nobody can tell which it was."
+  },
+  "join.copy_link": {
+    "message": "Copy the link",
+    "note": "A button below join.inside_safari and join.inside_chrome."
+  },
+  "join.full": {
+    "message": "This group has no room for a new name. If yours is on the list, pick it. If not, ask someone in the group who has an account to add it, then open the link again.",
+    "note": "Shown when a person wanted to join under a new name. The list is the one of names above it."
+  },
+  "join.go": {
+    "message": "Join",
+    "note": "The button below the field join.name."
+  },
+  "join.gone": {
+    "message": "That name was just taken off the list. Pick another.",
+    "note": "Shown when somebody in the group removed the name while the person was picking it."
+  },
+  "join.inside_chrome": {
+    "message": "You're inside another app, which may forget you. Copy the link and open it in Chrome to stay in the group.",
+    "note": "At the top of the screen on which a person joins a group, when the link was opened in the browser inside another app, such as Facebook."
+  },
+  "join.inside_copied": {
+    "message": "Copied. Now paste it in your browser.",
+    "note": "After the button join.copy_link. The browser is Safari or Chrome."
+  },
+  "join.inside_safari": {
+    "message": "You're inside another app, which may forget you. Copy the link and open it in Safari to stay in the group.",
+    "note": "The same as join.inside_chrome, on an iPhone."
+  },
+  "join.install": {
+    "message": "Want it on your Home Screen? Install Pitchkin first, then open the link from the app.",
+    "note": "On an iPhone, below the list of names. The app on the Home Screen knows nothing of what was done in Safari. A button follows that shows how."
+  },
+  "join.kept": {
+    "message": "{n, plural, one {# change was made as {from} and never sent. It will be removed if you join as {name}.} other {# changes were made as {from} and never sent. They will be removed if you join as {name}.}}",
+    "note": "A warning before a person joins a group under another name than the last time on this phone. {from} is that earlier name and {name} the new one."
+  },
+  "join.kept_go": {
+    "message": "{n, plural, one {Join as {name} and remove it} other {Join as {name} and remove them}}",
+    "note": "The button below join.kept and join.kept_nameless that joins and removes the changes. It is on the phone for good then."
+  },
+  "join.kept_gone": {
+    "message": "{n, plural, one {The name your # unsent change was made under isn't free anymore. It can't be sent.} other {The name your # unsent changes were made under isn't free anymore. They can't be sent.}}",
+    "note": "Above the list of names of a group, for a person who was in it before. Somebody with an account took the name, or somebody removed it."
+  },
+  "join.kept_nameless": {
+    "message": "{n, plural, one {# change on this phone was never sent, and can't be now. It will be removed if you join as {name}.} other {# changes on this phone were never sent, and can't be now. They will be removed if you join as {name}.}}",
+    "note": "The same as join.kept, when the earlier name is not free any more, so the app cannot say which it was."
+  },
+  "join.last": {
+    "message": "You, last time",
+    "note": "Below a name in the list of a group: the name that this phone had in the group before."
+  },
+  "join.lost": {
+    "message": "You may have joined already. Try again.",
+    "note": "Shown when the answer to the wish to join was lost on its way. To try again does no harm."
+  },
+  "join.mine": {
+    "message": "Yes, that's me",
+    "note": "The button below join.same that joins under the name that is on the list already."
+  },
+  "join.name": {
+    "message": "Your name",
+    "note": "The label of the field in which a person types the name that they want to have in a group."
+  },
+  "join.new_same": {
+    "message": "No, add another {name}",
+    "note": "The button below join.same that adds a second person of the same name."
+  },
+  "join.not_yet": {
+    "message": "You haven't joined yet",
+    "note": "The title above a sentence that says why the name that a person picked could not be had."
+  },
+  "join.offline": {
+    "message": "You need a connection to join.",
+    "note": "Shown when a person opens the link of a group without a network."
+  },
+  "join.open": {
+    "message": "Anyone with this link can join and see everything in this group.",
+    "note": "On the screen on which a person joins a group, and on that on which its link is shared."
+  },
+  "join.other": {
+    "message": "I'm not on the list",
+    "note": "A button beside the list of names of a group. It opens a field for a new name."
+  },
+  "join.privacy": {
+    "message": "Your privacy",
+    "note": "A link to the page that says what Pitchkin keeps about a person."
+  },
+  "join.same": {
+    "message": "There's already a {name} on the list. Is that you?",
+    "note": "The question when a person who joins a group types a name that is in its list, or looks like one."
+  },
+  "join.show_all": {
+    "message": "Show all {n} names",
+    "note": "A button below a long list of the names in a group. {n} is a number."
+  },
+  "join.signin": {
+    "message": "Have an account? Sign in",
+    "note": "A link below the names of a group. Names of people with an account are not on the list."
+  },
+  "join.taken": {
+    "message": "Someone with an account uses that name. Sign in, or pick another.",
+    "note": "Shown when somebody with an account took the name while the person was picking it. If they are the same, they have to sign in."
+  },
+  "join.taken_in": {
+    "message": "Someone with an account uses that name. Pick another.",
+    "note": "The same as join.taken, for a person who is signed in already."
+  },
+  "join.title": {
+    "message": "Join a group",
+    "note": "The title of the screen on which a person joins a group, until the name of the group is there."
+  },
+  "join.too_many": {
+    "message": "Too many people joined today. Try again tomorrow.",
+    "note": "Shown when the link of a group was used as often as it can be on one day."
+  },
+  "join.waiting": {
+    "message": "{n, plural, one {# change is waiting for this name.} other {# changes are waiting for this name.}}",
+    "note": "Below a name in the list of a group, and in the question before joining under it. The changes were made on this phone, by somebody who had this name; they are sent when the phone joins under it again."
+  },
+  "join.what": {
+    "message": "Pitchkin keeps track of who paid for what. Pick your name and you're in, no account needed.",
+    "note": "The first sentences that most people ever read of Pitchkin: they have tapped the link of a group that a friend sent, and the name of the group stands above. They have to know what this is and what happens next."
+  },
+  "join.what_empty": {
+    "message": "Pitchkin keeps track of who paid for what. Type your name and you're in, no account needed.",
+    "note": "The same as join.what, for a group in which there is no name to pick."
+  },
+  "join.who": {
+    "message": "Who are you?",
+    "note": "The heading above the names of a group from which a person picks their own."
+  },
+  "join.who_new": {
+    "message": "What's your name?",
+    "note": "The heading above the field for a name when the group has no name to pick."
+  },
+  "kept.copied": {
+    "message": "Copied.",
+    "note": "After the button kept.copy."
+  },
+  "kept.copy": {
+    "message": "Copy as text",
+    "note": "A button that copies what a person typed and could not send, as a list, so that they can type it again."
+  },
+  "kept.copy_failed": {
+    "message": "That couldn't be copied. Hold the text to copy it.",
+    "note": "The text stands below."
+  },
   "kept.text.bill": {
     "message": "New bill: {name}",
     "note": "A line of a text that a person copies: a bill they added that could not be sent, by its title."
@@ -926,6 +1142,118 @@
   "kept.text.person": {
     "message": "New person: {name}",
     "note": "A line of a text that a person copies: somebody they added to the group that could not be sent."
+  },
+  "link.change": {
+    "message": "Make a new link",
+    "note": "A button that gives the group another link. The old one stops working."
+  },
+  "link.change.body": {
+    "message": "The old link stops working at once. Nobody is signed out: whoever is in the group stays in it, also someone who came in by the old link.",
+    "note": "What the button link.change does. It has to say truly who loses the way in and who does not."
+  },
+  "link.change.keep": {
+    "message": "Keep the old one",
+    "note": "A button below the question link.change.title: nothing changes."
+  },
+  "link.change.later": {
+    "message": "Signing out phones that used the old link comes in a later version.",
+    "note": "Below link.change.body."
+  },
+  "link.change.title": {
+    "message": "Make a new link?",
+    "note": "The question before the link of a group is replaced."
+  },
+  "link.change.why": {
+    "message": "Did the link get to someone it shouldn't?",
+    "note": "The heading above link.change.body."
+  },
+  "link.conflict": {
+    "message": "Someone else changed the link just now. This is how it is now.",
+    "note": "Shown when a person wanted to change the link of a group and somebody else was faster."
+  },
+  "link.copied": {
+    "message": "Copied.",
+    "note": "After the button link.copy."
+  },
+  "link.copy": {
+    "message": "Copy",
+    "note": "A button that copies the link of a group."
+  },
+  "link.copy_note": {
+    "message": "Copied links can show up on your other devices and in clipboard history.",
+    "note": "Below the button link.copy."
+  },
+  "link.deleted": {
+    "message": "This group was deleted, so its link doesn't work.",
+    "note": "On the screen for sharing the link of a group that somebody deleted."
+  },
+  "link.failed": {
+    "message": "That didn't work. Show the link below and copy it by hand.",
+    "note": "Shown when the phone could not share or copy the link of a group."
+  },
+  "link.hide": {
+    "message": "Hide the link",
+    "note": "A button that covers the link of a group again."
+  },
+  "link.is_off": {
+    "message": "The link is off. Nobody new can join.",
+    "note": "On the screen for sharing the link of a group that has none now."
+  },
+  "link.made": {
+    "message": "There's a new link, and the old one doesn't work anymore. Send the new one to whoever still needs it.",
+    "note": "Shown after the link of a group was replaced."
+  },
+  "link.off": {
+    "message": "Turn off the link",
+    "note": "A button. After it nobody can join the group by a link."
+  },
+  "link.off.body": {
+    "message": "Nobody new can join until you turn it on again.",
+    "note": "What the button link.off does."
+  },
+  "link.off.keep": {
+    "message": "Keep it on",
+    "note": "A button below the question link.off.title: nothing changes."
+  },
+  "link.off.more": {
+    "message": "The link you sent never works again: turning it on makes a new one. Whoever is in the group stays in it, but can't come back on another phone while it is off.",
+    "note": "In the question link.off.title, below link.off.body. People without an account need the link to come back."
+  },
+  "link.off.title": {
+    "message": "Turn off the link?",
+    "note": "The question before the link of a group stops working without a new one."
+  },
+  "link.offline": {
+    "message": "You're offline. If someone has changed this link meanwhile, it doesn't work anymore.",
+    "note": "On the screen for sharing the link of a group."
+  },
+  "link.on": {
+    "message": "Turn it on with a new link",
+    "note": "A button that gives a group a link again."
+  },
+  "link.on_now": {
+    "message": "The link is on again. The one from before stays dead, so send the new one.",
+    "note": "Shown after a person turned the link of a group on again."
+  },
+  "link.share": {
+    "message": "Share",
+    "note": "A button that opens the phone's own way to send something, with the link of the group."
+  },
+  "link.show": {
+    "message": "Show the link",
+    "note": "A button. The link of a group is covered until somebody taps it, because whoever sees it can join."
+  },
+  "link.text": {
+    "message": "Join {group} on Pitchkin: {link}",
+    "note": "The message that a friend gets with the link of a group. The link has to come last, with nothing after it."
+  },
+  "link.unsent": {
+    "message": "This group hasn't been sent yet. Its link works once it has.",
+    "note": "On the screen for sharing the link of a group that was made without a network."
+  },
+  "link.unsure": {
+    "message": "Nobody can say yet whether that worked. Try again in a moment.",
+    "note": "Shown when the answer to a change of the link of a group was lost. To try again does no harm."
   },
   "paste.go": {
     "message": "Open",

@@ -96,9 +96,12 @@
               </Row>
             </li>
           {/each}
-          {#each gone as { id, name } (id)}
+          {#each gone as { id, name, why } (id)}
             {@const n = read.value.unsent.get(id) ?? 0}
-            {@const note = n > 0 ? t('groups.left_unsent', { n }) : t('groups.gone')}
+            {@const note =
+              n === 0
+                ? t('groups.gone')
+                : t(why === 'purged' ? 'groups.left_purged' : 'groups.left_unsent', { n })}
             <li class="gone">
               <!-- ui-lint href: a path made of a group id -->
               <Row href={n > 0 ? `/g/${id}` : undefined} trailing={n > 0 ? refused : undefined}>

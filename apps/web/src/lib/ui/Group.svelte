@@ -2,7 +2,6 @@
   import { untrack } from 'svelte';
   import type { App } from '../app/app.svelte.ts';
   import type { Leave } from '../app/leave.svelte.ts';
-  import { opened } from '../app/links.ts';
   import { peopleOf, refusalKey, type Person, type Refusal } from '../groups/view.ts';
   import { watchGroup, type GroupSource } from '../groups/watch.svelte.ts';
   import { i18n, t } from '../i18n/index.svelte.ts';
@@ -57,15 +56,6 @@
       ? people
       : people.filter(({ item }, index) => index < FEW || item !== undefined),
   );
-
-  // The link that led here has done its work once the group is on the phone.
-  $effect(() => {
-    if (view !== null && opened.link?.id === g) opened.clear();
-  });
-  // A link that was opened since belongs to the screen that comes next.
-  $effect(() => () => {
-    if (untrack(() => opened.link)?.id === g) opened.clear();
-  });
 
   /** What is asked about: a person, or the group itself. */
   type Asked = { item: string; name: string; more: number; isGroup: boolean };

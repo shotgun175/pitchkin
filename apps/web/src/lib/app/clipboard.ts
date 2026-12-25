@@ -11,3 +11,18 @@ export async function readCopied(): Promise<string> {
     return '';
   }
 }
+
+/**
+ * Copies a text. It has to come from a tap. Phones may show it on other devices and in a list of what was
+ * copied, so nothing is copied that the person did not ask for.
+ *
+ * @returns Whether it was copied.
+ */
+export async function writeCopied(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
