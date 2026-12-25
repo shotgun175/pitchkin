@@ -42,6 +42,8 @@
   }
 
   small {
+    /* Above the lines of a long name that are cut off, which axe takes for something that covers the note. */
+    position: relative;
     display: block;
     color: var(--text2);
     font-weight: 400;

@@ -540,7 +540,8 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 /**
  * Looks with axe for what makes a page hard to use, such as text with too little contrast. A contrast that axe
- * is not sure of counts too, but in the elements of UNSURE.
+ * is not sure of counts too, but in the elements of UNSURE. The page behind an open dialog is hidden meanwhile:
+ * nobody can use it, and axe is unsure of every text with something else behind its second line.
  *
  * @param page The page.
  * @param allowed The ids of the rules that this page need not keep.
@@ -552,6 +553,11 @@ export async function axeProblems(page: Page, allowed: readonly string[] = []): 
     await page.evaluate(axe.source);
   const found = await page.evaluate(
     async ({ values, unsure }) => {
+      const dialog = [...document.querySelectorAll<HTMLElement>('dialog:modal')].at(-1);
+      if (dialog !== undefined) {
+        document.body.style.visibility = 'hidden';
+        dialog.style.visibility = 'visible';
+      }
       const { violations, incomplete } = await (window as unknown as Required<Window>).axe.run(
         document,
         {
@@ -560,11 +566,15 @@ export async function axeProblems(page: Page, allowed: readonly string[] = []): 
           elementRef: true,
         },
       );
+      document.body.style.visibility = '';
+      if (dialog !== undefined) dialog.style.visibility = '';
       const list = (results: axe.Result[], more: string) =>
         results.flatMap(({ id, nodes }) =>
-          nodes.map(({ target, element }) => ({
-            ...{ id, element, words: `${id}${more}: ${target.flat().join(' ')}` },
-          })),
+          nodes.map(({ target, element, any }) => {
+            const why =
+              more && ` (${String((any[0]?.data as { messageKey?: string } | null)?.messageKey)})`;
+            return { id, element, words: `${id}${more}${why}: ${target.flat().join(' ')}` };
+          }),
         );
       const doubts = list(incomplete, ', not sure').filter(
         ({ id, element }) =>

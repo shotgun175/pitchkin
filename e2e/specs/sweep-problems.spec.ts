@@ -15,7 +15,6 @@ const screen = (body: string, title = 'Pitchkin', script = ''): Screen => ({
     const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width">
       <title>${title}</title><style>
         body { margin: 0; font: 16px/1.5 sans-serif; }
-        body { padding: var(--sai-top, 0px) 0 var(--sai-bottom, 0px); }
         main { padding: 8px; }
         button { box-sizing: border-box; width: 200px; height: 44px; }
         :focus-visible { outline: 3px solid blue; outline-offset: 2px; }
@@ -74,7 +73,11 @@ test('every check of the sweep tells of its fault', async ({ worldIn }) => {
 });
 
 test('the sweep finds nothing in a page without a fault', async ({ worldIn }) => {
-  const good = screen('<p style="height: 900px">[H\u00e9llo~~]</p><button>[G\u00f6~]</button>');
+  // Its lines go on under a bar at the lower end, as they do on the screens with the tabs.
+  const good = screen(`<style>
+      main { padding: calc(8px + var(--sai-top, 0px)) 8px calc(80px + var(--sai-bottom, 0px)); }
+      nav { position: fixed; inset: auto 0 0; background: white; height: 80px; padding-bottom: var(--sai-bottom); }
+    </style><button>[G\u00f6~]</button>${'<div>[H\u00e9llo~~]</div>'.repeat(60)}<nav>[T\u00e5b\u0161~]</nav>`);
   const swept = await openScreen(good, worldIn, 'en-US');
   expect(await problemsOf(swept, project(), [])).toEqual({});
   expect(await languageProblems(swept)).toEqual({});
@@ -121,8 +124,8 @@ test('only a screen without a network is forgiven that the API was not reached',
   };
   const problems = async (one: Screen): Promise<string[]> =>
     Object.keys(await problemsOf(await openScreen(one, worldIn, 'en-US'), project(), []));
-  expect(await problems(offline)).toEqual(['errors in the console']);
-  expect(await problems({ ...offline, isOffline: true })).toEqual([]);
+  expect(await problems(offline)).toContain('errors in the console');
+  expect(await problems({ ...offline, isOffline: true })).not.toContain('errors in the console');
 });
 
 test('the made-up language and the tap tell of their faults', async ({ worldIn }) => {

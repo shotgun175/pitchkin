@@ -457,10 +457,25 @@ test('axe also tells of a contrast that it is not sure of, but in what is listed
   const pale = (name: string): string =>
     `<main style="background: linear-gradient(white, black)"><p class="${name}"><b>Pale</b></p></main>`;
   await show(page, pale('card'));
-  expect(await axeProblems(page)).toEqual(['color-contrast, not sure: b']);
+  expect(await axeProblems(page)).toEqual(['color-contrast, not sure (bgGradient): b']);
   expect(await axeProblems(page, ['color-contrast'])).toEqual([]);
   await show(page, pale('tile'));
   expect(await axeProblems(page)).toEqual([]);
+
+  // Behind the first line of the dialog lies something else than behind the second one.
+  const dialog = async (more: string): Promise<string[]> => {
+    await show(
+      page,
+      `<main><p style="position: fixed; inset: 0 0 auto; margin: 0; height: 60px">Behind</p></main>
+        <dialog style="inset: 40px 0 auto; margin: 0; border: 0; padding: 0; background: white">
+          <p style="margin: 0">One<br>Two<br>Three</p>${more}</dialog>`,
+    );
+    await page.evaluate(() => document.querySelector('dialog')?.showModal());
+    return axeProblems(page);
+  };
+  expect(await dialog('')).toEqual([]);
+  expect(await dialog(pale('card'))).toEqual(['color-contrast, not sure (bgGradient): b']);
+  await expect(page.getByText('Behind')).toBeVisible();
 });
 
 test('only a screen without a network may say that the API was not reached', async ({
