@@ -109,3 +109,21 @@ test('a message with a link to a group opens the group', async ({ page, account,
   // The secret of the link never gets into the address.
   await expect(page).toHaveURL(`${ORIGIN}/g/${id}`);
 });
+
+test('the tabs make room while somebody types', async ({ account }) => {
+  const { page } = await account('Ana');
+  await page.goto('/');
+  const bar = page.getByRole('navigation');
+  await expect(bar).toBeVisible();
+  // The screens with a field and the tabs come later, so the test brings its own fields.
+  await page.evaluate(() => {
+    const [text, box] = [document.createElement('input'), document.createElement('input')];
+    box.type = 'checkbox';
+    [text.ariaLabel, box.ariaLabel] = ['What', 'Shared'];
+    document.querySelector('main')?.append(text, box);
+  });
+  await page.getByRole('textbox', { name: 'What' }).focus();
+  await expect(bar).toBeHidden();
+  await page.getByRole('checkbox', { name: 'Shared' }).focus();
+  await expect(bar).toBeVisible();
+});

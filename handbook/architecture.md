@@ -106,6 +106,18 @@ D1 has no transaction that reads, decides and then writes. So each batch starts 
 
 `commitWrites` throws `unguarded_write` when a write set touches a group without a guard for its head. A unique key that exists already counts like a refused guard: read again, plan again.
 
+## The frame of the app
+
+The root layout draws one component, `lib/ui/Frame.svelte`, around the screen of the route. It decides from the phase of the app (`lib/app/app.svelte.ts`) what shows:
+
+- While the app starts: nothing, and after 400 ms a spinner.
+- After a sign-out (`ended`) and where the app cannot start (`broken`): a screen of its own.
+- When nobody is signed in: the welcome screen in place of the tabs, of `/new` and of what lies below `/you`, except `/you/about`. Every other route shows as it is. A form into which somebody was typing when the session ended stays until it is left.
+
+`viewOf` and `tabOf` in `lib/app/frame.ts` hold these rules. A new route that only a signed-in person can use goes into the lists there, and so does a new screen with the bar of the tabs, which also gives `Screen` the property `tabs`.
+
+Above every screen stand at most two banners. `bannersFor` in `lib/app/banners.ts` is the list, the most important first, with the condition of each. To add one, give it a `kind` and a line in that list, its words in `lib/ui/Banners.svelte`, and a line in the test of the order. A browser spec finds a banner by `data-banner`, which is the same in every language.
+
 ## Joining by a link
 
 `POST /api/join/peek` shows what is behind a link, and `POST /api/join` takes a place there (`src/handlers/join.ts`). Both may be asked without a session, so the only limits on a stranger who has a link are the pre-filter, 30 requests a minute for an address, and what a request costs. That is why neither reads more than it must:
