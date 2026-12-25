@@ -1,0 +1,27 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "expense.put",
+      "as": "op",
+      "lands": ["entities", "groups.balances"]
+    },
+    {
+      "case": "expense.put, a change",
+      "as": "op",
+      "lands": ["entities.rev"]
+    },
+    {
+      "case": "expense.put with the id of its group",
+      "as": "op",
+      "why": "A bill is found by its id, which must be of nothing else in the group.",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "id_taken"
+    }
+  ]
+}

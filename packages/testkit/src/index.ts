@@ -2,6 +2,7 @@
 export { seededRng, TEST_EPOCH, testClock, type TestClock } from './rng';
 export { checkProperty, projectRuntime } from './property';
 export { GROUP_NAMES, NAMES } from './names';
+export { HOSTILE_TEXT, type HostileText } from './hostile-text';
 export { parity } from './parity';
 export {
   currencyArb,
@@ -16,6 +17,7 @@ export { billState, type BillInput } from './bill';
 export { billArb, splitArb, type BillCase, type SkeletonSplit } from './arb';
 export {
   commandsArb,
+  everyCommandsArb,
   GroupScript,
   runScript,
   SCRIPT_BILLS,

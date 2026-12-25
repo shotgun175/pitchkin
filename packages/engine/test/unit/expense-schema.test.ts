@@ -84,6 +84,20 @@ describe('the expense state (spec 7.6, 7.8)', () => {
     expect(issuesOf(NET_ROW)).toEqual([]);
   });
 
+  it('caps the weight of a claim like the weight of a share', () => {
+    const claiming = (weight: number): unknown => ({
+      ...ITEMIZED,
+      items: {
+        ...ITEMIZED.items,
+        lines: ITEMIZED.items.lines.map((entry) => ({ ...entry, claims: { [S1]: weight } })),
+      },
+    });
+    expect(issuesOf(claiming(1_000_000_000))).toEqual([]);
+    expect(issuesOf(claiming(1_000_000_001))).toEqual([
+      { path: `items.lines.0.claims.${S1}`, code: 'amount' },
+    ]);
+  });
+
   it('refuses an unknown method at split.m', () => {
     expect(issuesOf({ ...BILL, split: { m: 'thirds', in: {} } })).toEqual([
       { path: 'split.m', code: 'split_method' },

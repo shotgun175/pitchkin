@@ -1,0 +1,10 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "expense.delete",
+      "as": "op",
+      "lands": ["entities.deleted"]
+    }
+  ]
+}

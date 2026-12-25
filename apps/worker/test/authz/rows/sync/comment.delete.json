@@ -1,0 +1,10 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "comment.delete",
+      "as": "op",
+      "lands": ["entities.deleted"]
+    }
+  ]
+}

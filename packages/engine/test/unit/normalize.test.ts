@@ -1,6 +1,7 @@
 import { NAMES } from '@pitchkin/testkit';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  BYTES_PER_GRAPHEME,
   graphemeCount,
   isBlank,
   LIMITS,
@@ -8,7 +9,7 @@ import {
   MAX_GROUP_SEATS,
   MAX_LINE_FEEDS,
   normalizeText,
-  UNITS_PER_GRAPHEME,
+  utf8Length,
 } from '../../src/text/normalize';
 
 const line = (text: string): string => normalizeText(text, 'line');
@@ -20,9 +21,11 @@ const INVISIBLE: readonly (readonly [number, number])[] = [
   [0x115f, 0x1160],
   [0x17b4, 0x17b5],
   [0x2061, 0x2064],
+  [0x2065, 0x2065],
   [0x206a, 0x206f],
   [0x3164, 0x3164],
   [0xffa0, 0xffa0],
+  [0xfff0, 0xfff8],
   [0xfff9, 0xfffb],
   [0x1bca0, 0x1bca3],
   [0x1d173, 0x1d17a],
@@ -59,13 +62,20 @@ describe('normalizeText (spec 7.11)', () => {
   });
 
   it('strips every other invisible character, so two people cannot look the same', () => {
-    expect(invisible).toHaveLength(3761);
+    expect(invisible).toHaveLength(3771);
     for (const char of invisible) {
       expect(line(`Sa${char}m`), hex(char)).toBe('Sam');
       expect(multi(`Sam${char}`), hex(char)).toBe('Sam');
       expect(line(char), hex(char)).toBe('');
     }
   });
+
+  it.each([0x2065, 0xfff0, 0xfff1, 0xfff2, 0xfff3, 0xfff4, 0xfff5, 0xfff6, 0xfff7, 0xfff8])(
+    'strips the unassigned invisible code point %i',
+    (code) => {
+      expect(line(`Sa${String.fromCodePoint(code)}m`)).toBe('Sam');
+    },
+  );
 
   it('reads the blank braille pattern as a space', () => {
     expect(line('\u{2800}Sam \u{2800}\u{2800} Lee\u{2800}')).toBe('Sam Lee');
@@ -217,8 +227,18 @@ describe('graphemeCount and the limits (spec 7.11)', () => {
     expect([MAX_GROUP_SEATS, MAX_GROUP_CURRENCIES]).toEqual([200, 20]);
   });
 
-  it('allows 16 code units for each grapheme of a limit', () => {
-    expect(UNITS_PER_GRAPHEME).toBe(16);
+  it('allows 16 bytes for each grapheme of a line and 4 for each of a longer text', () => {
+    expect(BYTES_PER_GRAPHEME).toEqual({ line: 16, multiline: 4 });
+  });
+
+  it('counts the bytes of UTF-8', () => {
+    expect(
+      ['', 'Sam', 'e\u{301}\u{DF}', '\u{7F}\u{80}\u{7FF}\u{800}', '\u{FFFF}', 'a\u{10000}b'].map(
+        utf8Length,
+      ),
+    ).toEqual([0, 3, 5, 8, 3, 6]);
+    // Half a pair is sent as the sign that replaces it, which takes 3 bytes.
+    expect(['a\u{D800}b', '\u{DC00}', '\u{DC00}\u{D800}'].map(utf8Length)).toEqual([5, 3, 6]);
   });
 
   it('pins the limits of spec 7.11', () => {

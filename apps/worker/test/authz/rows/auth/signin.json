@@ -1,0 +1,58 @@
+{
+  "route": "POST /api/auth/signin",
+  "rows": [
+    {
+      "case": "base",
+      "as": "none",
+      "why": "Everybody proves the login of one account. A device that is signed in to another one signs out first.",
+      "own": {
+        "accounts": "409 already_signed_in",
+        "account": "ok"
+      },
+      "lands": {
+        "ok": ["devices", "account_events", "accounts.event_seq"],
+        "guests": [
+          "devices.account_id",
+          "devices.secret_hash",
+          "account_events",
+          "accounts.event_seq"
+        ],
+        "accounts": [
+          "devices.auth_at",
+          "devices.secret_hash",
+          "account_events",
+          "accounts.event_seq"
+        ]
+      }
+    },
+    {
+      "case": "a login without an account",
+      "as": "none",
+      "own": {
+        "ok": "403 no_account"
+      }
+    },
+    {
+      "case": "the login of a deactivated account",
+      "as": "none",
+      "own": {
+        "ok": "403 account_deactivated"
+      }
+    },
+    {
+      "case": "a login of the owner",
+      "as": "none",
+      "why": "The owner has passkeys only.",
+      "own": {
+        "ok": "401 token_invalid"
+      }
+    },
+    {
+      "case": "a login that Google did not sign",
+      "as": "none",
+      "own": {
+        "ok": "401 token_invalid"
+      }
+    }
+  ]
+}

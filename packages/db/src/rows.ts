@@ -82,6 +82,7 @@ export const LEDGER_TABLES = {
     event_seq: req('INTEGER', { default: '0' }),
     rev: req('INTEGER', { default: '1' }),
     pw_updated_at: opt('INTEGER'),
+    alerted_at: opt('INTEGER'),
     created_at: req('INTEGER'),
     updated_at: req('INTEGER'),
   },
@@ -89,9 +90,7 @@ export const LEDGER_TABLES = {
     issuer: req('TEXT', { pk: 1 }),
     subject: req('TEXT', { pk: 2 }),
     account_id: req('TEXT'),
-    email: opt('TEXT'),
     created_at: req('INTEGER'),
-    last_used_at: opt('INTEGER'),
   },
   passkeys: {
     credential_id: req('TEXT', { pk: 1 }),
@@ -119,7 +118,6 @@ export const LEDGER_TABLES = {
     account_id: opt('TEXT', { references: accounts }),
     session_epoch: opt('INTEGER'),
     auth_at: opt('INTEGER'),
-    challenge_hash: opt('BLOB'),
     label: opt('TEXT'),
     locale: opt('TEXT'),
     created_at: req('INTEGER'),
@@ -130,10 +128,13 @@ export const LEDGER_TABLES = {
     push_p256dh: opt('TEXT'),
     push_auth: opt('TEXT'),
     push_failures: req('INTEGER', { default: '0' }),
+    push_failed_at: opt('INTEGER'),
     ops_day: opt('TEXT'),
     ops_n: req('INTEGER', { default: '0' }),
+    ops_bytes: req('INTEGER', { default: '0' }),
     rows_day: opt('TEXT'),
     rows_n: req('INTEGER', { default: '0' }),
+    old_secret_hash: opt('BLOB'),
   },
   groups: {
     id: req('TEXT', { pk: 1 }),
@@ -145,12 +146,18 @@ export const LEDGER_TABLES = {
     balances: req('TEXT', { default: "'{}'" }),
     link_secret: opt('TEXT'),
     link_epoch: req('INTEGER', { default: '1' }),
+    join_epoch: req('INTEGER', { default: '0' }),
     epoch: req('INTEGER', { default: '1' }),
     created_by: opt('TEXT'),
     created_at: req('INTEGER'),
     last_activity_at: req('INTEGER'),
     quota_day: opt('TEXT'),
     quota_base_seq: opt('INTEGER'),
+    quota_bytes: req('INTEGER', { default: '0' }),
+    quota_guest_resets: req('INTEGER', { default: '0' }),
+    quota_account_resets: req('INTEGER', { default: '0' }),
+    quota_guest_deletes: req('INTEGER', { default: '0' }),
+    quota_account_deletes: req('INTEGER', { default: '0' }),
     deleted_at: opt('INTEGER'),
     purge_after: opt('INTEGER'),
     purging_at: opt('INTEGER'),
@@ -216,6 +223,8 @@ export const LEDGER_TABLES = {
     merged_into: opt('TEXT'),
     rev: req('INTEGER', { default: '1' }),
     last_seq: req('INTEGER'),
+    created_seq: req('INTEGER'),
+    created_op_id: req('TEXT'),
     claimed_at: opt('INTEGER'),
     created_at: req('INTEGER'),
   },
@@ -285,7 +294,6 @@ export const LEDGER_TABLES = {
     bytes_used: req('INTEGER', { default: '0' }),
     file_count: req('INTEGER', { default: '0' }),
     created_at: req('INTEGER'),
-    full_at: opt('INTEGER'),
   },
   jobs: {
     id: req('TEXT', { pk: 1 }),
@@ -297,6 +305,7 @@ export const LEDGER_TABLES = {
     attempts: req('INTEGER', { default: '0' }),
     locked_until: opt('INTEGER'),
     last_error: opt('TEXT'),
+    rank: req('INTEGER', { default: '2' }),
     created_at: req('INTEGER'),
   },
   fx_rates: {
@@ -320,14 +329,45 @@ export const LEDGER_TABLES = {
   batch_guard: { ok: req('INTEGER') },
 } as const;
 
-/** The ledger's six secondary indexes (spec 7.1); every other lookup uses a primary key. */
+/** The ledger's secondary indexes; every other lookup uses a primary key. */
 export const LEDGER_INDEXES = {
+  accounts_email: { table: 'accounts', columns: ['email'], partial: true },
   passkeys_account: { table: 'passkeys', columns: ['account_id'], partial: false },
   devices_account: { table: 'devices', columns: ['account_id'], partial: true },
-  guest_grants_group: { table: 'guest_grants', columns: ['group_id'], partial: false },
+  guest_grants_group: {
+    table: 'guest_grants',
+    columns: ['group_id', 'link_epoch'],
+    partial: false,
+  },
   invites_creator: { table: 'invites', columns: ['created_by'], partial: false },
-  seats_account: { table: 'seats', columns: ['account_id'], partial: true },
-  jobs_due: { table: 'jobs', columns: ['due_at'], partial: false },
+  seats_account: { table: 'seats', columns: ['account_id', 'group_id'], partial: true },
+  seats_active: {
+    table: 'seats',
+    columns: ['group_id', 'account_id', 'id', 'name'],
+    partial: true,
+  },
+  jobs_group: { table: 'jobs', columns: ['group_id'], partial: true },
+  jobs_alert: { table: 'jobs', columns: ['ref_id', 'rank', 'due_at'], partial: true },
+  jobs_heavy: { table: 'jobs', columns: ['due_at'], partial: true },
+  jobs_light: { table: 'jobs', columns: ['due_at'], partial: true },
+} as const;
+
+/**
+ * The two tables of a receipt database (spec 7.4). The owner leads the key of blobs, because phones choose
+ * the ids of files.
+ */
+export const RECEIPT_TABLES = {
+  blobs: {
+    owner_id: req('TEXT', { pk: 1 }),
+    file_id: req('TEXT', { pk: 2 }),
+    part: req('INTEGER', { default: '0', pk: 3 }),
+    data: req('TEXT'),
+    created_at: req('INTEGER'),
+  },
+  slot_meta: {
+    environment: req('TEXT'),
+    slot: req('INTEGER', { pk: 1 }),
+  },
 } as const;
 
 /** A ledger table's name. */
@@ -367,3 +407,7 @@ export type FxRateRow = RowOf<typeof LEDGER_TABLES.fx_rates>;
 export type CounterRow = RowOf<typeof LEDGER_TABLES.counters>;
 export type UsageDailyRow = RowOf<typeof LEDGER_TABLES.usage_daily>;
 export type BatchGuardRow = RowOf<typeof LEDGER_TABLES.batch_guard>;
+
+/** The row types of a receipt database, one per table (spec 7.4). */
+export type BlobRow = RowOf<typeof RECEIPT_TABLES.blobs>;
+export type SlotMetaRow = RowOf<typeof RECEIPT_TABLES.slot_meta>;

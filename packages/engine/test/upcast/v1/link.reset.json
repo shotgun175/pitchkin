@@ -1,0 +1,7 @@
+{
+  "kind": "link.reset",
+  "entity_kind": "event",
+  "entity_id": "0199f2a0-0000-7000-8000-0000000000aa",
+  "schema_v": 1,
+  "state": { "le": 2, "ended": 3 }
+}

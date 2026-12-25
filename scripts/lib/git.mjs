@@ -1,7 +1,7 @@
 // Runs git for the repository scripts without a shell, so paths with spaces stay intact (spec 13.3).
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 /**
  * Runs git and returns its standard output.
@@ -30,6 +30,17 @@ export function git(args, cwd = process.cwd(), options = {}) {
  */
 export function repoRoot(cwd = process.cwd()) {
   return git(['rev-parse', '--show-toplevel'], cwd).trim();
+}
+
+/**
+ * Returns the repository these scripts are part of, wherever they are started. It is for a script that
+ * writes keys, or works on databases and Workers: started from another repository, it must not take that
+ * one for its own.
+ *
+ * @returns {string} The absolute path.
+ */
+export function ownRoot() {
+  return resolve(import.meta.dirname, '..', '..');
 }
 
 /**

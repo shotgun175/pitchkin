@@ -1,0 +1,171 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "base",
+      "as": "device",
+      "why": "A phone that holds the group asks for what is new. Everybody with a session gets an answer; who is not in the group only learns that it is gone, and why as far as that is about them.",
+      "other": {},
+      "gone": {
+        "own": {
+          "guestOther": "unknown",
+          "accountOther": "unknown",
+          "ownerStale": "unknown",
+          "ownerFresh": "unknown",
+          "guestRevoked": "signed_out",
+          "guestOldLink": "link_reset",
+          "guestClaimed": "claimed",
+          "accountRemoved": "removed",
+          "guestRemoved": "removed"
+        },
+        "other": {
+          "guest": "unknown",
+          "guestRevoked": "unknown",
+          "guestOldLink": "unknown",
+          "guestClaimed": "unknown",
+          "account": "unknown",
+          "accountFresh": "unknown",
+          "accountResetFresh": "unknown",
+          "accountCodeFresh": "unknown",
+          "ownerStale": "unknown",
+          "ownerFresh": "unknown",
+          "guestRemoved": "unknown",
+          "accountGuest": "unknown"
+        }
+      }
+    },
+    {
+      "case": "a pull of a friend link",
+      "as": "device",
+      "on": {
+        "own": "friend"
+      },
+      "gone": {
+        "own": {
+          "guest": "unknown",
+          "guestOther": "unknown",
+          "guestRevoked": "unknown",
+          "guestOldLink": "unknown",
+          "guestClaimed": "unknown",
+          "accountFresh": "unknown",
+          "accountRemoved": "unknown",
+          "accountResetFresh": "unknown",
+          "accountCodeFresh": "unknown",
+          "ownerStale": "unknown",
+          "ownerFresh": "unknown",
+          "guestRemoved": "unknown",
+          "accountGuest": "unknown"
+        }
+      }
+    },
+    {
+      "case": "a pull of a deleted group",
+      "as": "device",
+      "why": "A deleted group stays with its people until it is erased, so that they can bring it back.",
+      "on": {
+        "own": "deleted",
+        "other": "otherDeleted"
+      },
+      "other": {},
+      "gone": {
+        "own": {
+          "guestOther": "unknown",
+          "accountOther": "unknown",
+          "ownerStale": "unknown",
+          "ownerFresh": "unknown",
+          "guestRevoked": "signed_out",
+          "guestOldLink": "link_reset",
+          "guestClaimed": "claimed",
+          "accountRemoved": "removed",
+          "guestRemoved": "removed"
+        },
+        "other": {
+          "guest": "unknown",
+          "guestRevoked": "unknown",
+          "guestOldLink": "unknown",
+          "guestClaimed": "unknown",
+          "account": "unknown",
+          "accountFresh": "unknown",
+          "accountResetFresh": "unknown",
+          "accountCodeFresh": "unknown",
+          "ownerStale": "unknown",
+          "ownerFresh": "unknown",
+          "guestRemoved": "unknown",
+          "accountGuest": "unknown"
+        }
+      }
+    },
+    {
+      "case": "a pull of a group that was put away",
+      "as": "device",
+      "on": {
+        "own": "away"
+      },
+      "gone": {
+        "own": {
+          "guestOther": "unknown",
+          "accountOther": "unknown",
+          "ownerStale": "unknown",
+          "ownerFresh": "unknown",
+          "guestRevoked": "signed_out",
+          "guestOldLink": "link_reset",
+          "guestClaimed": "claimed",
+          "accountRemoved": "removed",
+          "guestRemoved": "removed"
+        }
+      }
+    },
+    {
+      "case": "a pull of a group that is being erased",
+      "as": "device",
+      "on": {
+        "own": "purging"
+      },
+      "gone": {
+        "own": {
+          "guestOther": "unknown",
+          "accountOther": "unknown",
+          "ownerStale": "unknown",
+          "ownerFresh": "unknown",
+          "guest": "purged",
+          "guestRevoked": "purged",
+          "guestOldLink": "purged",
+          "guestClaimed": "purged",
+          "account": "purged",
+          "accountFresh": "purged",
+          "accountRemoved": "purged",
+          "accountResetFresh": "purged",
+          "accountCodeFresh": "purged",
+          "guestRemoved": "purged",
+          "accountGuest": "purged"
+        }
+      }
+    },
+    {
+      "case": "a pull of a group that never was",
+      "as": "device",
+      "on": {
+        "own": "nowhere"
+      },
+      "gone": {
+        "own": {
+          "guest": "unknown",
+          "guestOther": "unknown",
+          "guestRevoked": "unknown",
+          "guestOldLink": "unknown",
+          "guestClaimed": "unknown",
+          "account": "unknown",
+          "accountFresh": "unknown",
+          "accountOther": "unknown",
+          "accountRemoved": "unknown",
+          "accountResetFresh": "unknown",
+          "accountCodeFresh": "unknown",
+          "ownerStale": "unknown",
+          "ownerFresh": "unknown",
+          "guestRemoved": "unknown",
+          "accountGuest": "unknown"
+        }
+      }
+    }
+  ]
+}

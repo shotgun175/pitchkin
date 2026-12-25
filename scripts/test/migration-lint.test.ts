@@ -53,6 +53,36 @@ describe('the migration lint (spec 10.10, 12.4, S5)', () => {
     ).toMatch(/renames something/);
   });
 
+  it('asks for a write plan to rename a table, and none to rename a column', () => {
+    const renamed = `ALTER TABLE notes RENAME TO memos;\n${bump(2)}`;
+    expect(lint('0002_x_contract.sql', renamed, 'atomic')).toEqual([
+      expect.stringMatching(/renames the table notes; add "-- write-plan/),
+    ]);
+    expect(lint('0002_x_contract.sql', `${PLAN}${renamed}`, 'atomic')).toEqual([]);
+    for (const what of ['COLUMN kind TO type', 'kind TO type'])
+      expect(
+        lint('0002_x_contract.sql', `ALTER TABLE ops RENAME ${what};\n${bump(2)}`, 'atomic'),
+      ).toEqual([]);
+  });
+
+  it('counts the new name of a renamed table as a table that exists', () => {
+    // CREATE TABLE IF NOT EXISTS does nothing here, so the unique index meets the rows of seats.
+    const rename = 'ALTER TABLE seats RENAME TO people;\n';
+    const reuse =
+      'CREATE TABLE IF NOT EXISTS people (id TEXT NULL);\nCREATE UNIQUE INDEX IF NOT EXISTS people_id ON people (id);\n';
+    expect(lint('0002_x.sql', `${PLAN}${rename}${reuse}${bump(2)}`, 'atomic')).toEqual([
+      expect.stringMatching(/renames something/),
+      expect.stringMatching(/fails on rows that repeat a value/),
+    ]);
+    const files = [
+      { name: '0001_x_contract.sql', text: `${PLAN}${rename}${bump(1)}` },
+      { name: '0002_y.sql', text: `${reuse}${bump(2)}` },
+    ];
+    expect(lintSet('ledger', files, 'atomic')).toEqual([
+      expect.stringMatching(/^ledger\/0002_y\.sql: .*fails on rows that repeat a value/),
+    ]);
+  });
+
   it('refuses a new NOT NULL column without a default', () => {
     expect(
       lint('0002_add.sql', `ALTER TABLE ops ADD COLUMN x TEXT NOT NULL;\n${bump(2)}`, 'atomic')[0],
