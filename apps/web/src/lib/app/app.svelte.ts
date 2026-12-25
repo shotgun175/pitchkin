@@ -16,6 +16,7 @@ import {
   type PushBrowser,
 } from '../push/browser';
 import {
+  dueAt,
   enqueue,
   OUTBOX_LOCK,
   QueueError,
@@ -367,22 +368,35 @@ export class App {
     return this.started;
   }
 
-  /** Works out every minute anew what goes by the time, until the function that it gives is called. */
-  watchTime(): () => void {
+  /**
+   * Works out every minute anew what goes by the time, until the function that it gives is called.
+   *
+   * @param first In how many milliseconds it does so for the first time.
+   */
+  watchTime(first = MINUTE): () => void {
     let drop = (): void => undefined;
-    const wait = (): void => {
-      drop = this.p.after(MINUTE, () => {
+    const wait = (ms: number): void => {
+      drop = this.p.after(ms, () => {
         this.minutes += 1;
-        wait();
+        wait(MINUTE);
       });
     };
-    wait();
+    wait(first);
     return () => drop();
   }
 
+  /** When the next round may start; 0 when nothing holds it back. A tap does not start one before. */
+  get nextTry(): number {
+    const { time, seen } = this;
+    const at = seen === null ? time : dueAt(seen.meta, 'visible', time);
+    return at > time ? at : 0;
+  }
+
   /** Asks for a round, as when the person pulls the page down. */
-  syncNow(trigger: Trigger): Promise<void> {
-    return this.triggers.fire(trigger);
+  async syncNow(trigger: Trigger): Promise<void> {
+    await this.triggers.fire(trigger);
+    // Another tab may have been told to wait, and then this one shows it from now on.
+    if (!this.isOver()) await this.look().catch(() => undefined);
   }
 
   /**

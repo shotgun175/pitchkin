@@ -6,7 +6,7 @@ import {
   installHint,
   promptInstall,
   watchInstall,
-} from '../../../src/lib/app/install';
+} from '../../../src/lib/app/install.svelte';
 import { i18n } from '../../../src/lib/i18n/index.svelte';
 import InstallHelp from '../../../src/lib/ui/InstallHelp.svelte';
 import { expectNoAxe } from '../ui/axe';
@@ -58,6 +58,28 @@ describe('the way to the Home Screen', () => {
     offer();
     window.dispatchEvent(new Event('appinstalled'));
     expect(canPromptInstall()).toBe(false);
+  });
+
+  it('is offered no more in the tab from which the app was installed', () => {
+    const android = { userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9)', maxTouchPoints: 5 };
+    expect(installHint(android)).toBe('android');
+    window.dispatchEvent(new Event('appinstalled'));
+    expect(installHint(android)).toBe('none');
+  });
+
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15';
+  const PIXEL = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36';
+  it.each([
+    ['Facebook', 'safari', `${IPHONE} Mobile/22F76 [FBAN/FBIOS;FBAV/500.0;FBDV/iPhone17,1]`],
+    ['Messenger', 'safari', `${IPHONE} Mobile/22F76 [FBAN/MessengerForiOS;FBAV/500.0]`],
+    ['Messenger', 'chrome', `${PIXEL} Chrome/140.0 Mobile Safari/537.36 [FB_IAB/Orca-Android;]`],
+    ['Instagram', 'safari', `${IPHONE} Mobile/22F76 Instagram 390.0 (iPhone17,1; iOS 18_5)`],
+    ['some app', 'chrome', `${PIXEL.replace(')', '; wv)')} Version/4.0 Chrome/140.0`],
+    ['no app', 'ios', `${IPHONE} Version/18.5 Mobile/15E148 Safari/604.1`],
+    ['no app, but Chrome', 'ios', `${IPHONE} CriOS/140.0 Mobile/15E148 Safari/604.1`],
+    ['no app', 'android', `${PIXEL} Chrome/140.0 Mobile Safari/537.36`],
+  ])('inside %s begins with %s', (_, hint, userAgent) => {
+    expect(installHint({ userAgent, maxTouchPoints: 5 })).toBe(hint);
   });
 });
 

@@ -80,7 +80,7 @@
 
 <div class="frame">
   {#if view !== 'booting' && view !== 'ending' && view !== 'ended'}
-    <Banners {app} {update} {leave} isKept={endedWhileTyping} />
+    <Banners {app} {update} {leave} {path} isKept={endedWhileTyping} />
   {/if}
   <div class="under">
     {#if view === 'booting'}

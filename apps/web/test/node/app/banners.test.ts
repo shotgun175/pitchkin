@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bannersFor, type Facts } from '../../../src/lib/app/banners';
+import type { SyncOutcome } from '../../../src/lib/sync';
 
 const NOW = 1_800_000_000_000;
 const MINUTE = 60_000;
@@ -22,7 +23,7 @@ const CALM: AppFacts = {
   config: null,
   time: NOW,
 };
-const last = (status: 'waiting' | 'maintenance'): AppFacts['last'] => ({
+const last = (status: SyncOutcome['status']): AppFacts['last'] => ({
   ...{ status, discarded: 0, newOps: 0, gone: [] },
 });
 const unsent = (more: Partial<AppFacts['unsent']>): Pick<AppFacts, 'unsent'> => ({
@@ -65,6 +66,18 @@ describe('the banners', () => {
     ['a form that outlives it', { ...OUT, reason: 'expired' }, { isKept: true }, ['typed']],
     ['a lost answer', { ...OUT, reason: 'unsure' }, {}, ['unsure']],
     [
+      'one below a form that is still open',
+      { ...OUT, reason: 'unsure' },
+      { isKept: true },
+      ['typed'],
+    ],
+    [
+      'one while a sign-out waits',
+      { ...OUT, reason: 'unsure', pending: true },
+      {},
+      ['signing_out'],
+    ],
+    [
       'a sign-out that waits for a network',
       { ...OUT, reason: 'offline', pending: true, online: false },
       {},
@@ -97,12 +110,12 @@ describe('the banners', () => {
       ['discarded', { discarded: 1 }, {}],
       ['nobodys', unsent({ nobodys: { count: 1, oldest: NOW } }), {}],
       ['refused', unsent({ blocked: 1 }), {}],
-      ['unsent', waits(DAY), {}],
+      ['maintenance', { last: last('maintenance') }, {}],
+      ['unsent', { ...waits(DAY), online: false }, {}],
       ['only_here', waits(MINUTE), { isInstalled: false }],
       ['one', config(notice('one'), notice('two')), {}],
       ['two', config(notice('one'), notice('two')), {}],
       ['update', {}, { update: 'ready' }],
-      ['maintenance', { last: last('maintenance') }, {}],
       ['offline', { online: false }, {}],
     ];
     for (let from = 0; from < all.length; from += 1) {
@@ -121,7 +134,7 @@ describe('the banners', () => {
       );
       const more = rest.reduce((sum, [, , one]) => ({ ...sum, ...one }), {});
       const hidden =
-        from === 9 ? { settings: { installHiddenAt: null, hiddenNotices: ['one'] } } : {};
+        from === 10 ? { settings: { installHiddenAt: null, hiddenNotices: ['one'] } } : {};
       const expected = rest.map(([name]) => name).filter((name) => from > 0 || name !== 'nobodys');
       expect(names(app, { ...more, ...hidden }), `from ${String(rest[0]?.[0])}`).toEqual(
         expected.slice(0, 2),
@@ -143,8 +156,25 @@ function changed(now: AppFacts['unsent'] | undefined): Partial<AppFacts['unsent'
 describe('changes that wait', () => {
   it('for over a day are told of from the first moment of the second day', () => {
     expect(names(waits(DAY - MINUTE))).toEqual([]);
-    expect(names(waits(DAY))).toEqual(['unsent']);
+    expect(names({ ...waits(DAY - MINUTE), online: false })).toEqual(['offline']);
+    expect(names({ ...waits(DAY), online: false })).toEqual(['unsent', 'offline']);
+    // The phone has a network, or says so, and the server cannot be reached.
+    expect(names({ ...waits(DAY), last: last('offline') })).toEqual(['unsent']);
   });
+
+  it.each<[string, Partial<AppFacts>, Partial<Omit<Facts, 'app'>>, string[]]>([
+    ['one that cannot be had', { last: last('refresh') }, { update: 'stuck' }, ['update']],
+    ['one that is held up', { last: last('refresh') }, { update: 'held' }, ['update']],
+    ['a server at work', { last: last('maintenance') }, {}, ['maintenance']],
+    ['a round that has not ended yet', { last: null }, {}, []],
+  ])(
+    'for over a day because of %s say so, and not that a network is missing',
+    (_, app, more, why) => {
+      const all = { ...waits(25 * 60 * MINUTE), ...app };
+      expect(names(all, more)).toEqual(why);
+      expect(names(all, { ...more, isInstalled: false })).toEqual([...why, 'only_here']);
+    },
+  );
 
   it('because the server has not taken them are sent later, and no network would help', () => {
     const waiting = { last: last('waiting') };
@@ -178,6 +208,13 @@ describe('the hint about the Home Screen', () => {
     expect(names({}, { ...phone, hint: 'none' })).toEqual([]);
     expect(names(OUT, phone)).toEqual([]);
     expect(names(waits(MINUTE), phone)).toEqual(['only_here']);
+  });
+
+  it('comes only when there is nothing else to say', () => {
+    expect(names({ online: false }, phone)).toEqual(['offline']);
+    expect(names(config(notice('one')), phone)).toEqual(['one']);
+    expect(names(unsent({ blocked: 1 }), phone)).toEqual(['refused']);
+    expect(names({}, { ...phone, update: 'ready' })).toEqual(['update']);
   });
 
   it('stays away for 30 days, and until it is known whether it should', () => {

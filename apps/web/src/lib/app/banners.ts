@@ -3,7 +3,7 @@
 import type { SyncConfig } from '@pitchkin/engine';
 import type { Settings } from '../db/defaults';
 import type { App } from './app.svelte';
-import type { InstallHint } from './install';
+import type { InstallHint } from './install.svelte';
 import type { UpdateState } from './update.svelte';
 
 /** One thing to say. */
@@ -62,7 +62,7 @@ const DAY = 86_400_000;
 /** How long a change may take that is just being sent, before anybody has to hear of it. */
 const SENDING = 10_000;
 /** After what time it is no matter of a moment any more. */
-const LONG = 10 * MINUTE;
+export const LONG = 10 * MINUTE;
 /** How long the hint about the Home Screen stays away, and how long a notice is worth reading. */
 const INSTALL_AGAIN = 30 * DAY;
 const NOTICE_LIFE = 90 * DAY;
@@ -78,6 +78,9 @@ export function bannersFor(facts: Facts): Shown[] {
   const isOut = app.phase === 'signed_out';
   const age = unsent.oldest === null ? 0 : time - unsent.oldest;
   const isLater = online && app.last?.status === 'waiting' && age > LONG;
+  const isCutOff = !online || app.last?.status === 'offline';
+  // With `ready` there is a button, and nothing is held up until somebody taps it.
+  const isHeldUp = update === 'held' || update === 'stuck';
   const isInTab = !isInstalled && unsent.waiting > 0;
   const hiddenAt = settings?.installHiddenAt ?? null;
   const isHidden = hiddenAt !== null && time - hiddenAt < INSTALL_AGAIN;
@@ -91,24 +94,26 @@ export function bannersFor(facts: Facts): Shown[] {
     app.undropped > 0 && { kind: 'undropped' },
     app.discarded > 0 && { kind: 'discarded' },
     isReady && unsent.nobodys.count > 0 && { kind: 'nobodys' },
-    isLater && { kind: 'later' },
     unsent.blocked > 0 && { kind: 'refused' },
-    unsent.over24h && !isLater && { kind: 'unsent' },
+    // Why nothing is sent comes before what waits: else a person would mend what is not broken.
+    isHeldUp && { kind: 'update' },
+    app.last?.status === 'maintenance' && { kind: 'maintenance' },
+    isLater && { kind: 'later' },
+    unsent.over24h && isCutOff && { kind: 'unsent' },
     isInTab && (!online || age >= SENDING) && { kind: 'only_here' },
-    isReady &&
-      settings !== null &&
-      hint !== 'none' &&
-      unsent.waiting === 0 &&
-      !isHidden && { kind: 'install' },
     ...(app.config?.notices ?? []).map(
       (notice): false | Shown =>
         settings !== null &&
         !settings.hiddenNotices.includes(notice.id) &&
         time - notice.since <= NOTICE_LIFE && { kind: 'notice', notice },
     ),
-    update !== 'none' && { kind: 'update' },
-    app.last?.status === 'maintenance' && { kind: 'maintenance' },
+    update !== 'none' && !isHeldUp && { kind: 'update' },
     !online && { kind: 'offline' },
   ];
-  return all.filter((each) => each !== false).slice(0, MOST);
+  const shown = all.filter((each) => each !== false);
+  // It can wait until there is nothing else to say, and nothing that would stay behind in the browser.
+  const isHint =
+    isReady && settings !== null && hint !== 'none' && unsent.waiting === 0 && !isHidden;
+  if (shown.length === 0 && isHint) return [{ kind: 'install' }];
+  return shown.slice(0, MOST);
 }

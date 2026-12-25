@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { App } from '../../../src/lib/app/app.svelte';
+import { watchInstall, type InstallHint } from '../../../src/lib/app/install.svelte';
 import { SettingsStore } from '../../../src/lib/db/settings';
 import { PitchkinDb } from '../../../src/lib/db/schema';
 import { i18n } from '../../../src/lib/i18n/index.svelte';
@@ -11,7 +12,7 @@ import { ANA } from '../../node/sync/helpers/phone';
 import { deleteDatabase, newName, until } from '../db/names';
 import { NOW, ShownApp, ShownUpdate } from '../fixtures/shown-app.svelte';
 import { expectNoAxe } from '../ui/axe';
-import { asks, GUEST, MOM, World } from './tab';
+import { asks, GUEST, MOM, problem, syncsGet, World } from './tab';
 
 const SECOND = 1_000;
 const DAY = 86_400_000;
@@ -31,6 +32,8 @@ const say = (...words: string[]): Promise<void> => vi.waitFor(() => expect(shown
 const moment = (): Promise<void> => new Promise((done) => setTimeout(done, 200));
 const button = (name: string): ReturnType<typeof page.getByRole> =>
   page.getByRole('button', { name, exact: true });
+
+const INSTALL = 'Add Pitchkin to your Home Screen to open it faster.';
 
 beforeEach(() => i18n.use('en'));
 
@@ -53,10 +56,11 @@ describe('the banners say', () => {
 
   /** Shows the banners, once the settings that they need are read. */
   async function show(
-    device: { hint: 'none' | 'ios' | 'android'; isInstalled: boolean; isApple: boolean } = DESK,
+    device: { hint: InstallHint; isInstalled: boolean; isApple: boolean } = DESK,
     isKept = false,
+    path = '/',
   ): Promise<void> {
-    await render(Banners, { app: app.asApp, update, leave: { to }, isKept, device });
+    await render(Banners, { app: app.asApp, update, leave: { to }, path, isKept, device });
   }
   const wait = (n: number, age = 60 * SECOND): void => {
     app.unsent = { ...app.unsent, waiting: n, oldest: NOW - age, over24h: age >= DAY };
@@ -164,6 +168,9 @@ describe('the banners say', () => {
     app.last = { status: 'waiting', discarded: 0, newOps: 0, gone: [] };
     await show();
     await say('Your changes are saved on this phone and will be sent within a day.');
+    // It was promised yesterday as well.
+    wait(1, 5 * DAY);
+    await say("Changes haven't been sent for over a day. Pitchkin keeps trying.");
   });
 
   it('that something was refused, and lead to it', async () => {
@@ -171,15 +178,27 @@ describe('the banners say', () => {
     app.refusedIn = G;
     await show();
     await say("2 changes couldn't be sent.");
-    await button('See them').click();
+    await button('Take a look').click();
     expect(to.mock.calls).toEqual([[`/g/${G}`]]);
+  });
+
+  it('that something was refused without a button on the screen that it would lead to', async () => {
+    app.unsent = { ...app.unsent, blocked: 1 };
+    app.refusedIn = G;
+    await show(DESK, false, `/g/${G}`);
+    await say("1 change couldn't be sent.");
+    await expect.element(button('Take a look')).not.toBeInTheDocument();
+    app.refusedIn = G2;
+    await expect.element(button('Take a look')).toBeVisible();
   });
 
   it('that changes have waited for over a day', async () => {
     wait(2, DAY);
+    app.online = false;
     await show();
     await say(
       "You have changes that haven't been sent for over a day. They live only on this phone. Connect to the internet to send them.",
+      "You're offline. Changes are saved on this phone and sent later.",
     );
   });
 
@@ -199,12 +218,82 @@ describe('the banners say', () => {
     // Once all is sent, the steps are safe to take.
     app.online = true;
     app.unsent = { ...app.unsent, waiting: 0, oldest: null };
-    await say('Add Pitchkin to your Home Screen to get notices and open it faster.');
+    await say(INSTALL);
     await button('Show me how').click();
     await expect
       .element(page.getByRole('dialog', { name: 'Add Pitchkin to your Home Screen' }))
       .toBeVisible();
-    await expect.element(page.getByText('Open Pitchkin from the Home Screen')).toBeVisible();
+  });
+
+  it.each([
+    ['an account to sign in there', 'someone', 'and sign in there.'],
+    ['a guest to paste the link there', null, 'and paste the group link there.'],
+  ])('in the steps to the Home Screen tell %s', async (_, account, words) => {
+    app.identity = { tag: 'tag', account };
+    await show(IPHONE);
+    await button('Show me how').click();
+    await expect.element(page.getByText(`from the Home Screen ${words}`)).toBeVisible();
+  });
+
+  it.each([
+    ['safari', 'To add Pitchkin to your Home Screen, open this page in Safari first.'],
+    ['chrome', 'To add Pitchkin to your Home screen, open this page in Chrome first.'],
+  ] as const)('to open %s first, without steps, inside another app', async (hint, words) => {
+    await show({ hint, isInstalled: false, isApple: hint === 'safari' });
+    await say(words);
+    await expect.element(button('Show me how')).not.toBeInTheDocument();
+    await button('Dismiss').click();
+    await say();
+  });
+
+  it('nothing of the Home Screen any more once the app was installed from this tab', async () => {
+    const rest = watchInstall();
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('(Linux; Android 16)');
+    await render(Banners, { app: app.asApp, update, leave: { to }, path: '/' });
+    await say(INSTALL);
+    window.dispatchEvent(new Event('appinstalled'));
+    await say();
+    agent.mockRestore();
+    rest();
+  });
+
+  it("that it did not work when what is nobody's could not be removed", async () => {
+    app.unsent = { ...app.unsent, nobodys: { count: 2, oldest: NOW } };
+    const removeNobodys = vi.fn(() => Promise.reject(new Error('no')));
+    Object.assign(app, { removeNobodys });
+    await show();
+    await button('Remove').click();
+    await new Promise((done) => setTimeout(done, 450));
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+    await expect.element(page.getByText("That didn't work. Try again.")).toBeVisible();
+    await expect.element(page.getByRole('dialog', { name: 'Remove 2 changes?' })).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+    expect(removeNobodys).toHaveBeenCalledTimes(2);
+    // Nothing of it is left the next time.
+    await button('Keep them').click();
+    await button('Remove').click();
+    await expect.element(page.getByRole('dialog', { name: 'Remove 2 changes?' })).toBeVisible();
+    expect(document.body.textContent).not.toContain("That didn't work");
+  });
+
+  it('that things are saved only where they are', async () => {
+    const calm = 'Changes are saved on this phone and sent later.';
+    app.online = false;
+    await show();
+    await say(`You're offline. ${calm}`);
+    app.full = true;
+    await say(
+      "This phone is out of space. Free some, or your changes can't be saved.",
+      "You're offline.",
+    );
+    app.full = false;
+    app.phase = 'signed_out';
+    await say("You're offline.");
+    app.online = true;
+    app.last = { status: 'maintenance', discarded: 0, newOps: 0, gone: [] };
+    await say('Pitchkin is being worked on.');
+    app.phase = 'ready';
+    await say("Pitchkin is being worked on. You can keep adding things; they'll be sent later.");
   });
 
   it('nothing of Safari anywhere else', async () => {
@@ -215,12 +304,12 @@ describe('the banners say', () => {
 
   it('how to get to the Home Screen, and not for 30 days once it was put away', async () => {
     await show(ANDROID);
-    await say('Add Pitchkin to your Home Screen to get notices and open it faster.');
+    await say(INSTALL);
     await button('Dismiss').click();
     await say();
     expect((await app.settings.all()).installHiddenAt).toBe(NOW);
     app.time = NOW + 30 * DAY;
-    await say('Add Pitchkin to your Home Screen to get notices and open it faster.');
+    await say(INSTALL);
   });
 
   it('what the owner has to say, as text, until it was read', async () => {
@@ -232,6 +321,19 @@ describe('the banners say', () => {
     await button('Dismiss').click();
     await say();
     expect((await app.settings.all()).hiddenNotices).toEqual(['one']);
+  });
+
+  it('nothing again of what was put away before', async () => {
+    const notice = { code: 'info', since: NOW };
+    app.notices({ ...notice, id: 'one', text: 'One' }, { ...notice, id: 'two', text: 'Two' });
+    await show();
+    await say('One', 'Two');
+    await button('Dismiss').first().click();
+    await say('Two');
+    await button('Dismiss').click();
+    await say();
+    await moment();
+    expect(shown()).toEqual([]);
   });
 
   it('what the owner has to say also after a sign-out that had to wait', async () => {
@@ -292,7 +394,7 @@ describe('the banners of the running app', () => {
     device: typeof DESK | typeof IPHONE | typeof TAB = DESK,
   ): Promise<() => Promise<void>> => {
     const { unmount } = await render(Banners, {
-      ...{ app, update: new ShownUpdate(), leave: { to: () => undefined }, device },
+      ...{ app, update: new ShownUpdate(), leave: { to: () => undefined }, path: '/', device },
     });
     return async () => void (await unmount());
   };
@@ -379,6 +481,64 @@ describe('the banners of the running app', () => {
     world.before = () => null;
     await world.pass(60 * SECOND);
     await vi.waitFor(() => expect(shown().join(' ')).toContain("can't tell who made it"));
+  });
+
+  /** What a tab says whose only change the server does not take. */
+  const ONLY_HERE = '1 change is saved only in this browser. Keep this page open until it is sent.';
+  const SOON = 'Pitchkin will try again in a few minutes.';
+
+  it('offer to send only when that sends, and say when Pitchkin does it by itself', async () => {
+    const app = await world.started();
+    world.before = syncsGet(problem(500, 'internal'));
+    await app.create(addBill(1));
+    await world.pass(240 * SECOND);
+    await show(app, TAB);
+    await say(`${ONLY_HERE} ${SOON}`);
+    await expect.element(button('Send now')).not.toBeInTheDocument();
+    // Once the wait is over the button is back, and a tap sends, long before the clock would.
+    world.before = () => null;
+    while (app.nextTry > 0) await world.pass(Math.max(app.nextTry - world.timers.clock.now(), 1));
+    expect(app.unsent.waiting).toBe(1);
+    await say(ONLY_HERE);
+    await button('Send now').click();
+    await until(() => app.unsent.waiting === 0);
+    await say();
+  });
+
+  it('say after a tap that Pitchkin has to wait, when another tab was told so', async () => {
+    const app = await world.started();
+    world.before = syncsGet(problem(500, 'internal'));
+    await app.create(addBill(1));
+    await world.pass(12 * SECOND);
+    await show(app, TAB);
+    const now = (): number => world.timers.clock.now();
+    while (app.nextTry > 0) await world.pass(Math.max(app.nextTry - now(), 1));
+    await app.store.commit({ meta: { nextAt: now() + 240 * SECOND } });
+    await say(ONLY_HERE);
+    await button('Send now').click();
+    await say(`${ONLY_HERE} ${SOON}`);
+    await app.store.commit({ meta: { nextAt: now() + 7_200 * SECOND } });
+    await app.syncNow('visible');
+    await say(`${ONLY_HERE} Pitchkin will try again later.`);
+  });
+
+  it('name the server at work, and no missing network, for a change of yesterday', async () => {
+    const app = await world.started();
+    world.before = syncsGet(problem(503, 'maintenance'));
+    await app.create(addBill(1));
+    await world.pass(5 * SECOND);
+    world.timers.clock.advance(25 * 3_600 * SECOND);
+    await app.syncNow('visible');
+    await world.quiet();
+    expect(app.unsent.over24h).toBe(true);
+    await show(app, TAB);
+    await vi.waitFor(() => {
+      expect(shown()[0]).toBe(
+        "Pitchkin is being worked on. You can keep adding things; they'll be sent later.",
+      );
+      expect(shown()[1]).toContain(ONLY_HERE);
+    });
+    expect(shown().join(' ')).not.toContain('Connect to the internet');
   });
 
   it('are gone with the changes once the network is back', async () => {
