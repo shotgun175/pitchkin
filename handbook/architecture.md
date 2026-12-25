@@ -124,7 +124,7 @@ The list of groups (`lib/ui/GroupList.svelte`) says "No groups yet" only once th
 
 ## What the fixed pages say
 
-`/privacy` and `/help/safety` (`lib/ui/Privacy.svelte`, `Safety.svelte`) say only what the app does today. Whoever changes what is stored, who gets something, or what somebody can do about another person changes the sentence in the same step, together with `inventory.json`. The two keys of `localStorage` are named there, so a third one is a new sentence too, and a line in `OURS` of `lib/app/diagnostics.ts`.
+`/privacy` and `/help/safety` (`lib/ui/Privacy.svelte`, `Safety.svelte`) say only what the app does today. Whoever changes what is stored, who gets something, or what somebody can do about another person changes the sentence in the same step, together with `inventory.json`. The two keys of `localStorage` are named there, so a third one is a new sentence too, and a line in `OURS` of `lib/app/diagnostics.ts`. The page also says for how many days things are kept: 28 for a backup on GitHub (`retention-days` in `.github/workflows/backup.yml`), 35 for one on the owner's computer (`KEEP` in `scripts/backup-prune.mjs`), and 400 for the history of an account (`HISTORY_MS` in `apps/worker/src/jobs/sweep-simple.ts`). A test holds these numbers to `inventory.json`; whoever changes one there changes the sentence too.
 
 The diagnostics on the screen About exist in test builds only. `__PK_DIAG__` takes them out of a build for people, and `npm run check:build` fails when one holds the class `pk-diagnostics`. Somebody may paste their lines into a public issue, so they never hold a name, an address or an id: what is stored under a name that is not in `OURS` shows as `hidden`.
 

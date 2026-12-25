@@ -16,9 +16,20 @@
 <Screen title={t('privacy.title')} back={backFrom(app.phase)}>
   <Card title={t('privacy.kept_title')}>
     <p><Msg key="privacy.kept" /></p>
+    <p><Msg key="privacy.changes" /></p>
     <p><Msg key="privacy.phones" /></p>
-    <p><Msg key="privacy.owner" /></p>
+    <p><Msg key="privacy.account" /></p>
+    <p><Msg key="privacy.where" /></p>
+  </Card>
+  <Card title={t('privacy.seen_title')}>
+    <p><Msg key="privacy.members" /></p>
     <p><Msg key="privacy.link" /></p>
+    <p><Msg key="privacy.same" /></p>
+    <p><Msg key="privacy.owner" /></p>
+  </Card>
+  <Card title={t('privacy.copies_title')}>
+    <p><Msg key="privacy.copies" /></p>
+    <p><Msg key="privacy.copies_made" /></p>
   </Card>
   <Card title={t('privacy.others_title')}>
     <p><Msg key="privacy.google" /></p>
@@ -39,7 +50,9 @@
   </Card>
   <Card title={t('privacy.out_title')}>
     <p><Msg key="privacy.out" /></p>
+    <p><Msg key="privacy.both" /></p>
     <p><Msg key="ended.history" /></p>
+    <p><Msg key="privacy.stays" /></p>
   </Card>
   <p class="later"><Msg key="privacy.later" /></p>
 </Screen>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { App } from '../app/app.svelte.ts';
-  import { isApplePhone } from '../app/device.ts';
+  import { sharesSignIn } from '../app/device.ts';
   import type { Loss } from '../app/exits.ts';
   import { live } from '../app/live.svelte.ts';
   import { t } from '../i18n/index.svelte.ts';
@@ -13,10 +13,10 @@
     app: Pick<App, 'identity' | 'unsent' | 'store' | 'signOut'>;
     open: boolean;
     onclose: () => void;
-    /** Whether the browser and the Home Screen are signed in together. */
-    isApple?: boolean;
+    /** Whether this browser and the Home Screen are signed in together. */
+    isShared?: boolean;
   };
-  const { app, open, onclose, isApple = isApplePhone() }: Props = $props();
+  const { app, open, onclose, isShared = sharesSignIn() }: Props = $props();
 
   /** How long a question that has just changed takes no answer, as when somebody taps twice. */
   const DEAF = 400;
@@ -26,6 +26,18 @@
     const { store } = app;
     return live(() => store.groups(), []);
   });
+  // An account that joined by a link has its place there on this phone alone. A group that was deleted is
+  // none to come back to, so nothing is said of it.
+  const byLink = $derived(
+    groups.value.filter(
+      ({ member }) => isGuest || (member.via === 'guest' && member.deleted_at === null),
+    ),
+  );
+  const alive = $derived(byLink.filter(({ member }) => member.deleted_at === null));
+  const canOpen = $derived(alive.filter(({ member }) => member.link_secret !== null).length);
+  const shut = $derived(alive.length - canOpen);
+  // i18n-lint words: the choices of signout.open and signout.shut
+  const isAll = (part: number): string => (part === byLink.length ? 'yes' : 'other');
 
   /** What would go, as far as the app shows it. */
   const seen = $derived.by((): Loss => {
@@ -80,11 +92,23 @@
       {#if loss.waiting > 0}<p class="lost"><Msg key="signout.lost" /></p>{/if}
     </Live>
   {/if}
-  <p>
-    {#if isGuest}<Msg key="signout.groups" args={{ n: groups.value.length }} />
-    {:else}<Msg key="signout.removes" />{/if}
-  </p>
-  {#if isApple}<p><Msg key="signout.apple" /></p>{/if}
+  <!-- The number of the groups is not known at once, and a wrong one would be read. -->
+  {#if groups.ready}
+    <p>
+      {#if isGuest && byLink.length > 0}<Msg key="signout.groups" args={{ n: byLink.length }} />
+      {:else}<Msg key="signout.removes" />{/if}
+      {#if !isGuest}
+        {#if byLink.length > 0 && byLink.length === groups.value.length}
+          <Msg key="signout.joined" args={{ n: byLink.length }} />
+        {:else}<Msg key="signout.yours" args={{ joined: byLink.length }} />{/if}
+      {/if}
+      {#if canOpen > 0}
+        <Msg key="signout.open" args={{ all: isAll(canOpen), n: canOpen }} />
+      {/if}
+      {#if shut > 0}<Msg key="signout.shut" args={{ all: isAll(shut), n: shut }} />{/if}
+    </p>
+  {/if}
+  {#if isShared}<p><Msg key="signout.shared" /></p>{/if}
   <p class="aside"><Msg key="ended.history" /></p>
   {#if hasFailed}<Live role="alert"><p class="failed"><Msg key="signout.failed" /></p></Live>{/if}
   {#snippet actions()}

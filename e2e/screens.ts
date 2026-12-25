@@ -39,7 +39,8 @@ async function openPage(page: Page, path: string): Promise<Page> {
 /** Opens the screen You, and waits until it has read the settings. */
 async function openYou(page: Page): Promise<Page> {
   await page.goto('/you');
-  await expect(page.getByRole('switch')).toBeVisible();
+  // The language decides the words, so it looks for what everybody has: how the app is to look.
+  await expect(page.getByRole('radio').first()).toBeVisible();
   return page;
 }
 

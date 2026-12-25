@@ -17,6 +17,7 @@ beforeEach(() => i18n.use('en'));
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
   Reflect.deleteProperty(window, '__pkCsp');
 });
 
@@ -122,6 +123,35 @@ describe('the lines of the diagnostics', () => {
     expect(all).toContain('storage: hidden');
   });
 
+  it('hide such a name wherever it is stored', async () => {
+    const names = ['shell-Ana Bauer', 'updated_at of Ana Bauer', 'receipts/ana@example.com'];
+    vi.spyOn(caches, 'keys').mockResolvedValue([...names, 'shell-abc1234']);
+    for (const name of names) sessionStorage.setItem(name, 'x');
+    sessionStorage.setItem('updated_at', '1');
+    const lines = await diagnosticLines(app);
+    for (const line of [
+      'cache: hidden',
+      'cache:shell-abc1234',
+      'session: hidden',
+      'session:updated_at',
+    ])
+      expect(lines).toContain(line);
+    for (const part of ['Bauer', 'ana@']) expect(lines.join('\n')).not.toContain(part);
+  });
+
+  it('show the version of the worker only when it is one', async () => {
+    vi.spyOn(navigator.serviceWorker, 'controller', 'get').mockReturnValue({} as ServiceWorker);
+    const answer = vi.spyOn(window, 'fetch');
+    for (const [version, line] of [
+      ['abc1234', 'worker: abc1234'],
+      ['<b>Ana Bauer</b>', 'worker: none'],
+      ['https://pitchkin.example/g/1#abc', 'worker: none'],
+    ] as const) {
+      answer.mockResolvedValueOnce(Response.json({ version }));
+      expect(await diagnosticLines(app)).toContain(line);
+    }
+  });
+
   it('come also when the browser answers nothing', async () => {
     vi.spyOn(navigator.storage, 'persisted').mockRejectedValue(new Error('no'));
     const pushState = (): Promise<never> => Promise.reject(new Error('no'));
@@ -143,6 +173,11 @@ describe('the pages with fixed texts', () => {
     await expect.element(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
     expectNoOverflow(container);
     await expectNoAxe(container);
+  });
+
+  it('say first what to do in danger', async () => {
+    const { container } = await render(Safety, { app });
+    expect(find(container, 'h2').innerText).toBe('Get help near you');
   });
 
   it('name the two marks that the app keeps in the browser', async () => {

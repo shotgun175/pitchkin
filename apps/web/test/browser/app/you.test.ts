@@ -1,3 +1,4 @@
+import type { MembershipRow } from '@pitchkin/engine';
 import { HOSTILE_TEXT } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -9,7 +10,16 @@ import { AppError } from '../../../src/lib/app/error';
 import type { NoticesAnswer } from '../../../src/lib/push/browser';
 import type { Reply } from '../../../src/lib/sync';
 import You from '../../../src/lib/ui/You.svelte';
-import { addBill, createGroup, G, G2, seat } from '../../node/sync/helpers/make';
+import {
+  addBill,
+  createGroup,
+  G,
+  G2,
+  local,
+  member,
+  seat,
+  uuid,
+} from '../../node/sync/helpers/make';
 import { ShownApp } from '../fixtures/shown-app.svelte';
 import { expectNoAxe } from '../ui/axe';
 import { expectNoOverflow, find, resetPage, smallTargets } from '../ui/look';
@@ -45,8 +55,8 @@ const but = (app: App, more: Partial<Record<keyof App, unknown>>): App =>
       return typeof value === 'function' ? (value.bind(target) as unknown) : value;
     },
   });
-const show = (app: App, isApple = false): ReturnType<typeof render<typeof You>> =>
-  render(You, { app, isApple });
+const show = (app: App, isShared = false): ReturnType<typeof render<typeof You>> =>
+  render(You, { app, isShared });
 const button = (name: string): ReturnType<typeof page.getByRole> =>
   page.getByRole('button', { name, exact: true });
 const sheet = (): string =>
@@ -70,17 +80,17 @@ describe('who is here', () => {
     await expectNoAxe(container);
   });
 
-  it('is a guest, who learns how to keep the groups', async () => {
+  it('is a guest, who learns what an account is good for', async () => {
     world.session = GUEST;
     const { container } = await show(await world.started());
     await expect
       .element(page.getByRole('heading', { name: "You're here as a guest" }))
       .toBeVisible();
-    expect(container.innerText).toContain(
-      'Sign in or use an invite to keep your groups on every phone.',
-    );
+    expect(container.innerText).toContain('With an account you can start groups of your own.');
+    // A sign-in does not bring the groups of a guest to another phone.
+    expect(container.innerText).not.toMatch(/keep|every phone/);
     expect(container.querySelector('a[href="/signin"]')?.textContent).toContain('Sign in');
-    await expect.element(button('Leave on this phone')).toBeVisible();
+    await expect.element(button('Remove from this phone')).toBeVisible();
     await expectNoAxe(container);
   });
 
@@ -201,10 +211,12 @@ describe('the notices of this phone', () => {
     expect(turnOffNotices).toHaveBeenCalledOnce();
   });
 
-  it('promise a guest nothing', async () => {
+  it('are not offered to a guest, for whom there are none yet', async () => {
     world.session = GUEST;
     const { container } = await show(await world.started());
-    await expect.poll(() => container.innerText).toContain("as a guest you won't get any");
+    await expect.element(page.getByRole('radio', { name: 'Dark' })).toBeVisible();
+    expect(container.querySelector('[role="switch"]')).toBeNull();
+    expect(container.innerText).not.toContain('Notices');
   });
 });
 
@@ -262,6 +274,17 @@ describe('signing out', () => {
     await expect.poll(sheet).toBe('');
     expect(app.phase).toBe('ready');
     expect(app.unsent.waiting).toBe(n);
+  });
+
+  it('counts what is kept, and what nobody can say the maker of', async () => {
+    const app = await world.started();
+    const unsent = {
+      ...{ waiting: 0, blocked: 1, oldest: null, over24h: false },
+      ...{ kept: 2, keptGuest: 0, nobodys: { count: 4, oldest: null } },
+    };
+    await show(but(app, { unsent }));
+    await ask('Sign out');
+    expect(sheet()).toContain("7 changes couldn't be sent and will be lost.");
   });
 
   it('counts what was refused together with what waits', async () => {
@@ -358,26 +381,117 @@ describe('signing out', () => {
     await expect.poll(sheet).toContain("That didn't work, and nothing was removed.");
     await go.click();
     await vi.waitFor(() => expect(signOut).toHaveBeenCalledTimes(2));
+    await expect.element(go).not.toHaveAttribute('aria-disabled');
+    // Whoever opens it anew has not tried yet.
+    await button('Go back').click();
+    await expect.poll(sheet).toBe('');
+    await ask('Sign out');
+    expect(sheet()).not.toContain("That didn't work");
   });
 
-  it('tells a guest which groups go, and how to come back', async () => {
+  /** An app with these groups on the phone. */
+  const holding = (app: App, groups: Partial<MembershipRow>[]): App =>
+    but(app, {
+      store: {
+        groups: () =>
+          Promise.resolve(
+            groups.map((row, n) =>
+              local(uuid('group', n + 1), { member: member(uuid('group', n + 1), row) }),
+            ),
+          ),
+      },
+    });
+  const OWN = { via: 'account' } as const;
+  const OPEN = { via: 'guest', link_secret: 'L'.repeat(22), deleted_at: null } as const;
+  const SHUT = { ...OPEN, link_secret: null };
+  const GONE = { ...OPEN, deleted_at: 1 };
+  const EVERYTHING = 'This removes everything Pitchkin keeps on this phone.';
+
+  it.each([
+    ['no group', [], `${EVERYTHING}`],
+    [
+      'one with a link',
+      [OPEN],
+      'This removes 1 group from this phone. You can come back to it with its link.',
+    ],
+    [
+      'two with links',
+      [OPEN, OPEN],
+      'This removes 2 groups from this phone. You can come back to them with their links.',
+    ],
+    [
+      'one without a link',
+      [SHUT],
+      'This removes 1 group from this phone. It has no link now. To come back, you need a new one from someone in the group.',
+    ],
+    [
+      'some of each kind',
+      [OPEN, OPEN, SHUT, SHUT, GONE],
+      'This removes 5 groups from this phone. You can come back to 2 of them with their links. 2 of them have no link now. To come back, you need new ones from someone in the groups.',
+    ],
+    ['one that was deleted', [GONE], 'This removes 1 group from this phone.'],
+  ])('tells a guest with %s what is true of them', async (_what, groups, words) => {
+    world.session = GUEST;
+    await show(holding(await world.started(), groups));
+    await ask('Remove from this phone');
+    await expect.poll(sheet).toContain(`${words} Your browser's history`);
+  });
+
+  it.each([
+    ['groups of their own', [OWN, OWN], 'Your groups are there again when you sign in.'],
+    ['no group', [], 'Your groups are there again when you sign in.'],
+    [
+      'one of each',
+      [OWN, OPEN],
+      'Your groups are there again when you sign in, but not the one you joined by link. You can come back to it with its link.',
+    ],
+    [
+      'some by link',
+      [OWN, OPEN, SHUT],
+      'Your groups are there again when you sign in, but not the 2 you joined by link. You can come back to 1 of them with its link. 1 of them has no link now. To come back, you need a new one from someone in the group.',
+    ],
+    [
+      'only one by link',
+      [OPEN],
+      "The group you joined by link isn't there again when you sign in. You can come back to it with its link.",
+    ],
+    ['one by link that was deleted', [OWN, GONE], 'Your groups are there again when you sign in.'],
+  ])('tells an account with %s what is true of them', async (_what, groups, words) => {
+    await show(holding(await world.started(), groups));
+    await ask('Sign out');
+    await expect.poll(sheet).toContain(`${EVERYTHING} ${words} Your browser's history`);
+  });
+
+  it('says nothing of the groups before the phone has read them', async () => {
+    world.session = GUEST;
+    const app = await world.started();
+    let read: (groups: unknown[]) => void = () => undefined;
+    const groups = (): Promise<unknown> => new Promise((done) => (read = done));
+    await show(but(app, { store: { groups } }));
+    await ask('Remove from this phone');
+    expect(sheet()).not.toContain('This removes');
+    read([local()]);
+    await expect.poll(sheet).toContain('This removes 1 group from this phone.');
+  });
+
+  it('tells a guest which groups go, and gives the focus back', async () => {
     world.session = GUEST;
     world.server.addName(G, seat(3), 'Bo');
     world.server.enter(G, `d:${GUEST.tag}`, seat(3));
     const app = await world.started();
     await show(app);
-    await ask('Leave on this phone');
-    await expect
-      .poll(sheet)
-      .toContain("This removes 1 group from this phone. You can come back with the group's link.");
+    await ask('Remove from this phone');
+    await expect.poll(sheet).toContain('This removes 1 group from this phone.');
     await userEvent.keyboard('{Escape}');
     await expect.poll(sheet).toBe('');
-    await expect.element(button('Leave on this phone')).toHaveFocus();
+    await expect.element(button('Remove from this phone')).toHaveFocus();
   });
 
-  it('says on an iPhone that Safari and the Home Screen are one', async () => {
+  it('says what becomes of the other Pitchkin where the two are signed in together', async () => {
     await show(await world.started(), true);
     await ask('Sign out');
-    expect(sheet()).toContain('This also signs out Pitchkin in Safari and on your Home Screen.');
+    expect(sheet()).toContain(
+      "This also signs out Pitchkin in Safari and on your Home Screen. What the other one hasn't sent is lost. It removes the rest once you open it online.",
+    );
   });
 });

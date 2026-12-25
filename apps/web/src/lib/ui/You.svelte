@@ -33,10 +33,10 @@
       | 'turnOnNotices'
       | 'turnOffNotices'
     >;
-    /** Whether this is an iPhone or an iPad. */
-    isApple?: boolean;
+    /** Whether this browser and the Home Screen are signed in together. */
+    isShared?: boolean;
   };
-  const { app, isApple }: Props = $props();
+  const { app, isShared }: Props = $props();
 
   type ChoiceOf<T> = { value: T; label: string; isRaw?: boolean };
 
@@ -166,23 +166,26 @@
     {#if isUnsaved}
       <Live role="alert"><p class="failed"><Msg key="you.unsaved" /></p></Live>
     {/if}
-    <Card>
-      <Toggle
-        label={t('you.notices')}
-        hint={t(isGuest ? 'you.notices.hint_guest' : 'you.notices.hint')}
-        busy={wanted !== null}
-        bind:checked={() => wanted ?? hasNotices, (next) => void switchNotices(next)}
-      />
-      {#if said !== null}
-        <Live role="status">
-          <p class="said">
-            <Icon name="info" />
-            <!-- i18n-lint key: one of ANSWERS or you.unsaved, and none of them takes a value -->
-            <span><Msg key={said} /></span>
-          </p>
-        </Live>
-      {/if}
-    </Card>
+    <!-- For now every notice is about an account, so a guest would be asked for a permission for nothing. -->
+    {#if !isGuest}
+      <Card>
+        <Toggle
+          label={t('you.notices')}
+          hint={t('you.notices.hint')}
+          busy={wanted !== null}
+          bind:checked={() => wanted ?? hasNotices, (next) => void switchNotices(next)}
+        />
+        {#if said !== null}
+          <Live role="status">
+            <p class="said">
+              <Icon name="info" />
+              <!-- i18n-lint key: one of ANSWERS or you.unsaved, and none of them takes a value -->
+              <span><Msg key={said} /></span>
+            </p>
+          </Live>
+        {/if}
+      </Card>
+    {/if}
   {/if}
 
   <Card rows>
@@ -202,7 +205,7 @@
   {app}
   open={isLeaving}
   onclose={() => (isLeaving = false)}
-  {...isApple === undefined ? {} : { isApple }}
+  {...isShared === undefined ? {} : { isShared }}
 />
 
 <style>
