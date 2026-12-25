@@ -135,7 +135,7 @@ export type Person = {
  */
 export function peopleOf({ view, added }: GroupRead, locale: string): Person[] {
   if (view === null) return [];
-  const { compare } = new Intl.Collator(locale);
+  const { compare } = new Intl.Collator(locale, { numeric: true });
   const people = view.seats.filter(isActive).map(({ item, reason, ...seat }): Person => ({
     id: seat.id,
     name: seat.name,

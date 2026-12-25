@@ -13,7 +13,8 @@ import Group from '../../src/lib/ui/Group.svelte';
 import GroupSettings from '../../src/lib/ui/GroupSettings.svelte';
 import NewGroup from '../../src/lib/ui/NewGroup.svelte';
 import { addBill, addSeat, createGroup, G, G2, seat, uuid } from '../node/sync/helpers/make';
-import { ANA, GUEST, problem, World } from './app/tab';
+import { ANA } from '../node/sync/helpers/phone';
+import { GUEST, problem, World } from './app/tab';
 import { expectNoAxe } from './ui/axe';
 import { expectNoOverflow, smallTargets } from './ui/look';
 

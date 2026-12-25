@@ -213,7 +213,7 @@
             ><Msg key="groups.show_all" args={{ n: people.length }} /></Button
           >
         {/if}
-        {#if group.isWhole}<p class="later"><Msg key="groups.bills" /></p>{/if}
+        {#if group.isWhole && !isDeleted}<p class="later"><Msg key="groups.bills" /></p>{/if}
       {/if}
 
       {#if !isDeleted}

@@ -209,6 +209,11 @@
     cursor: pointer;
   }
 
+  /* Above the box that takes the tap, so that nothing lies over the words. */
+  .kinds span {
+    position: relative;
+  }
+
   .sign {
     display: none;
   }

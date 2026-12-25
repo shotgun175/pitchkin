@@ -34,14 +34,14 @@ describe('the people of a group', () => {
     const { server, phone } = world();
     const [me = ''] = [...(server.groups.get(G)?.places.values() ?? [])];
     server.rename(G, me, 'Zoe');
-    for (const [n, name] of ['\u{C9}lodie', 'bo', 'Ana', 'Fatou'].entries())
+    for (const [n, name] of ['\u{C9}lodie', 'bo', 'Ana', 'Fatou', 'Ana 10', 'Ana 9'].entries())
       server.addName(G, seat(20 + n), name);
     await phone.client.sync();
     const all = await people(phone);
     expect(all[0]).toMatchObject({ id: me, name: 'Zoe', isYou: true });
     const rest = all.slice(1).map(({ name }) => name);
-    expect(rest).toEqual(expect.arrayContaining(['Ana', 'bo', '\u{C9}lodie', 'Fatou']));
-    expect(rest).toEqual([...rest].sort(new Intl.Collator('en').compare));
+    const others = ['Ana', 'Ana 9', 'Ana 10', 'bo', '\u{C9}lodie', 'Fatou'];
+    expect(rest.filter((name) => others.includes(name))).toEqual(others);
     expect(all.filter(({ isYou }) => isYou)).toHaveLength(1);
   });
 
@@ -161,7 +161,11 @@ describe('what is left of a group that is not on the phone', () => {
     const phone = await phoneWith();
     const by = { tag: ANA.tag, account: ANA.account, seat: seat(1) };
     const item = queued(addBill(1, undefined, { g: G2 }), 1, { by, reason: 'removed' });
-    await phone.memory.commit({ outboxPut: [item], meta: { identity: null } });
+    // The other was made before the phone knew who was using it.
+    const early = queued(addBill(2, undefined, { g: G2 }), 2, {
+      by: { tag: null, account: null, seat: null },
+    });
+    await phone.memory.commit({ outboxPut: [item, early], meta: { identity: null } });
     expect(await left(phone)).toEqual({ ids: [], why: null });
   });
 });
