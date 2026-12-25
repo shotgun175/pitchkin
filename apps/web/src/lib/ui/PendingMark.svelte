@@ -26,7 +26,8 @@
 
 <style>
   small {
-    display: inline-flex;
+    /* No line of text around it, which would lift it above the words beside it. */
+    display: flex;
     align-items: center;
     gap: var(--space-1);
     color: var(--text2);

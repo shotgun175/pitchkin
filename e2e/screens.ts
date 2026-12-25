@@ -154,8 +154,9 @@ export const SCREENS: readonly Screen[] = [
         { id: newEntityId(clock, rng), g, at: clock.now(), k: 'group.delete', b: 1, ep: 1 },
       ]);
       await page.reload();
+      // At first the phone shows what it had; the banner comes with the first answer of the server.
+      await expect(page.locator('main [data-tone="warn"]')).toBeVisible();
       await expect(page.locator('main button[data-kind="spark"]')).toBeHidden();
-      await heading(page);
       return page;
     },
   },
@@ -165,7 +166,7 @@ export const SCREENS: readonly Screen[] = [
     open: async (w) => {
       const page = await w.robin();
       await page.goto(`/g/${newEntityId(clock, rng)}`);
-      await expect(page.locator('main button[data-kind="main"]')).toBeVisible();
+      await expect(page.locator('main > button[data-kind="main"]')).toBeVisible();
       return page;
     },
   },

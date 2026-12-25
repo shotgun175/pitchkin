@@ -119,16 +119,18 @@
         </span>
       </div>
 
-      <Live role="status">
-        {#if !app.canSave}<p><Msg key="groups.error.off" /></p>
-        {:else if app.profile === null}<p><Msg key="groups.make.wait" /></p>
-        {:else if isFailed}
-          <p class="wrong"><Msg key={app.full ? 'groups.error.full' : 'groups.error.save'} /></p>
-        {/if}
-      </Live>
-      <Button type="submit" busy={isSaving} disabled={!app.canSave || app.profile === null}
-        ><Msg key="groups.make" /></Button
-      >
+      <div class="end">
+        <Live role="status">
+          {#if !app.canSave}<p><Msg key="groups.error.off" /></p>
+          {:else if app.profile === null}<p><Msg key="groups.make.wait" /></p>
+          {:else if isFailed}
+            <p class="wrong"><Msg key={app.full ? 'groups.error.full' : 'groups.error.save'} /></p>
+          {/if}
+        </Live>
+        <Button type="submit" busy={isSaving} disabled={!app.canSave || app.profile === null}
+          ><Msg key="groups.make" /></Button
+        >
+      </div>
     </form>
   {/if}
 </Screen>
@@ -142,6 +144,15 @@
 
   p {
     margin: 0;
+  }
+
+  .end {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .end p {
+    margin-block-end: var(--space-3);
   }
 
   .wrong {

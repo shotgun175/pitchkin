@@ -82,7 +82,7 @@ sequenceDiagram
 
 A result is 200 for an op that is saved, or the reason why not: 404 `not_found` for a group the caller is not in, 403 `forbidden`, 409 `conflict` with the newer version of the thing, 422 `rejected` with a reason, 429 when a limit of the day is reached. A deleted group refuses with `group_deleted` before it looks at anything else, also an edit that landed earlier and is sent again after somebody changed the same thing. The pull then shows that it landed.
 
-A phone never sends a refused op again by itself. It keeps the op, for the person to take back or, when the refusal can pass, to send again. `retry(store, id)` in `apps/web/src/lib/sync/outbox.ts` does the latter: the op waits again under the same id and at its old place in the queue. The refusals that can pass are listed there: a group was deleted, a limit of the group was reached, a job was running, a file was not ready, or the thing was not there.
+A phone never sends a refused op again by itself. It keeps the op, for the person to take back or, when the refusal can pass, to send again. `retry(store, id)` in `apps/web/src/lib/sync/outbox.ts` does the latter: the op waits again under the same id and at its old place in the queue. The refusals that can pass are listed there: a group was deleted, a limit of the group was reached, a job was running, a file was not ready, the thing was not there, the limit of the day was reached, or a name was unknown, as after the ledger was restored. `canPass(reason)` says it, and the button "Send again" is there for those alone.
 
 When Cloudflare stops a request with a page of its own (500 or 503), the transport of the app asks again once, at once, but only on the three routes that use nothing up: the sign-in, the options of a passkey and the reset mail (`REPEATABLE` in `apps/web/src/lib/sync/transport.ts`). A new route under `/api/auth/` needs a decision in `transport.test.ts`, which knows them all.
 
@@ -117,6 +117,15 @@ The root layout draws one component, `lib/ui/Frame.svelte`, around the screen of
 `viewOf` and `tabOf` in `lib/app/frame.ts` hold these rules. A new route that only a signed-in person can use goes into the lists there, and so does a new screen with the bar of the tabs, which also gives `Screen` the property `tabs`.
 
 Above every screen stand at most two banners. `bannersFor` in `lib/app/banners.ts` is the list, the most important first, with the condition of each. To add one, give it a `kind` and a line in that list, its words in `lib/ui/Banners.svelte`, and a line in the test of the order. A browser spec finds a banner by `data-banner`, which is the same in every language.
+
+## The screens of a group
+
+`watchGroup` in `lib/groups/watch.svelte.ts` follows one group for a screen. It says whether to wait, to show the group, or to say that the phone does not have it, and it ends every "Loading": when something is missing it asks for one round, and after that round the screen says what is so. All that a screen shows comes from `readGroup` in `lib/groups/view.ts`, read in one transaction.
+
+- **Offline:** a new group and a new person go into the queue with `App.create`, and the screen marks them until the server has them. Everything in the settings needs the server, and goes through `App.change`.
+- **A change of the settings is made on what the person saw.** `groupBase(view)` takes the revision and the epoch from one view, when the field is filled or the question is asked. Never take them from `view.member`, which moves before the rows do. A newer state is taken over only while nothing is typed, or after the person was told of it.
+- **Every refusal has a sentence.** `refusalKey` and `goneKey` are complete tables, so a new reason does not compile until it has one.
+- **Names of people** are shown by `Name`, `Tile` or `Msg` with `{ raw }`. A title that is a name says so with the property `raw` of `Screen` and `Sheet`.
 
 ## Joining by a link
 
