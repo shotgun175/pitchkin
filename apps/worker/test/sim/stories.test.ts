@@ -266,6 +266,10 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       },
     ],
   ],
+  'a group that comes back after the only round of a step, by a phone whose clock is behind': [
+    4,
+    steps(['skew', 6, 821], ['retry', 1, 0, 7]),
+  ],
   // The first number means a sign-out and then a join, the second that the answer is lost after its cookie.
   'an account that signs out and a guest who joins on its phone, and neither answer is heard': [
     3,
@@ -459,6 +463,18 @@ describe('phones against the real server', () => {
     const item = (await phone.memory.outbox()).find(({ id }) => id === head.id) as OutboxItem;
     await phone.memory.commit({ outboxPut: [{ ...item, reason: 'not_found' }] });
     await expect(checkQuiescent(w)).rejects.toThrow('what was refused was refused rightly');
+  });
+
+  it('a phone that holds something else than the server after its round', async () => {
+    const w = await hear([], 3);
+    const phone = w.phone(1);
+    await doStep(w, { do: 'sync', p: 1, a: 0, b: 0 });
+    const [local] = await phone.memory.groups();
+    if (local === undefined || local.group === null) throw new Error('no group');
+    const group = { ...local, group: { ...local.group, name: 'Else' } };
+    await phone.memory.commit({ groups: [group] });
+    const rule = 'a phone that is up to date holds what the server holds';
+    await expect(checkInvariants(w)).rejects.toThrow(rule);
   });
 
   // The phone joined twice, and then another one did.

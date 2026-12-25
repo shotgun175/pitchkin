@@ -193,6 +193,8 @@ export type RoundSeen = {
   requests: number;
   /** The time on the phone when it ended. */
   at: number;
+  /** How many requests all phones had made by then since the model last looked. */
+  asked: number;
 };
 
 /** What is wrong on the line of a phone until it is mended. */
@@ -522,7 +524,8 @@ export class World {
     const before = this.net.exchanges.length;
     const outcome = await phone.sync(o.client);
     const requests = this.net.exchanges.length - before;
-    this.since.rounds.push({ phone, outcome, requests, at: phone.clock.now() });
+    const asked = this.net.exchanges.length;
+    this.since.rounds.push({ phone, outcome, requests, at: phone.clock.now(), asked });
     this.heardOf(phone, outcome.status);
     if (outcome.status === 'done') this.renamed.delete(phone.name);
     const trouble = this.trouble.get(phone.name);

@@ -606,7 +606,7 @@ async function checkUpToDate(w: World, phone: SimPhone, except: string | null): 
 
 /** Checks a round that nothing else happened beside. */
 async function checkRound(w: World, round: RoundSeen, hasMishap: boolean): Promise<void> {
-  const { phone, outcome, requests, at } = round;
+  const { phone, outcome, requests, at, asked } = round;
   const { status } = outcome;
   const trouble = w.trouble.get(phone.name);
   const { nextAt } = await phone.memory.meta();
@@ -617,6 +617,8 @@ async function checkRound(w: World, round: RoundSeen, hasMishap: boolean): Promi
   if (status === 'done') must(waits === GAP, 'after a good round comes the gap', () => waits);
   if (status === 'waiting' || status === 'offline')
     must(waits >= GAP, 'a phone never asks again at once', () => [status, waits]);
+  // In a step of several acts somebody may have changed something after the round.
+  if (w.net.exchanges.length > asked) return;
   if (status === 'done' && trouble === undefined) await checkUpToDate(w, phone, null);
   // One thing that cannot be done keeps nothing else from the phone.
   if (trouble === undefined || trouble.rounds < USED_TO_IT || hasMishap) return;
