@@ -331,8 +331,11 @@ test('a test that asks for another machine fails with the right words', async ({
   ];
   const { code, stdout } = await new Promise<{ code: unknown; stdout: string }>((done) => {
     const env = { ...process.env, FORCE_COLOR: '0' };
-    execFile(process.execPath, args, { cwd: ROOT, env, maxBuffer: 2 ** 26 }, (error, out) =>
-      done({ code: error?.code ?? 0, stdout: out }),
+    execFile(
+      process.execPath,
+      args,
+      { cwd: ROOT, env, maxBuffer: 2 ** 26, timeout: 80_000 },
+      (error, out) => done({ code: error?.code ?? 0, stdout: out }),
     );
   });
   expect(code, stdout).toBe(1);

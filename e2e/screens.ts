@@ -36,24 +36,23 @@ const ROUTES = 'apps/web/src/routes';
  *
  * @param all The screens.
  * @param scope All of them, or for a pull request the core ones and those that it touches.
- * @param touched The files under apps/web/src/routes that it changed. A page concerns the screens of its own
- *   route; any other file, such as a layout, those of every route below it too.
+ * @param touched The files that it changed and that can change how a screen looks, as scripts/changes.mjs finds
+ *   them. A page concerns the screens of its own route; any other file of a route, such as a layout, those of
+ *   every route below it too; a file that belongs to no route concerns every screen.
  */
 export function inScope(
   all: readonly Screen[],
   scope: 'pr' | 'full',
   touched: readonly string[],
 ): readonly Screen[] {
-  if (scope === 'full') return all;
-  const places = touched
-    .filter((file) => file.startsWith(`${ROUTES}/`))
-    .map((file) => {
-      const at = file.lastIndexOf('/');
-      return {
-        folder: file.slice(ROUTES.length, at),
-        isPage: /^\+page[.@]/.test(file.slice(at + 1)),
-      };
-    });
+  if (scope === 'full' || touched.some((file) => !file.startsWith(`${ROUTES}/`))) return all;
+  const places = touched.map((file) => {
+    const at = file.lastIndexOf('/');
+    return {
+      folder: file.slice(ROUTES.length, at),
+      isPage: /^\+page[.@]/.test(file.slice(at + 1)),
+    };
+  });
   return all.filter(
     ({ core, route }) =>
       core === true ||

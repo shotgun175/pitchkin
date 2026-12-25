@@ -1,5 +1,6 @@
 import type { JSHandle, Page } from '@playwright/test';
 import axe from 'axe-core';
+import { UNSURE } from './a11y-exceptions';
 
 /** What a control needs so that a finger meets it. */
 const TARGET = 44;
@@ -28,6 +29,11 @@ function inThePage(target: number) {
     ...['a', 'button', 'input', 'select', 'textarea', 'summary'],
     ...CONTROL_ROLES.map((role) => `[role="${role}"]`),
   ].join(', ');
+
+  /** What a tap on the label works too. In a field for text it only puts the focus. */
+  const BY_LABEL = ['checkbox', 'radio', 'file', 'color']
+    .map((type) => `input[type="${type}"]`)
+    .join(', ');
 
   const styleOf = (element: Element): CSSStyleDeclaration => getComputedStyle(element);
   const hides = (overflow: string): boolean => overflow !== 'visible';
@@ -143,21 +149,30 @@ function inThePage(target: number) {
     return /[\p{L}\p{N}]/u.test(words);
   }
 
+  /** The labels that a person can tap instead of the control. */
+  const labelsOf = (element: Element): HTMLElement[] =>
+    element instanceof HTMLInputElement && element.matches(BY_LABEL)
+      ? [...(element.labels ?? [])].filter((label) => isSeen(label))
+      : [];
+  /** The labels that stand in for a control that nobody sees. */
+  const labelsAlone = (): HTMLElement[][] =>
+    [...document.querySelectorAll(BY_LABEL)]
+      .filter((element) => !isSeen(element))
+      .map(labelsOf)
+      .filter((labels) => labels.length > 0);
+
   /** Lists the controls that a finger can miss. */
   function smallTargets(): string[] {
     const size = (element: Element): { width: number; height: number } =>
       element.getBoundingClientRect();
     const isLarge = (element: Element): boolean =>
       size(element).width > target - 0.05 && size(element).height > target - 0.05;
-    return controls()
-      .filter((element) => !(element instanceof HTMLInputElement && element.type === 'hidden'))
-      .filter((element) => {
-        const labels = element instanceof HTMLInputElement ? [...(element.labels ?? [])] : [];
-        return ![element, ...labels].some(isLarge) && !inSentence(element);
-      })
-      .map((element) => {
-        const { width, height } = size(element);
-        return `${nameOf(element)} is ${width.toFixed(1)} by ${height.toFixed(1)} px`;
+    return [...controls().map((element) => [element, ...labelsOf(element)]), ...labelsAlone()]
+      .filter((parts) => !parts.some((part) => isLarge(part) || inSentence(part)))
+      .flatMap((parts) => parts.slice(0, 1))
+      .map((part) => {
+        const { width, height } = size(part);
+        return `${nameOf(part)} is ${width.toFixed(1)} by ${height.toFixed(1)} px`;
       });
   }
 
@@ -188,7 +203,7 @@ function inThePage(target: number) {
    */
   function cutControls(): string[] {
     const problems: string[] = [];
-    for (const element of controls()) {
+    for (const element of [...controls(), ...labelsAlone().flat()]) {
       // The lines of a link in a sentence are held as texts.
       if (styleOf(element).display === 'inline' && element.textContent.trim() !== '') continue;
       const place = element.getBoundingClientRect();
@@ -342,6 +357,12 @@ function inThePage(target: number) {
   let wanted: HTMLElement[] = [];
   let last: { place: DOMRect; scrolled: Map<Element, number>; name: string } | null = null;
   let start: HTMLElement | null = null;
+  /** The outlines that are there without the focus. */
+  let atRest = new Map<Element, string>();
+  const outlineOf = (element: Element): string => {
+    const { outlineStyle, outlineWidth, outlineColor } = styleOf(element);
+    return [outlineStyle, outlineWidth, outlineColor].join(' ');
+  };
 
   /** Puts the focus before the first control. Gives how many there are. */
   function beforeTheFirst(): number {
@@ -368,6 +389,7 @@ function inThePage(target: number) {
     start.style.position = 'absolute';
     scope.prepend(start);
     start.focus();
+    atRest = new Map([...scope.querySelectorAll('*')].map((each) => [each, outlineOf(each)]));
     return wanted.length;
   }
 
@@ -379,7 +401,8 @@ function inThePage(target: number) {
       .find((each) => {
         const { outlineStyle, outlineWidth, outlineColor } = styleOf(each);
         const isClear = /^(?:transparent|rgba\(.*, 0\)|.*\/ 0\))$/.test(outlineColor);
-        return outlineStyle !== 'none' && Number.parseFloat(outlineWidth) >= 1 && !isClear;
+        const isThere = outlineStyle !== 'none' && Number.parseFloat(outlineWidth) >= 1 && !isClear;
+        return isThere && outlineOf(each) !== atRest.get(each);
       });
     if (ring === undefined) return ['has the focus and does not show it'];
     const { outlineOffset, outlineWidth } = styleOf(ring);
@@ -470,8 +493,15 @@ function inThePage(target: number) {
     return [...moved].map((name) => `${name} moves`);
   }
 
-  /** The first link or button, which a tap changes no setting with. The tabs come last. */
+  /**
+   * The first link or button, which a tap changes no setting with. The tabs come last. A link that the app
+   * does not answer itself leads nowhere from now on: a new document would take the checks away.
+   */
   const toTap = (): HTMLElement | null => {
+    addEventListener('click', (event) => {
+      if (event.target instanceof Element && event.target.closest('a') !== null)
+        event.preventDefault();
+    });
     const all = controls(front()).filter(
       (element) => element.matches('a, button') && !element.matches(':disabled, [role="switch"]'),
     );
@@ -509,7 +539,8 @@ export async function tabProblems(page: Page, checks: JSHandle<Checks>): Promise
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 /**
- * Looks with axe for what makes a page hard to use, such as text with too little contrast.
+ * Looks with axe for what makes a page hard to use, such as text with too little contrast. A contrast that axe
+ * is not sure of counts too, but in the elements of UNSURE.
  *
  * @param page The page.
  * @param allowed The ids of the rules that this page need not keep.
@@ -519,14 +550,29 @@ export async function axeProblems(page: Page, allowed: readonly string[] = []): 
   type Window = { axe?: typeof axe };
   if (!(await page.evaluate(() => (window as Window).axe !== undefined)))
     await page.evaluate(axe.source);
-  const found = await page.evaluate(async (values) => {
-    const { violations } = await (window as unknown as Required<Window>).axe.run(document, {
-      runOnly: { type: 'tag', values },
-      resultTypes: ['violations'],
-    });
-    return violations.flatMap(({ id, nodes }) =>
-      nodes.map(({ target }) => ({ id, where: target.flat().join(' ') })),
-    );
-  }, TAGS);
-  return found.filter(({ id }) => !allowed.includes(id)).map(({ id, where }) => `${id}: ${where}`);
+  const found = await page.evaluate(
+    async ({ values, unsure }) => {
+      const { violations, incomplete } = await (window as unknown as Required<Window>).axe.run(
+        document,
+        {
+          runOnly: { type: 'tag', values },
+          resultTypes: ['violations', 'incomplete'],
+          elementRef: true,
+        },
+      );
+      const list = (results: axe.Result[], more: string) =>
+        results.flatMap(({ id, nodes }) =>
+          nodes.map(({ target, element }) => ({
+            ...{ id, element, words: `${id}${more}: ${target.flat().join(' ')}` },
+          })),
+        );
+      const doubts = list(incomplete, ', not sure').filter(
+        ({ id, element }) =>
+          id === 'color-contrast' && !unsure.some((selector) => element?.closest(selector)),
+      );
+      return [...list(violations, ''), ...doubts].map(({ id, words }) => ({ id, words }));
+    },
+    { values: TAGS, unsure: UNSURE.map(({ selector }) => selector) },
+  );
+  return found.filter(({ id }) => !allowed.includes(id)).map(({ words }) => words);
 }

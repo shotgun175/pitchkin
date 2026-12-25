@@ -41,6 +41,23 @@ describe('the contrast of the colors', () => {
     expect(contrast('#777777', '#FFFFFF')).toBeCloseTo(4.48, 2);
   });
 
+  // axe cannot tell what lies behind that letter, so the sweep of the screens lets it pass.
+  it.each(THEMES)('lets the letter of a tile be read on the slice too, theme %s', (theme) => {
+    const tile = readFileSync(`${SOURCES}/lib/ui/Tile.svelte`, 'utf8');
+    const share = /color-mix\(in srgb, var\(--onSpark\) (\d+)%, transparent\)/.exec(tile)?.[1];
+    const [front, back] = [TOKENS.onSpark[theme], TOKENS.spark[theme]];
+    const mixed = [1, 3, 5].map((at) => {
+      const [over, under] = [front, back].map((color) =>
+        Number.parseInt(color.slice(at, at + 2), 16),
+      );
+      const part = Number(share) / 100;
+      return Math.round((over ?? 0) * part + (under ?? 0) * (1 - part))
+        .toString(16)
+        .padStart(2, '0');
+    });
+    expect(contrast(front, `#${mixed.join('')}`)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('covers every pair that is used', () => {
     const on = (front: TokenName, ...backs: TokenName[]) => backs.map((back) => [front, back]);
     const fronts: TokenName[] = ['text', 'text2', 'accent'];

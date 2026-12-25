@@ -20,6 +20,10 @@ const HEAD = `<!doctype html><html lang="en"><meta name="viewport" content="widt
     :focus-visible { outline: 3px solid blue; outline-offset: 2px; }
   </style>`;
 
+/** What only a screen reader has. */
+const ONE_PIXEL =
+  'style="position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden"';
+
 async function show(page: Page, body: string): Promise<void> {
   await page.setContent(`${HEAD}<body>${body}`);
 }
@@ -40,6 +44,11 @@ const pages: Record<ListCheck, { good: Record<string, string>; bad: [string, str
         'a link in a sentence, within more words':
           '<li><b>Read</b> <i>the <a href="#a">privacy page</a></i><div>Then go on</div></li>',
         'what nobody sees': '<button hidden>Save</button><input type="hidden" value="a">',
+        'a large label for a box that nobody sees': `<label class="control"><input type="checkbox" ${ONE_PIXEL}> Remember me</label>`,
+        'one large label of two for a file that nobody sees':
+          '<label for="file">A file</label><label class="control" for="file">Pick</label><input id="file" type="file" hidden>',
+        'a file that a button picks':
+          '<input type="file" hidden><button class="control">Pick</button>',
         'a place that only tells something': '<p role="status">Saved</p>',
       },
       bad: [
@@ -63,6 +72,21 @@ const pages: Record<ListCheck, { good: Record<string, string>; bad: [string, str
           'Manage',
         ],
         ['a small label', '<label><input type="checkbox"> Remember me</label>', 'input'],
+        [
+          'a small label for a box that nobody sees',
+          `<label style="display: inline-block; height: 24px"><input type="checkbox" ${ONE_PIXEL}> On</label>`,
+          'label "On"',
+        ],
+        [
+          'a small label for a file that nobody sees',
+          '<label style="display: inline-block; height: 24px"><input type="file" hidden>Pick a file</label>',
+          'label "Pick a file"',
+        ],
+        [
+          'a low field with a large label',
+          '<label for="name" class="control">Name</label><input id="name" style="box-sizing: border-box; height: 20px">',
+          '20.0',
+        ],
         ['a clear box', '<input type="checkbox" style="opacity: 0">', 'input'],
       ],
     },
@@ -309,6 +333,21 @@ test('tabProblems finds what Tab misses, leads astray or does not show', async (
     ),
   ).toContain('button "Two" comes after button "One", which is below it');
   expect(await walk(button('One', 'style="outline: none"'))).toContain('does not show it');
+  // An outline that is always there tells nobody where the focus is.
+  expect(await walk(button('One', 'style="outline: 1px solid gray"'))).toContain(
+    'does not show it',
+  );
+  expect(
+    await walk(
+      `<section style="margin: 9px; outline: 1px solid gray">${button('One', 'style="outline: none"')}</section>`,
+    ),
+  ).toContain('does not show it');
+  expect(
+    await walk(
+      `<style>input { outline: none } label:focus-within { outline: 3px solid blue }</style>
+        <label class="control"><input></label>`,
+    ),
+  ).toBe('');
   expect(
     await walk(`<div style="overflow: hidden">${button('One', 'style="margin: 0"')}</div>`),
   ).toContain('cuts off');
@@ -379,6 +418,29 @@ test('movement finds what moves by itself and what a tap sets going', async ({ p
   ]);
 });
 
+test('the tap leads to no new document', async ({ page }) => {
+  await page.route(`${ORIGIN}/**`, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `${HEAD}<body><a class="control" href="/other">Go</a>`,
+    }),
+  );
+  await page.goto('/');
+  const checks = await checksIn(page);
+  await (await checks.evaluateHandle((all) => all.toTap())).asElement()?.tap();
+  expect(await checks.evaluate((all) => all.movement())).toEqual([]);
+  expect(new URL(page.url()).pathname).toBe('/');
+  // What the app answers itself, as its router does, goes on.
+  await page.evaluate(() =>
+    document.addEventListener('click', (event) => {
+      event.preventDefault();
+      document.body.animate({ opacity: 0 }, 9_000);
+    }),
+  );
+  await (await checks.evaluateHandle((all) => all.toTap())).asElement()?.tap();
+  expect(await checks.evaluate((all) => all.movement())).toEqual(['the page moves']);
+});
+
 test('axe finds little contrast and a button without a name, but not what is allowed', async ({
   page,
 }) => {
@@ -387,6 +449,18 @@ test('axe finds little contrast and a button without a name, but not what is all
   await show(page, '<main><p style="color: #bbb">Pale</p><button class="control"></button></main>');
   expect(await axeProblems(page)).toEqual(['button-name: button', 'color-contrast: p']);
   expect(await axeProblems(page, ['button-name'])).toEqual(['color-contrast: p']);
+});
+
+test('axe also tells of a contrast that it is not sure of, but in what is listed', async ({
+  page,
+}) => {
+  const pale = (name: string): string =>
+    `<main style="background: linear-gradient(white, black)"><p class="${name}"><b>Pale</b></p></main>`;
+  await show(page, pale('card'));
+  expect(await axeProblems(page)).toEqual(['color-contrast, not sure: b']);
+  expect(await axeProblems(page, ['color-contrast'])).toEqual([]);
+  await show(page, pale('tile'));
+  expect(await axeProblems(page)).toEqual([]);
 });
 
 test('only a screen without a network may say that the API was not reached', async ({

@@ -82,7 +82,8 @@ async function dress(context: BrowserContext, standalone: boolean): Promise<void
  *   shows the guard what a service worker fetches too, so there the address is recorded.
  * Not seen are WebRTC, which goes through no proxy, and WebTransport, which Chromium refuses behind a proxy
  * without a word; Pitchkin has neither. WebKit sends [::1] to the proxy in browser.newContext(), so there a
- * request to it fails the test although it stays here. A test that asks for another machine on purpose holds
+ * request to it fails the test although it stays here. What a page asks for while it closes is never sent in
+ * Firefox, and nobody hears of it. A test that asks for another machine on purpose holds
  * `offsite` against what it expects and empties both lists.
  *
  * It also brings what makes people and groups (people.ts). Every test makes its own.

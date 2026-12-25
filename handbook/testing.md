@@ -110,28 +110,42 @@ The shortest story that breaks the same rule, ready for STORIES in stories.test.
 
 ## The sweep of the screens
 
-`e2e/screens.ts` lists every screen of the app in each of its states, and `e2e/specs/sweep.spec.ts` holds each of them to the same rules. [getting-started.md](getting-started.md#end-to-end-tests) says how to run the end-to-end tests.
+`e2e/screens.ts` lists every screen of the app in each of its states, and `e2e/specs/sweep.spec.ts` holds each of them to the same rules, which `e2e/sweep.ts` puts together. [getting-started.md](getting-started.md#end-to-end-tests) says how to run the end-to-end tests.
 
-| Project                                  | What the sweep checks                                                                                                                                                                                                                                                                                              |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `iphone-webkit`, `android-chromium`      | The page is as wide as the phone. No text is cut off, also with letters twice as large and with the text spacing of WCAG 1.4.12. A finger can hit every control (44 by 44 px; links in a sentence are free). axe finds nothing, light and dark. Nothing moves after a tap for a person who asked for less movement |
-| `iphone-webkit`, in the made-up language | Every text has gone through the translation and still fits when it is longer                                                                                                                                                                                                                                       |
-| `reflow-320`                             | The layout and the controls at 320 px                                                                                                                                                                                                                                                                              |
-| `desktop-keyboard`                       | Tab reaches every control in the order of the page, and nothing hides what shows the focus                                                                                                                                                                                                                         |
-| `iphone-standalone`, core screens only   | No text and no control lies under the notch, the home bar or the bar of the tabs                                                                                                                                                                                                                                   |
+| Project                                  | What the sweep checks                                                                                                                                                                                                                                                                                                             |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `iphone-webkit`, `android-chromium`      | The page is as wide as the phone. No text and no control is cut off, also with letters twice as large and with the text spacing of WCAG 1.4.12. A finger can hit every control (44 by 44 px; links in a sentence are free). axe finds nothing, light and dark. Nothing moves after a tap for a person who asked for less movement |
+| `iphone-webkit`, in the made-up language | Every text has gone through the translation and still fits when it is longer                                                                                                                                                                                                                                                      |
+| `reflow-320`                             | The layout and the controls at 320 px                                                                                                                                                                                                                                                                                             |
+| `desktop-keyboard`                       | Tab reaches every control in the order of the page, and nothing hides what shows the focus                                                                                                                                                                                                                                        |
+| `iphone-standalone`, core screens only   | No text and no control lies under the notch, the home bar or the bar of the tabs                                                                                                                                                                                                                                                  |
 
 In all of them the title is `Pitchkin`, the console has no error and the content policy refused nothing. `iphone-webkit` leaves pictures in `e2e/__screenshots__/`, named `<id>.<theme>.<language>.png`; on GitHub they are the download `phone-screens`.
 
-A run by hand sweeps every screen. For a pull request CI sets `E2E_ROUTES`, and the sweep takes the core screens and those whose route it touches. `E2E_SCOPE=full` sweeps every screen whatever `E2E_ROUTES` says.
+A run by hand sweeps every screen. For a pull request CI sets `E2E_ROUTES`, and the sweep takes the core screens and those whose route it touches. A pull request that touches what every screen is made of (`lib/ui`, `app.css`, the messages) or anything in `e2e/` sweeps them all. `E2E_SCOPE=full` sweeps every screen whatever `E2E_ROUTES` says.
 
 To add a screen:
 
 1. Add an entry to `SCREENS`: an `id` of small letters and hyphens, the `route` as the folder of its `+page.svelte` says it (`/g/[id]`), `core: true` for the few that every pull request checks, and `open`. A page without an entry fails `screens-complete.spec.ts`.
-2. `open` gets a world (`e2e/world.ts`): `visitor()`, `robin()` and `bo()` give a new phone with an empty page, and `trip()` the link to the group they share. Go to the screen, wait for something that only the finished screen shows, and return the page. Never wait for a time.
+2. `open` gets a world (`e2e/world.ts`): `visitor()`, `robin()` and `bo()` give a new phone with an empty page, and `trip()` the link to the group they share. Go to the screen, wait for something that only the finished screen shows, and return the page. Never wait for a time. A screen whose phone has no network says `isOffline: true`; only there may the browser write that a request to the API did not arrive.
 3. Robin, Bo and the trip are shared by all the screens of a run. A screen that changes them makes people of its own with `w.people`. The sweep taps the first link or button of the screen, or of the dialog in front, so that counts as a change too.
 4. Run `npm run build:e2e`, then `npm run test:e2e -- sweep screens-complete`, and look at the pictures.
 
-A text that is no message of ours, such as a name, an amount or a date, needs `data-raw` around it. When axe is wrong about a screen, `e2e/a11y-exceptions.ts` can let one rule pass there, with a reason and a date; the other checks have no exceptions. `e2e/specs/page-checks.spec.ts` shows for each check what it finds and what it lets pass.
+A text that is no message of ours, such as a name, an amount or a date, needs `data-raw` around it. When axe is wrong about a screen, `e2e/a11y-exceptions.ts` can let one rule pass there, with a reason and a date; the other checks have no exceptions. What axe is not sure of about contrast, such as text on a picture or a gradient, counts as a fault, but for the elements that `UNSURE` in the same file names with the test that holds them. `e2e/specs/page-checks.spec.ts` shows for each check what it finds and what it lets pass, and `sweep-problems.spec.ts` that the sweep makes all of them.
+
+So that the checks can tell a fault from a plan:
+
+- A link in a sentence may be as low as its line. Words above it in a paragraph of their own make no sentence.
+- A list may cut off what it can be scrolled to. Sideways that is only a strip, which has nothing to scroll in height. Its texts still count as cut off, and a list that scrolls inside a sheet still counts as covered at its end, so look for another way first.
+- A field for text is large itself. For a box to tick or a file, the label counts too, and it counts alone when the box cannot be seen.
+
+What the sweep does not see, and what you have to look at in the pictures or try by hand:
+
+- text under a box or under other text, and a control that something covers, such as a round button over the last row or a bar that stays at the top;
+- the value of a field, the options of a `select`, words from the `content` of a style, and text that stands directly in an element with `display: contents`;
+- anything in a shadow root, except by axe;
+- an order that only runs from right to left, such as `row-reverse`, when Tab goes through it, and something to tap that has no role;
+- movement after any control but the first, which on most screens is the arrow back. The tap does not follow a link that loads a new document.
 
 ## Golden cases and frozen fixtures
 

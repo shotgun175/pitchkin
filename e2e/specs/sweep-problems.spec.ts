@@ -15,6 +15,7 @@ const screen = (body: string, title = 'Pitchkin', script = ''): Screen => ({
     const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width">
       <title>${title}</title><style>
         body { margin: 0; font: 16px/1.5 sans-serif; }
+        body { padding: var(--sai-top, 0px) 0 var(--sai-bottom, 0px); }
         main { padding: 8px; }
         button { box-sizing: border-box; width: 200px; height: 44px; }
         :focus-visible { outline: 3px solid blue; outline-offset: 2px; }
@@ -67,12 +68,13 @@ const FAULTY = screen(
 );
 
 test('every check of the sweep tells of its fault', async ({ worldIn }) => {
-  const swept = await openScreen(FAULTY, worldIn, 'en-US');
+  const swept = await openScreen(FAULTY, worldIn, 'en-GB');
+  expect(await swept.page.evaluate(() => navigator.language)).toBe('en-GB');
   expect(Object.keys(await problemsOf(swept, project(), []))).toEqual(FOUND[project()]);
 });
 
 test('the sweep finds nothing in a page without a fault', async ({ worldIn }) => {
-  const good = screen('<p style="padding: 60px 9px">[H\u00e9llo~~]</p><button>[G\u00f6~]</button>');
+  const good = screen('<p style="height: 900px">[H\u00e9llo~~]</p><button>[G\u00f6~]</button>');
   const swept = await openScreen(good, worldIn, 'en-US');
   expect(await problemsOf(swept, project(), [])).toEqual({});
   expect(await languageProblems(swept)).toEqual({});
@@ -83,20 +85,44 @@ test('the sweep finds what is wrong only with other letters or in the dark', asy
   worldIn,
 }) => {
   test.skip(!isPhone(), 'the two projects that make all of these checks');
-  const line = (more: string): string =>
-    `<p style="overflow: hidden; white-space: nowrap; ${more}">Hello</p>`;
+  const line = (words: string, more: string): string =>
+    `<p style="overflow: hidden; white-space: nowrap; ${more}">${words}</p>`;
   const some = screen(
-    `${line('width: 60px; font-size: 1rem')}${line('width: 43px')}<p class="dark">Hello</p>`,
+    `${line('Large', 'width: 60px; font-size: 1rem')}${line('Hello', 'width: 43px')}
+      <p class="dark">Hello</p>`,
   );
   const swept = await openScreen(some, worldIn, 'en-US');
-  expect(Object.keys(await problemsOf(swept, project(), []))).toEqual([
-    'texts that are cut off, with letters twice as large',
-    'texts that are cut off, with more space in the text',
-    'what axe finds in the dark theme',
-  ]);
+  expect(await problemsOf(swept, project(), [])).toEqual({
+    'texts that are cut off, with letters twice as large': [expect.stringContaining('Large')],
+    'texts that are cut off, with more space in the text': [expect.stringContaining('Hello')],
+    'what axe finds in the dark theme': [expect.stringContaining('.dark')],
+  });
+  // Nothing of that stays behind.
+  expect(Object.keys(await languageProblems(swept))).toEqual(['texts in plain English']);
   expect(await problemsOf(swept, 'iphone-webkit', ['color-contrast'])).not.toHaveProperty(
     'what axe finds in the dark theme',
   );
+});
+
+test('only a screen without a network is forgiven that the API was not reached', async ({
+  worldIn,
+}) => {
+  const { open, ...rest } = screen('<p>Hello</p>');
+  const offline: Screen = {
+    ...rest,
+    open: async (w) => {
+      const page = await open(w);
+      await page.context().setOffline(true);
+      const said = page.waitForEvent('console');
+      await page.evaluate(() => fetch('/api/sync').catch(() => null));
+      await said;
+      return page;
+    },
+  };
+  const problems = async (one: Screen): Promise<string[]> =>
+    Object.keys(await problemsOf(await openScreen(one, worldIn, 'en-US'), project(), []));
+  expect(await problems(offline)).toEqual(['errors in the console']);
+  expect(await problems({ ...offline, isOffline: true })).toEqual([]);
 });
 
 test('the made-up language and the tap tell of their faults', async ({ worldIn }) => {
