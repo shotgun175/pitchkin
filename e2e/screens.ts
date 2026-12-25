@@ -30,12 +30,18 @@ async function openGroups(page: Page, name: string): Promise<Page> {
   return page;
 }
 
+/**
+ * How long a group may take to be there the first time. WebKit on Windows writes it to the phone in about
+ * three seconds, and the server of the tests can be slow on a busy computer.
+ */
+const FIRST_TIME = { timeout: 15_000 };
+
 /** Makes a group for a screen that changes it, and opens it on the phone of its maker. */
 async function openOwnGroup(w: World): Promise<{ page: Page; g: string }> {
   const owner = await w.people.account(NAMES.robin);
   const { id } = await w.people.group(owner, { name: NAMES.trip, seats: [NAMES.bo] });
   await owner.page.goto(`/g/${id}`);
-  await expect(owner.page.locator('main li')).toHaveCount(2);
+  await expect(owner.page.locator('main li')).toHaveCount(2, FIRST_TIME);
   return { page: owner.page, g: id };
 }
 /** Adds a person on the screen of a group. */
@@ -107,7 +113,7 @@ export const SCREENS: readonly Screen[] = [
     open: async (w) => {
       const page = await w.robin();
       await page.goto(`/g/${(await w.trip()).id}`);
-      await expect(page.locator('main li')).toHaveCount(4);
+      await expect(page.locator('main li')).toHaveCount(4, FIRST_TIME);
       return page;
     },
   },

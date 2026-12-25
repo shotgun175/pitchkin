@@ -100,7 +100,8 @@ test.describe('in the settings', () => {
       page.getByRole('textbox', { name: 'Name of the group' });
     for (const page of [ana.page, other]) {
       await page.goto(`/g/${id}/settings`);
-      await expect(field(page)).toHaveValue('Lakeside trip');
+      // The first time the phone has to load the group, which WebKit on Windows does slowly.
+      await expect(field(page)).toHaveValue('Lakeside trip', { timeout: 15_000 });
     }
     await field(ana.page).fill('Mountain trip');
     await button(ana.page, 'Save').tap();
