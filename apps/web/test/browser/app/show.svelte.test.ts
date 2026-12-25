@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '../../../src/lib/app/app.svelte';
 import { addBill, bill, G, seat, uuid } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
-import { asks, World } from './tab';
+import { asks, problem, syncsGet, World } from './tab';
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -116,17 +116,14 @@ describe('a start after an answer that was lost', () => {
     await app.start();
     await world.quiet();
     expect(app).toMatchObject({ phase: 'signed_out', reason: 'unsure' });
+    // A server that is closed does not say who is here, so what the person has to do is still the same.
+    world.before = syncsGet(problem(503, 'maintenance'));
     await world.show(false);
     await world.pass(2 * MINUTE);
     await world.show(true);
-    // A try that is refused changes nothing about it, also when the network goes right after it.
-    await app.enter(() => {
-      world.isOnline = false;
-      return Promise.resolve({ ok: false, code: 'wrong_code' });
-    });
-    await world.quiet();
+    expect(app.last?.status).toBe('maintenance');
     expect(app.reason).toBe('unsure');
-    world.isOnline = true;
+    world.before = () => null;
     await app.enter(asks(world, ANA));
     expect(app).toMatchObject({ phase: 'ready', reason: null });
   });
