@@ -1,4 +1,4 @@
-import type { PhoneOp } from '@pitchkin/engine';
+import type { JoinReply, PhoneOp } from '@pitchkin/engine';
 import { HOSTILE_TEXT } from '@pitchkin/testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -7,6 +7,7 @@ import type { App } from '../../src/lib/app/app.svelte';
 import type { InstallHint } from '../../src/lib/app/install.svelte';
 import { opened, type Link } from '../../src/lib/app/links';
 import { watchForms } from '../../src/lib/app/typing';
+import { askInside, call } from '../../src/lib/auth/api';
 import { i18n } from '../../src/lib/i18n/index.svelte';
 import OpenedGroup from '../../src/lib/ui/OpenedGroup.svelte';
 import { addSeat, G, G2, seat } from '../node/sync/helpers/make';
@@ -683,6 +684,24 @@ describe('whoever is in the group already', () => {
     expect(opened.link).toBeNull();
     await button('Go to the group').click();
     await later(() => expect(rows()).toContain('Ana You'));
+  });
+
+  it('is there in a second tab too, once they joined in the first', async () => {
+    const first = await world.started();
+    const second = await world.started();
+    await open(first);
+    await pick('Kim');
+    await asks('Join as Kim?');
+    const body = { group: G, secret: SECRET, seat: seat(4), locale: 'en' };
+    const answer = await askInside(
+      (ask) => second.enter(ask, []),
+      () => call<JoinReply>('POST', '/api/join', body),
+    );
+    expect(answer).toMatchObject({ ok: true });
+    await later(() => expect(rows()).toContain('Bo You'));
+    expect(sheet()).toBeNull();
+    expect(opened.link).toBeNull();
+    expect(door.joins).toHaveLength(1);
   });
 
   it('is not asked who they are while the server may still say that they are in', async () => {

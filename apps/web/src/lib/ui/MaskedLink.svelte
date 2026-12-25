@@ -7,7 +7,6 @@
   const { link }: { link: string } = $props();
 
   /** What stands in its place. */
-
   const COVER = '.../g/...';
   /** How long it stays to be seen. */
   const SEEN = 60_000;

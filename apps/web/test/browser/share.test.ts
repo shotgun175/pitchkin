@@ -66,7 +66,7 @@ async function show(
   share: Share | undefined = undefined,
   g = G,
 ): Promise<ReturnType<typeof render<typeof ShareGroup>>> {
-  const screen = await render(ShareGroup, { app, leave, g, share });
+  const screen = await render(ShareGroup, { app, leave, g, ...(share && { share }) });
   await soon(() => expect(text()).not.toContain('Loading'));
   return screen;
 }
@@ -106,14 +106,37 @@ describe('giving the link away', () => {
     expect(container.innerText).toContain(urlOf(OLD));
   });
 
-  it('has Copy as its main way where the phone has no sheet', async () => {
-    const { container } = await render(ShareGroup, {
-      ...{ app: await world.started(), leave, g: G },
-      share: undefined,
+  describe('by what the browser has', () => {
+    const had = Object.getOwnPropertyDescriptor(navigator, 'share');
+    const setShare = (value: unknown): void =>
+      void Object.defineProperty(navigator, 'share', { value, configurable: true });
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'share');
+      if (had !== undefined) Object.defineProperty(navigator, 'share', had);
     });
-    await expect.element(button('Copy')).toBeVisible();
-    expect(button('Share').query() === null).toBe(!('share' in navigator));
-    expect(container.querySelectorAll('[data-kind="main"]').length).toBeGreaterThan(0);
+    const main = (container: HTMLElement): string[] =>
+      [...container.querySelectorAll<HTMLElement>('[data-kind="main"]')].map((each) =>
+        each.innerText.trim(),
+      );
+
+    it('has Copy as its main way where there is no sheet', async () => {
+      setShare(undefined);
+      const { container } = await show(await world.started());
+      expect(button('Share').query()).toBeNull();
+      expect(main(container)).toEqual(['Copy']);
+    });
+
+    it('has Share as its main way, which a browser takes from itself only', async () => {
+      const seen: unknown[] = [];
+      setShare(function (this: unknown, data: unknown) {
+        seen.push([this === navigator, data]);
+        return Promise.resolve();
+      });
+      const { container } = await show(await world.started());
+      expect(main(container)).toEqual(['Share']);
+      await button('Share').click();
+      expect(seen).toEqual([[true, { text: textOf(OLD) }]]);
+    });
   });
 
   it('says nothing when the person closes the sheet of the phone, and else what helps', async () => {
