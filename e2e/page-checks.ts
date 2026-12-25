@@ -494,23 +494,29 @@ function inThePage(target: number) {
   }
 
   /**
-   * The first link or button, which a tap changes no setting with. The tabs come last. A link that the app
-   * does not answer itself leads nowhere from now on: a new document would take the checks away.
+   * Finds the first link or button, or the second, which a tap changes no setting with. The tabs come last.
+   * From now on no link leads anywhere: a new page would take the checks away. It is held back before the
+   * router of the app hears of the tap, which lets such a tap be.
    */
-  const toTap = (): HTMLElement | null => {
-    addEventListener('click', (event) => {
-      if (event.target instanceof Element && event.target.closest('a') !== null)
-        event.preventDefault();
-    });
+  function toTap(at: number): HTMLElement | null {
+    addEventListener(
+      'click',
+      (event) => {
+        if (event.target instanceof Element && event.target.closest('a') !== null)
+          event.preventDefault();
+      },
+      true,
+    );
     const all = controls(front()).filter(
       (element) => element.matches('a, button') && !element.matches(':disabled, [role="switch"]'),
     );
-    return all.find((element) => element.closest('nav') === null) ?? all[0] ?? null;
-  };
+    const tabs = all.filter((element) => element.closest('nav') !== null);
+    return [...all.filter((element) => !tabs.includes(element)), ...tabs][at] ?? null;
+  }
 
   return {
     ...{ widths, wholeHeight, smallTargets, cutControls, cutTexts, untranslated, covered },
-    ...{ beforeTheFirst, stop, neverReached, movement, toTap },
+    ...{ beforeTheFirst, stop, neverReached, movement, toTap, nameOf },
   };
 }
 

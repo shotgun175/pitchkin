@@ -429,7 +429,7 @@ test('movement finds what moves by itself and what a tap sets going', async ({ p
       requestAnimationFrame(() => two?.animate({ opacity: 0 }, 9_000));
     }),
   );
-  await (await tapped.evaluateHandle((all) => all.toTap())).asElement()?.tap();
+  await (await tapped.evaluateHandle((all) => all.toTap(0))).asElement()?.tap();
   expect(await tapped.evaluate((all) => all.movement())).toEqual([
     'p "One" moves',
     'p "Two" moves',
@@ -445,7 +445,7 @@ test('the tap leads to no new document', async ({ page }) => {
   );
   await page.goto('/');
   const checks = await checksIn(page);
-  await (await checks.evaluateHandle((all) => all.toTap())).asElement()?.tap();
+  await (await checks.evaluateHandle((all) => all.toTap(0))).asElement()?.tap();
   expect(await checks.evaluate((all) => all.movement())).toEqual([]);
   expect(new URL(page.url()).pathname).toBe('/');
   // What the app answers itself, as its router does, goes on.
@@ -455,7 +455,7 @@ test('the tap leads to no new document', async ({ page }) => {
       document.body.animate({ opacity: 0 }, 9_000);
     }),
   );
-  await (await checks.evaluateHandle((all) => all.toTap())).asElement()?.tap();
+  await (await checks.evaluateHandle((all) => all.toTap(0))).asElement()?.tap();
   expect(await checks.evaluate((all) => all.movement())).toEqual(['the page moves']);
 });
 

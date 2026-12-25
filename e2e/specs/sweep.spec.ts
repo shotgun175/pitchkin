@@ -51,7 +51,7 @@ for (const screen of wantedScreens(process.env)) {
     if (project() === 'iphone-webkit') await takePictures(swept, id, 'en');
     // The tap may lead to another screen, so it comes last.
     if (['iphone-webkit', 'android-chromium'].includes(project()))
-      expectNone(await tapProblems(swept));
+      expectNone(await tapProblems(swept, screen));
   });
 
   test(`the screen ${id} in the made-up language`, async ({ worldIn }) => {

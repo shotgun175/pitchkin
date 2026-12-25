@@ -128,7 +128,7 @@ To add a screen:
 
 1. Add an entry to `SCREENS`: an `id` of small letters and hyphens, the `route` as the folder of its `+page.svelte` says it (`/g/[id]`), `core: true` for the few that every pull request checks, and `open`. A page without an entry fails `screens-complete.spec.ts`.
 2. `open` gets a world (`e2e/world.ts`): `visitor()`, `robin()` and `bo()` give a new phone with an empty page, and `trip()` the link to the group they share. Go to the screen, wait for something that only the finished screen shows, and return the page. Never wait for a time. A screen whose phone has no network says `isOffline: true`; only there may the browser write that a request to the API did not arrive.
-3. Robin, Bo and the trip are shared by all the screens of a run. A screen that changes them makes people of its own with `w.people`. The sweep taps the first link or button of the screen, or of the dialog in front, so that counts as a change too.
+3. Robin, Bo and the trip are shared by all the screens of a run. A screen that changes them makes people of its own with `w.people`. The sweep taps the first link or button of the screen, or of the dialog in front, so that counts as a change too. It holds links back. When that control loads a new page on purpose, as "Continue" does after a sign-out, `loadsAnew` says why, and the next one is tapped instead.
 4. Run `npm run build:e2e`, then `npm run test:e2e -- sweep screens-complete`, and look at the pictures.
 
 A text that is no message of ours, such as a name, an amount or a date, needs `data-raw` around it. When axe is wrong about a screen, `e2e/a11y-exceptions.ts` can let one rule pass there, with a reason and a date; the other checks have no exceptions. What axe is not sure of about contrast, such as text on a picture or a gradient, counts as a fault, but for the elements that `UNSURE` in the same file names with the test that holds them. `e2e/specs/page-checks.spec.ts` shows for each check what it finds and what it lets pass, and `sweep-problems.spec.ts` that the sweep makes all of them.
@@ -145,7 +145,7 @@ What the sweep does not see, and what you have to look at in the pictures or try
 - the value of a field, the options of a `select`, words from the `content` of a style, and text that stands directly in an element with `display: contents`;
 - anything in a shadow root, except by axe;
 - an order that only runs from right to left, such as `row-reverse`, when Tab goes through it, and something to tap that has no role;
-- movement after any control but the first, which on most screens is the arrow back. The tap does not follow a link that loads a new document.
+- movement after any control but the first, which on most screens is the arrow back. The tap follows no link, so nothing is said about the way to another screen.
 
 ## Golden cases and frozen fixtures
 

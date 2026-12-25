@@ -10,6 +10,8 @@ export type Screen = {
   core?: true;
   /** Its phone has no network, so the browser may say that a request to the API did not arrive. */
   isOffline?: true;
+  /** Why its first control loads a new page. The sweep taps the next one instead, if there is one. */
+  loadsAnew?: string;
   /** Opens it on a phone of the world, and comes back when all of it is there. */
   open(w: World): Promise<Page>;
 };
@@ -78,6 +80,7 @@ export const SCREENS: readonly Screen[] = [
   {
     id: 'ended',
     route: '/',
+    loadsAnew: 'Continue starts the app again without the account that ended',
     open: async (w) => {
       const { page, context } = await w.people.account('Sam');
       await page.goto('/');

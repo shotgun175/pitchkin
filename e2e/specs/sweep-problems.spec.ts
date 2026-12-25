@@ -1,7 +1,6 @@
 import { expect, test } from '../fixtures';
-import { ORIGIN } from '../people';
 import type { Screen } from '../screens';
-import { languageProblems, openScreen, problemsOf, tapProblems } from '../sweep';
+import { languageProblems, openScreen, problemsOf, tapProblems, type Problems } from '../sweep';
 
 // page-checks.spec.ts holds what each check finds. Here the sweep gets pages with a fault for every check, so
 // that a check it no longer makes is missing in what it says.
@@ -23,7 +22,7 @@ const screen = (body: string, title = 'Pitchkin', script = ''): Screen => ({
         @media (prefers-reduced-motion: no-preference) { main { animation: away 9s; } }
         @media (prefers-color-scheme: dark) { .dark { background: #222; } }
       </style><script>window.__pkCsp = {}; ${script}</script><body><main>${body}</main>`;
-    await page.route(`${ORIGIN}/faulty`, (route) =>
+    await page.route(/\/(?:faulty|other)$/, (route) =>
       route.fulfill({ contentType: 'text/html; charset=utf-8', body: html }),
     );
     await page.goto('/faulty');
@@ -81,7 +80,7 @@ test('the sweep finds nothing in a page without a fault', async ({ worldIn }) =>
   const swept = await openScreen(good, worldIn, 'en-US');
   expect(await problemsOf(swept, project(), [])).toEqual({});
   expect(await languageProblems(swept)).toEqual({});
-  if (isPhone()) expect(await tapProblems(swept)).toEqual({});
+  if (isPhone()) expect(await tapProblems(swept, good)).toEqual({});
 });
 
 test('the sweep finds what is wrong only with other letters or in the dark', async ({
@@ -136,6 +135,36 @@ test('the made-up language and the tap tell of their faults', async ({ worldIn }
     ...PAGE,
   ]);
   const moving = `addEventListener('click', () => document.body.animate({ opacity: 0 }, 9_000))`;
-  const swept = await openScreen(screen('<button>Go</button>', 'Pitchkin', moving), worldIn, 'en');
-  expect(Object.keys(await tapProblems(swept))).toEqual(['what moves after a tap']);
+  const go = screen('<button>Go</button>', 'Pitchkin', moving);
+  expect(await tapProblems(await openScreen(go, worldIn, 'en'), go)).toEqual({
+    'what moves after a tap': ['the page moves'],
+  });
+});
+
+test('the tap stays on the page, or says that it did not', async ({ worldIn }) => {
+  test.skip(!isPhone(), 'the two projects that tap');
+  const tap = async (one: Screen): Promise<[Problems, string]> => {
+    const swept = await openScreen(one, worldIn, 'en');
+    return [await tapProblems(swept, one), new URL(swept.page.url()).pathname];
+  };
+  // The router of the app goes where a link leads, unless somebody has held the tap back already.
+  const router = `document.addEventListener('click', (event) => {
+    if (event.target.closest('a') && !event.defaultPrevented) location.href = '/other';
+  })`;
+  const link = screen('<a href="/other">Go</a>', 'Pitchkin', router);
+  expect(await tap(link)).toEqual([{}, '/faulty']);
+
+  const load = '<button onclick="location.href = \'/other\'">Again</button>';
+  const [problems] = await tap(screen(load));
+  expect(problems).toEqual({
+    'what moves after a tap': [expect.stringContaining('button "Again" loads a new page')],
+  });
+  const loadsAnew = 'it is a test';
+  expect(await tap({ ...screen(load), loadsAnew })).toEqual([{}, '/faulty']);
+  // The next control is tapped instead.
+  const next = `<button onclick="document.body.animate({ opacity: 0 }, 9_000)">Move</button>`;
+  expect(await tap({ ...screen(load + next), loadsAnew })).toEqual([
+    { 'what moves after a tap': ['the page moves'] },
+    '/faulty',
+  ]);
 });
