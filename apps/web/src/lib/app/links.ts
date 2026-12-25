@@ -41,6 +41,9 @@ export function takeLink(loc: Location, hist: History): Link | null {
   return link;
 }
 
+/** The path of a link, without its secret. */
+export const linkPath = ({ kind, id }: Link): string => `/${kind === 'group' ? 'g' : 'i'}/${id}`;
+
 /** The link of a group. */
 export const groupUrl = (origin: string, id: string, secret: string): string =>
   `${origin}/g/${id}#${secret}`;
@@ -73,8 +76,7 @@ export const opened: { readonly link: Link | null; put(l: Link): void; clear(): 
  */
 export function giveBack(hist: History = history): void {
   if (link === null) return;
-  const kind = link.kind === 'group' ? 'g' : 'i';
-  hist.replaceState(hist.state, '', `/${kind}/${link.id}#${link.secret}`);
+  hist.replaceState(hist.state, '', `${linkPath(link)}#${link.secret}`);
 }
 
 /** The page whose address is watched. */

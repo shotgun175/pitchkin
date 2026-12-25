@@ -177,10 +177,18 @@ export class Updates {
   get state(): UpdateState {
     if (this.isNeeded()) {
       if (this.isStuck) return 'stuck';
-      if (this.wish === 'forced' || Object.values(this.holds).some((count) => count > 0))
-        return 'held';
+      if (this.wish === 'forced' || this.isBusy) return 'held';
     }
     return this.isReady ? 'ready' : 'none';
+  }
+
+  /** Says that the person asked for the new version, and that it could not come yet. */
+  get asked(): boolean {
+    return this.wish === 'tap';
+  }
+  /** Says whether something in this page would be lost now. */
+  get isBusy(): boolean {
+    return Object.values(this.holds).some((count) => count > 0);
   }
 
   /** Watches for new versions, and brings them when that disturbs nobody. */
@@ -299,7 +307,7 @@ export class Updates {
 
   /** Says whether something keeps this page now. */
   private hasHolds(): boolean {
-    return untrack(() => Object.values(this.holds).some((count) => count > 0));
+    return untrack(() => this.isBusy);
   }
 
   /** Says whether nothing keeps this page, and nothing did a moment ago. */

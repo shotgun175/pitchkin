@@ -60,9 +60,18 @@ export type Phase = 'booting' | 'signed_out' | 'ready' | 'ending' | 'ended' | 'b
  * `unfinished` the phone does not remember that, so the person has to open the app with a network once more.
  * While a sign-out is `pending` it says what that waits for: `offline`, or an `other_tab` that holds
  * something of the app. An app that is `broken` cannot use the `storage`, or the browser has no `locks`.
+ * After `unsure` the answer to a sign-in was lost before this start, and then nobody was signed in.
  */
 type Reason =
-  'expired' | WhyWiped | 'emptied' | 'offline' | 'unfinished' | 'storage' | 'locks' | null;
+  | 'expired'
+  | 'unsure'
+  | WhyWiped
+  | 'emptied'
+  | 'offline'
+  | 'unfinished'
+  | 'storage'
+  | 'locks'
+  | null;
 
 /** What the app needs of the page around it; each has the real one as its default. */
 export type AppPorts = {
@@ -94,6 +103,8 @@ export type AppPorts = {
   push: PushBrowser;
 };
 
+/** How often what goes by the time is worked out anew. */
+const MINUTE = 60_000;
 /** How long a request may take, because a round lets nobody else start one until it has ended. */
 const PATIENCE = 30_000;
 const isSame = (a: Identity | null, b: Identity | null): boolean =>
@@ -150,6 +161,10 @@ export class App {
   /** Says that the server has answered since somebody came, so what is nobody's by now stays so. */
   private isSettled = $state(false);
   private seen = $state.raw<Look | null>(null);
+  /** Counts the minutes that somebody watches. */
+  private minutes = $state(0);
+  /** Says that this page began while the answer to a sign-in was missing. */
+  private beganUnsure = $state(false);
   /** How many changes the phone held before it was emptied. */
   private held = 0;
   private isEmptied = false;
@@ -176,7 +191,7 @@ export class App {
     const { seen } = this;
     const isIn = seen !== null && seen.meta.identity !== null;
     const { review = NOTHING, items = [] } = seen ?? {};
-    const all = unsentOf(review, items, isIn, this.p.clock.now());
+    const all = unsentOf(review, items, isIn, this.time);
     // Until the server has answered, some of it may still turn out to be theirs.
     const isEarly = this.shownPhase === 'ready' && !this.isSettled;
     return isEarly ? { ...all, nobodys: { count: 0, oldest: null } } : all;
@@ -307,6 +322,27 @@ export class App {
   get asking(): boolean {
     return this.question.isHere;
   }
+  /**
+   * Says whether a form can be saved now. It cannot when nobody is here, nor while nobody can say who is:
+   * a tab asks for it, or this page began while the answer to a sign-in was missing.
+   */
+  get canSave(): boolean {
+    const isOpen = this.beganUnsure && this.seen?.meta.asked === true;
+    return this.shownPhase === 'ready' && !this.asking && !isOpen;
+  }
+  /** Says whether the server has answered since somebody came, or since the start. */
+  get answered(): boolean {
+    return this.isSettled;
+  }
+  /** The group of the first change that the server refused. */
+  get refusedIn(): string | null {
+    return this.seen?.review.mine.find(({ reason }) => reason !== null)?.g ?? null;
+  }
+  /** The time, for what a screen says of it. It moves only while somebody calls for it with `watchTime`. */
+  get time(): number {
+    void this.minutes;
+    return this.p.clock.now();
+  }
   /** The phone's copy. */
   get store(): DexieStore {
     return this.now.store;
@@ -324,6 +360,19 @@ export class App {
   start(): Promise<void> {
     this.started ??= this.boot();
     return this.started;
+  }
+
+  /** Works out every minute anew what goes by the time, until the function that it gives is called. */
+  watchTime(): () => void {
+    let drop = (): void => undefined;
+    const wait = (): void => {
+      drop = this.p.after(MINUTE, () => {
+        this.minutes += 1;
+        wait();
+      });
+    };
+    wait();
+    return () => drop();
   }
 
   /** Asks for a round, as when the person pulls the page down. */
@@ -607,6 +656,7 @@ export class App {
     this.isUsing = true;
     await this.now.db.open();
     const first = await this.look();
+    this.beganUnsure = first.meta.asked;
     await this.keepList(first, first);
     if (this.isOver()) return;
     // Dexie loses the transaction of a question that is not an async function itself.
@@ -753,7 +803,10 @@ export class App {
         this.shownPhase === 'ready' ||
         this.shownReason === 'expired' ||
         (this.seen?.items.length ?? 0) > 0;
-      this.show('signed_out', isExpired ? 'expired' : status === 'offline' ? 'offline' : null);
+      const isUnsure =
+        this.shownReason === 'unsure' || (this.beganUnsure && status === 'signed_out');
+      const other = isUnsure ? 'unsure' : status === 'offline' ? 'offline' : null;
+      this.show('signed_out', isExpired ? 'expired' : other);
     }
   }
 

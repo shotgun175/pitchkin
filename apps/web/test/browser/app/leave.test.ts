@@ -48,6 +48,18 @@ it('goes where the last tap leads once the router is there, and not before', () 
   expect(go).toHaveBeenCalledOnce();
 });
 
+it('opens a link that the person gave to the app, and asks nothing', () => {
+  const letGo = hold('typing');
+  tapNotice();
+  expect(leave.asks).toBe(true);
+  leave.open(LINK);
+  letGo();
+  expect(leave.asks).toBe(false);
+  expect(opened.link).toEqual(LINK);
+  // The secret is in no address.
+  expect(go.mock.calls).toEqual([['/i/owner']]);
+});
+
 describe('a tap on a notice while the app is open', () => {
   it('goes where the notice leads', () => {
     tapNotice();

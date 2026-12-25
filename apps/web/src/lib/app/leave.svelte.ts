@@ -1,6 +1,6 @@
 // The way from one screen to another that nobody chose on the screen itself, such as a tap on a notice of the
 // phone. A screen may hold what is not saved, and then the person is asked first.
-import { opened } from './links';
+import { linkPath, opened, type Link } from './links';
 import { isAt } from './page';
 import { hold, isHeld, type HoldReason } from './update.svelte';
 
@@ -45,6 +45,13 @@ export class Leave {
       this.letGo ??= hold('leaving');
       this.wanted = path;
     } else void this.follow(path);
+  }
+
+  /** Opens a link that the person gave to the app, which is what they want now: nothing is asked. */
+  open(link: Link): void {
+    this.stay();
+    opened.put(link);
+    void this.follow(linkPath(link));
   }
 
   /** Goes, because the person agreed. A link that is open is given up with its screen. */

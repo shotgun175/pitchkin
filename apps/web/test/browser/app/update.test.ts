@@ -227,7 +227,9 @@ describe('a new version', () => {
     const next = workers.arrive();
     await calm();
     never(reload);
+    expect(update.asked).toBe(false);
     await update.apply();
+    expect(update.asked).toBe(true);
     await update.apply();
     await pass(MINUTE);
     expect(next.heard).toEqual([]);
@@ -260,6 +262,15 @@ describe('a new version', () => {
     expect(update.state).toBe('ready');
     await update.apply();
     once(reload);
+  });
+
+  it('says that something in the page would be lost now', async () => {
+    const { update } = await page();
+    expect(update.isBusy).toBe(false);
+    const letGo = update.hold('codes');
+    expect(update.isBusy).toBe(true);
+    letGo();
+    expect(update.isBusy).toBe(false);
   });
 
   it('is asked for again when it did not take over in ten seconds', async () => {
