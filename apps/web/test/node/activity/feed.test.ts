@@ -55,6 +55,14 @@ describe('a change in a group', () => {
       }),
       'Pitchkin put Book club away because nobody used it.',
     ],
+    [
+      // One whose link was off, so that only its members can bring it back.
+      op(4, 'group.delete', {
+        state: { ...settings, del: 1, why: 'dormant_nolink' },
+        ...{ actor_kind: 'system', actor_seat_id: null },
+      }),
+      'Pitchkin put Book club away because nobody used it.',
+    ],
     [op(5, 'group.restore', { state: settings }), 'Ana brought the group Book club back.'],
     [op(4, 'seat.add', { ...name, state: person }), 'Ana added Bo to Book club.'],
     [

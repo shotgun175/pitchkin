@@ -2,7 +2,8 @@ import type { AccountEvent } from '@pitchkin/engine';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
 import { readFeed, type FeedPage } from '../../../src/lib/activity/pages';
-import { addBill, G, G2, seat, uuid } from '../sync/helpers/make';
+import type { LocalGroup } from '../../../src/lib/sync';
+import { addBill, G, G2, local, seat, uuid } from '../sync/helpers/make';
 import { addShared, ANA, GUEST, Phone } from '../sync/helpers/phone';
 import { LedgerServer } from '../sync/helpers/server';
 
@@ -103,6 +104,50 @@ describe('the feed that the phone has', () => {
     const page = await read(phone, 500);
     expect(seqsOf(page, G).at(-1)).toBe(low?.seq);
     expect(page.ask).toEqual([G]);
+  });
+
+  it('says that nothing has happened only once every group is loaded', async () => {
+    const phone = await synced(busy(2));
+    expect((await read(phone)).isListed).toBe(true);
+    // The server has listed one more group, whose changes are still on their way.
+    await phone.memory.commit({ groups: [local(uuid('group', 3), { cursor: 0, loading: '' })] });
+    const page = await read(phone);
+    expect(page.isListed).toBe(false);
+    // That one hides nothing of the others, and older changes of it cannot be asked for yet.
+    expect(seqsOf(page, G)).toEqual([5, 4, 3, 2, 1]);
+    expect(seqsOf(page, G2)).toEqual([3, 2, 1]);
+    expect(page).toMatchObject({ ask: [], hasMore: false });
+  });
+
+  it('shows none of the others below a group whose newest change is missing', async () => {
+    const phone = await synced(busy(2));
+    const { cursor } = (await phone.memory.groups()).find(({ id }) => id === G) as LocalGroup;
+    // Its rows end before the change that the phone says it has.
+    await phone.memory.commit({
+      groups: (await phone.memory.groups()).map((group) =>
+        group.id === G ? { ...group, cursor: cursor + 1 } : group,
+      ),
+    });
+    const page = await read(phone);
+    expect(page.lines).toEqual([]);
+    expect(page).toMatchObject({ ask: [G], hasMore: true });
+  });
+
+  it('gets as many lines as it was asked for where many rows have none', async () => {
+    const server = new LedgerServer();
+    addShared(server, G);
+    const before = server.need(G).ops.length;
+    // Each guest who joins makes two rows, and only one of them has a line.
+    for (let n = 1; n <= 20; n += 1) {
+      const name = server.addName(G, seat(100 + n), `Guest ${n}`);
+      Object.assign(name, { actor_kind: 'guest', actor_seat_id: name.entity_id });
+      const row = server.putBill(G, uuid('thing', n), stateOf(1));
+      Object.assign(row, { kind: 'device.join', entity_kind: 'event', actor_kind: 'guest' });
+    }
+    expect(server.need(G).ops.length).toBe(before + 40);
+    const page = await read(await synced(server), 15);
+    expect(page.lines).toHaveLength(15);
+    expect(page.ask).toEqual([]);
   });
 
   it('has the events of an account, and none for a guest', async () => {

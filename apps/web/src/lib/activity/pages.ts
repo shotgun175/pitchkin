@@ -13,7 +13,10 @@ export type FeedPage = {
   ask: string[];
   /** Whether there is more, on the phone or on the server. */
   hasMore: boolean;
-  /** Says that the server has said which groups there are, so that no line means that nothing happened. */
+  /**
+   * Says that the server has said which groups there are, and each is loaded at least in part, so that no
+   * line means that nothing happened.
+   */
   isListed: boolean;
 };
 
@@ -71,6 +74,6 @@ export async function readFeed(
     titles,
     ask: open.map(({ id }) => id),
     hasMore: all.length > count || parts.some(({ end }) => end > -Infinity),
-    isListed: listed,
+    isListed: listed && groups.every(({ cursor }) => cursor > 0),
   };
 }
