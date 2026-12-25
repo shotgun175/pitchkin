@@ -102,7 +102,10 @@ const heading = (name: string) => page.getByRole('heading', { level: 1, name });
 const field = (name: string) => page.getByRole('textbox', { name });
 const passwordField = (): HTMLInputElement =>
   find<HTMLInputElement>(document.body, 'input[autocomplete="current-password"]');
-/** Waits for something to be so. WebKit on a busy computer needs seconds for what takes a moment as a rule. */
+/**
+ * Waits for something to be so. WebKit on Windows takes 0.1 seconds for each look at the store, and a sign-in
+ * with something to ask looks more than 20 times.
+ */
 const soon = (is: () => void): Promise<void> => vi.waitFor(is, { timeout: 10_000 });
 /** Types what somebody knows, and sends it. */
 async function signIn(password = PASSWORD, email = EMAIL): Promise<void> {
@@ -117,7 +120,12 @@ function hidePage(): void {
   for (const what of ['pagehide', 'pageshow'])
     dispatchEvent(new PageTransitionEvent(what, { persisted: true }));
 }
-const listens = (): Promise<void> => new Promise((done) => setTimeout(done, DEAF));
+const pause = (): Promise<void> => new Promise((done) => setTimeout(done, DEAF));
+/** Waits until there is a sheet and it listens. A tap that comes earlier does nothing, and nobody taps again. */
+async function listens(): Promise<void> {
+  await soon(() => expect(document.querySelector('dialog[open]')).not.toBeNull());
+  await pause();
+}
 
 describe('the screen', () => {
   it('has the passkey first, then the password, then the ways for who has neither', async () => {
@@ -386,7 +394,7 @@ describe('a new password', () => {
     await button('Send the link').click();
     await button('Sign in another way').click();
     answer({ json: {} });
-    await listens();
+    await pause();
     await expect.element(heading('Sign in')).toBeVisible();
   });
 });
@@ -543,7 +551,7 @@ describe('a passkey', () => {
     prompts.waiting = canceled;
     await show();
     await soon(() => expect(prompts.asked).toEqual(['field']));
-    await listens();
+    await pause();
     expect(prompts.asked).toEqual(['field']);
   });
 
@@ -848,7 +856,7 @@ describe('somebody who is in already', () => {
   it('may be a guest, who can sign in', async () => {
     world.session = GUEST;
     await show();
-    await listens();
+    await pause();
     expect(go).not.toHaveBeenCalled();
   });
 
@@ -921,7 +929,7 @@ describe('leaving the screen', () => {
     await soon(() => expect(sentTo(':signInWithPassword')).toHaveLength(1));
     void unmount();
     letGo();
-    await listens();
+    await pause();
     expect(tokens()).toEqual([]);
     expect(app.phase).toBe('signed_out');
   });
