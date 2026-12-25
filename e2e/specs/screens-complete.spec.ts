@@ -30,6 +30,7 @@ test('every page of the app is in the list of screens, and every screen has a pa
   ).toEqual([]);
 });
 
+// Once every screen is there, this also holds the list of their ids and which of them are the core ones.
 test('every screen has an id of its own, which is good for the name of a file', () => {
   const ids = SCREENS.map(({ id }) => id);
   expect(ids.filter((id, at) => ids.indexOf(id) !== at)).toEqual([]);
@@ -75,7 +76,11 @@ test.describe('what a run sweeps', () => {
     ['a layout: all below it', [file('g/+layout.svelte')], ['group-refused', 'settings']],
     ['a component beside a page', [file('you/Part.svelte')], ['about']],
     ['the layout of everything', [file('+layout.svelte')], ids(all.filter(({ core }) => !core))],
-    ['a file elsewhere', ['apps/web/src/lib/ui/Row.svelte'], []],
+    [
+      'what every screen is made of',
+      ['apps/web/src/lib/ui/Row.svelte'],
+      ids(all.filter(({ core }) => !core)),
+    ],
   ] as const)
     test(`a pull request that touches ${what}`, () => {
       const wanted = ids(all).filter((id) =>

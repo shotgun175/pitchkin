@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { ConsoleMessage, Page } from '@playwright/test';
 import { isFault } from '../console';
 import { expect, test } from '../fixtures';
 import { axeProblems, checksIn, tabProblems, type Checks } from '../page-checks';
@@ -11,7 +11,7 @@ test.skip(
   'the engines of the sweep are enough',
 );
 
-type ListCheck = 'smallTargets' | 'cutTexts' | 'untranslated';
+type ListCheck = 'smallTargets' | 'cutControls' | 'cutTexts' | 'untranslated';
 
 const HEAD = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width">
   <title>Pitchkin</title><style>
@@ -19,6 +19,10 @@ const HEAD = `<!doctype html><html lang="en"><meta name="viewport" content="widt
     .control { display: block; box-sizing: border-box; width: 200px; height: 44px; margin: 8px; }
     :focus-visible { outline: 3px solid blue; outline-offset: 2px; }
   </style>`;
+
+/** What only a screen reader has. */
+const ONE_PIXEL =
+  'style="position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden"';
 
 async function show(page: Page, body: string): Promise<void> {
   await page.setContent(`${HEAD}<body>${body}`);
@@ -37,7 +41,14 @@ const pages: Record<ListCheck, { good: Record<string, string>; bad: [string, str
         'a small box in a large label':
           '<label class="control"><input type="checkbox"> Remember me</label>',
         'a link in a sentence': '<p>Read the <a href="#a">privacy page</a> first.</p>',
+        'a link in a sentence, within more words':
+          '<li><b>Read</b> <i>the <a href="#a">privacy page</a></i><div>Then go on</div></li>',
         'what nobody sees': '<button hidden>Save</button><input type="hidden" value="a">',
+        'a large label for a box that nobody sees': `<label class="control"><input type="checkbox" ${ONE_PIXEL}> Remember me</label>`,
+        'one large label of two for a file that nobody sees':
+          '<label for="file">A file</label><label class="control" for="file">Pick</label><input id="file" type="file" hidden>',
+        'a file that a button picks':
+          '<input type="file" hidden><button class="control">Pick</button>',
         'a place that only tells something': '<p role="status">Saved</p>',
       },
       bad: [
@@ -45,8 +56,95 @@ const pages: Record<ListCheck, { good: Record<string, string>; bad: [string, str
         ['a narrow one', '<button class="control" style="width: 43px">Save</button>', '43.0'],
         ['a role', '<div role="switch" tabindex="0" style="height: 20px">Dark</div>', 'Dark'],
         ['a link alone', '<p><a href="#a">Privacy</a> &middot; <a href="#b">Help</a></p>', 'Help'],
+        [
+          'a link under a paragraph',
+          '<section><p>Some words here</p><a href="#a">Manage</a></section>',
+          'Manage',
+        ],
+        [
+          'a link under a block in a list',
+          '<ul><li><div>Lakeside trip</div><a href="#a">Edit</a></li></ul>',
+          'Edit',
+        ],
+        [
+          'a link in a line of its own',
+          '<p>Some words here<br><a href="#a">Manage</a></p>',
+          'Manage',
+        ],
         ['a small label', '<label><input type="checkbox"> Remember me</label>', 'input'],
+        [
+          'a small label for a box that nobody sees',
+          `<label style="display: inline-block; height: 24px"><input type="checkbox" ${ONE_PIXEL}> On</label>`,
+          'label "On"',
+        ],
+        [
+          'a small label for a file that nobody sees',
+          '<label style="display: inline-block; height: 24px"><input type="file" hidden>Pick a file</label>',
+          'label "Pick a file"',
+        ],
+        [
+          'a low field with a large label',
+          '<label for="name" class="control">Name</label><input id="name" style="box-sizing: border-box; height: 20px">',
+          '20.0',
+        ],
         ['a clear box', '<input type="checkbox" style="opacity: 0">', 'input'],
+      ],
+    },
+    cutControls: {
+      good: {
+        'buttons in a card': `<section style="overflow: hidden">${'<button class="control">Go</button>'.repeat(3)}</section>`,
+        'a list that scrolls': `<div style="height: 90px; overflow-y: auto">${'<button class="control">Go</button>'.repeat(9)}</div>`,
+        'a strip that goes sideways': `<div style="display: flex; overflow-x: auto">${'<button class="control" style="flex: none">Go</button>'.repeat(9)}</div>`,
+        'a link in low lines':
+          '<h1 style="line-height: 1; overflow: hidden">Going <a href="#a">home</a></h1>',
+        'the box of a large label':
+          '<label class="control" style="overflow: hidden"><input type="checkbox" style="position: absolute; width: 1px; height: 1px; margin: -9px; overflow: hidden"> On</label>',
+        'a button that hangs out of a low box':
+          '<div style="position: relative; height: 60px"><div style="overflow: hidden; height: 9px"><button class="control" style="position: absolute">Go</button></div></div>',
+        'a long page': `${'<p>word</p>'.repeat(60)}<button class="control">Go</button>`,
+      },
+      bad: [
+        [
+          'a wide field in a sheet',
+          '<div style="overflow: hidden auto; padding: 16px"><input aria-label="Name" style="width: 500px"></div>',
+          'input "Name" is wider than its place, div',
+        ],
+        [
+          'a cross that a field pushes out of a card',
+          `<section style="overflow: hidden; margin: 8px; border: 1px solid"><div style="display: flex">
+            <input style="flex: none; box-sizing: border-box; width: 390px"><button style="flex: none; width: 44px">x</button></div></section>`,
+          'button "x" is wider than its place, section',
+        ],
+        [
+          'a button that its parent cuts',
+          '<div style="height: 20px; overflow: hidden"><button class="control" style="margin: 0">Save</button></div>',
+          'button "Save" is higher than its place, div',
+        ],
+        [
+          'a button beside the page',
+          '<button class="control" style="margin-left: -20px">Save</button>',
+          'button "Save" is wider than its place, the page',
+        ],
+        [
+          'a button above the page',
+          '<button class="control" style="margin-top: -20px">Save</button>',
+          'button "Save" is higher than its place, the page',
+        ],
+        [
+          'a button below the window that stays there',
+          '<button class="control" style="position: fixed; bottom: -20px">Save</button>',
+          'button "Save" is higher than its place, the page',
+        ],
+        [
+          'a button above the start of a list that scrolls',
+          `<div style="height: 90px; overflow-y: auto"><button class="control" style="margin-top: -20px">Save</button>${'<p>word</p>'.repeat(9)}</div>`,
+          'button "Save" is higher than its place, div',
+        ],
+        [
+          'a wide row in a list that scrolls',
+          `<div style="height: 90px; overflow-y: auto"><button style="width: 500px">Save</button>${'<p>word</p>'.repeat(9)}</div>`,
+          'button "Save" is wider than its place, div',
+        ],
       ],
     },
     cutTexts: {
@@ -235,6 +333,21 @@ test('tabProblems finds what Tab misses, leads astray or does not show', async (
     ),
   ).toContain('button "Two" comes after button "One", which is below it');
   expect(await walk(button('One', 'style="outline: none"'))).toContain('does not show it');
+  // An outline that is always there tells nobody where the focus is.
+  expect(await walk(button('One', 'style="outline: 1px solid gray"'))).toContain(
+    'does not show it',
+  );
+  expect(
+    await walk(
+      `<section style="margin: 9px; outline: 1px solid gray">${button('One', 'style="outline: none"')}</section>`,
+    ),
+  ).toContain('does not show it');
+  expect(
+    await walk(
+      `<style>input { outline: none } label:focus-within { outline: 3px solid blue }</style>
+        <label class="control"><input></label>`,
+    ),
+  ).toBe('');
   expect(
     await walk(`<div style="overflow: hidden">${button('One', 'style="margin: 0"')}</div>`),
   ).toContain('cuts off');
@@ -248,9 +361,31 @@ test('tabProblems finds what Tab misses, leads astray or does not show', async (
     ),
   ).toBe('');
 
-  await show(page, `${bar}<dialog style="margin: auto 0 0; border: 0">${button('Done')}</dialog>`);
-  await page.evaluate(() => document.querySelector('dialog')?.showModal());
-  expect(await tabProblems(page, await checksIn(page))).toEqual([]);
+  const walkDialog = async (body: string): Promise<string> => {
+    await show(page, body);
+    await page.evaluate(() => document.querySelector('dialog')?.showModal());
+    return (await tabProblems(page, await checksIn(page))).join('\n');
+  };
+  expect(
+    await walkDialog(
+      `${bar}<dialog style="margin: auto 0 0; border: 0">${button('Done')}</dialog>`,
+    ),
+  ).toBe('');
+  // What scrolls takes along what comes before the focus.
+  const many = Array.from({ length: 12 }, (_, at) => button(`Kim ${at}`)).join('');
+  expect(
+    await walkDialog(
+      `<dialog style="height: 300px; overflow: auto; scroll-padding: 16px">${many}</dialog>`,
+    ),
+  ).toBe('');
+  const list = (more = ''): string =>
+    `<div style="height: 200px; overflow: auto; scroll-padding: 16px; ${more}">${many}</div>`;
+  expect(await walk(tall + list() + button('Below') + tall + button('Last'))).toBe('');
+  expect(
+    await walk(
+      list('display: flex; flex-flow: column-reverse').replaceAll('margin', 'flex: none; margin'),
+    ),
+  ).toContain('is below it');
 });
 
 test('movement finds what moves by itself and what a tap sets going', async ({ page }) => {
@@ -283,6 +418,29 @@ test('movement finds what moves by itself and what a tap sets going', async ({ p
   ]);
 });
 
+test('the tap leads to no new document', async ({ page }) => {
+  await page.route(`${ORIGIN}/**`, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `${HEAD}<body><a class="control" href="/other">Go</a>`,
+    }),
+  );
+  await page.goto('/');
+  const checks = await checksIn(page);
+  await (await checks.evaluateHandle((all) => all.toTap())).asElement()?.tap();
+  expect(await checks.evaluate((all) => all.movement())).toEqual([]);
+  expect(new URL(page.url()).pathname).toBe('/');
+  // What the app answers itself, as its router does, goes on.
+  await page.evaluate(() =>
+    document.addEventListener('click', (event) => {
+      event.preventDefault();
+      document.body.animate({ opacity: 0 }, 9_000);
+    }),
+  );
+  await (await checks.evaluateHandle((all) => all.toTap())).asElement()?.tap();
+  expect(await checks.evaluate((all) => all.movement())).toEqual(['the page moves']);
+});
+
 test('axe finds little contrast and a button without a name, but not what is allowed', async ({
   page,
 }) => {
@@ -293,13 +451,70 @@ test('axe finds little contrast and a button without a name, but not what is all
   expect(await axeProblems(page, ['button-name'])).toEqual(['color-contrast: p']);
 });
 
+test('axe also tells of a contrast that it is not sure of, but in what is listed', async ({
+  page,
+}) => {
+  const pale = (name: string): string =>
+    `<main style="background: linear-gradient(white, black)"><p class="${name}"><b>Pale</b></p></main>`;
+  await show(page, pale('card'));
+  expect(await axeProblems(page)).toEqual(['color-contrast, not sure (bgGradient): b']);
+  expect(await axeProblems(page, ['color-contrast'])).toEqual([]);
+  await show(page, pale('tile'));
+  expect(await axeProblems(page)).toEqual([]);
+
+  // Behind the first line of the dialog lies something else than behind the second one.
+  const dialog = async (more: string): Promise<string[]> => {
+    await show(
+      page,
+      `<main><p style="position: fixed; inset: 0 0 auto; margin: 0; height: 60px">Behind</p></main>
+        <dialog style="inset: 40px 0 auto; margin: 0; border: 0; padding: 0; background: white">
+          <p style="margin: 0">One<br>Two<br>Three</p>${more}</dialog>`,
+    );
+    await page.evaluate(() => document.querySelector('dialog')?.showModal());
+    return axeProblems(page);
+  };
+  expect(await dialog('')).toEqual([]);
+  expect(await dialog(pale('card'))).toEqual(['color-contrast, not sure (bgGradient): b']);
+  await expect(page.getByText('Behind')).toBeVisible();
+});
+
+test('only a screen without a network may say that the API was not reached', async ({
+  context,
+  page,
+}) => {
+  const said: ConsoleMessage[] = [];
+  page.on('console', (message) => said.push(message));
+  await page.route(`${ORIGIN}/`, (route) => route.fulfill({ body: 'Pitchkin' }));
+  await page.goto('/');
+  const ask = async (path: string): Promise<ConsoleMessage | undefined> => {
+    said.length = 0;
+    await page.evaluate((url) => fetch(url).catch(() => null), path);
+    await expect.poll(() => said.length).toBe(1);
+    return said[0];
+  };
+  const isForgiven = (message: ConsoleMessage | undefined, isOffline: boolean): boolean =>
+    message !== undefined && !isFault(message, isOffline);
+
+  await context.setOffline(true);
+  const sync = await ask('/api/sync');
+  expect(isForgiven(sync, true), sync?.text()).toBe(true);
+  expect(isForgiven(sync, false)).toBe(false);
+  expect(isForgiven(await ask('/base.css'), true)).toBe(false);
+  await context.setOffline(false);
+  await page.route('**/api/sync', (route) => route.fulfill({ status: 500 }));
+  expect(isForgiven(await ask('/api/sync'), true)).toBe(false);
+});
+
 test('only the refusals of the API are no fault in the console', () => {
   const message = (type: 'error' | 'warning', text: string, url: string): boolean =>
-    isFault({
-      type: () => type,
-      text: () => text,
-      location: () => ({ url, lineNumber: 0, columnNumber: 0, line: 0, column: 0 }),
-    });
+    isFault(
+      {
+        type: () => type,
+        text: () => text,
+        location: () => ({ url, lineNumber: 0, columnNumber: 0, line: 0, column: 0 }),
+      },
+      false,
+    );
   const refused = 'Failed to load resource: the server responded with a status of 401 (Refused)';
   expect(message('error', refused, `${ORIGIN}/api/sync`)).toBe(false);
   expect(message('warning', 'Something', `${ORIGIN}/`)).toBe(false);

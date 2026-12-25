@@ -14,11 +14,11 @@ const IPHONE = {
 const APP = `http://localhost:${appPort()}`;
 
 /** Of the projects that this names no screen is swept: the others hold every screen to all that is asked. */
-const NO_SWEEP = { testIgnore: '**/sweep.spec.ts' };
+const NO_SWEEP = { testIgnore: '**/sweep*.spec.ts' };
 
 /**
  * The seven Playwright projects of spec 12.6, on the stack of scripts/e2e-stack.mjs. screens.ts lists the
- * screens that sweep.spec.ts holds to the same checks, and a11y-exceptions.ts what it lets pass.
+ * screens that sweep.spec.ts holds to the checks of sweep.ts, and a11y-exceptions.ts what it lets pass.
  */
 export default defineConfig<PitchkinOptions>({
   testDir: './specs',
@@ -28,7 +28,11 @@ export default defineConfig<PitchkinOptions>({
   retries: process.env['CI'] ? 1 : 0,
   // A pull request may retry a test; the nightly run and the one before a tag say which need it (spec 12.8).
   failOnFlakyTests: process.env['E2E_SCOPE'] === 'full',
-  reporter: process.env['CI'] ? [['list'], ['github'], ['./retry-reporter.ts']] : [['list']],
+  reporter: [
+    ['list'],
+    ...(process.env['CI'] ? [['github'] as const] : []),
+    ['./retry-reporter.ts'] as const,
+  ],
   webServer: {
     command: 'node scripts/e2e-stack.mjs',
     cwd: ROOT,

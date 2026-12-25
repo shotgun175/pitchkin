@@ -123,7 +123,10 @@ describe('eslint.config.js (spec 12.2)', () => {
   });
 
   it('keeps every end-to-end test behind the proxy that records (spec 12.1)', async () => {
-    const guarded = ['e2e/specs/x.spec.ts', 'e2e/specs-policy/x.spec.ts', 'e2e/people.ts'];
+    const guarded = [
+      ...['e2e/specs/x.spec.ts', 'e2e/specs-policy/x.spec.ts', 'e2e/people.ts'],
+      ...['js', 'mjs', 'cjs', 'jsx', 'mts', 'cts', 'tsx'].map((end) => `e2e/specs/x.spec.${end}`),
+    ];
     const free = ['e2e/fixtures.ts', 'e2e/playwright.config.ts', 'e2e/policy.config.ts'];
     for (const code of [
       "import { test } from '@playwright/test';",
@@ -143,6 +146,11 @@ describe('eslint.config.js (spec 12.2)', () => {
       'export const f = (proxy: object) => ({ proxy });',
       'export const f = (x: { proxy?: object }) => { x.proxy = {}; };',
       "export const f = (x: { proxy?: object }) => { x['proxy'] = {}; };",
+      "export const x = { launchOptions: { args: ['--no-proxy-server'] } };",
+      "export const x = ['--proxy-server=http://127.0.0.1:1'];",
+      'export const f = (list: string) => [`--proxy-bypass-list=${list}`];',
+      "export const f = async () => import('@playwright/test');",
+      'export const f = async () => import(`playwright/test`);',
     ]) {
       for (const path of [...guarded, 'e2e/ports/clock.ts', 'e2e/ports/rng.ts'])
         expect(await ruleIds(path, code), `${path}: ${code}`).toEqual(['no-restricted-syntax']);

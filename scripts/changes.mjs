@@ -17,11 +17,20 @@ export const RUNTIME_PACKAGES = [
 /** Files whose change can affect the Worker that the compat job runs. */
 const COMPAT_FILES = ['wrangler.jsonc', 'package.json', 'package-lock.json'];
 
+/** The parts, colors and words that every screen is made of, and the end-to-end tests themselves. */
+const EVERY_SCREEN = [
+  'apps/web/src/lib/ui/',
+  'apps/web/src/lib/i18n/messages/',
+  'apps/web/src/app.css',
+  'e2e/',
+];
+
 /**
  * @typedef {object} Changes
  * @property {boolean} docsOnly Only handbook/ files or root Markdown changed.
  * @property {boolean} compat A Worker, shared package, Wrangler or dependency file changed.
- * @property {string[]} routes Changed files under apps/web/src/routes/.
+ * @property {string[]} routes Changed files that can change how a screen looks: those of a route, and those that
+ *   concern every screen.
  */
 
 /**
@@ -40,7 +49,9 @@ export function classify(paths) {
         path.startsWith('packages/') ||
         COMPAT_FILES.includes(path),
     ),
-    routes: paths.filter((path) => path.startsWith('apps/web/src/routes/')),
+    routes: paths.filter((path) =>
+      ['apps/web/src/routes/', ...EVERY_SCREEN].some((place) => path.startsWith(place)),
+    ),
   };
 }
 

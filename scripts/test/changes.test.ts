@@ -45,6 +45,17 @@ describe('classify', () => {
     ]);
   });
 
+  it('lists what every screen is made of too', () => {
+    const everywhere = [
+      'apps/web/src/lib/ui/Row.svelte',
+      'apps/web/src/lib/i18n/messages/en.ts',
+      'apps/web/src/app.css',
+      'e2e/sweep.ts',
+    ];
+    const elsewhere = ['apps/web/src/lib/sync/client.ts', 'apps/web/src/app.d.ts', 'package.json'];
+    expect(classify([...everywhere, ...elsewhere]).routes).toEqual(everywhere);
+  });
+
   it('treats an unknown diff, such as the first push to main, as everything changed (Review Focus 3)', () => {
     expect(classify([])).toEqual({ docsOnly: false, compat: true, routes: [] });
   });

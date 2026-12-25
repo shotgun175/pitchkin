@@ -1,7 +1,12 @@
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { connect, type AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { expect, isLocalUrl, test, type Offsite } from '../fixtures';
 import { refuseLeftovers, startOffsiteProxy, withOffsiteProxy } from '../offsite-proxy';
+import { ROOT } from '../stack';
 
 type Profile = {
   width: number;
@@ -276,31 +281,120 @@ test.describe('with a server on this machine', () => {
     );
   });
 
-  // This one and the next two can fail only by the fixture itself: they do nothing that throws.
-  test.fail('a test whose page asks for another machine fails', async ({ page }) => {
-    await page.goto(`${origin}/`);
-    await page.evaluate(attempt, 'https://example.com/');
+  test('a way out is refused where Chromium goes around a proxy by itself', async ({
+    browser,
+    browserName,
+    playwright,
+    offsite,
+  }) => {
+    // One is on this machine, but not on the bypass list; to the other Chromium would send over the network.
+    const urls = ['http://127.0.0.2:81/', 'http://169.254.13.37:81/'];
+    const launched = await playwright[browserName].launch();
+    try {
+      for (const each of [browser, launched]) {
+        const context = await each.newContext();
+        const page = await context.newPage();
+        await page.goto(`${origin}/`);
+        for (const url of urls) expect(await page.evaluate(attempt, url), url).toBe('refused');
+        await context.close();
+      }
+    } finally {
+      await launched.close();
+    }
+    const hosts = ['127.0.0.2:81', '169.254.13.37:81'];
+    takeOffsite(offsite, { urls: [], hosts: [...hosts, ...hosts] });
   });
 });
 
-test.fail('a test that lets the proxy refuse a host fails', async ({ request }) => {
-  await request.get('http://example.com/');
+/** What a run of Playwright says as JSON, as far as it is read here. */
+type Said = { message: string }[];
+type Result = { errors: Said; attachments: { name: string; body?: string }[] };
+type Specs = {
+  specs: { title: string; tests: { results: Result[] }[] }[];
+  suites?: Specs[];
+};
+
+test('a test that asks for another machine fails with the right words', async ({
+  browserName,
+}, testInfo) => {
+  const project = {
+    webkit: 'iphone-webkit',
+    chromium: 'iphone-chromium',
+    firefox: 'firefox-policy',
+  };
+  test.skip(testInfo.project.name !== project[browserName], 'one project of each engine is enough');
+  test.setTimeout(90_000);
+  const args = [
+    ...[createRequire(import.meta.url).resolve('@playwright/test/cli'), 'test'],
+    ...['-c', join(ROOT, 'e2e', 'failing.config.ts'), `--project=${testInfo.project.name}`],
+    ...['--reporter=json', `--output=${testInfo.outputPath('failing')}`],
+  ];
+  const { code, stdout } = await new Promise<{ code: unknown; stdout: string }>((done) => {
+    const env = { ...process.env, FORCE_COLOR: '0' };
+    execFile(
+      process.execPath,
+      args,
+      { cwd: ROOT, env, maxBuffer: 2 ** 26, timeout: 80_000 },
+      (error, out) => done({ code: error?.code ?? 0, stdout: out }),
+    );
+  });
+  expect(code, stdout).toBe(1);
+  const report = JSON.parse(stdout) as Specs & { errors: Said };
+  const results = new Map<string, Result>();
+  const collect = ({ specs, suites = [] }: Specs): void => {
+    for (const { title, tests } of specs)
+      for (const { results: tries } of tests)
+        for (const result of tries) results.set(title, result);
+    suites.forEach(collect);
+  };
+  collect({ specs: [], suites: report.suites ?? [] });
+
+  expect(report.errors.map(({ message }) => message)).toEqual([
+    expect.stringContaining('asked for by the last test of this worker: example.com:82'),
+  ]);
+  expect(results.get('it passes')?.errors).toEqual([]);
+  const left = 'Error: requests that tried to leave this machine';
+  for (const [title, ...parts] of [
+    ['its page asks for another machine', left, '"https://example.com/a"'],
+    ['something other than a page asks for another machine', left, '"example.com:80"'],
+    ['it empties the lists', 'asked for before this test began: example.com:81'],
+    ['it fails by itself', 'Error: on purpose'],
+  ] as const) {
+    const errors = results.get(title)?.errors.map(({ message }) => message) ?? [];
+    expect(errors, title).toHaveLength(1);
+    for (const part of parts) expect(errors[0], title).toContain(part);
+  }
+  // The page closes before the check, but what looks at it after a test that failed still finds it.
+  const kept = results.get('it fails by itself')?.attachments ?? [];
+  expect(kept.map(({ name }) => name)).toEqual(
+    expect.arrayContaining(['trace', 'screenshot', 'error-context']),
+  );
+  for (const name of ['seen by a hook', 'seen by a fixture']) {
+    const body = kept.find((each) => each.name === name)?.body ?? '';
+    expect(Buffer.from(body, 'base64').toString(), name).toBe('still open');
+  }
 });
 
-test.describe('after a test that left a host behind', () => {
-  test.beforeAll(({ offsiteProxy }) => {
-    offsiteProxy.hosts.push('example.com:443');
-  });
-  test.fail('the next test fails, even when it empties the lists', ({ offsite }) => {
-    offsite.hosts.length = 0;
-  });
+const afterwards = test.extend<{ seen: { offsite?: Offsite } }>({
+  // eslint-disable-next-line no-empty-pattern
+  seen: async ({}, use) => use({}),
+  context: async ({ context, seen }, use) => {
+    await use(context);
+    // The check is over by now.
+    expect(context.pages()).toEqual([]);
+    expect(seen.offsite?.urls).toBe(seen.offsite?.hosts);
+  },
+});
+afterwards('no page is left to ask once a test is checked', async ({ page, offsite, seen }) => {
+  seen.offsite = offsite;
+  expect(page.context().pages()).toEqual([page]);
 });
 
-test('a host that arrived too late is named, with the test it belongs to', async () => {
-  expect(() => refuseLeftovers([], 'the test before this one')).not.toThrow();
+test('a host that arrived too late is named, with when it was asked for', async () => {
+  expect(() => refuseLeftovers([], 'before this test began')).not.toThrow();
   const hosts = ['example.com:443', '192.0.2.1:80'];
-  expect(() => refuseLeftovers(hosts, 'the test before this one')).toThrow(
-    /^asked for by the test before this one: example\.com:443, 192\.0\.2\.1:80$/,
+  expect(() => refuseLeftovers(hosts, 'before this test began')).toThrow(
+    /^asked for before this test began: example\.com:443, 192\.0\.2\.1:80$/,
   );
   // The test after the next one must not hear of them again.
   expect(hosts).toEqual([]);
@@ -317,8 +411,9 @@ test('a host that arrived too late is named, with the test it belongs to', async
 
 test('the proxy refuses whatever it is sent, and records the host and the port only', async () => {
   const proxy = await startOffsiteProxy();
+  const port = Number(new URL(proxy.url).port);
   const send = async (text: string): Promise<string> => {
-    const socket = connect(Number(new URL(proxy.url).port), '127.0.0.1');
+    const socket = connect(port, '127.0.0.1');
     socket.end(text);
     let answer = '';
     for await (const chunk of socket.setEncoding('utf8')) answer += String(chunk);
@@ -336,13 +431,20 @@ test('the proxy refuses whatever it is sent, and records the host and the port o
       ['POST /a HTTP/1.1\r\nHost: example.com:82\r\nExpect: x\r\n\r\n', 'example.com:82'],
       ['GET /a?b=c HTTP/1.1\r\n\r\n', 'unreadable'],
       ['\u0016\u0003\u0001 not http\r\n\r\n', 'unreadable'],
+      [`GET http://example.com/${'a'.repeat(60_000)} HTTP/1.1\r\n\r\n`, 'example.com:80'],
     ] as const) {
       const answer = await send(text);
       expect(answer, text).toMatch(/^HTTP\/1\.1 403 Forbidden\r\n/);
       expect(answer, text).toMatch(/\r\nConnection: close\r\n/i);
       expect(proxy.hosts.splice(0), text).toEqual([host]);
     }
+    // It may hang up while the rest of this is still on its way, so what comes back is not certain.
+    await send(`GET / HTTP/1.1\r\nX: ${'a'.repeat(100_000)}\r\n\r\n`).catch(() => undefined);
+    expect(proxy.hosts.splice(0)).toEqual(['too long to read']);
   } finally {
+    // One that says nothing and stays must not keep it from ending.
+    const silent = connect(port, '127.0.0.1').on('error', () => undefined);
+    await once(silent, 'connect');
     await proxy.stop();
   }
   await expect(send('GET / HTTP/1.1\r\n\r\n')).rejects.toThrow('ECONNREFUSED');

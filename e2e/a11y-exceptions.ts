@@ -11,3 +11,11 @@ export type A11yException = {
 
 /** What the sweep lets pass. Keep it empty: mend the screen instead. */
 export const A11Y_EXCEPTIONS: readonly A11yException[] = [];
+
+/** Elements whose contrast axe cannot tell, and the test that holds it instead. */
+export const UNSURE: readonly { selector: string; reason: string }[] = [
+  {
+    selector: '.tile',
+    reason: 'the letter stands on a gradient; tokens.test.ts holds its colors',
+  },
+];
