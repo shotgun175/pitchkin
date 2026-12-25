@@ -1,4 +1,6 @@
 import { expect, type Page } from '@playwright/test';
+import { newShortId } from '@pitchkin/engine';
+import { rng } from './ports/rng';
 import { NAMES, type World } from './world';
 
 /** A screen of the app in one of its states. handbook/testing.md says how to add one. */
@@ -30,6 +32,29 @@ async function openSignin(page: Page): Promise<Page> {
   await page.goto('/signin');
   await expect(page.locator('main form')).toBeVisible();
   return page;
+}
+
+/** Opens an invite on a phone that nobody has signed in on. */
+async function openInvite(w: World): Promise<Page> {
+  const page = await w.visitor();
+  await page.goto((await w.people.invite()).path);
+  await expect(page.locator('main form')).toBeVisible();
+  return page;
+}
+
+/** Goes on with an email and a password, as far as the email that has to be confirmed. */
+async function openVerify(w: World): Promise<{ page: Page; email: string }> {
+  const page = await openInvite(w);
+  const email = `sam-${newShortId(rng).toLowerCase()}@example.com`;
+  await page.locator('main .link').first().click();
+  const fields = page.locator('main form input');
+  await expect(fields).toHaveCount(3);
+  for (const [at, text] of ['Sam', email, 'four words nobody knows'].entries())
+    await fields.nth(at).fill(text);
+  await page.locator('main form button[type="submit"]').click();
+  await expect(fields).toHaveCount(0);
+  await expect(page.locator('main form button')).toBeVisible();
+  return { page, email };
 }
 
 /** Every screen of the app. The sweep looks at each of them. */
@@ -99,6 +124,33 @@ export const SCREENS: readonly Screen[] = [
       await page.locator('main form button').click();
       await expect(page.locator('main form')).toBeHidden();
       await heading(page);
+      return page;
+    },
+  },
+  { id: 'invite', route: '/i/[id]', core: true, open: openInvite },
+  {
+    id: 'invite-invalid',
+    route: '/i/[id]',
+    open: async (w) => {
+      const page = await w.visitor();
+      const { path } = await w.people.invite();
+      await page.goto(`${path.slice(0, -4)}AAAA`);
+      await heading(page);
+      return page;
+    },
+  },
+  { id: 'invite-verify', route: '/i/[id]', open: async (w) => (await openVerify(w)).page },
+  {
+    id: 'codes',
+    route: '/i/[id]',
+    core: true,
+    open: async (w) => {
+      const { page, email } = await openVerify(w);
+      const mail = await page.context().newPage();
+      await mail.goto(await w.people.mailLink(email, 'VERIFY_EMAIL'));
+      await mail.close();
+      await page.locator('main form button').click();
+      await expect(page.locator('main ol li')).toHaveCount(10);
       return page;
     },
   },
