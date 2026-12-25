@@ -1,7 +1,13 @@
-import { test as base, expect, type BrowserContext } from '@playwright/test';
+import {
+  test as base,
+  expect,
+  type BrowserContext,
+  type BrowserContextOptions,
+} from '@playwright/test';
 import { refuseLeftovers, withOffsiteProxy, type OffsiteProxy } from './offsite-proxy';
 import { makePeople, PWNED_RANGE, type People, type Phone } from './people';
 import { handOut, TAKEN, type Link } from './stack';
+import { makeWorld, type Shared, type World } from './world';
 
 /** Options a Playwright project can set for Pitchkin's fixtures. */
 export type PitchkinOptions = { standalone: boolean };
@@ -80,8 +86,13 @@ async function dress(context: BrowserContext, standalone: boolean): Promise<void
  * It also brings what makes people and groups (people.ts). Every test makes its own.
  */
 export const test = base.extend<
-  PitchkinOptions & { offsite: Offsite; people: People } & People,
-  { nextInvite: () => Link; offsiteProxy: OffsiteProxy }
+  PitchkinOptions & {
+    offsite: Offsite;
+    open: (options?: BrowserContextOptions) => Promise<Phone>;
+    people: People;
+    worldIn: (options: BrowserContextOptions, opened: (context: BrowserContext) => void) => World;
+  } & People,
+  { nextInvite: () => Link; offsiteProxy: OffsiteProxy; shared: Shared }
 >({
   standalone: [false, { option: true }],
   // Playwright wants a pattern here, also of a fixture that needs no other.
@@ -111,18 +122,33 @@ export const test = base.extend<
     async ({}, use) => use(handOut(TAKEN)),
     { scope: 'worker' },
   ],
-  people: async ({ browser, standalone, offsite, nextInvite }, use) => {
+  open: async ({ browser, standalone, offsite }, use) => {
     const contexts: BrowserContext[] = [];
-    const open = async (): Promise<Phone> => {
-      const context = await browser.newContext();
+    await use(async (options) => {
+      const context = await browser.newContext(options);
       contexts.push(context);
       await dress(context, standalone);
       await guard(context, offsite);
       return { context, page: await context.newPage() };
-    };
-    await use(makePeople(open, nextInvite));
+    });
     await Promise.all(contexts.map((context) => context.close()));
   },
+  people: ({ open, nextInvite }, use) => use(makePeople(open, nextInvite)),
+  // What the screens of the inventory have in common (world.ts).
+  // eslint-disable-next-line no-empty-pattern
+  shared: [async ({}, use) => use({}), { scope: 'worker' }],
+  worldIn: ({ open, nextInvite, shared }, use) =>
+    use((options, opened) =>
+      makeWorld(
+        async () => {
+          const phone = await open(options);
+          opened(phone.context);
+          return phone;
+        },
+        nextInvite,
+        shared,
+      ),
+    ),
   invite: ({ people }, use) => use(people.invite),
   account: ({ people }, use) => use(people.account),
   guest: ({ people }, use) => use(people.guest),

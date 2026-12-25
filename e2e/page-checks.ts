@@ -1,0 +1,436 @@
+import type { JSHandle, Page } from '@playwright/test';
+import axe from 'axe-core';
+
+/** What a control needs so that a finger meets it. */
+const TARGET = 44;
+/** The parts of the phone that cover the page: the notch and the home bar. */
+export type Strips = { top: number; bottom: number };
+/** What a press of Tab came to. */
+export type Stop = {
+  /** Its place among the controls, or -1 for something else, such as a list that scrolls. */
+  at: number;
+  problems: string[];
+};
+export type Checks = ReturnType<typeof inThePage>;
+
+/**
+ * Makes the checks that need the page itself. The whole function runs in the page, so it uses nothing from
+ * outside. Each check gives what is wrong in words, and an empty list when nothing is.
+ */
+function inThePage(target: number) {
+  const CONTROL_ROLES = [
+    ...['button', 'checkbox', 'combobox', 'link', 'menuitem', 'menuitemcheckbox', 'menuitemradio'],
+    ...['option', 'radio', 'searchbox', 'slider', 'spinbutton', 'switch', 'tab', 'textbox'],
+  ];
+  /** Of these only one takes the focus by Tab; the arrows lead to the others. */
+  const ROVING = '[role="tab"], [role="option"], [role="radio"], [role^="menuitem"]';
+  const CONTROLS = [
+    ...['a', 'button', 'input', 'select', 'textarea', 'summary'],
+    ...CONTROL_ROLES.map((role) => `[role="${role}"]`),
+  ].join(', ');
+
+  const styleOf = (element: Element): CSSStyleDeclaration => getComputedStyle(element);
+  const hides = (overflow: string): boolean => overflow !== 'visible';
+  const scrolls = (overflow: string): boolean => overflow === 'auto' || overflow === 'scroll';
+  /** The element and what it stands in, up to the page itself. */
+  const upFrom = (element: Element): Element[] =>
+    element.parentElement === null ? [element] : [element, ...upFrom(element.parentElement)];
+  /** What only a screen reader has is one pixel large. */
+  const isTiny = (element: Element): boolean => {
+    const { width, height } = element.getBoundingClientRect();
+    return width <= 1 && height <= 1 && hides(styleOf(element).overflowX);
+  };
+  const isSeen = (element: Element, more: CheckVisibilityOptions = {}): boolean => {
+    const { width, height } = element.getBoundingClientRect();
+    return (
+      element.checkVisibility({ visibilityProperty: true, ...more }) &&
+      width > 0 &&
+      height > 0 &&
+      !upFrom(element).some(isTiny)
+    );
+  };
+  const short = (text: string): string => {
+    const line = text.replace(/\s+/g, ' ').trim();
+    return line.length > 40 ? `${line.slice(0, 40)}...` : line;
+  };
+  const nameOf = (element: Element): string => {
+    const words = element.getAttribute('aria-label') ?? element.textContent;
+    return `${element.tagName.toLowerCase()} "${short(words)}"`;
+  };
+  /** The dialog that everything else is behind, or the page. */
+  const front = (): Element =>
+    [...document.querySelectorAll('dialog:modal')].at(-1) ?? document.body;
+  const controls = (within: Element = document.body): HTMLElement[] =>
+    [...within.querySelectorAll<HTMLElement>(CONTROLS)].filter((element) => isSeen(element));
+
+  /** Every text that can be seen, with the places of its lines. */
+  function texts(
+    within: Element = document.body,
+  ): { node: Text; parent: Element; lines: DOMRect[] }[] {
+    const walker = document.createTreeWalker(within, NodeFilter.SHOW_TEXT);
+    const found = [];
+    while (walker.nextNode() !== null) {
+      const node = walker.currentNode as Text;
+      const parent = node.parentElement;
+      if (parent === null || node.data.trim() === '') continue;
+      if (parent.closest('script, style, noscript, template, svg title') !== null) continue;
+      if (!isSeen(parent, { opacityProperty: true })) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const lines = [...range.getClientRects()].filter(({ width }) => width > 0);
+      found.push({ node, parent, lines });
+    }
+    return found;
+  }
+
+  /** Whether an element stays where it is while the page, or the dialog around it, scrolls. */
+  const stays = (element: Element, within: Element): boolean =>
+    upFrom(element)
+      .slice(0, upFrom(element).indexOf(within))
+      .some((each) => ['fixed', 'sticky'].includes(styleOf(each).position));
+
+  /** Finds the bars that lie over the lower end of the page, such as the one of the tabs. */
+  const barsBelow = (within: Element): Element[] =>
+    [...within.querySelectorAll('*')].filter((element) => {
+      if (styleOf(element).position !== 'fixed' || !isSeen(element)) return false;
+      const { top, bottom, width } = element.getBoundingClientRect();
+      return bottom >= innerHeight - 1 && top > innerHeight / 2 && width > innerWidth / 2;
+    });
+
+  /** The page does not go sideways, and no zoom made room for something wide. */
+  const widths = (): { inner: number; scroll: number } => ({
+    inner: innerWidth,
+    scroll: document.documentElement.scrollWidth,
+  });
+
+  /** A link in a sentence is as high as its line. A row of links alone is no sentence. */
+  function inSentence(element: Element): boolean {
+    if (element.tagName !== 'A' || styleOf(element).display !== 'inline') return false;
+    const block = upFrom(element).find((each) => styleOf(each).display !== 'inline');
+    const letters = (text: string): number => text.replace(/[^\p{L}\p{N}]/gu, '').length;
+    const linked = [...(block?.querySelectorAll('a') ?? [])];
+    const inLinks = linked.reduce((sum, link) => sum + letters(link.textContent), 0);
+    return letters(block?.textContent ?? '') > inLinks;
+  }
+
+  /** Lists the controls that a finger can miss. */
+  function smallTargets(): string[] {
+    const size = (element: Element): { width: number; height: number } =>
+      element.getBoundingClientRect();
+    const isLarge = (element: Element): boolean =>
+      size(element).width > target - 0.05 && size(element).height > target - 0.05;
+    return controls()
+      .filter((element) => !(element instanceof HTMLInputElement && element.type === 'hidden'))
+      .filter((element) => {
+        const labels = element instanceof HTMLInputElement ? [...(element.labels ?? [])] : [];
+        return ![element, ...labels].some(isLarge) && !inSentence(element);
+      })
+      .map((element) => {
+        const { width, height } = size(element);
+        return `${nameOf(element)} is ${width.toFixed(1)} by ${height.toFixed(1)} px`;
+      });
+  }
+
+  /**
+   * Lists the texts of which a part is cut off, or that stick out of their block. A name that a person typed
+   * may end after some lines, where its component says so with line-clamp.
+   */
+  function cutTexts(): string[] {
+    const problems = new Set<string>();
+    for (const { node, parent, lines } of texts()) {
+      const say = (what: string): unknown => problems.add(`"${short(node.data)}" ${what}`);
+      const isName = parent.closest('[data-raw]') !== null;
+      let isBlock = true;
+      let vertical = true;
+      let position = 'static';
+      for (const around of upFrom(parent)) {
+        const style = styleOf(around);
+        if (style.display === 'inline' || style.display === 'contents') continue;
+        const isPage = around === document.documentElement;
+        // What is taken out of the page is cut only by what it is placed in.
+        const escapes =
+          !isPage &&
+          (position === 'fixed' || (position === 'absolute' && style.position === 'static'));
+        if (escapes) continue;
+        const box = around.getBoundingClientRect();
+        const left = isPage ? 0 : box.left + around.clientLeft;
+        const right = left + around.clientWidth;
+        const top = box.top + around.clientTop;
+        const bottom = top + around.clientHeight;
+        if (isPage || isBlock || hides(style.overflowX))
+          if (lines.some((line) => line.left < left - 1 || line.right > right + 1))
+            say(`is wider than its place, ${nameOf(around)}`);
+        const clamped = isName && !['', 'none'].includes(style.webkitLineClamp);
+        if (scrolls(style.overflowY) || clamped) vertical = false;
+        if (vertical && !isPage && (isBlock || hides(style.overflowY))) {
+          // The box of a line of text is higher than its letters.
+          const share = hides(style.overflowY) ? 0.2 : 0.6;
+          const isCut = (line: DOMRect): boolean =>
+            line.top < top - share * line.height || line.bottom > bottom + share * line.height;
+          if (lines.some(isCut)) say(`is higher than its place, ${nameOf(around)}`);
+        }
+        isBlock = false;
+        if (position === 'static' || style.position !== 'static') position = style.position;
+      }
+    }
+    return [...problems];
+  }
+
+  /**
+   * Lists the texts that never went through the translation, in a page in the made-up language, where each
+   * message stands in brackets. A message with a name in it is several texts, so the brackets are counted
+   * through the whole page.
+   */
+  function untranslated(): string[] {
+    const problems: string[] = [];
+    let depth = 0;
+    for (const { node, parent } of texts()) {
+      if (parent.closest('[data-raw], #svelte-announcer') !== null) continue;
+      let outside = '';
+      for (const letter of node.data) {
+        if (letter === '[') depth += 1;
+        else if (letter === ']') depth -= 1;
+        else if (depth === 0) outside += letter;
+        if (depth < 0) {
+          problems.push(`"${short(node.data)}" ends a bracket that never began`);
+          depth = 0;
+        }
+      }
+      if (/[\p{L}\p{N}]/u.test(outside.replaceAll('Pitchkin', '')))
+        problems.push(`"${short(outside)}" is in no brackets`);
+    }
+    if (depth > 0) problems.push('a bracket never ends');
+    for (const field of document.querySelectorAll('[placeholder]')) {
+      const words = field.getAttribute('placeholder') ?? '';
+      if (isSeen(field) && words !== '' && !/^\[[^]*\]$/.test(words))
+        problems.push(`"${short(words)}" is in no brackets`);
+    }
+    return problems;
+  }
+
+  /**
+   * Lists what lies where the phone covers the page, or a bar does, and no scrolling helps: at the upper end
+   * of the page under the notch, and at the lower end under the home bar or the bar of the tabs.
+   */
+  function covered({ top, bottom }: Strips): string[] {
+    const scope = front();
+    const scroller = scope === document.body ? document.documentElement : scope;
+    const things = [
+      ...texts(scope).map(({ node, parent }) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const places = (): DOMRect[] => [...range.getClientRects()];
+        return { name: `"${short(node.data)}"`, element: parent, places };
+      }),
+      ...controls(scope).map((element) => ({
+        name: nameOf(element),
+        element,
+        places: () => [element.getBoundingClientRect()],
+      })),
+    ].map((thing) => ({ ...thing, fixed: stays(thing.element, scope) }));
+    const bars = barsBelow(scope).map((bar) => bar.getBoundingClientRect().top);
+    const below = Math.min(innerHeight - bottom, ...bars);
+    const problems = new Set<string>();
+
+    const before = scroller.scrollTop;
+    scroller.scrollTo({ top: 0, behavior: 'instant' });
+    for (const { name, places, fixed } of things) {
+      if (places().some((place) => place.width > 0 && place.top < top - 0.5 && place.bottom > 0))
+        problems.add(`${name} is under the upper edge`);
+      if (fixed && places().some((place) => place.bottom > innerHeight - bottom + 0.5))
+        problems.add(`${name} is under the lower edge`);
+    }
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'instant' });
+    for (const { name, places, fixed } of things)
+      if (!fixed && places().some((place) => place.width > 0 && place.bottom > below + 0.5))
+        problems.add(`${name} is under the lower edge or a bar`);
+    scroller.scrollTo({ top: before, behavior: 'instant' });
+    return [...problems];
+  }
+
+  /** The controls that Tab has to reach, in the order of the page. */
+  let wanted: HTMLElement[] = [];
+  let last: { place: DOMRect; scrolled: number; name: string } | null = null;
+  let start: HTMLElement | null = null;
+
+  /** Puts the focus before the first control. Gives how many there are. */
+  function beforeTheFirst(): number {
+    const scope = front();
+    const isOneOfMany = (element: HTMLElement): boolean => {
+      if (element.tabIndex < 0) return element.matches(ROVING);
+      if (!(element instanceof HTMLInputElement) || element.type !== 'radio') return false;
+      const same = [...scope.querySelectorAll<HTMLInputElement>('input[type="radio"]')].filter(
+        ({ name, form }) => name !== '' && name === element.name && form === element.form,
+      );
+      return same.length > 0 && element !== (same.find(({ checked }) => checked) ?? same[0]);
+    };
+    const all = new Set([
+      ...controls(scope),
+      ...[...scope.querySelectorAll<HTMLElement>('[tabindex="0"]')].filter((each) => isSeen(each)),
+    ]);
+    wanted = [...all]
+      .filter((element) => !element.matches(':disabled') && element.closest('[inert]') === null)
+      .filter((element) => !isOneOfMany(element))
+      .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    last = null;
+    start = document.createElement('span');
+    start.tabIndex = -1;
+    start.style.position = 'absolute';
+    scope.prepend(start);
+    start.focus();
+    return wanted.length;
+  }
+
+  /** The focus can be seen, all around, and nothing lies over it. */
+  function ringProblems(element: HTMLElement): string[] {
+    // A field may show the focus on the box around it.
+    const ring = upFrom(element)
+      .slice(0, 4)
+      .find((each) => {
+        const { outlineStyle, outlineWidth, outlineColor } = styleOf(each);
+        const isClear = /^(?:transparent|rgba\(.*, 0\)|.*\/ 0\))$/.test(outlineColor);
+        return outlineStyle !== 'none' && Number.parseFloat(outlineWidth) >= 1 && !isClear;
+      });
+    if (ring === undefined) return ['has the focus and does not show it'];
+    const { outlineOffset, outlineWidth } = styleOf(ring);
+    const out = Number.parseFloat(outlineOffset) + Number.parseFloat(outlineWidth);
+    const box = ring.getBoundingClientRect();
+    const [left, right] = [box.left - out, box.right + out];
+    const [top, bottom] = [box.top - out, box.bottom + out];
+    const problems: string[] = [];
+    if (left < -1 || right > innerWidth + 1 || top < -1 || bottom > innerHeight + 1)
+      problems.push('has an outline that leaves the window');
+    for (const around of upFrom(ring).slice(1, -1)) {
+      const { overflowX, overflowY } = styleOf(around);
+      if (!hides(overflowX) && !hides(overflowY)) continue;
+      const place = around.getBoundingClientRect();
+      if (
+        left < place.left - 1 ||
+        right > place.right + 1 ||
+        top < place.top - 1 ||
+        bottom > place.bottom + 1
+      )
+        problems.push(`has an outline that ${nameOf(around)} cuts off`);
+    }
+    for (const over of document.querySelectorAll('*')) {
+      if (!['fixed', 'sticky'].includes(styleOf(over).position) || !isSeen(over)) continue;
+      if (over.contains(ring) || ring.contains(over)) continue;
+      const place = over.getBoundingClientRect();
+      if (
+        left < place.right - 1 &&
+        right > place.left + 1 &&
+        top < place.bottom - 1 &&
+        bottom > place.top + 1
+      )
+        problems.push(`has the focus under ${nameOf(over)}`);
+    }
+    return problems;
+  }
+
+  /** Looks at what has the focus now. Gives null at the end of the page. */
+  function stop(): Stop | null {
+    const element = document.activeElement;
+    if (!(element instanceof HTMLElement) || element === document.body || element === start)
+      return null;
+    const problems = ringProblems(element);
+    const place = element.getBoundingClientRect();
+    const scrolled = scrollY;
+    // What stays in its place has none in the order of the page.
+    if (!stays(element, front())) {
+      const isBack =
+        last !== null &&
+        place.bottom + scrolled <= last.place.top + last.scrolled + 1 &&
+        place.left < last.place.right - 1;
+      if (isBack) problems.push(`comes after ${last?.name ?? ''}, which is below it`);
+      last = { place, scrolled, name: nameOf(element) };
+    }
+    return {
+      at: wanted.indexOf(element),
+      problems: problems.map((problem) => `${nameOf(element)} ${problem}`),
+    };
+  }
+
+  /** Takes the start away again and names the controls that Tab did not reach. */
+  function neverReached(reached: readonly number[]): string[] {
+    start?.remove();
+    return wanted.filter((_, at) => !reached.includes(at)).map(nameOf);
+  }
+
+  /** What moved since the checks began, though a person asked for less of that. */
+  const moved = new Set<string>();
+  for (const kind of ['animationstart', 'transitionrun'])
+    document.addEventListener(
+      kind,
+      ({ target: element }) => moved.add(element instanceof Element ? nameOf(element) : kind),
+      true,
+    );
+  async function movement(): Promise<string[]> {
+    // An animation that a tap leads to begins with one of the next pictures of the page.
+    for (let frame = 0; frame < 3; frame += 1)
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    for (const { effect } of document.getAnimations())
+      if (effect instanceof KeyframeEffect && effect.target !== null)
+        moved.add(nameOf(effect.target));
+    return [...moved].map((name) => `${name} moves`);
+  }
+
+  /** The first link or button, which a tap changes no setting with. The tabs come last. */
+  const toTap = (): HTMLElement | null => {
+    const all = controls(front()).filter(
+      (element) => element.matches('a, button') && !element.matches(':disabled, [role="switch"]'),
+    );
+    return all.find((element) => element.closest('nav') === null) ?? all[0] ?? null;
+  };
+
+  return {
+    ...{ widths, smallTargets, cutTexts, untranslated, covered },
+    ...{ beforeTheFirst, stop, neverReached, movement, toTap },
+  };
+}
+
+/** Puts the checks into a page. They are gone when it loads anew. */
+export const checksIn = (page: Page): Promise<JSHandle<Checks>> =>
+  page.evaluateHandle(inThePage, TARGET);
+
+/** Goes through a page with Tab, and gives what is wrong with the way or with what shows the focus. */
+export async function tabProblems(page: Page, checks: JSHandle<Checks>): Promise<string[]> {
+  const count = await checks.evaluate((all) => all.beforeTheFirst());
+  const reached: number[] = [];
+  const problems: string[] = [];
+  // Some stops are no control, such as a list that scrolls, so there may be more of them.
+  for (let press = 0; press < 2 * count + 5; press += 1) {
+    await page.keyboard.press('Tab');
+    const stop = await checks.evaluate((all) => all.stop());
+    if (stop === null || reached.includes(stop.at)) break;
+    problems.push(...stop.problems);
+    if (stop.at >= 0) reached.push(stop.at);
+  }
+  const missed = await checks.evaluate((all, seen) => all.neverReached(seen), reached);
+  return [...problems, ...missed.map((name) => `${name} is not reached by Tab`)];
+}
+
+/** The rules of WCAG 2.2 at the levels A and AA that a program can check. */
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+/**
+ * Looks with axe for what makes a page hard to use, such as text with too little contrast.
+ *
+ * @param page The page.
+ * @param allowed The ids of the rules that this page need not keep.
+ * @returns The rule and the element of each finding.
+ */
+export async function axeProblems(page: Page, allowed: readonly string[] = []): Promise<string[]> {
+  type Window = { axe?: typeof axe };
+  if (!(await page.evaluate(() => (window as Window).axe !== undefined)))
+    await page.evaluate(axe.source);
+  const found = await page.evaluate(async (values) => {
+    const { violations } = await (window as unknown as Required<Window>).axe.run(document, {
+      runOnly: { type: 'tag', values },
+      resultTypes: ['violations'],
+    });
+    return violations.flatMap(({ id, nodes }) =>
+      nodes.map(({ target }) => ({ id, where: target.flat().join(' ') })),
+    );
+  }, TAGS);
+  return found.filter(({ id }) => !allowed.includes(id)).map(({ id, where }) => `${id}: ${where}`);
+}

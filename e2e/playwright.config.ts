@@ -13,9 +13,12 @@ const IPHONE = {
 
 const APP = `http://localhost:${appPort()}`;
 
+/** Of the projects that this names no screen is swept: the others hold every screen to all that is asked. */
+const NO_SWEEP = { testIgnore: '**/sweep.spec.ts' };
+
 /**
- * The seven Playwright projects of spec 12.6, on the stack of scripts/e2e-stack.mjs. The screen inventory
- * and the accessibility exceptions come with the app's first screens.
+ * The seven Playwright projects of spec 12.6, on the stack of scripts/e2e-stack.mjs. screens.ts lists the
+ * screens that sweep.spec.ts holds to the same checks, and a11y-exceptions.ts what it lets pass.
  */
 export default defineConfig<PitchkinOptions>({
   testDir: './specs',
@@ -25,7 +28,7 @@ export default defineConfig<PitchkinOptions>({
   retries: process.env['CI'] ? 1 : 0,
   // A pull request may retry a test; the nightly run and the one before a tag say which need it (spec 12.8).
   failOnFlakyTests: process.env['E2E_SCOPE'] === 'full',
-  reporter: process.env['CI'] ? [['list'], ['github']] : [['list']],
+  reporter: process.env['CI'] ? [['list'], ['github'], ['./retry-reporter.ts']] : [['list']],
   webServer: {
     command: 'node scripts/e2e-stack.mjs',
     cwd: ROOT,
@@ -57,7 +60,7 @@ export default defineConfig<PitchkinOptions>({
         standalone: true,
       },
     },
-    { name: 'iphone-chromium', use: { ...IPHONE, browserName: 'chromium' } },
+    { name: 'iphone-chromium', ...NO_SWEEP, use: { ...IPHONE, browserName: 'chromium' } },
     { name: 'android-chromium', use: { ...devices['Pixel 7'] } },
     {
       name: 'reflow-320',
@@ -67,6 +70,6 @@ export default defineConfig<PitchkinOptions>({
       name: 'desktop-keyboard',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
     },
-    { name: 'firefox-policy', use: { ...devices['Desktop Firefox'] } },
+    { name: 'firefox-policy', ...NO_SWEEP, use: { ...devices['Desktop Firefox'] } },
   ],
 });

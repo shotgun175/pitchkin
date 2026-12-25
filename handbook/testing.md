@@ -108,6 +108,31 @@ The shortest story that breaks the same rule, ready for STORIES in stories.test.
 4. Find out who is wrong. Mostly it is the app or the Worker; now and then a rule in `invariants.ts` expects too much. Fix that one, never by making the story tamer or the rule weaker than what a person may count on.
 5. Leave the story in the list for good, so that every run tells it.
 
+## The sweep of the screens
+
+`e2e/screens.ts` lists every screen of the app in each of its states, and `e2e/specs/sweep.spec.ts` holds each of them to the same rules. [getting-started.md](getting-started.md#end-to-end-tests) says how to run the end-to-end tests.
+
+| Project                                  | What the sweep checks                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `iphone-webkit`, `android-chromium`      | The page is as wide as the phone. No text is cut off, also with letters twice as large and with the text spacing of WCAG 1.4.12. A finger can hit every control (44 by 44 px; links in a sentence are free). axe finds nothing, light and dark. Nothing moves after a tap for a person who asked for less movement |
+| `iphone-webkit`, in the made-up language | Every text has gone through the translation and still fits when it is longer                                                                                                                                                                                                                                       |
+| `reflow-320`                             | The layout and the controls at 320 px                                                                                                                                                                                                                                                                              |
+| `desktop-keyboard`                       | Tab reaches every control in the order of the page, and nothing hides what shows the focus                                                                                                                                                                                                                         |
+| `iphone-standalone`, core screens only   | No text and no control lies under the notch, the home bar or the bar of the tabs                                                                                                                                                                                                                                   |
+
+In all of them the title is `Pitchkin`, the console has no error and the content policy refused nothing. `iphone-webkit` leaves pictures in `e2e/__screenshots__/`, named `<id>.<theme>.<language>.png`; on GitHub they are the download `phone-screens`.
+
+A run by hand sweeps every screen. For a pull request CI sets `E2E_ROUTES`, and the sweep takes the core screens and those whose route it touches. `E2E_SCOPE=full` sweeps every screen whatever `E2E_ROUTES` says.
+
+To add a screen:
+
+1. Add an entry to `SCREENS`: an `id` of small letters and hyphens, the `route` as the folder of its `+page.svelte` says it (`/g/[id]`), `core: true` for the few that every pull request checks, and `open`. A page without an entry fails `screens-complete.spec.ts`.
+2. `open` gets a world (`e2e/world.ts`): `visitor()`, `robin()` and `bo()` give a new phone with an empty page, and `trip()` the link to the group they share. Go to the screen, wait for something that only the finished screen shows, and return the page. Never wait for a time.
+3. Robin, Bo and the trip are shared by all the screens of a run. A screen that changes them makes people of its own with `w.people`. The sweep taps the first link or button of the screen, or of the dialog in front, so that counts as a change too.
+4. Run `npm run build:e2e`, then `npm run test:e2e -- sweep screens-complete`, and look at the pictures.
+
+A text that is no message of ours, such as a name, an amount or a date, needs `data-raw` around it. When axe is wrong about a screen, `e2e/a11y-exceptions.ts` can let one rule pass there, with a reason and a date; the other checks have no exceptions. `e2e/specs/page-checks.spec.ts` shows for each check what it finds and what it lets pass.
+
 ## Golden cases and frozen fixtures
 
 Golden cases under `packages/engine/test/golden/cases/` are worked out by hand, with the arithmetic in each case's `why`; CONTRIBUTING.md says how to add one. If the engine and a golden case disagree, find which one breaks the rule before changing either, and never paste the engine's answer into a case.
