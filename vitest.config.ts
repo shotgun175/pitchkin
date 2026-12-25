@@ -266,6 +266,11 @@ export default defineConfig({
         test: {
           name: 'app-browser',
           include: ['apps/web/test/browser/**/*.test.ts'],
+          // Pages for each browser. Vitest does not hand --maxWorkers on to a project, and would open up to 12;
+          // VITEST_MAX_WORKERS wins over this. Projects with another number need a turn of their own, so these
+          // begin when the others are through.
+          maxWorkers: 3,
+          sequence: { groupOrder: 1 },
           browser: {
             enabled: true,
             // The day there is far ahead of the day of most people, which finds a date that moves.
