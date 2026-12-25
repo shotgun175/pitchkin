@@ -2,9 +2,9 @@
   import { tick, untrack } from 'svelte';
   import type { App } from '../app/app.svelte.ts';
   import type { Leave } from '../app/leave.svelte.ts';
-  import { focusHeading } from '../app/page.ts';
+  import { focused, focusHeading, focusWrong } from '../app/page.ts';
   import { submits } from '../app/typing.ts';
-  import { Entrance, type EntrancePorts } from '../auth/entrance.svelte.ts';
+  import { Entrance, type EntrancePorts, type Tried } from '../auth/entrance.svelte.ts';
   import { firebaseClient } from '../auth/firebase.ts';
   import { hasPlatformPasskey } from '../auth/passkey.ts';
   import { problemText } from '../auth/text.ts';
@@ -23,14 +23,20 @@
   import Screen from './Screen.svelte';
   import UnsentQuestion from './UnsentQuestion.svelte';
 
+  type Placed = 'forgot' | 'code';
   type Props = {
     app: App;
     leave: Pick<Leave, 'open' | 'done'>;
     /** Where the person came from, and goes when they are in. */
     from?: string;
+    /**
+     * The steps in the history of the browser, on a route of its own, so that the phone's Back leads from one to
+     * all the ways. `at` is the step that the address stands for, if any.
+     */
+    steps?: { readonly at: Placed | null; open: (step: Placed) => void; back: () => void };
     ports?: Partial<Omit<EntrancePorts, 'app'>>;
   };
-  const { app, leave, from = '/', ports = {} }: Props = $props();
+  const { app, leave, from = '/', steps, ports = {} }: Props = $props();
 
   const entrance = untrack(
     () =>
@@ -46,11 +52,19 @@
 
   // i18n-lint words: tells the browser to offer the passkeys of the phone below the field
   const FILL = 'username webauthn';
+  // i18n-lint words: tells the phone what the last key of its keyboard does, which it words itself
+  const KEY = { next: 'next', go: 'go' } as const;
 
   let email = $state('');
   let password = $state('');
+  /** What had the focus when the form was sent. */
+  let since: Element | null = null;
   const { step, running, told, question } = $derived(entrance);
+  const at = $derived(steps?.at ?? null);
   const kept = $derived(question?.kind === 'kept' ? question : null);
+
+  /** Says that something else is under way, beside which a button would do nothing. */
+  const isOff = (at: Tried): boolean => running !== null && running !== at;
 
   /** Gives the password away: from then on it is nowhere on the page. */
   function take(): { email: string; password: string } {
@@ -58,8 +72,17 @@
     password = '';
     return given;
   }
-  const send = submits(() => entrance.password(take));
+  const send = submits(async () => {
+    since = focused();
+    if (email.trim() === '') return entrance.lacks('email');
+    return password === '' ? entrance.lacks('password') : entrance.password(take);
+  });
   const goOn = (): void => leave.done(from);
+  function open(next: Placed): void {
+    entrance.open(next);
+    if (at !== next) steps?.open(next);
+  }
+  const back = (): void => (at === null ? entrance.open('ways') : steps?.back());
 
   /** What was typed must not be there when the page comes back out of the memory of the browser. */
   function hide(): void {
@@ -71,11 +94,22 @@
   // Each of them is told once when it turns true, whatever else changes in the app meanwhile.
   const canOffer = $derived(entrance.canOffer);
   const isDone = $derived(entrance.done);
+  const isIn = $derived(isDone || step === 'in');
   $effect(() => {
     if (canOffer) untrack(() => void entrance.offer());
   });
+  // The step goes out of the history first, or the way back would lead to the form.
   $effect(() => {
-    if (isDone) untrack(goOn);
+    if (isIn && at !== null) untrack(back);
+  });
+  $effect(() => {
+    if (isDone && at === null) untrack(goOn);
+  });
+  let placed: Placed | null = null;
+  $effect(() => {
+    if (at === placed) return;
+    placed = at;
+    if (!untrack(() => isIn)) untrack(() => entrance.open(at ?? 'ways'));
   });
   let shown = untrack(() => entrance.step);
   $effect(() => {
@@ -85,17 +119,20 @@
     // The buttons of the last step are gone, and the focus with them.
     void tick().then(focusHeading);
   });
+  $effect(() => {
+    if (told?.isField) void tick().then(() => focusWrong(since));
+  });
 </script>
 
 <svelte:window onpagehide={hide} />
 
 {#snippet other()}
-  <button type="button" class="link" onclick={() => entrance.open('ways')}
+  <button type="button" class="link" disabled={running === 'login'} onclick={back}
     ><Msg key="signin.other" /></button
   >
 {/snippet}
-{#snippet failure(at: 'passkey' | 'password' | 'login')}
-  {#if told?.at === at && !told.isField}
+{#snippet failure(at: Tried)}
+  {#if told?.at === at && (!told.isField || at === 'code')}
     {@const { again } = told}
     <Banner
       tone="danger"
@@ -108,48 +145,60 @@
 {#if step === 'ways'}
   <Screen title={t('signin.title')} back="/">
     {#if entrance.removed}<Banner tone="info"><Msg key="signin.removed" /></Banner>{/if}
-    <Button busy={running === 'passkey'} onclick={() => void entrance.passkey()}
-      ><Msg key="signin.passkey" /></Button
+    <Button
+      busy={running === 'passkey'}
+      disabled={isOff('passkey')}
+      onclick={() => void entrance.passkey()}><Msg key="signin.passkey" /></Button
     >
     {@render failure('passkey')}
     <p class="or"><span><Msg key="signin.or" /></span></p>
     <form novalidate onsubmit={send}>
-      <Field kind="email" label={t('signin.email')} autocomplete={FILL} bind:value={email} />
+      <Field
+        kind="email"
+        label={t('signin.email')}
+        autocomplete={FILL}
+        enter={password === '' ? KEY.next : KEY.go}
+        error={told?.at === 'email' ? problemText(told.problem) : undefined}
+        bind:value={email}
+      />
       <Field
         kind="password"
         label={t('signin.password')}
         showLabel={t('signin.show')}
         hideLabel={t('signin.hide')}
+        enter={KEY.go}
         error={told?.at === 'password' && told.isField ? problemText(told.problem) : undefined}
         bind:value={password}
       />
-      <Button kind="quiet" type="submit" busy={running === 'password'}
+      <Button kind="quiet" type="submit" busy={running === 'password'} disabled={isOff('password')}
         ><Msg key="signin.go" /></Button
       >
     </form>
     {@render failure('password')}
+    <!-- Of a code that was still on its way when the person went back. -->
+    {@render failure('code')}
     <div class="more">
-      <button type="button" class="link" onclick={() => entrance.open('forgot')}
+      <button type="button" class="link" disabled={running !== null} onclick={() => open('forgot')}
         ><Msg key="signin.forgot" /></button
       >
-      <button type="button" class="link" onclick={() => entrance.open('code')}
+      <button type="button" class="link" disabled={running !== null} onclick={() => open('code')}
         ><Msg key="signin.code" /></button
       >
     </div>
   </Screen>
 {:else if step === 'forgot'}
-  <Screen title={t('signin.forgot')}>
+  <Screen title={t('signin.forgot')} onback={back}>
     <p><Msg key="reset.hint" /></p>
     <ResetForm bind:email online={app.online} onsent={() => entrance.mailed()} />
     <div class="more">{@render other()}</div>
   </Screen>
 {:else if step === 'mailed'}
-  <Screen title={t('reset.sent_title')}>
+  <Screen title={t('reset.sent_title')} onback={back}>
     <p><Msg key="reset.sent" /></p>
-    <Button onclick={() => entrance.open('ways')}><Msg key="signin.go" /></Button>
+    <Button onclick={back}><Msg key="signin.go" /></Button>
   </Screen>
 {:else if step === 'code'}
-  <Screen title={t('signin.code')}>
+  <Screen title={t('signin.code')} onback={back}>
     <RecoveryForm {entrance} />
     <div class="more">{@render other()}</div>
   </Screen>
@@ -178,7 +227,7 @@
     n: kept?.ids.length ?? 0,
     day: kept === null ? '' : formatDayOf(kept.oldest, i18n.region),
   })}
-  agree={t('kept.agree_signin')}
+  agree={t('kept.agree_signin', { n: kept?.ids.length ?? 0 })}
   {leave}
   onagree={() => void entrance.agree()}
   onclose={() => entrance.close()}
@@ -231,7 +280,12 @@
     cursor: pointer;
   }
 
-  .link:active {
+  .link:active:not(:disabled) {
     background: var(--tint);
+  }
+
+  .link:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
 </style>

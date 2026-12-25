@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { focused, focusWrong } from '../app/page.ts';
   import { submits } from '../app/typing.ts';
   import { problemText } from '../auth/text.ts';
   import type { Entrance } from '../auth/entrance.svelte.ts';
@@ -8,7 +10,7 @@
   import Field from './Field.svelte';
   import Msg from './Msg.svelte';
 
-  type Props = { entrance: Pick<Entrance, 'code' | 'told' | 'running'> };
+  type Props = { entrance: Pick<Entrance, 'code' | 'lacks' | 'told' | 'running'> };
   const { entrance }: Props = $props();
 
   let code = $state('');
@@ -20,7 +22,15 @@
     code = '';
     return given;
   }
-  const send = submits(() => entrance.code(take));
+  /** What had the focus when the form was sent. */
+  let since: Element | null = null;
+  const send = submits(async () => {
+    since = focused();
+    return code.trim() === '' ? entrance.lacks('code') : entrance.code(take);
+  });
+  $effect(() => {
+    if (told?.isField) void tick().then(() => focusWrong(since));
+  });
 </script>
 
 <svelte:window onpagehide={() => (code = '')} />

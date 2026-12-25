@@ -7,6 +7,11 @@ declare global {
     interface Error {
       why?: FailKind;
     }
+    /** What an entry of the history stands for beside its address. */
+    interface PageState {
+      /** The step of the screen for signing in. */
+      signin?: 'forgot' | 'code';
+    }
   }
   /** Where this build runs. */
   const __PK_CONFIG__: AppConfig;

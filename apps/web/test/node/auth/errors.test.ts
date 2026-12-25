@@ -22,7 +22,15 @@ const OTHERS: AuthCode[] = [
   ...(['firebase_off', 'firebase_offline', 'firebase_other', 'short', 'long'] as const),
   ...(['breached', 'bad_email', 'unconfirmed', 'may_exist', 'over'] as const),
   ...(['passkey_only', 'bound', 'already', 'unsupported', 'signin_unsure'] as const),
-  ...(['password_unsure', 'recovery_unsure', 'signed_out_now', 'sent_now'] as const),
+  ...([
+    'password_unsure',
+    'recovery_unsure',
+    'signed_out_now',
+    'sent_now',
+    'no_email',
+    'no_password',
+    'no_code',
+  ] as const),
   ...(['signup_unsure', 'add_unsure', 'codes_unseen_passkey', 'codes_unseen_password'] as const),
 ];
 /** The text of every code, so that none is told with the words of another. */
@@ -92,6 +100,9 @@ const AGREED: Record<string, string> = {
   firebase_off: "Email and password don't work here. Use a passkey.",
   long: 'That password is too long. Use fewer than 4,000 characters.',
   breached: 'This password has shown up in a data breach. Pick another.',
+  no_email: 'Type your email address.',
+  no_password: 'Type your password first.',
+  no_code: 'Type your recovery code.',
   bad_email: "That doesn't look like an email address. Check it, then try again.",
   unconfirmed: 'Not confirmed yet. Tap the link in the email, then come back.',
   passkey_only: 'This link only works with a passkey.',

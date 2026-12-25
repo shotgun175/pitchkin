@@ -34,6 +34,14 @@ async function notNow(page: Page): Promise<void> {
   await expect(later.or(page.getByRole('link', { name: 'Friends', exact: true }))).toBeVisible();
   if (await later.isVisible()) await later.tap();
 }
+/** Goes back once, as the phone does, and says which paths that led to. */
+async function goBack(page: Page): Promise<string[]> {
+  const paths: string[] = [];
+  page.on('framenavigated', (frame) => paths.push(new URL(frame.url()).pathname));
+  await page.goBack();
+  await isIn(page);
+  return paths;
+}
 async function signIn(page: Page, who: { email: string; password: string }): Promise<void> {
   await page.goto('/signin');
   await type(page, who.email, who.password);
@@ -64,6 +72,8 @@ test('a person signs in with their password, and nothing of it stays on the phon
   expect(kept).not.toContain('eyJ');
   // The cookies are the server's, and nothing in the page can read them.
   expect(cookies.filter(({ httpOnly }) => !httpOnly)).toEqual([]);
+  // Whoever goes back does not meet the form.
+  expect(await goBack(page)).toEqual(['/']);
 });
 
 test('a wrong password and an unknown email get the same answer', async ({ account, page }) => {
@@ -171,7 +181,13 @@ test('a recovery code signs in once', async ({ invite, api, open }) => {
   });
   const { codes } = (await signup.json()) as SignupReply;
   const use = async (page: Page): Promise<void> => {
-    await page.goto('/signin');
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Sign in' }).tap();
+    await button(page, 'Use a recovery code').tap();
+    // The phone's Back leads to the other ways, and not out of the screen.
+    await expect(heading(page, 'Use a recovery code')).toBeFocused();
+    await page.goBack();
+    await expect(heading(page, 'Sign in')).toBeFocused();
     await button(page, 'Use a recovery code').tap();
     await page.getByLabel('Recovery code').fill(` ${(codes[0] ?? '').toLowerCase()} `);
     await button(page, 'Sign in').tap();
@@ -181,6 +197,7 @@ test('a recovery code signs in once', async ({ invite, api, open }) => {
   await expect(page.getByText('You have used a recovery code.')).toBeVisible();
   await button(page, 'Not now').or(button(page, 'Continue')).tap();
   await isIn(page);
+  expect(await goBack(page)).toEqual(['/']);
   const other = await open();
   await use(other.page);
   await expect(other.page.getByText("That code didn't work. Codes work once each.")).toBeVisible();

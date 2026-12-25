@@ -8,7 +8,7 @@ import { within } from '../app/wipe';
 import { reviewList, type OutboxItem } from '../sync';
 import { isLost, refusal, type Enter, type Trouble, type Way } from './api';
 import { unseenCodes } from './codes';
-import { problemOf, type Problem } from './errors';
+import { problemOf, type AuthCode, type Problem } from './errors';
 import type { FirebaseClient } from './firebase';
 import { endPasskeys, passkeySignIn, type PasskeyAnswer } from './passkey';
 import { PasswordSignIn, recoverySignIn, type SigninAnswer } from './signin';
@@ -19,7 +19,8 @@ export type Step = 'ways' | 'forgot' | 'mailed' | 'code' | 'unfinished' | 'in';
 export type Tried = 'passkey' | 'password' | 'code' | 'login';
 /** What went wrong with it, and what the button beside it does. `isField` says that something is typed anew. */
 export type Told = {
-  at: Tried;
+  /** What was tried, or the field for the email when that is empty. */
+  at: Tried | 'email';
   problem: Problem;
   isField: boolean;
   again: (() => Promise<boolean>) | null;
@@ -35,8 +36,12 @@ export type Question = {
   ids: readonly string[];
   /** When the oldest was made. */
   oldest: number;
+  /** How many of them could still be sent; the server has refused the others. */
+  waiting: number;
   /** Says that they were tried to be sent once more, in vain. */
   isStuck: boolean;
+  /** Why, where there is more to say of it. */
+  why: Problem | null;
 };
 /** What there is to say after a sign-in, and whether to offer a passkey. */
 export type After = { usedCode: boolean; codes: Problem | null; offer: boolean };
@@ -78,6 +83,11 @@ const MOMENT = 1_000;
 /** After these answers the same can be tried again at once. */
 const isPassing = (code: Trouble | 'cancelled' | 'unsupported' | 'already'): boolean =>
   code === 'busy' || code === 'upstream_unavailable' || isLost(code as Trouble);
+
+/** The refusals after which what was typed may be wrong; the others say nothing of it. */
+const OF_THE_FIELD: readonly string[] = [
+  ...(['wrong_login', 'token_invalid', 'login_gone', 'code_invalid'] satisfies AuthCode[]),
+];
 
 /** The ways to sign in on one screen. There is one try at a time, however often somebody taps. */
 export class Entrance {
@@ -161,9 +171,14 @@ export class Entrance {
 
   /** Shows another part of the screen. */
   open(step: 'ways' | 'forgot' | 'mailed' | 'code'): void {
-    if (this.tried !== null) return;
+    if (this.tried !== null) {
+      // The phone's Back cannot wait. A code that was sent still brings the person in.
+      if (step === 'ways' && this.tried === 'code') this.shownStep = step;
+      return;
+    }
     this.cut();
-    this.signin.forget();
+    // The phone's Back leads out of a step also while there is a question about what was tried there.
+    this.close();
     this.shownStep = step;
     this.said = null;
     this.wasRemoved = false;
@@ -198,6 +213,13 @@ export class Entrance {
     return this.attempt('code', () => recoverySignIn(take(), this.wayIn().enter, this.p.locale()));
   }
 
+  /** Says that nothing is sent, because a field is empty. */
+  lacks(at: 'email' | 'password' | 'code'): false {
+    if (this.tried !== null) return false;
+    this.wasRemoved = false;
+    return this.tell(at, problemOf(`no_${at}`), null, true);
+  }
+
   /** Has the browser offer the passkeys of the phone below the field for the email. */
   async offer(): Promise<void> {
     if (!this.canOffer) return;
@@ -206,6 +228,8 @@ export class Entrance {
     const { cuts } = this;
     let isMine = false;
     const take = (): boolean => {
+      // It comes once more by itself when the first try was too late for the server.
+      if (isMine) return true;
       if (this.tried !== null) return false;
       isMine = true;
       this.tried = 'passkey';
@@ -264,11 +288,14 @@ export class Entrance {
     this.closed += 1;
     this.asked = null;
     this.wanted = null;
+    // Nothing waits for the login any more.
+    this.signin.forget();
   }
 
-  /** Forgets the login, as when the page is hidden for good. */
+  /** Forgets the login and what was agreed to, as when the page is hidden: somebody else may come back to it. */
   forget(): void {
     this.signin.forget();
+    this.agreed = null;
   }
 
   /** Ends everything, because the person leaves the screen. What was sent already the app sees to. */
@@ -321,7 +348,7 @@ export class Entrance {
     if (!this.begins(at)) return false;
     const again = (): Promise<boolean> => this.attempt(at, send);
     try {
-      if (!this.p.app.online) return this.tell(at, problemOf('offline'), null);
+      if (!this.p.app.online) return this.stop(at, 'offline');
       const hadToAsk = this.mayLose;
       // Between the tap and a passkey nothing may wait, unless there is something to ask.
       if ((hadToAsk || at !== 'passkey') && !(await this.isSettled(at, again))) return false;
@@ -335,10 +362,18 @@ export class Entrance {
         return this.tell(at, problemOf('sent_now'), null);
       return await this.heed(at, answer, () => this.sendAgain(at, again));
     } catch {
-      return this.tell(at, problemOf('busy'), null);
+      return this.stop(at, 'busy');
     } finally {
       this.ends();
     }
+  }
+
+  /** Ends a try before anything was sent. While there is a question it says so there, which covers the screen. */
+  private stop(at: Tried, code: 'offline' | 'busy' | 'signing_out'): false {
+    const why = problemOf(code);
+    if (this.asked === null) return this.tell(at, why, null);
+    this.asked = { ...this.asked, isStuck: true, why };
+    return false;
   }
 
   /** Tries the same once more, after the fields were emptied. */
@@ -358,7 +393,7 @@ export class Entrance {
     const { closed } = this;
     const isStuck = this.asked !== null;
     // Until then the app has no store that could be asked.
-    if (!(await app.finishSignOut())) return this.tell(at, problemOf('signing_out'), null);
+    if (!(await app.finishSignOut())) return this.stop(at, 'signing_out');
     if (this.mayLose && app.phase === 'ready') await app.syncNow('change');
     const question = await this.unasked();
     if (this.isLeft || closed !== this.closed) return false;
@@ -378,8 +413,13 @@ export class Entrance {
         kind === 'kept' ? (await store.outbox()).filter(isKept) : (await reviewList(store)).mine;
       const known = this.agreed?.kind === kind ? this.agreed.ids : [];
       if (items.every(({ id }) => known.includes(id))) return null;
-      const ids = items.map(({ id }) => id);
-      return { kind, ids, oldest: Math.min(...items.map((one) => one.queuedAt)), isStuck: false };
+      return {
+        kind,
+        ids: items.map(({ id }) => id),
+        oldest: Math.min(...items.map((one) => one.queuedAt)),
+        waiting: items.filter(({ reason }) => reason === null).length,
+        ...{ isStuck: false, why: null },
+      };
     });
   }
 
@@ -429,25 +469,22 @@ export class Entrance {
     }
     // Google may say so before it has looked at the password, and that would tell anybody that the email is
     // known.
-    const problem = code === 'disabled' ? problemOf('wrong_login') : answer.problem;
+    const told = code === 'disabled' ? 'wrong_login' : code;
+    const problem = told === code ? answer.problem : problemOf('wrong_login');
     if (problem === null) return false;
+    const isField = at !== 'passkey' && OF_THE_FIELD.includes(told);
     const next = 'next' in answer ? answer.next : null;
     if (at === 'login' && next === 'password') {
       this.shownStep = 'ways';
-      return this.tell('password', problem, null, true);
+      return this.tell('password', problem, null, isField);
     }
     const isAgain =
       at === 'password' ? next === 'again' : at === 'passkey' && isPassing(code as Trouble);
-    return this.tell(
-      at,
-      problem,
-      isAgain ? again : null,
-      code === 'code_invalid' || next === 'password',
-    );
+    return this.tell(at, problem, isAgain ? again : null, isField && at !== 'login');
   }
 
   /** Says what went wrong. */
-  private tell(at: Tried, problem: Problem, again: Told['again'], isField = false): false {
+  private tell(at: Told['at'], problem: Problem, again: Told['again'], isField = false): false {
     this.said = { at, problem, isField, again };
     return false;
   }

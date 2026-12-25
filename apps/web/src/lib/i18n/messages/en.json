@@ -71,6 +71,18 @@
     "message": "This login has no Pitchkin account.",
     "note": "Shown when an email and its password are right, but nobody finished signing up with them. Two buttons stand below: one removes the login, the other is for an invite link."
   },
+  "auth.error.no_code": {
+    "message": "Type your recovery code.",
+    "note": "At the field for a recovery code, when somebody sends it empty."
+  },
+  "auth.error.no_email": {
+    "message": "Type your email address.",
+    "note": "At the field for the email, when somebody signs in without one."
+  },
+  "auth.error.no_password": {
+    "message": "Type your password first.",
+    "note": "At the field for the password, when somebody signs in without one."
+  },
   "auth.error.no_passwords": {
     "message": "Email and password don't work here. Use a passkey.",
     "note": "Shown when this Pitchkin was set up without the service that keeps passwords."
@@ -588,15 +600,15 @@
     "note": "The first line below install.title while something was not sent yet."
   },
   "kept.agree_signin": {
-    "message": "Sign in and remove them",
-    "note": "The last button below kept.title. The changes are deleted only when the sign-in has worked."
+    "message": "{n, plural, one {Sign in and remove it} other {Sign in and remove them}}",
+    "note": "The last button below kept.title. The change or the changes are deleted only when the sign-in has worked."
   },
   "kept.body_signin": {
-    "message": "{n, plural, one {It is from {day}. It will be removed if you sign in. To send it, open the group's link again and pick the same name.} other {The oldest is from {day}. They will be removed if you sign in. To send them, open the group's link again and pick the same name.}}",
-    "note": "Below kept.title. day is a date, such as December 24, 2026."
+    "message": "{n, plural, one {It is from {day}. It will be removed if you sign in. To send it, open its group's link again and pick the same name.} other {The oldest is from {day}. They will be removed if you sign in. To send one, open its group's link again and pick the same name.}}",
+    "note": "Below kept.title. day is a date, such as December 24, 2026. The changes may be in more than one group."
   },
   "kept.link": {
-    "message": "Open the group's link instead",
+    "message": "Open a group's link instead",
     "note": "The main button below kept.title: takes the link of the group, with which the changes can still be sent."
   },
   "kept.text.bill": {
@@ -868,7 +880,7 @@
     "note": "Stands where something is still being fetched: the first screen, or the row of a group."
   },
   "unsent.again": {
-    "message": "Try sending them again",
+    "message": "{n, plural, one {Try sending it again} other {Try sending them again}}",
     "note": "The main button below unsent.title."
   },
   "unsent.anyway": {
@@ -876,8 +888,8 @@
     "note": "The last button below unsent.title."
   },
   "unsent.body": {
-    "message": "{n, plural, one {If your account already has a name in that group, it will be removed when you sign in.} other {If your account already has a name in that group, they will be removed when you sign in.}}",
-    "note": "Below unsent.title. What will be removed is the change or the changes."
+    "message": "{n, plural, one {If your account already has a name in the same group, it will be removed when you sign in.} other {Those in a group where your account already has a name will be removed when you sign in.}}",
+    "note": "Below unsent.title. What will be removed is the change, or those of the changes. They may be in more than one group."
   },
   "unsent.stuck": {
     "message": "That didn't work just now.",

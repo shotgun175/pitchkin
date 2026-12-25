@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { focused, focusWrong } from '../app/page.ts';
   import { submits } from '../app/typing.ts';
   import { askReset } from '../auth/reset.ts';
   import { problemText } from '../auth/text.ts';
@@ -22,6 +24,7 @@
 
   async function ask(): Promise<boolean> {
     if (isBusy) return false;
+    const since = focused();
     isBusy = true;
     told = null;
     try {
@@ -29,7 +32,12 @@
     } finally {
       isBusy = false;
     }
-    if (told !== null) return false;
+    if (told !== null) {
+      const { isField } = told;
+      await tick();
+      if (isField) focusWrong(since);
+      return false;
+    }
     onsent();
     return true;
   }

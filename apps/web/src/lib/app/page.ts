@@ -27,6 +27,23 @@ export const isAt = (path: string): boolean => location.pathname === path;
 export const focusHeading = (): void =>
   document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
 
+/** Goes back by one entry of the history, as the phone's Back does. */
+export const goBack = (): void => history.back();
+
+/** What has the focus now. */
+export const focused = (): Element | null => document.activeElement;
+
+/**
+ * Moves the focus to the field that something is wrong with, unless the person has gone on to something else.
+ *
+ * @param since What had the focus when the form was sent.
+ */
+export function focusWrong(since: Element | null): void {
+  const now = focused();
+  if (now !== null && now !== document.body && now !== since) return;
+  document.querySelector<HTMLElement>('main [aria-invalid="true"]')?.focus();
+}
+
 /** Says whether somebody can see the page now. */
 export const isPageSeen = (): boolean => document.visibilityState === 'visible';
 

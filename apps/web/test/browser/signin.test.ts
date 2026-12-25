@@ -181,6 +181,37 @@ describe('the screen', () => {
     }
   });
 
+  it('leads back with the arrow too', async () => {
+    await show();
+    for (const step of ['Forgot your password?', 'Use a recovery code']) {
+      await button(step).click();
+      await expect.element(heading(step)).toHaveFocus();
+      await button('Back').click();
+      await expect.element(heading('Sign in')).toHaveFocus();
+    }
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it('turns off whatever else could be tapped while a try runs', async () => {
+    await show();
+    const { held, letGo } = gate();
+    const { answer } = web;
+    web.answer = async (r) => {
+      await held;
+      return answer(r);
+    };
+    const off = (): string[] =>
+      [...document.querySelectorAll<HTMLButtonElement>('main button:disabled')].map((each) =>
+        each.textContent.trim(),
+      );
+    await signIn('wrong');
+    await expect.element(button('Sign in')).toHaveAttribute('aria-busy', 'true');
+    expect(off()).toEqual(['Use a passkey', 'Forgot your password?', 'Use a recovery code']);
+    letGo();
+    await expect.element(page.getByText(WRONG)).toBeVisible();
+    expect(off()).toEqual([]);
+  });
+
   it('has no password any more when somebody comes back to it from another step', async () => {
     await show();
     await userEvent.fill(passwordField(), PASSWORD);
@@ -191,7 +222,101 @@ describe('the screen', () => {
   });
 });
 
+describe('a field that is empty', () => {
+  const [NO_EMAIL, NO_PASSWORD] = ['Type your email address.', 'Type your password first.'];
+  /** What went out with something that was typed; the browser asks for passkeys by itself. */
+  const sentSecrets = (): string[] => [...sentTo(':signInWithPassword'), ...sentTo('/recovery')];
+  const input = (kind: string): HTMLElement =>
+    find(document.body, `input[autocomplete^="${kind}"]`);
+
+  it.each([
+    ['the email', '', PASSWORD, NO_EMAIL, 'username'],
+    ['the password', EMAIL, '', NO_PASSWORD, 'current-password'],
+    ['both', ' ', '', NO_EMAIL, 'username'],
+  ])(
+    'is named, gets the focus, and nothing is sent or taken: %s',
+    async (_what, email, password, text, kind) => {
+      await show();
+      await signIn(password, email);
+      await expect.element(page.getByText(text)).toBeVisible();
+      await soon(() => expect(document.activeElement).toBe(input(kind)));
+      expect(input(kind).getAttribute('aria-invalid')).toBe('true');
+      expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1);
+      expect(passwordField().value).toBe(password);
+      expect(sentSecrets()).toEqual([]);
+      await expect.element(page.getByText(WRONG)).not.toBeInTheDocument();
+      await signIn();
+      await hasGone();
+    },
+  );
+
+  it('may be that of the recovery code', async () => {
+    await show();
+    await button('Use a recovery code').click();
+    await field('Recovery code').fill('  ');
+    await button('Sign in').click();
+    await expect.element(page.getByText('Type your recovery code.')).toBeVisible();
+    await expect.element(field('Recovery code')).toHaveFocus();
+    expect(sentSecrets()).toEqual([]);
+  });
+
+  it('is what the keyboard of the phone leads to next', async () => {
+    await show();
+    expect(input('username').getAttribute('enterkeyhint')).toBe('next');
+    await userEvent.fill(passwordField(), PASSWORD);
+    await expect.element(field('Email')).toHaveAttribute('enterkeyhint', 'go');
+    expect(passwordField().getAttribute('enterkeyhint')).toBe('go');
+  });
+});
+
+describe('the focus after a refusal', () => {
+  it('is in the field that is typed anew', async () => {
+    await show();
+    await signIn('wrong');
+    await soon(() => expect(document.activeElement).toBe(passwordField()));
+    await button('Use a recovery code').click();
+    says = [{ status: 401, json: { code: 'code_invalid' } }];
+    await field('Recovery code').fill(CODE);
+    await button('Sign in').click();
+    await expect.element(page.getByText(/^That code didn't work/)).toBeVisible();
+    await expect.element(field('Recovery code')).toHaveFocus();
+    await button('Sign in another way').click();
+    await button('Forgot your password?').click();
+    await field('Email').fill('no email');
+    await button('Send the link').click();
+    await expect.element(field('Email')).toHaveFocus();
+  });
+
+  it('stays where the person has gone meanwhile', async () => {
+    await show();
+    const { held, letGo } = gate();
+    const { answer } = web;
+    web.answer = async (r) => {
+      await held;
+      return answer(r);
+    };
+    await signIn('wrong');
+    await field('Email').click();
+    letGo();
+    await expect.element(page.getByText(WRONG)).toBeVisible();
+    await pause();
+    await expect.element(field('Email')).toHaveFocus();
+  });
+});
+
 describe('an email and a password', () => {
+  it.each([
+    ['too many tries', 'TOO_MANY_ATTEMPTS_TRY_LATER'],
+    ['a login service without passwords', 'OPERATION_NOT_ALLOWED'],
+  ])('are not called wrong when it was %s', async (_what, code) => {
+    await show();
+    google.instead = { signInWithPassword: refuse(code) };
+    await signIn();
+    await soon(() => expect(document.querySelector('main .banner')).not.toBeNull());
+    expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+    await expect.element(page.getByText(WRONG)).not.toBeInTheDocument();
+  });
+
   it('lead to where the person came from, and are nowhere any more', async () => {
     await show();
     let held = 'nothing was sent';
@@ -362,7 +487,9 @@ describe('a login without an account', () => {
     world.timers.clock.advance(4 * MINUTE);
     await button('Remove the login').click();
     await expect.element(page.getByText('Type your password again to go on.')).toBeVisible();
-    await expect.element(heading('Sign in')).toBeVisible();
+    // It is another step again, so its heading is what is told first.
+    await expect.element(heading('Sign in')).toHaveFocus();
+    expect(passwordField().getAttribute('aria-invalid')).toBe('true');
     expect(google.deleted).toEqual([]);
   });
 
@@ -373,6 +500,19 @@ describe('a login without an account', () => {
     await button('Remove the login').click();
     await expect.element(page.getByText('The login is removed.')).toBeVisible();
     expect(google.deleted).toEqual(['uid-1']);
+  });
+
+  it('cannot be left while it is being removed', async () => {
+    const { held, letGo } = gate();
+    const { answer } = web;
+    web.answer = async (r) => {
+      await held;
+      return answer(r);
+    };
+    await button('Remove the login').click();
+    await expect.element(button('Sign in another way')).toBeDisabled();
+    letGo();
+    await expect.element(page.getByText('The login is removed.')).toBeVisible();
   });
 
   it('goes on with the link of an invite', async () => {
@@ -403,7 +543,7 @@ describe('a new password', () => {
     expect(sentTo('/api/auth/reset').map((body) => JSON.parse(body) as unknown)).toEqual([
       { email: EMAIL, locale: 'en' },
     ]);
-    await button('Sign in').click();
+    await button('Back').click();
     await expect.element(heading('Sign in')).toBeVisible();
   });
 
@@ -432,6 +572,8 @@ describe('a new password', () => {
     send.click();
     await expect.element(heading('Check your email')).toBeVisible();
     expect(sentTo('/api/auth/reset')).toHaveLength(1);
+    await button('Sign in').click();
+    await expect.element(heading('Sign in')).toBeVisible();
   });
 
   it('does not bring back a person who has gone on', async () => {
@@ -470,6 +612,30 @@ describe('a recovery code', () => {
     expect(go).not.toHaveBeenCalled();
     await button('Continue').click();
     await hasGone();
+  });
+
+  it.each<[string, Answer, string | RegExp]>([
+    ['refused', { status: 401, json: { code: 'code_invalid' } }, /^That code didn't work/],
+    ['lost', LOST, /^Your sign-in may have gone through/],
+    ['right', { json: signedIn(ANA) }, 'You have used a recovery code.'],
+  ])('is heard of by a person who went back before the answer: %s', async (_how, says, text) => {
+    const { held, letGo } = gate();
+    const { answer } = web;
+    web.answer = async (r) => {
+      if (!r.url.endsWith('/recovery')) return answer(r);
+      await held;
+      return says;
+    };
+    await field('Recovery code').fill(CODE);
+    await button('Sign in').click();
+    await soon(() => expect(sentTo('/recovery')).toHaveLength(1));
+    await button('Sign in another way').click();
+    await expect.element(heading('Sign in')).toBeVisible();
+    // It may still bring them in, so nothing else is sent beside it.
+    for (const other of ['Use a passkey', 'Sign in', 'Use a recovery code'])
+      await expect.element(button(other)).toBeDisabled();
+    letGo();
+    await expect.element(page.getByText(text)).toBeVisible();
   });
 
   it('leaves its field when it is sent, and has to be typed again', async () => {
@@ -631,6 +797,16 @@ describe('a passkey', () => {
     expect(app.phase).toBe('ready');
   });
 
+  it('comes in by itself when the server found the first try too late', async () => {
+    await show();
+    await soon(() => expect(prompts.asked).toEqual(['field']));
+    says = [{ status: 401, json: { code: 'challenge_invalid' } }];
+    prompts.pick(PASSKEY);
+    await hasGone();
+    expect(prompts.asked).toEqual(['field', 'tap']);
+    expect(sentTo('/verify')).toHaveLength(2);
+  });
+
   it('can be tried again when its answer was lost', async () => {
     await show();
     says = [LOST];
@@ -746,6 +922,19 @@ describe('a passkey', () => {
     });
   });
 
+  it('is not asked for again when the sign-in is too long ago to add one', async () => {
+    hasPasskey = true;
+    await show();
+    await signIn();
+    await expect.element(heading("You're signed in")).toHaveFocus();
+    says = [{ status: 403, json: { code: 'fresh_signin_required' } }];
+    await button('Add a passkey').click();
+    await expect.element(button('Continue')).toBeVisible();
+    await expect.element(button('Add a passkey')).not.toBeInTheDocument();
+    await button('Continue').click();
+    await hasGone();
+  });
+
   it('is not offered where the device cannot keep one', async () => {
     await show();
     await signIn();
@@ -792,7 +981,7 @@ describe('a phone with changes that a guest left', () => {
     expect(smallTargets(container)).toEqual([]);
     const actions = [...document.querySelectorAll('dialog[open] > .inside > .actions > button')];
     expect(actions.map((each) => each.textContent.trim())).toEqual([
-      "Open the group's link instead",
+      "Open a group's link instead",
       'Sign in and remove them',
     ]);
   });
@@ -829,7 +1018,7 @@ describe('a phone with changes that a guest left', () => {
       `${__PK_CONFIG__.origin}/g/${G}#${'k'.repeat(22)}`,
     );
     await listens();
-    await button("Open the group's link instead").click();
+    await button("Open a group's link instead").click();
     await soon(() => expect(go.mock.calls).toEqual([[`/g/${G}`]]));
     expect(web.sent).toEqual([]);
   });
@@ -857,6 +1046,34 @@ describe('a phone with changes that a guest left', () => {
     const item = { ...last, id, n: last.n + 1, op, ...change };
     await app.store.commit({ outboxPut: [item] });
   }
+
+  it('says it in the words for one change', async () => {
+    const [, ...others] = await queue();
+    await app.store.commit({ outboxDel: others });
+    await soon(() => expect(app.unsent.keptGuest).toBe(1));
+    await screen();
+    await signIn();
+    await listens();
+    await expect.element(page.getByText(/^It is from .* It will be removed if you/)).toBeVisible();
+    await button('Sign in and remove it').click();
+    await hasGone();
+    expect(await queue()).toEqual([]);
+  });
+
+  it('asks whoever comes back to a page that was hidden, though somebody had agreed', async () => {
+    await screen();
+    says = [{ status: 403, json: { code: 'account_deactivated' } }];
+    await signIn();
+    await listens();
+    await button('Sign in and remove them').click();
+    await expect.element(page.getByText(/^This account is turned off/)).toBeVisible();
+    hidePage();
+    const { length } = tokens();
+    await signIn();
+    await expect.element(page.getByRole('heading', { name: TITLE })).toBeVisible();
+    expect(tokens()).toHaveLength(length);
+    expect(await queue()).toHaveLength(3);
+  });
 
   it.each(['code', 'passkey'])(
     'asks again about what came to it after the question: %s',
@@ -958,6 +1175,39 @@ describe('a guest who is still in a group', () => {
     expect(app.discarded).toBe(0);
   });
 
+  it('hears in the question why they were not sent, and goes on from there', async () => {
+    await screen();
+    world.before = busy;
+    await signIn();
+    await listens();
+    const sheet = page.getByRole('dialog');
+    await world.network(false);
+    await button('Try sending them again').click();
+    await expect.element(sheet.getByText(/^Pitchkin can't be reached/)).toBeVisible();
+    await expect.element(page.getByText("That didn't work just now.")).not.toBeInTheDocument();
+    expect(document.querySelector('main .banner')).toBeNull();
+    await world.network(true);
+    world.before = () => null;
+    world.timers.clock.advance(20 * MINUTE);
+    // What was typed waits as well, so that nobody types it twice.
+    await button('Try sending them again').click();
+    await hasGone();
+    expect(app.discarded).toBe(0);
+  });
+
+  it('is asked in the words for one change', async () => {
+    await app.store.commit({ outboxDel: [uuid('op', 2)] });
+    await soon(() => expect(app.unsent.waiting).toBe(1));
+    await screen();
+    world.before = busy;
+    await signIn();
+    await listens();
+    await expect
+      .element(page.getByText(/^If your account already has a name in the same group, it will/))
+      .toBeVisible();
+    await expect.element(button('Try sending it again')).toBeVisible();
+  });
+
   it('is not asked again after putting the question away while they are sent', async () => {
     await screen();
     world.before = busy;
@@ -1006,6 +1256,9 @@ describe('a guest who is still in a group', () => {
     await button('Use a passkey').click();
     await expect.element(page.getByRole('heading', { name: TITLE })).toBeVisible();
     expect(prompts.asked).toEqual([]);
+    // To send them again would only be refused again.
+    await expect.element(button('Sign in anyway')).toBeVisible();
+    await expect.element(page.getByText(/^Try sending/)).not.toBeInTheDocument();
   });
 
   it('is asked anew when the session ends after the yes', async () => {
