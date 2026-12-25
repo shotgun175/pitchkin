@@ -8,13 +8,15 @@
     /** The only thing that opens and closes the sheet. */
     open: boolean;
     title: string;
+    /** Says that the title is a name that a person typed. */
+    raw?: boolean;
     /** Called when a person wants it closed. The caller sets open to false, or keeps it open while it saves. */
     onclose: () => void;
     /** May hold another Sheet, for a question about what this one does. */
     children: Snippet;
     actions?: Snippet;
   };
-  const { open, title, onclose, children, actions }: Props = $props();
+  const { open, title, raw = false, onclose, children, actions }: Props = $props();
   const id = $props.id();
 
   /** Two taps in a row are meant for what opened the sheet, not for what then lies under the finger. */
@@ -107,7 +109,7 @@
   <div class="inside">
     <!-- The focus starts here, so that a screen reader reads what this is before what can be done. -->
     <!-- svelte-ignore a11y_autofocus -->
-    <h2 {id} tabindex="-1" autofocus><bdi>{withPairs(title)}</bdi></h2>
+    <h2 {id} tabindex="-1" autofocus><bdi data-raw={raw || undefined}>{withPairs(title)}</bdi></h2>
     <button type="button" aria-label={t('ui.close')} onclick={() => onclose()}
       ><Icon name="close" /></button
     >

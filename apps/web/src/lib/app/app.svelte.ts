@@ -458,6 +458,24 @@ export class App {
     return isWaiting;
   }
 
+  /**
+   * Takes a group that is not on the phone any more from the list, with the changes in it that the person
+   * was told of. Nothing happens when the group is back.
+   */
+  async forgetGroup(g: string, ids: readonly string[]): Promise<void> {
+    const { store } = this;
+    const isDone = await this.withBoth(async () => {
+      if ((await store.group(g)) !== null) return false;
+      const theirs = (await store.outbox()).filter((item) => item.g === g).map(({ id }) => id);
+      for (const id of ids) if (theirs.includes(id)) await dropItem(store, id);
+      return true;
+    });
+    if (!isDone) return;
+    await this.settings.update(({ goneGroups }) => ({
+      goneGroups: goneGroups.filter(({ id }) => id !== g),
+    }));
+  }
+
   /** Takes note that the person knows of the changes that were given up. */
   async dismissDiscarded(): Promise<void> {
     await this.withQueue(() => takeDiscarded(this.store));

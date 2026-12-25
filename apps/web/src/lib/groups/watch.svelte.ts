@@ -1,0 +1,114 @@
+// One group as a screen follows it: what is on the phone, and when there is nothing more to wait for.
+import { untrack } from 'svelte';
+import type { App } from '../app/app.svelte.ts';
+import { live } from '../app/live.svelte.ts';
+import { DEFAULTS, type GoneGroup, type Settings } from '../db/defaults.ts';
+import type { GroupView } from '../sync';
+import { NO_GROUP, readGroup, type GroupRead } from './view.ts';
+
+/** What the screens of a group need of the app to follow it. */
+export type GroupSource = Pick<
+  App,
+  'store' | 'settings' | 'phase' | 'pending' | 'identity' | 'online' | 'syncNow'
+>;
+
+/** What a screen knows of its group. */
+export type WatchedGroup = {
+  readonly read: GroupRead;
+  /** The group; null while it is not on the phone. */
+  readonly view: GroupView | null;
+  /** The entry of the list of groups that left, when it is on it. */
+  readonly entry: GoneGroup | undefined;
+  /**
+   * `wait` until somebody can say more, `here` when there is a group to show, though maybe not all of it,
+   * and `gone` when the phone does not have it.
+   */
+  readonly state: 'wait' | 'here' | 'gone';
+  /** Says that all of the group is here. */
+  readonly isWhole: boolean;
+  /** Says that a round went by that did not bring what is missing. */
+  readonly isTried: boolean;
+  /** Says that the group left while the person was typing, so that its last state is still shown. */
+  readonly isLeft: boolean;
+};
+
+const isAll = ({ view }: GroupRead): boolean =>
+  view !== null && view.group !== null && !view.loading;
+
+/**
+ * Follows a group for as long as the component lives that calls this while it is made.
+ *
+ * @param app The app.
+ * @param id The id of the group.
+ * @param isTyping Whether the screen holds something typed that would be lost with it.
+ */
+export function watchGroup(app: GroupSource, id: string, isTyping: () => boolean): WatchedGroup {
+  // While a sign-out waits there is no database to read, and nobody whose groups these could be.
+  const canRead = $derived(app.phase === 'ready' || (app.phase === 'signed_out' && !app.pending));
+  const group = $derived.by(() => {
+    if (!canRead) return { value: NO_GROUP, ready: true };
+    const { store } = app;
+    return live(() => store.read((all) => readGroup(all, id)), NO_GROUP);
+  });
+  const settings = $derived.by(() => {
+    if (!canRead) return { value: DEFAULTS, ready: true };
+    const { settings: from } = app;
+    return live<Settings>(() => from.all(), DEFAULTS);
+  });
+  /** The group as it was last on the phone. */
+  let last: GroupRead | null = null;
+  const read = $derived.by(() => {
+    const { value } = group;
+    if (value.view !== null) last = value;
+    return value.view === null && last !== null && isTyping() ? last : value;
+  });
+  const isReady = $derived(group.ready && settings.ready);
+  const entry = $derived(settings.value.goneGroups.find((each) => each.id === id));
+  const isWhole = $derived(isAll(read));
+  let isTried = $state(false);
+
+  // A notice can lead to a group that the phone has not heard of, and a load can have been cut off. One
+  // round tells more, or there is nothing to wait for.
+  $effect(() => {
+    if (!isReady) return;
+    if (isAll(group.value)) {
+      isTried = false;
+      return;
+    }
+    if (untrack(() => isTried)) return;
+    let isOver = false;
+    const round = untrack(() => app.syncNow('visible'));
+    const end = (): void => {
+      if (!isOver) isTried = true;
+    };
+    void round.then(end, end);
+    return () => (isOver = true);
+  });
+
+  return {
+    get read() {
+      return read;
+    },
+    get view() {
+      return read.view;
+    },
+    get entry() {
+      return entry;
+    },
+    get state() {
+      if (read.view !== null) return 'here';
+      if (!isReady) return 'wait';
+      const isKnown = entry !== undefined || read.kept.ids.length > 0;
+      return isKnown || isTried || app.identity === null ? 'gone' : 'wait';
+    },
+    get isWhole() {
+      return isWhole;
+    },
+    get isTried() {
+      return isTried;
+    },
+    get isLeft() {
+      return read.view !== null && group.value.view === null;
+    },
+  };
+}

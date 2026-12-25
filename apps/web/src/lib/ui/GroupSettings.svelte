@@ -1,0 +1,264 @@
+<script lang="ts">
+  import type { PhoneOp } from '@pitchkin/engine';
+  import { untrack } from 'svelte';
+  import type { App, ChangeAnswer } from '../app/app.svelte.ts';
+  import type { Leave } from '../app/leave.svelte.ts';
+  import { submits } from '../app/typing.ts';
+  import { groupNameProblem } from '../groups/names.ts';
+  import { groupBase, groupLifeOp, setGroupOp, type Base } from '../groups/ops.ts';
+  import { watchGroup, type GroupSource } from '../groups/watch.svelte.ts';
+  import { i18n, t, type MessageKey } from '../i18n/index.svelte.ts';
+  import { formatDayOf } from '../i18n/intl.ts';
+  import { systemClock } from '../ports/clock.ts';
+  import { systemRng } from '../ports/rng.ts';
+  import { viewGroup, type GroupView } from '../sync';
+  import Busy from './Busy.svelte';
+  import Button from './Button.svelte';
+  import Card from './Card.svelte';
+  import Field from './Field.svelte';
+  import GroupGone from './GroupGone.svelte';
+  import Live from './Live.svelte';
+  import Msg from './Msg.svelte';
+  import Screen from './Screen.svelte';
+  import Sheet from './Sheet.svelte';
+
+  type Props = {
+    app: GroupSource & Pick<App, 'canSave' | 'change' | 'forgetGroup'>;
+    leave: Pick<Leave, 'open' | 'done'>;
+    /** The id of the group. The caller makes a new one of these for another group. */
+    g: string;
+  };
+  const { app, leave, g }: Props = $props();
+
+  /** The name and the state of the group that the field was filled from. */
+  let start = $state.raw<{ name: string; base: Base } | null>(null);
+  let name = $state('');
+  const isChanged = $derived(start !== null && name !== start.name);
+  const group = watchGroup(
+    untrack(() => app),
+    untrack(() => g),
+    () => isChanged,
+  );
+  const { view } = $derived(group);
+  const isDeleted = $derived(
+    view !== null && (view.member.deleted_at !== null || view.group?.del === 1),
+  );
+
+  /** Fills the field from a state of the group. */
+  function take(from: GroupView): void {
+    const base = groupBase(from);
+    if (base === null || from.group === null) return;
+    start = { name: from.group.name, base };
+    ({ name } = from.group);
+  }
+  // A newer state is taken over only while nothing is typed. Else a change on it would go over what
+  // somebody else did meanwhile, and the person would never hear of that.
+  $effect.pre(() => {
+    const now = view;
+    untrack(() => {
+      if (now === null || group.isLeft) return;
+      if (start === null || name === start.name || name === now.group?.name) take(now);
+    });
+  });
+
+  const off = $derived.by((): MessageKey | null => {
+    if (group.isLeft) return 'groups.gone.unknown';
+    if (!app.canSave) return 'groups.error.off';
+    if (view?.item !== undefined) return 'groups.off.unsent';
+    if (!app.online) return 'groups.off.offline';
+    return group.isWhole && view !== null && view.epoch !== null && groupBase(view) !== null
+      ? null
+      : 'groups.off.loading';
+  });
+
+  let looked = $state.raw<{ name: string; why: 'empty' | 'long' } | null>(null);
+  const error = $derived(
+    !isChanged || looked === null || looked.name !== name
+      ? undefined
+      : t(looked.why === 'empty' ? 'groups.error.empty' : 'groups.error.long_group'),
+  );
+  let busy = $state<'name' | 'life' | null>(null);
+  /** What came of the last change, and which part of the screen says so. */
+  let said = $state.raw<{ of: 'name' | 'life'; key: MessageKey; now?: string } | null>(null);
+
+  /** The last change, to be sent as the same one again when nobody knows whether it arrived. */
+  let last: { what: string; op: PhoneOp } | null = null;
+  function sameAgain(what: unknown, make: () => PhoneOp): PhoneOp {
+    const words = JSON.stringify(what);
+    if (last?.what !== words) last = { what: words, op: make() };
+    return last.op;
+  }
+
+  type Why = Exclude<Extract<ChangeAnswer, { ok: false }>['why'], 'gone'>;
+  const SAYS: Record<Why | 'saved', MessageKey> = {
+    saved: 'groups.saved',
+    offline: 'groups.off.offline',
+    later: 'groups.change.later',
+    conflict: 'groups.conflict',
+    limit: 'groups.change.limit',
+    refused: 'groups.change.refused',
+  };
+
+  /** Makes a change and says what came of it; true when it was made. */
+  async function change(of: 'name' | 'life', op: PhoneOp): Promise<boolean> {
+    busy = of;
+    said = null;
+    try {
+      const answer = await app.change(op);
+      if (!answer.ok && (answer.why === 'offline' || answer.why === 'later')) {
+        said = { of, key: SAYS[answer.why] };
+        return false;
+      }
+      last = null;
+      // The screen hears of the new state a moment later than this.
+      const now = await app.store.read((all) => viewGroup(all, g)).catch(() => null);
+      if (answer.ok) {
+        if (now !== null) take(now);
+        if (of === 'name') said = { of, key: SAYS.saved };
+        return true;
+      }
+      if (answer.why === 'gone') return false;
+      said = { of, key: SAYS[answer.why] };
+      const base = now === null ? null : groupBase(now);
+      if (answer.why !== 'conflict' || now?.group == null || base === null) return false;
+      if (of === 'name' && now.group.name !== start?.name) said = { ...said, now: now.group.name };
+      // The person has been told what is so now, and may choose to go over it.
+      if (isChanged) start = { name: now.group.name, base };
+      else take(now);
+      return false;
+    } finally {
+      busy = null;
+    }
+  }
+
+  const rename = submits(async () => {
+    if (busy !== null || off !== null || start === null || !isChanged) return false;
+    const why = groupNameProblem(name);
+    if (why !== null) {
+      looked = { name, why };
+      return false;
+    }
+    const { base } = start;
+    const patch = { name };
+    const op = sameAgain([patch, base], () => setGroupOp(g, base, patch, systemClock, systemRng));
+    return change('name', op);
+  });
+
+  let isAsking = $state(false);
+  /** The state that the person saw when they were asked. */
+  let asked: Base | null = null;
+
+  function ask(): void {
+    asked = view === null ? null : groupBase(view);
+    said = null;
+    isAsking = asked !== null;
+  }
+
+  async function changeLife(k: 'group.delete' | 'group.restore', base: Base | null): Promise<void> {
+    if (busy !== null || base === null) return;
+    const op = sameAgain([k, base], () => groupLifeOp(k, g, base, systemClock, systemRng));
+    const isDone = await change('life', op);
+    // After a conflict the question was about something that is no longer so.
+    if (isDone || said?.key === SAYS.conflict || view === null) isAsking = false;
+  }
+</script>
+
+{#snippet answer(of: 'name' | 'life')}
+  <Live role="status">
+    {#if said?.of === of}
+      <!-- i18n-lint key: none of them has an argument -->
+      <p class:wrong={said.key !== SAYS.saved}><Msg key={said.key} /></p>
+      {#if said.now !== undefined}
+        <p><Msg key="groups.conflict.name" args={{ name: { raw: said.now } }} /></p>
+      {/if}
+    {/if}
+  </Live>
+{/snippet}
+
+{#if group.state === 'gone'}
+  <GroupGone {app} {leave} {g} entry={group.entry} kept={group.read.kept} />
+{:else}
+  <Screen title={t('groups.settings')} back={`/g/${view?.id ?? g}`}>
+    {#if view === null}
+      <Busy label={t('ui.loading')} />
+    {:else}
+      <!-- i18n-lint key: none of them has an argument -->
+      {#if off !== null}<Live role="status"><p class="off"><Msg key={off} /></p></Live>{/if}
+      {#if isDeleted}
+        <Card>
+          <p>
+            {#if view.member.purge_after === null}<Msg key="groups.deleted" />
+            {:else}<Msg
+                key="groups.deleted.until"
+                args={{ day: formatDayOf(view.member.purge_after, i18n.region) }}
+              />{/if}
+          </p>
+          {@render answer('life')}
+          <Button
+            busy={busy === 'life'}
+            disabled={off !== null}
+            onclick={() => void changeLife('group.restore', view === null ? null : groupBase(view))}
+            ><Msg key="groups.restore" /></Button
+          >
+        </Card>
+      {:else}
+        <Card>
+          <form onsubmit={rename}>
+            <Field label={t('groups.name')} {error} bind:value={name} />
+            {@render answer('name')}
+            <Button type="submit" busy={busy === 'name'} disabled={off !== null || !isChanged}
+              ><Msg key="groups.save" /></Button
+            >
+          </form>
+        </Card>
+        <Card>
+          <p><Msg key="groups.delete.body" /></p>
+          {#if !isAsking}{@render answer('life')}{/if}
+          <Button kind="danger" disabled={off !== null} onclick={ask}
+            ><Msg key="groups.delete" /></Button
+          >
+        </Card>
+      {/if}
+    {/if}
+  </Screen>
+{/if}
+
+<Sheet
+  open={isAsking}
+  title={t('groups.delete.title', { name: { raw: view?.group?.name ?? '' } })}
+  onclose={() => {
+    if (busy === null) isAsking = false;
+  }}
+>
+  <p><Msg key="groups.delete.body" /></p>
+  {@render answer('life')}
+  {#snippet actions()}
+    <Button
+      kind="danger"
+      busy={busy === 'life'}
+      onclick={() => void changeLife('group.delete', asked)}><Msg key="groups.delete" /></Button
+    >
+    <Button kind="quiet" onclick={() => (isAsking = false)}><Msg key="groups.remove.keep" /></Button
+    >
+  {/snippet}
+</Sheet>
+
+<style>
+  p {
+    margin: 0;
+  }
+
+  .off {
+    color: var(--text2);
+  }
+
+  .wrong {
+    color: var(--owe);
+  }
+
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+</style>

@@ -439,9 +439,101 @@
     "message": "Signing out",
     "note": "Stands alone on the screen for a moment while the phone signs out and deletes what the app kept."
   },
+  "groups.account": {
+    "message": "Has an account",
+    "note": "Below the name of a person in a group: they signed in with an account of their own."
+  },
+  "groups.add": {
+    "message": "Add someone",
+    "note": "Button that opens the sheet for a new person in a group, and its title."
+  },
+  "groups.add.another": {
+    "message": "Add another",
+    "note": "The same button after groups.add.same."
+  },
+  "groups.add.anyway": {
+    "message": "Add anyway",
+    "note": "The same button after groups.add.mixed."
+  },
+  "groups.add.done": {
+    "message": "Added {name}.",
+    "note": "After a person was added, while the sheet stays open for the next one."
+  },
+  "groups.add.go": {
+    "message": "Add",
+    "note": "Button that adds the person whose name was typed."
+  },
+  "groups.add.mixed": {
+    "message": "This name mixes alphabets. Check that it isn't a lookalike.",
+    "note": "Before a person is added whose name has, say, Latin and Cyrillic letters in one word."
+  },
+  "groups.add.name": {
+    "message": "Name",
+    "note": "Label of the field for the name of a new person in a group."
+  },
+  "groups.add.same": {
+    "message": "There's already a {name} here. Add another?",
+    "note": "Asks before a person is added whose name looks like that of another. name is the one who is there."
+  },
+  "groups.added": {
+    "message": "Added {day}",
+    "note": "Below the name of a person in a group, when another one has a name that looks the same. day is a date."
+  },
+  "groups.again": {
+    "message": "Send again",
+    "note": "Button beside something that the server refused, which may work now."
+  },
   "groups.away": {
     "message": "Put away",
     "note": "Below the name of a group in the list that was deleted, by a member or because nobody used it for a year. It can be brought back for 90 days."
+  },
+  "groups.bills": {
+    "message": "Bills are coming in the next version.",
+    "note": "Below the people of a group: this version of the app has no bills yet."
+  },
+  "groups.change.later": {
+    "message": "This didn't work. Try again in a moment.",
+    "note": "After a change of a group that the server did not take right now."
+  },
+  "groups.change.limit": {
+    "message": "That was a lot for one day. Try again tomorrow.",
+    "note": "After a change of a group that the limit for one day did not let through."
+  },
+  "groups.change.refused": {
+    "message": "This couldn't be changed.",
+    "note": "After a change of a group that the server refused."
+  },
+  "groups.conflict": {
+    "message": "Someone changed this just now. Check it and try again.",
+    "note": "After a change of a group that somebody else had changed a moment before. It was not saved."
+  },
+  "groups.conflict.name": {
+    "message": "The name is now {name}.",
+    "note": "Below groups.conflict: the name that somebody else gave the group."
+  },
+  "groups.currency": {
+    "message": "Currency",
+    "note": "Label of the list from which somebody picks the currency of a new group."
+  },
+  "groups.delete": {
+    "message": "Delete the group",
+    "note": "Button in the settings of a group, and the one that says yes to groups.delete.title."
+  },
+  "groups.delete.body": {
+    "message": "Everyone loses this group. Anyone in it can bring it back for 90 days.",
+    "note": "Below groups.delete.title, and in the settings above the button."
+  },
+  "groups.delete.title": {
+    "message": "Delete {name}?",
+    "note": "Asks before a group is deleted. name is the group."
+  },
+  "groups.deleted": {
+    "message": "This group was deleted.",
+    "note": "At the top of a group that somebody deleted, and in its settings."
+  },
+  "groups.deleted.until": {
+    "message": "This group was deleted. Anyone in it can bring it back until {day}.",
+    "note": "The same as groups.deleted, when the last day is known. day is a date."
   },
   "groups.empty": {
     "message": "No groups yet",
@@ -451,9 +543,129 @@
     "message": "Open a group's link to join it again.",
     "note": "Stands in the place of the list of groups for a person without an account whose last group is gone."
   },
+  "groups.error.empty": {
+    "message": "Type a name.",
+    "note": "Below the field for the name of a group or a person, when it is empty."
+  },
+  "groups.error.full": {
+    "message": "This phone is out of space, so this wasn't saved. Free some space, then try again.",
+    "note": "Below a form that could not be saved on the phone, because it is full. What was typed is still in the form."
+  },
+  "groups.error.long_group": {
+    "message": "Use 60 characters or fewer.",
+    "note": "Below the field for the name of a group that is too long."
+  },
+  "groups.error.long_person": {
+    "message": "Use 40 characters or fewer.",
+    "note": "Below the field for the name of a person that is too long."
+  },
+  "groups.error.off": {
+    "message": "Nothing can be saved right now. What you typed stays here.",
+    "note": "Below a form that is off, because nobody can say who is using the phone."
+  },
+  "groups.error.save": {
+    "message": "This wasn't saved. Try again.",
+    "note": "Below a form that could not be saved on the phone. What was typed is still in the form."
+  },
+  "groups.failed": {
+    "message": "That didn't work. Try again.",
+    "note": "After a tap on a button of a group that could not do what it says."
+  },
+  "groups.forget": {
+    "message": "Remove from the list",
+    "note": "Button on the screen of a group that left the phone: it goes from the list of groups."
+  },
+  "groups.forget.body": {
+    "message": "Nobody else has them, and nobody can bring them back.",
+    "note": "Below groups.forget.title. It is about one change or several."
+  },
+  "groups.forget.title": {
+    "message": "{n, plural, one {Remove # change too?} other {Remove # changes too?}}",
+    "note": "Asks before a group that left the phone goes from the list together with what was never sent."
+  },
   "groups.gone": {
     "message": "Not on this phone anymore",
     "note": "Below the name of a group at the end of the list: the person was in it on this phone, and is not now."
+  },
+  "groups.gone.claimed": {
+    "message": "Someone with an account took over the name you had in {name}.",
+    "note": "On the screen of a group that left the phone. name is the group, or groups.some_group."
+  },
+  "groups.gone.kept": {
+    "message": "{n, plural, one {# change you made there was never sent. It is still on this phone.} other {# changes you made there were never sent. They are still on this phone.}}",
+    "note": "On the screen of a group that left the phone, when something was typed there that did not get out."
+  },
+  "groups.gone.link_reset": {
+    "message": "This group's link was changed. Ask someone in the group for the new one.",
+    "note": "On the screen of a group that left the phone, because it was in it by its old link."
+  },
+  "groups.gone.open": {
+    "message": "Open a new link",
+    "note": "Button on the screen of a group that left the phone: it takes a link that was copied."
+  },
+  "groups.gone.purged": {
+    "message": "The time to bring {name} back is over. It was deleted for good.",
+    "note": "On the screen of a group that left the phone. name is the group, or groups.some_group."
+  },
+  "groups.gone.removed": {
+    "message": "Someone took you out of {name}.",
+    "note": "On the screen of a group that left the phone. name is the group, or groups.some_group."
+  },
+  "groups.gone.signed_out": {
+    "message": "A member signed this phone out of {name}.",
+    "note": "On the screen of a group that left the phone. name is the group, or groups.some_group."
+  },
+  "groups.gone.title": {
+    "message": "Not on this phone",
+    "note": "Title of the screen of a group that the phone does not have and whose name it cannot say."
+  },
+  "groups.gone.unknown": {
+    "message": "This group isn't on this phone.",
+    "note": "On the screen of a group that the phone does not have, when nobody knows why."
+  },
+  "groups.kind": {
+    "message": "What is it for?",
+    "note": "Above the four kinds of a group when somebody makes one: home, trip, couple, other."
+  },
+  "groups.kind.couple": {
+    "message": "Couple",
+    "note": "A kind of group: two people who are a couple."
+  },
+  "groups.kind.home": {
+    "message": "Home",
+    "note": "A kind of group: people who share a home."
+  },
+  "groups.kind.other": {
+    "message": "Other",
+    "note": "A kind of group: anything but a home, a trip or a couple."
+  },
+  "groups.kind.trip": {
+    "message": "Trip",
+    "note": "A kind of group: people who travel together."
+  },
+  "groups.loading.later": {
+    "message": "This group couldn't be loaded yet. Pitchkin keeps trying.",
+    "note": "In a group of which the phone has only a part, when the server did not give the rest."
+  },
+  "groups.loading.offline": {
+    "message": "The rest of this group comes when you're online.",
+    "note": "In a group of which the phone has only a part, without a network."
+  },
+  "groups.make": {
+    "message": "Make the group",
+    "note": "Button that makes the new group."
+  },
+  "groups.make.guest": {
+    "message": "Only people with an account can start a group.",
+    "note": "In place of the form for a new group, for somebody who is here without an account."
+  },
+  "groups.make.wait": {
+    "message": "Pitchkin is still getting your name. Go online for a moment, then try again.",
+    "note": "Below the form for a new group while the phone does not know the name of the account yet."
+  },
+  "groups.name": {
+    "message": "Name of the group",
+    "note": "Label of the field for the name of a group, on the screen that makes one and in its settings."
   },
   "groups.nameless": {
     "message": "A group you were in",
@@ -463,6 +675,18 @@
     "message": "New group",
     "note": "A button in the list of groups, for a person with an account."
   },
+  "groups.off.loading": {
+    "message": "This group is still loading. Try again in a moment.",
+    "note": "In the settings of a group while the phone has only a part of it, where everything is off."
+  },
+  "groups.off.offline": {
+    "message": "You need a connection for this.",
+    "note": "In the settings of a group while there is no network, where everything is off."
+  },
+  "groups.off.unsent": {
+    "message": "This group hasn't been sent yet. You can change it once it has.",
+    "note": "In the settings of a group that is only on this phone, where everything is off."
+  },
   "groups.people": {
     "message": "{n, plural, one {# person} other {# people}}",
     "note": "Below the name of a group in the list: how many people are in it."
@@ -471,9 +695,105 @@
     "message": "Needs a look",
     "note": "Beside a group in the list, with a warning sign: the server refused something in it, and the person has to decide what becomes of it."
   },
+  "groups.refused.busy": {
+    "message": "This group was busy. Send this again in a moment.",
+    "note": "Below something that could not be added, because the server was changing the whole group."
+  },
+  "groups.refused.currency_cap": {
+    "message": "This group has no room for another currency. Use one it already has, or square up one you no longer need and add this again.",
+    "note": "Below something that could not be added, because the group has as many currencies as it may have."
+  },
+  "groups.refused.daily_cap": {
+    "message": "That was a lot for one day. Send this again tomorrow.",
+    "note": "Below something that could not be added, because of the limit for one day."
+  },
+  "groups.refused.forbidden": {
+    "message": "You can't add this here.",
+    "note": "Below something that could not be added, because this person may not do it."
+  },
+  "groups.refused.general": {
+    "message": "This couldn't be added.",
+    "note": "Below something that the server refused, when there is nothing better to say."
+  },
+  "groups.refused.group_deleted": {
+    "message": "Someone deleted this group. When it is back, send this again.",
+    "note": "Below something that could not be added, because the group was deleted meanwhile."
+  },
+  "groups.refused.name_invalid": {
+    "message": "This name can't be used. Make it shorter, or leave out unusual signs.",
+    "note": "Below a person or a group that could not be added, because of the name."
+  },
+  "groups.refused.seat_cap": {
+    "message": "This group has no room for another name. Make a new group for more people.",
+    "note": "Below a person who could not be added, because the group is full."
+  },
+  "groups.refused.seat_cap_guest": {
+    "message": "Guests can't add more names to this group. Ask someone in it who has an account to add this one.",
+    "note": "Below a person who could not be added, for somebody without an account."
+  },
+  "groups.remove": {
+    "message": "Remove",
+    "note": "Button beside something that the server refused, and the one that says yes to groups.remove.title."
+  },
+  "groups.remove.body": {
+    "message": "It was never added, so nobody else has it.",
+    "note": "Below groups.remove.title."
+  },
+  "groups.remove.keep": {
+    "message": "Keep it",
+    "note": "Button that says no to groups.remove.title and to groups.delete.title."
+  },
+  "groups.remove.more": {
+    "message": "{n, plural, one {# other change waits for this one and goes too.} other {# other changes wait for this one and go too.}}",
+    "note": "Below groups.remove.title, when more is removed with it."
+  },
+  "groups.remove.title": {
+    "message": "Remove {name}?",
+    "note": "Asks before something that was never sent is removed. name is a person or a group."
+  },
+  "groups.removed_unsure": {
+    "message": "One may have been sent already. It will come back if it was.",
+    "note": "After something was removed that the server may have got a moment before."
+  },
+  "groups.restore": {
+    "message": "Bring it back",
+    "note": "Button in the settings of a group that was deleted."
+  },
+  "groups.save": {
+    "message": "Save",
+    "note": "Button that saves the new name of the group."
+  },
+  "groups.saved": {
+    "message": "Saved.",
+    "note": "After the new name of the group was saved."
+  },
+  "groups.settings": {
+    "message": "Settings",
+    "note": "Button that leads to the settings of the group, and the title of that screen."
+  },
+  "groups.share": {
+    "message": "Share the link",
+    "note": "Button that leads to the screen with the link of the group."
+  },
+  "groups.show_all": {
+    "message": "Show all {n} people",
+    "note": "Button below the first people of a large group. n is how many there are, always more than one."
+  },
+  "groups.some_group": {
+    "message": "a group you were in",
+    "note": "Stands in a sentence for the name of a group that the phone must not say."
+  },
+  "groups.unsent": {
+    "message": "Couldn't be sent",
+    "note": "Beside a person or a group with a warning sign: the server refused it."
+  },
   "groups.waiting": {
     "message": "Not sent yet",
     "note": "Beside a group in the list, with a small cloud: something in it is only on this phone so far."
+  },
+  "groups.you": {
+    "message": "You",
+    "note": "Beside the name of the person who is looking, in the list of the people of a group."
   },
   "install.android_add": {
     "message": "Tap \"Add to Home screen\" or \"Install app\".",

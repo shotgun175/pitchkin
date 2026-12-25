@@ -72,6 +72,18 @@ export function formatWhen(at: number, now: number, locale: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
 }
 
+/** Lists some currencies by the names a region gives them, in the order of those names. */
+export function currencyNames(
+  codes: Iterable<string>,
+  locale: string,
+): { code: string; name: string }[] {
+  const names = new Intl.DisplayNames(locale, { type: 'currency' });
+  const { compare } = new Intl.Collator(locale);
+  return [...codes]
+    .map((code) => ({ code, name: names.of(code) ?? code }))
+    .sort((a, b) => compare(a.name, b.name));
+}
+
 /** Writes a number that counts things. */
 export function formatCount(n: number, locale: string): string {
   return new Intl.NumberFormat(locale).format(n);
