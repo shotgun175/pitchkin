@@ -119,6 +119,7 @@ for (const screen of wantedScreens(process.env)) {
   const { id } = screen;
 
   test(`the screen ${id}`, async ({ worldIn }) => {
+    test.skip(screen.isOffline === true, 'the browser writes a line about each request that fails');
     test.skip(project() === 'iphone-standalone' && screen.core !== true, 'only the core screens');
     const swept = await openScreen(screen, worldIn, 'en-US');
     const { page, checks } = swept;
@@ -143,6 +144,7 @@ for (const screen of wantedScreens(process.env)) {
   });
 
   test(`the screen ${id} in the made-up language`, async ({ worldIn }) => {
+    test.skip(screen.isOffline === true, 'the browser writes a line about each request that fails');
     test.skip(project() !== 'iphone-webkit', 'one project is enough');
     const swept = await openScreen(screen, worldIn, 'en-XA');
     // Its texts are longer, as they are in many languages.

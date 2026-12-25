@@ -8,6 +8,8 @@ export type Screen = {
   route: string;
   /** Swept for every pull request, whatever it changed. */
   core?: true;
+  /** It is shown without a network. */
+  isOffline?: true;
   /** Opens it on a phone of the world, and comes back when all of it is there. */
   open(w: World): Promise<Page>;
 };
@@ -55,6 +57,7 @@ export const SCREENS: readonly Screen[] = [
   {
     id: 'offline',
     route: '/',
+    isOffline: true,
     open: async (w) => {
       const page = await openGroups(await w.robin(), NAMES.trip);
       await page.context().setOffline(true);
