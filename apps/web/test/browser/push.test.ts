@@ -642,6 +642,27 @@ describe('the running app', () => {
     },
   );
 
+  it('lets another tab take no bill while it empties the phone, and that tab says why too', async () => {
+    const app = await withNotices();
+    const other = await start();
+    await settled();
+    world.before = ({ path }) => problem(401, path === PATH ? 'device_revoked' : 'signed_out');
+    // The first steps of the wipe hang, before any tab is told of it.
+    const hangs = vi
+      .spyOn(navigator.serviceWorker, 'getRegistrations')
+      .mockReturnValue(new Promise(() => undefined));
+    world.takes = (ms) => (ms === 3_000 ? 1_500 : ms);
+    void app.turnOffNotices().catch(() => undefined);
+    await until(() => app.phase === 'ending');
+    await expect(other.create(addBill(1))).rejects.toThrow('signing_out');
+    await world.pass(31_000);
+    expect(other.phase).toBe('ended');
+    hangs.mockRestore();
+    await until(() => app.phase === 'ended' && other.reason === 'revoked', 10_000);
+    expect([app.reason, app.lost, other.lost]).toEqual(['revoked', 0, 0]);
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
   it('does nothing before the server has said what it knows of this session', async () => {
     await world.stop(await withNotices());
     const { before } = world;

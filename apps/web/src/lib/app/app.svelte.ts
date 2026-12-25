@@ -49,7 +49,7 @@ import { Triggers, type Ended } from './triggers';
 import { dropItem, dropNobodys, unsentOf, type Taken, type Unsent } from './unsent';
 import { forceUpdate, hold, update } from './update.svelte';
 
-import { dropReceipts, hasMarker, setMarker, wipePhone } from './wipe';
+import { clearMarker, dropReceipts, hasMarker, setMarker, wipePhone } from './wipe';
 
 export { AppError, type ChangeAnswer };
 
@@ -707,9 +707,10 @@ export class App {
     };
   }
 
-  /** Ends the page, or says better why it has ended: the database may be gone before the word comes. */
+  /** Ends the page, or says better why it has ended: it may have seen before the word that all is going. */
   private hearWipe(why: WhyWiped): void {
-    if (this.shownPhase === 'ended' && this.shownReason === 'emptied') this.show('ended', why);
+    if (this.shownPhase === 'ended' && ['emptied', 'other_tab'].includes(this.shownReason ?? ''))
+      this.show('ended', why);
     this.gone(why);
   }
 
@@ -1044,13 +1045,16 @@ export class App {
     this.isRevoking = true;
     this.stopFor('ending');
     this.now.db.close();
+    // An app that is stopped in the middle finishes at its next start, and no tab takes a new change now.
+    setMarker();
     const left = await wipePhone(this.p.name, {
       own: this.channel,
       why: 'revoked',
       limit: this.p.limit,
     });
-    // The next start tries again to delete what is left.
-    if (left.length > 0) setMarker();
+    if (left.length === 0) clearMarker();
+    // The wipe has made room for it on a phone that was full.
+    else setMarker();
     this.lostCount = lost;
     this.show('ended', 'revoked');
   }

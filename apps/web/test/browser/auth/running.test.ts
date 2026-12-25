@@ -10,7 +10,7 @@ import { CONFIG, FakeGoogle } from '../../node/auth/google';
 import { FakeWeb, type Answer } from '../../node/auth/web';
 import { addBill } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
-import { asks, MOM, signedIn, World } from '../app/tab';
+import { asks, MOM, problem, signedIn, World } from '../app/tab';
 import { deleteDatabase, until } from '../db/names';
 
 // The sign-up and the sign-in on the real app: its stores, its sign-out and the locks of the browser.
@@ -190,6 +190,34 @@ describe('a request of a screen that is told of a sign-out from elsewhere', () =
       expect(next.phase).toBe('signed_out');
       expect(await next.settings.all()).toMatchObject({ language: 'en' });
     });
+  });
+
+  it('is remembered when the app is closed at once, and the next start empties the phone', async () => {
+    world.session = ANA;
+    const app = await world.started();
+    await world.network(false);
+    await app.create(addBill(1));
+    // The first step of the wipe never ends, so that this page does no more than one that is gone.
+    const hangs = vi
+      .spyOn(navigator.serviceWorker, 'getRegistrations')
+      .mockReturnValue(new Promise(() => undefined));
+    world.takes = () => 2 ** 30;
+    web.answer = () => revoked;
+    world.before = () => problem(401, 'signed_out');
+    await ask();
+    expect(app.phase).toBe('ending');
+    await world.stop(app);
+    hangs.mockRestore();
+    world.takes = (ms) => ms;
+    world.before = () => ({ kind: 'offline' });
+    const next = await world.started();
+    expect([next.phase, next.identity, next.pending]).toEqual(['signed_out', null, true]);
+    expect(await leftovers(world.name)).toEqual([`storage:${PENDING}`]);
+    world.before = () => problem(401, 'signed_out');
+    await world.network(true);
+    await until(() => !next.pending);
+    expect(next.phase).toBe('signed_out');
+    expect(hasMarker()).toBe(false);
   });
 
   it('tells no app that is closed', async () => {

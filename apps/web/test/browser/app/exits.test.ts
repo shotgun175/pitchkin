@@ -48,6 +48,14 @@ async function typed(app: App, count: number): Promise<void> {
   for (let n = 1; n <= count; n += 1) await app.create(addBill(n));
 }
 
+/** Lets localStorage take nothing, until the function that this gives is called. */
+const full = (): (() => void) => {
+  const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('full', 'QuotaExceededError');
+  });
+  return () => spy.mockRestore();
+};
+
 describe('a sign-out', () => {
   it('asks first when something was not sent, and does nothing', async () => {
     const app = await world.started();
@@ -340,14 +348,6 @@ describe('a sign-out', () => {
     expect(outs()).toBe(1);
     expect(await leftovers(world.name)).toEqual([]);
   });
-
-  /** Lets localStorage take nothing, until the function that this gives is called. */
-  const full = (): (() => void) => {
-    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new DOMException('full', 'QuotaExceededError');
-    });
-    return () => spy.mockRestore();
-  };
 
   it('says that it is not finished when the phone cannot even remember that', async () => {
     const app = await world.started();
@@ -827,21 +827,28 @@ describe('a sign-out that could not delete everything', () => {
     expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(world.name);
   });
 
-  it('is finished at the next start also when the phone was signed out from elsewhere', async () => {
-    const app = await world.started();
-    await caches.open('receipts');
-    world.before = () => problem(401, 'device_revoked');
-    vi.spyOn(CacheStorage.prototype, 'delete').mockRejectedValue(new Error('no'));
-    await world.pass(31 * SECOND);
-    await until(() => app.phase === 'ended');
-    expect(hasMarker()).toBe(true);
-    vi.restoreAllMocks();
-    await world.stop(app);
-    world.before = () => problem(401, 'signed_out');
-    const next = await world.started();
-    expect(next).toMatchObject({ phase: 'signed_out', pending: false });
-    expect(await leftovers(world.name)).toEqual([`database:${world.name}`]);
-  });
+  it.each(['', ' and had no room to remember it before the wipe'])(
+    'is finished at the next start also when the phone was signed out from elsewhere%s',
+    async (more) => {
+      const app = await world.started();
+      await caches.open('receipts');
+      world.before = () => problem(401, 'device_revoked');
+      const hasRoom = more === '' ? null : full();
+      vi.spyOn(CacheStorage.prototype, 'delete').mockImplementation(() => {
+        hasRoom?.();
+        return Promise.reject(new Error('no'));
+      });
+      await world.pass(31 * SECOND);
+      await until(() => app.phase === 'ended');
+      expect(hasMarker()).toBe(true);
+      vi.restoreAllMocks();
+      await world.stop(app);
+      world.before = () => problem(401, 'signed_out');
+      const next = await world.started();
+      expect(next).toMatchObject({ phase: 'signed_out', pending: false });
+      expect(await leftovers(world.name)).toEqual([`database:${world.name}`]);
+    },
+  );
 });
 
 describe('a phone that was signed out from elsewhere', () => {
