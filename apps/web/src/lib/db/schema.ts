@@ -87,7 +87,9 @@ export function openDb(o: Options = {}): PitchkinDb {
   };
 
   db.on('versionchange', (event) => {
-    if (!event.newVersion) end();
+    // One that was closed while it opened got its connection only after that, and nobody else closes it.
+    if (db.isOver) db.close();
+    else if (!event.newVersion) end();
     else if (!isLeaving) {
       isLeaving = true;
       void leave();
