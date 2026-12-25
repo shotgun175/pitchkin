@@ -1,4 +1,7 @@
 import { expect, type Page } from '@playwright/test';
+import { newEntityId } from '@pitchkin/engine';
+import { clock } from './ports/clock';
+import { rng } from './ports/rng';
 import { NAMES, type World } from './world';
 
 /** A screen of the app in one of its states. handbook/testing.md says how to add one. */
@@ -25,6 +28,26 @@ async function openGroups(page: Page, name: string): Promise<Page> {
   // Its people come a moment after its name.
   await expect(page.locator('main li small')).toBeVisible();
   return page;
+}
+
+/** Makes a group for a screen that changes it, and opens it on the phone of its maker. */
+async function openOwnGroup(w: World): Promise<{ page: Page; g: string }> {
+  const owner = await w.people.account(NAMES.robin);
+  const { id } = await w.people.group(owner, { name: NAMES.trip, seats: [NAMES.bo] });
+  await owner.page.goto(`/g/${id}`);
+  await expect(owner.page.locator('main li')).toHaveCount(2);
+  return { page: owner.page, g: id };
+}
+/** Adds a person on the screen of a group. */
+async function addPerson(page: Page, name: string): Promise<void> {
+  const before = await page.locator('main li').count();
+  await page.locator('main button[data-kind="spark"]').click();
+  // A sheet that has just opened is deaf to a tap, but not to a key.
+  await page.locator('dialog[open] input').fill(name);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main li')).toHaveCount(before + 1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
 }
 
 /** Every screen of the app. The sweep looks at each of them. */
@@ -64,6 +87,95 @@ export const SCREENS: readonly Screen[] = [
       const page = await openGroups(await w.robin(), NAMES.trip);
       await page.context().setOffline(true);
       await expect(page.locator('[data-banner="offline"]')).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'new-group',
+    route: '/new',
+    open: async (w) => {
+      const page = await w.robin();
+      await page.goto('/new');
+      await expect(page.locator('main form button[type="submit"]')).toBeEnabled();
+      return page;
+    },
+  },
+  {
+    id: 'group',
+    route: '/g/[id]',
+    core: true,
+    open: async (w) => {
+      const page = await w.robin();
+      await page.goto(`/g/${(await w.trip()).id}`);
+      await expect(page.locator('main li')).toHaveCount(4);
+      return page;
+    },
+  },
+  {
+    id: 'group-pending',
+    route: '/g/[id]',
+    isOffline: true,
+    open: async (w) => {
+      const { page } = await openOwnGroup(w);
+      await page.context().setOffline(true);
+      await expect(page.locator('[data-banner="offline"]')).toBeVisible();
+      await addPerson(page, 'Kim');
+      return page;
+    },
+  },
+  {
+    id: 'group-refused',
+    route: '/g/[id]',
+    isOffline: true,
+    open: async (w) => {
+      const { page, g } = await openOwnGroup(w);
+      await page.context().setOffline(true);
+      await addPerson(page, 'Kim');
+      // Meanwhile somebody deletes the group, and brings it back once the server has refused Kim.
+      const life = (k: 'group.delete' | 'group.restore', b: number): Promise<unknown> =>
+        w.people.sendOps(page.context(), [
+          { id: newEntityId(clock, rng), g, at: clock.now(), k, b, ep: 1 },
+        ]);
+      await life('group.delete', 1);
+      await page.context().setOffline(false);
+      await expect(page.locator('main li button')).toHaveCount(2);
+      await life('group.restore', 2);
+      await page.evaluate(() => dispatchEvent(new Event('online')));
+      await expect(page.locator('main button[data-kind="spark"]')).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'group-deleted',
+    route: '/g/[id]',
+    open: async (w) => {
+      const { page, g } = await openOwnGroup(w);
+      await w.people.sendOps(page.context(), [
+        { id: newEntityId(clock, rng), g, at: clock.now(), k: 'group.delete', b: 1, ep: 1 },
+      ]);
+      await page.reload();
+      await expect(page.locator('main button[data-kind="spark"]')).toBeHidden();
+      await heading(page);
+      return page;
+    },
+  },
+  {
+    id: 'group-gone',
+    route: '/g/[id]',
+    open: async (w) => {
+      const page = await w.robin();
+      await page.goto(`/g/${newEntityId(clock, rng)}`);
+      await expect(page.locator('main button[data-kind="main"]')).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'settings',
+    route: '/g/[id]/settings',
+    open: async (w) => {
+      const { page, g } = await openOwnGroup(w);
+      await page.goto(`/g/${g}/settings`);
+      await expect(page.locator('main button[data-kind="danger"]')).toBeEnabled();
       return page;
     },
   },
