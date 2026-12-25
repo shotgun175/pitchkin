@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   appendFileSync,
   cpSync,
@@ -27,6 +27,7 @@ import {
   buildProblems,
   PROVEN,
   startScript,
+  workerStamp,
 } from '../check-build.mjs';
 
 const GOOGLE = 'https://identitytoolkit.googleapis.com https://securetoken.googleapis.com';
@@ -61,6 +62,9 @@ const [START, APP, NODE, CHUNK, STYLE] = [
   '_app/immutable/chunks/Bjy-W4x2.js',
   '_app/immutable/assets/0.C9Mp7b-w.css',
 ] as const;
+/** A worker that keeps all hashed files, but knows no hash of the others, and the one of a kill switch. */
+const WORKER = `self.a = ${JSON.stringify([START, APP, NODE, CHUNK, STYLE])};`;
+const KILL = 'self.registration.unregister();';
 
 let folder = '';
 /** Writes a file of the build. */
@@ -72,6 +76,8 @@ function write(path: string, text: string): void {
 const add = (path: string, text: string) => (): void => appendFileSync(join(folder, path), text);
 /** Takes a file or a folder out of the build. */
 const drop = (path: string) => (): void => rmSync(join(folder, path), { recursive: true });
+/** The worker of the build that is there. */
+const workerOf = (): string => `${WORKER}self.c = '${workerStamp(folder)}';`;
 /** Changes the page of the build. */
 const change = (from: string | RegExp, to: string | ((found: string) => string)) => (): void => {
   const before = readFileSync(join(folder, 'index.html'), 'utf8');
@@ -120,7 +126,7 @@ function writeBuild(flavor: Flavor, { worker = false } = {}): void {
   // Dexie asks in this way whether the page runs on the developer's computer.
   write(CHUNK, 'export const a = /^(http|https):\\/\\/(localhost|127\\.0\\.0\\.1)/.test("a");');
   write(STYLE, '.a { color: red; background: url(/fonts/a.woff2); }');
-  if (worker) write('service-worker.js', 'self.a = 1;');
+  if (worker) write('service-worker.js', workerOf());
 }
 const flavor = (env: string, more = {}): Flavor => readFlavor('.', { env, ...more });
 const problems = (name: FlavorName = 'production'): string[] => buildProblems(folder, name);
@@ -188,7 +194,7 @@ describe('check-build', () => {
     // A service worker lists every file of the build, which says nothing.
     writeBuild(flavor('production'), { worker: true });
     write(one, '');
-    write('service-worker.js', `self.a = ['/${one}'];`);
+    write('service-worker.js', `${workerOf()}self.b = ['${one}'];`);
     expect(problems()).toEqual([unnamed(one)]);
     add(CHUNK, `;import('./AAAAAAA1.js');`)();
     expect(problems()).toEqual([]);
@@ -299,10 +305,59 @@ describe('check-build', () => {
     const made = flavor('production', { killSwitch: true });
     writeBuild(made);
     expect(problems()).toEqual(['service-worker.js: is missing']);
-    write('service-worker.js', 'self.a = 1;');
+    write('service-worker.js', KILL);
     expect(problems()).toEqual([]);
     writeBuild(made, { worker: true });
+    write('service-worker.js', KILL);
     expect(problems()).toEqual(['index.html: registers the worker that is to go']);
+  });
+
+  it('wants the worker that belongs to the build', () => {
+    writeBuild(flavor('production'), { worker: true });
+    write('service-worker.js', KILL);
+    expect(problems()).toEqual(['service-worker.js: is the one of a kill switch']);
+    writeBuild(flavor('production', { killSwitch: true }));
+    write('service-worker.js', WORKER);
+    expect(problems()).toEqual(['service-worker.js: does not take itself off the phone']);
+  });
+
+  it('wants a worker that keeps every hashed file, and is small and whole by itself', () => {
+    writeBuild(flavor('production'), { worker: true });
+    const noise = randomBytes(41 * 1024).toString('base64');
+    const whole = workerOf();
+    for (const [source, problem] of [
+      [WORKER, 'has other hashes than the files; build again'],
+      [whole.replace(APP, ''), `does not keep ${APP}, so the app would not start offline`],
+      [`import './a.js';${whole}`, 'loads another file'],
+      [`export * from './a.js';${whole}`, 'loads another file'],
+      [`${whole}self.b = () => import('./a.js');`, 'loads another file'],
+      [`${whole}importScripts('/a.js');`, 'loads another file'],
+      [`${whole}self.b = 'DexieError';`, 'holds Dexie'],
+      [`${whole}self.b = 'https://svelte.dev/e/effect_orphan';`, 'holds Svelte'],
+      [`${whole}self.b = '${noise}';`, expect.stringMatching(/^has \d+ bytes after gzip/)],
+    ] as const) {
+      write('service-worker.js', source);
+      const found = problems().map((text) => text.replace('service-worker.js: ', ''));
+      expect(found, source.slice(-60)).toEqual([problem]);
+    }
+  });
+
+  it('hashes what the worker keeps without a hash in its name, and nothing else', () => {
+    const stamp = new Map(
+      workerStamp(folder)
+        .split(',')
+        .map((entry) => entry.split(':') as [string, string]),
+    );
+    expect([...stamp.keys()]).toEqual(
+      expect.arrayContaining(['/tt.js', '/floor.js', '/base.css', '/icons/favicon.svg']),
+    );
+    for (const path of ['/', '/index.html', '/_headers', '/_app/version.json', `/${APP}`])
+      expect(stamp.has(path), path).toBe(false);
+    const tt = readFileSync(join(folder, 'tt.js'));
+    expect(stamp.get('/tt.js')).toBe(createHash('sha256').update(tt).digest('hex'));
+    const before = workerStamp(folder);
+    add('tt.js', ' ')();
+    expect(workerStamp(folder)).not.toBe(before);
   });
 
   it('wants the test language in a test build of today, and refuses it in production', () => {

@@ -2,12 +2,19 @@ import type { AccountSet, Clock, PhoneOp, Rng, SyncConfig } from '@pitchkin/engi
 import { liveQuery } from 'dexie';
 import { DB_NAME, openDb, type PitchkinDb } from '../db/schema';
 import { peekUnsent } from '../db/peek';
-import { SettingsStore, SignupStore } from '../db/settings';
+import { SettingsStore, SignupStore, type Settings } from '../db/settings';
 import { isFullError } from '../db/errors';
 import { DexieStore } from '../db/store';
 import { systemClock } from '../ports/clock';
 import { log } from '../ports/logger';
 import { systemRng } from '../ports/rng';
+import {
+  PushNotices,
+  pushOwner,
+  realBrowser,
+  type NoticesAnswer,
+  type PushBrowser,
+} from '../push/browser';
 import {
   enqueue,
   httpTransport,
@@ -30,14 +37,16 @@ import { cspDiag } from './diag';
 import { AppError } from './error';
 import { GaveUp } from './gave-up';
 import { beginLeaving, isCertain, isLeaving, leavePhone, type ExitPorts, type Loss } from './exits';
+import { leave } from './leave.svelte';
 import { opened } from './links';
 import { hasLocks, realLimit, webLock, type Limit } from './lock';
 import { keepGone, readLook, type Look } from './look';
-import { goHome, isPageSeen, reloadPage, watchPage, type PageEvent } from './page';
+import { goHome, isPageSeen, watchPage, type PageEvent } from './page';
 import { Pending } from './pending.svelte';
 import { Question, type Entry } from './question.svelte';
 import { Triggers, type Ended } from './triggers';
 import { dropItem, dropNobodys, unsentOf, type Taken, type Unsent } from './unsent';
+import { forceUpdate, hold, update } from './update.svelte';
 
 import { dropReceipts, hasMarker, setMarker, wipePhone } from './wipe';
 
@@ -81,6 +90,8 @@ export type AppPorts = {
   forceUpdate: () => Promise<void>;
   /** Keeps the page from loading again until the function that it gives is called. */
   hold: (why: 'session') => () => void;
+  /** The part of the browser that has to do with notices. */
+  push: PushBrowser;
 };
 
 /** How long a request may take, because a round lets nobody else start one until it has ended. */
@@ -108,11 +119,12 @@ function realPorts(): AppPorts {
     diag: cspDiag((window.__pkCsp as Record<string, number> | undefined) ?? {}),
     isOnline: () => navigator.onLine,
     isVisible: isPageSeen,
-    reload: reloadPage,
+    reload: () => update.reload(),
     home: goHome,
-    upgrade: () => Promise.resolve(),
-    forceUpdate: () => Promise.resolve(),
-    hold: () => () => undefined,
+    upgrade: () => update.free(),
+    forceUpdate,
+    hold,
+    push: realBrowser,
   };
 }
 
@@ -122,6 +134,7 @@ export class App {
   private readonly triggers: Triggers;
   private readonly question: Question;
   private readonly pendingOut: Pending;
+  private readonly push: PushNotices;
   private channel: BroadcastChannel | null = null;
   private readonly letGoOf: (() => void)[] = [];
 
@@ -158,7 +171,6 @@ export class App {
   private isRevoking = false;
   /** Says that this tab has begun to use the database, so that a wipe is for it too. */
   private isUsing = false;
-  private isUpdating = false;
   private isClosed = false;
   private readonly counted = $derived.by((): Unsent => {
     const { seen } = this;
@@ -220,6 +232,13 @@ export class App {
         await this.open();
       },
       broke: () => this.breakDown('storage'),
+    });
+    this.push = new PushNotices({
+      browser: this.p.push,
+      settings: () => this.settings,
+      send: (r) => this.send(r),
+      who: () => this.identity,
+      isOnline: () => this.p.isOnline(),
     });
   }
 
@@ -395,6 +414,33 @@ export class App {
   async dismissDiscarded(): Promise<void> {
     await this.withQueue(() => takeDiscarded(this.store));
     await this.look();
+  }
+
+  /**
+   * Turns the notices of this phone on. Call it from a tap and wait for nothing before it, or the browser
+   * does not ask the person. It rejects when the phone cannot store the choice.
+   */
+  async turnOnNotices(): Promise<NoticesAnswer> {
+    if (this.shownPhase !== 'ready' || this.asking) throw new AppError('not_ready');
+    return this.push.turnOn(this.config?.vapid.key ?? null);
+  }
+
+  /** Turns the notices of this phone off, for the server too as soon as it can be reached. */
+  async turnOffNotices(): Promise<void> {
+    if (this.shownPhase !== 'ready' || this.asking) throw new AppError('not_ready');
+    await this.push.turnOff();
+  }
+
+  /** Says by the settings whether the person who is here gets notices on this phone. */
+  hasNotices(settings: Pick<Settings, 'notices' | 'pushFor'>): boolean {
+    return this.push.isOn(settings);
+  }
+
+  /** What the browser and the server say of the notices, for the diagnostics. */
+  async pushState(): Promise<
+    Awaited<ReturnType<PushNotices['state']>> & { server: SyncConfig['push'] | null }
+  > {
+    return { ...(await this.push.state()), server: this.config?.push ?? null };
   }
 
   /**
@@ -626,6 +672,8 @@ export class App {
       await this.pendingOut.resume();
       return;
     }
+    // The tab with the sign-in may be closed before it has looked at the notices of the phone.
+    this.push.isDue = true;
     // An answer to what was asked before that is void.
     this.signIns += 1;
     this.isSignedOut = false;
@@ -635,6 +683,9 @@ export class App {
     await this.look().catch(() => undefined);
     this.question.endByOther();
     this.follow();
+    // Where nobody was, no clock runs that would ask for the first round. Whether that is so cannot be told
+    // here: the store may have said who came before this word did.
+    void this.triggers.fire('change');
   }
 
   /** Reads all that the app shows of itself, in one transaction. */
@@ -688,6 +739,8 @@ export class App {
 
   /** Shows other screens. */
   private show(phase: Phase, reason: Reason = null): void {
+    // The screen that somebody was asked about goes with the phase; before the first one there was none.
+    if (this.shownPhase !== 'booting' && phase !== this.shownPhase) leave.stay();
     this.shownPhase = phase;
     this.shownReason = reason;
   }
@@ -776,6 +829,8 @@ export class App {
       if (this.answers > answers) this.isSettled = true;
       if (outcome !== null && !this.isOver()) this.lastOutcome = outcome;
       await this.settle(before, outcome?.status ?? null, outcome ?? undefined);
+      // Only an answer from after the last sign-in says what the server knows of this session.
+      if (this.answers > answers) void this.settlePush();
       if (outcome === null) throw new AppError('busy');
       return outcome.status === 'busy' ? 'busy' : 'done';
     });
@@ -796,19 +851,18 @@ export class App {
       this.isSignedOut = true;
       void dropReceipts().catch(() => log('receipts_failed'));
     }
-    if (status === 'maintenance' && this.lastOutcome?.status !== status)
+    // A single request can learn this as well as a round.
+    if ((status === 'maintenance' || status === 'refresh') && this.lastOutcome?.status !== status)
       this.lastOutcome = { status, discarded: 0, newOps: 0, gone: [] };
     try {
       const now = await this.look();
       await this.keepList(before, now, gone);
+      await this.keepPush(before, now);
     } catch {
       // The store is gone or full, and what it held last is shown on.
     }
     if (this.isOver()) return;
-    if (status === 'refresh' && !this.isUpdating) {
-      this.isUpdating = true;
-      void this.p.forceUpdate().catch(() => log('update_failed'));
-    }
+    if (status === 'refresh') void this.p.forceUpdate().catch(() => log('update_failed'));
     // Another tab is at it, and will know who is here.
     if (status !== 'busy' || this.shownPhase !== 'booting') this.showWho(status);
   }
@@ -818,12 +872,43 @@ export class App {
     return keepGone(this.settings, before, after, gone, this.p.clock.now());
   }
 
+  /** Lets a guest who signed in on this phone keep the notices: to the server it is the same device. */
+  private async keepPush(before: Look, after: Look): Promise<void> {
+    const [was, is] = [before.meta.identity, after.meta.identity];
+    if (is === null || isSame(was, is)) return;
+    this.push.isDue = true;
+    if (was === null || was.account !== null || was.tag !== is.tag) return;
+    await this.settings.update(({ pushFor }) =>
+      pushFor === pushOwner(was) ? { pushFor: pushOwner(is) } : {},
+    );
+  }
+
+  /**
+   * Keeps the push subscription right, once after a start and once after everybody who came. What could not
+   * be done is done again after the next round that is answered.
+   */
+  private async settlePush(): Promise<void> {
+    const { config } = this;
+    if (!this.push.isDue || this.shownPhase !== 'ready' || config === null) return;
+    this.push.isDue = false;
+    try {
+      if (!(await this.push.settle(config))) this.push.isDue = true;
+    } catch {
+      // The next start tries again.
+      if (!this.isOver()) log('push_failed');
+    }
+  }
+
   /** Shows the app to whoever came. */
   private async welcome(before: Look): Promise<void> {
     this.isSignedOut = false;
     this.isSettled = false;
     await this.dropGivenUp();
-    await this.keepList(before, await this.look()).catch(() => undefined);
+    const now = await this.look();
+    await this.keepList(before, now).catch(() => undefined);
+    await this.keepPush(before, now).catch(() => undefined);
+    // Also for somebody who came back: a lost cookie makes a new device, which the server never writes to.
+    this.push.isDue = true;
     this.channel?.postMessage({ t: 'who' } satisfies Told);
     this.showWho(null);
   }

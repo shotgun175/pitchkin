@@ -1,46 +1,8 @@
-import type { GoneReason } from '@pitchkin/engine';
-import type { Locale } from '../i18n/index.svelte';
-import type { Identity } from '../sync';
+import { DEFAULTS, type Settings } from './defaults';
 import { askTwice } from './errors';
 import type { PitchkinDb } from './schema';
 
-/** A group that is no longer on the phone. */
-export type GoneGroup = {
-  id: string;
-  /** Null when the person who is here now must not read it. */
-  name: string | null;
-  why: GoneReason;
-  at: number;
-};
-
-/** What the app remembers of itself on this phone. It outlasts every wipe but a full sign-out. */
-export type Settings = {
-  theme: 'system' | 'light' | 'dark';
-  language: 'auto' | Locale;
-  notices: 'unasked' | 'on' | 'off';
-  installHiddenAt: number | null;
-  hiddenNotices: string[];
-  goneGroups: GoneGroup[];
-  /** Whose groups those were, so that nobody else reads their names. */
-  goneOf: Identity | null;
-  /** The account the notices were switched on for. */
-  pushFor: string | null;
-  /** Says that a passkey sign-up was sent and its codes were not shown to the end. */
-  codesUnseen: boolean;
-};
-
-/** The settings of a phone on which nobody changed any. */
-export const DEFAULTS: Settings = {
-  theme: 'system',
-  language: 'auto',
-  notices: 'unasked',
-  installHiddenAt: null,
-  hiddenNotices: [],
-  goneGroups: [],
-  goneOf: null,
-  pushFor: null,
-  codesUnseen: false,
-};
+export { DEFAULTS, type GoneGroup, type Settings, type UnseenCodes } from './defaults';
 
 /** Reads and changes the settings. */
 export class SettingsStore {
@@ -75,7 +37,9 @@ export class SettingsStore {
   private async read(): Promise<Settings> {
     const rows = await this.db.settings.toArray();
     const set = Object.fromEntries(rows.map(({ key, value }) => [key, value]));
-    return { ...structuredClone(DEFAULTS), ...set };
+    const all: Settings = { ...structuredClone(DEFAULTS), ...set };
+    // Something else than a list there would end every sign-up of this phone with an error.
+    return Array.isArray(all.codesUnseen) ? all : { ...all, codesUnseen: [] };
   }
 }
 
@@ -92,7 +56,7 @@ export type SignupState = {
 };
 
 /** How long an invite is good for. */
-const LIFE = 14 * 86_400_000;
+export const INVITE_LIFE = 14 * 86_400_000;
 /** The key of the one sign-up there can be. */
 const KEY = 'state';
 
@@ -109,7 +73,7 @@ export class SignupStore {
   async get(now: number): Promise<SignupState | null> {
     const row = await askTwice(this.db, () => this.db.signup.get(KEY));
     const state = row?.value ?? null;
-    if (state === null || now - state.startedAt < LIFE) return state;
+    if (state === null || now - state.startedAt < INVITE_LIFE) return state;
     await this.clear();
     return null;
   }

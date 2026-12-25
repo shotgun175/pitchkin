@@ -1,0 +1,171 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ERROR_STATUS, type ErrorCode, type SessionReply } from '@pitchkin/engine';
+import { TEST_EPOCH } from '@pitchkin/testkit';
+import { isLost, refusal, type Api } from '../../../src/lib/auth/api';
+import { codesSeen, foundOwner, unseenCodes, whileUnseen } from '../../../src/lib/auth/codes';
+import type { UnseenCodes } from '../../../src/lib/db/settings';
+import { errorKey } from '../../../src/lib/auth/errors';
+import { FakeSettings } from './fakes';
+
+const ALL = [
+  ...(Object.keys(ERROR_STATUS) as ErrorCode[]),
+  ...(['offline', 'blocked', 'signing_out'] as const),
+];
+
+const HERE: SessionReply = {
+  account: { id: 'a', name: 'Ana' },
+  fresh: true,
+  me: { account: 'a', tag: 't' },
+};
+const DONE: Api<SessionReply> = { ok: true, body: HERE };
+const DAY = 86_400_000;
+const MINE: UnseenCodes = {
+  by: 'password',
+  invite: 'invite-1',
+  key: 'uid-1',
+  account: null,
+  at: TEST_EPOCH,
+};
+/** The same once somebody knows whose it is. */
+const OWNED = { ...MINE, account: 'a' };
+const BENS: UnseenCodes = { ...MINE, by: 'passkey', invite: 'invite-2', key: 'passkey-2' };
+
+describe('a sign-up that is on its way', () => {
+  it('has noted that its codes were not seen', async () => {
+    const settings = new FakeSettings();
+    const answer = await whileUnseen(settings, MINE, () => {
+      expect(settings.now.codesUnseen).toEqual([MINE]);
+      return Promise.resolve(DONE);
+    });
+    expect(answer).toEqual(DONE);
+    // Until the person has seen them, which the screen knows. By now it is known whose they are.
+    expect(settings.now.codesUnseen).toEqual([OWNED]);
+  });
+
+  it.each(ALL)('takes that back after %s only when nothing was made', async (code) => {
+    const settings = new FakeSettings();
+    await whileUnseen(settings, MINE, () => Promise.resolve(refusal(code)));
+    expect(settings.now.codesUnseen).toEqual(isLost(code) ? [MINE] : []);
+  });
+
+  it('takes that back only after what proves for its kind that nothing was made', async () => {
+    const isNone = (code: string): boolean => code === 'busy';
+    for (const code of ALL) {
+      const settings = new FakeSettings();
+      await whileUnseen(settings, MINE, () => Promise.resolve(refusal(code)), isNone);
+      expect(settings.now.codesUnseen, code).toEqual(code === 'busy' ? [] : [MINE]);
+    }
+  });
+
+  it('leaves the note of an earlier one, whose answer was lost', async () => {
+    const settings = new FakeSettings({ codesUnseen: [MINE] });
+    await whileUnseen(settings, MINE, () => Promise.resolve(refusal('invite_invalid')));
+    expect(settings.now.codesUnseen).toEqual([MINE]);
+  });
+
+  it('leaves the notes of others', async () => {
+    const settings = new FakeSettings({ codesUnseen: [BENS] });
+    await whileUnseen(settings, MINE, () => Promise.resolve(refusal('offline')));
+    expect(settings.now.codesUnseen).toEqual([BENS, MINE]);
+    await codesSeen(settings, MINE);
+    expect(settings.now.codesUnseen).toEqual([BENS]);
+  });
+
+  it('takes the note back when it could not be sent', async () => {
+    const settings = new FakeSettings();
+    const send = (): Promise<never> => Promise.reject(new Error('no room'));
+    await expect(whileUnseen(settings, MINE, send)).rejects.toThrow('no room');
+    expect(settings.now.codesUnseen).toEqual([]);
+    settings.now.codesUnseen = [MINE];
+    await expect(whileUnseen(settings, MINE, send)).rejects.toThrow('no room');
+    expect(settings.now.codesUnseen).toEqual([MINE]);
+  });
+
+  it('is not sent when the phone cannot note it', async () => {
+    const settings = new FakeSettings();
+    settings.isFull = true;
+    const send = vi.fn(() => Promise.resolve(refusal('busy')));
+    await expect(whileUnseen(settings, MINE, send)).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('has a note of its own when it gives the person something else to sign in with', async () => {
+    const settings = new FakeSettings({ codesUnseen: [MINE] });
+    const next = { ...MINE, key: 'uid-2' };
+    await whileUnseen(settings, next, () => Promise.resolve(DONE));
+    expect(settings.now.codesUnseen).toEqual([MINE, { ...next, account: 'a' }]);
+    // The invite is used up by it, so the other one made nothing.
+    await codesSeen(settings, next);
+    expect(settings.now.codesUnseen).toEqual([]);
+  });
+
+  it('gives its answer also when the phone cannot note whose it is', async () => {
+    const settings = new FakeSettings();
+    const answer = await whileUnseen(settings, MINE, () => {
+      settings.isFull = true;
+      return Promise.resolve(DONE);
+    });
+    expect(answer).toEqual(DONE);
+  });
+
+  it('gives its answer also when that does not say whose it is', async () => {
+    const answer = { ok: true, body: { codes: ['one'] } } as unknown as Api<SessionReply>;
+    expect(await whileUnseen(new FakeSettings(), MINE, () => Promise.resolve(answer))).toBe(answer);
+  });
+
+  it('gives its answer also when the phone cannot take the note back', async () => {
+    const settings = new FakeSettings();
+    const answer = await whileUnseen(settings, MINE, () => {
+      settings.isFull = true;
+      return Promise.resolve(refusal('busy'));
+    });
+    expect(answer).toEqual(refusal('busy'));
+  });
+});
+
+describe('codes that nobody saw', () => {
+  it('are told of once, and only to the person they belong to', async () => {
+    const settings = new FakeSettings({ codesUnseen: [OWNED, { ...BENS, account: 'b' }] });
+    expect(await unseenCodes(settings, 'c', TEST_EPOCH)).toBeNull();
+    expect((await unseenCodes(settings, 'a', TEST_EPOCH))?.key).toBe(
+      errorKey('codes_unseen_password'),
+    );
+    expect(await unseenCodes(settings, 'a', TEST_EPOCH)).toBeNull();
+    expect((await unseenCodes(settings, 'b', TEST_EPOCH))?.key).toBe(
+      errorKey('codes_unseen_passkey'),
+    );
+    expect(settings.now.codesUnseen).toEqual([]);
+  });
+
+  it('are kept without a word while nobody knows whose they are', async () => {
+    const settings = new FakeSettings({ codesUnseen: [MINE, BENS] });
+    expect(await unseenCodes(settings, 'a', TEST_EPOCH)).toBeNull();
+    expect(settings.now.codesUnseen).toEqual([MINE, BENS]);
+    // Ana signs in with what the sign-up gave her, and Ben has not come yet.
+    await foundOwner(() => settings, MINE.key, HERE);
+    expect(settings.now.codesUnseen).toEqual([OWNED, BENS]);
+    expect((await unseenCodes(settings, 'a', TEST_EPOCH))?.key).toBe(
+      errorKey('codes_unseen_password'),
+    );
+    expect(settings.now.codesUnseen).toEqual([BENS]);
+  });
+
+  it('are forgotten without a word when the invite has run out', async () => {
+    const settings = new FakeSettings({ codesUnseen: [OWNED, BENS] });
+    expect(await unseenCodes(settings, 'c', TEST_EPOCH + 14 * DAY - 1)).toBeNull();
+    expect(settings.now.codesUnseen).toEqual([OWNED, BENS]);
+    expect(await unseenCodes(settings, 'a', TEST_EPOCH + 14 * DAY)).toBeNull();
+    expect(settings.now.codesUnseen).toEqual([]);
+  });
+
+  it("are in nobody's way when the phone cannot note whose they are", async () => {
+    const settings = new FakeSettings({ codesUnseen: [MINE] });
+    settings.isFull = true;
+    await foundOwner(() => settings, MINE.key, HERE);
+    const gone = (): never => {
+      throw new Error('not_ready');
+    };
+    await foundOwner(gone, MINE.key, HERE);
+    expect(settings.now.codesUnseen).toEqual([MINE]);
+  });
+});

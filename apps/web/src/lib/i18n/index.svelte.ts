@@ -1,9 +1,9 @@
 // The words of the app, in the language of the phone or the one that was chosen.
 import ENGLISH from 'virtual:catalog/en';
 import { format, formatParts, textFor, type Args, type Compiled } from './format.ts';
+import { pickLocale, type Locale, type MessageKey } from './locale.ts';
 
-export type MessageKey = keyof typeof import('./messages/en.json');
-export type Locale = 'en' | 'en-XA';
+export type { Locale, MessageKey };
 
 /** English is part of the app. The others load when somebody wants them. */
 const LOADERS: Partial<Record<Locale, () => Promise<{ default: Record<string, Compiled> }>>> =
@@ -21,26 +21,9 @@ let catalog = $state.raw(ENGLISH);
 /** Counts the calls of use(), so that an earlier one that loads slowly does not win. */
 let calls = 0;
 
-/**
- * Finds the language to show.
- *
- * @param wanted The choice of the person, or auto.
- * @param browser The languages of the browser, the best one first.
- * @returns The first of them that the app has, exactly or by its first part, and otherwise English.
- */
-export function negotiate(wanted: 'auto' | Locale, browser: readonly string[]): Locale {
-  // A setting that was never made, or a browser that tells nothing, may give anything here.
-  const wishes: unknown[] = [wanted, ...((browser as readonly string[] | null | undefined) ?? [])];
-  for (const wish of wishes) {
-    if (typeof wish !== 'string') continue;
-    const whole = wish.toLowerCase();
-    for (const name of [whole, whole.split('-')[0]]) {
-      const found = LOCALES.find((one) => one.toLowerCase() === name);
-      if (found !== undefined) return found;
-    }
-  }
-  return 'en';
-}
+/** Finds the language to show, among those of this build; see `pickLocale`. */
+export const negotiate = (wanted: 'auto' | Locale, browser: readonly string[]): Locale =>
+  pickLocale(wanted, browser, LOCALES);
 
 /** Says whether Intl takes a name; a browser may give one that it does not, such as en-US@posix. */
 function isKnown(name: string): boolean {

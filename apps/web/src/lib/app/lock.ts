@@ -52,3 +52,21 @@ export function lockWithin(
       .catch(() => done(null));
   });
 }
+
+/** Takes a name beside everybody who shares it, and gives what lets go of it, which settles when it is free. */
+export function shareLock(name: string): () => Promise<void> {
+  if (!hasLocks()) return () => Promise.resolve();
+  const patience = new AbortController();
+  let letGo = (): void => undefined;
+  const isOver = navigator.locks
+    .request(name, { mode: 'shared', signal: patience.signal }, () => {
+      return new Promise<void>((done) => (letGo = done));
+    })
+    // It was let go of before its turn had come.
+    .catch(() => undefined);
+  return () => {
+    patience.abort();
+    letGo();
+    return isOver;
+  };
+}

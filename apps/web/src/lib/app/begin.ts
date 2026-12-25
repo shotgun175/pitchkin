@@ -1,19 +1,38 @@
 import { peekSetting } from '../db/peek';
 import { i18n } from '../i18n/index.svelte';
 import type { App } from './app.svelte';
-import { watchLinks } from './links';
+import { leave } from './leave.svelte';
+import { giveBack, watchLinks } from './links';
+import { watchTaps } from './page';
+import { watchForms } from './typing';
+import { update } from './update.svelte';
 
 /**
  * Does what comes before the router. The secret of a link leaves the address first, so that nothing of the
  * app ever sees it there. A phone that is too old for the app, or blocks its storage, stays where floor.js
  * left it. This never rejects: the router would not start then, and the page stay empty.
  *
- * @param go Goes to the path of a link that is opened later in the same tab.
+ * @param go Goes to a path of the app: that of a link that is opened later in the same tab, or of a notice.
+ *   What it gives settles when the screen is there.
  * @param app Gives the app, which goes on starting while the router does.
  */
-export async function begin(go: (path: string) => void, app: () => App): Promise<void> {
+export async function begin(go: (path: string) => unknown, app: () => App): Promise<void> {
   if (window.__pkFloor === false) await new Promise(() => undefined);
   watchLinks(go);
+  let running: App;
+  try {
+    watchForms();
+    leave.start(go);
+    watchTaps((path) => leave.to(path));
+    running = app();
+    update.start(running);
+  } catch (error) {
+    // This version cannot start. floor.js loads the page again as soon as there is a newer one.
+    giveBack();
+    throw error;
+  }
+  // From here on the app sees to its updates by itself, whatever else goes wrong.
+  window.__pkAlive = true;
   await i18n.use(await peekSetting('language'));
-  void app().start();
+  void running.start();
 }

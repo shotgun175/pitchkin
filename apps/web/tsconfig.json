@@ -2,6 +2,10 @@
   "extends": ["../../tsconfig.base.json", "$app/tsconfig"],
   "compilerOptions": { "lib": ["es2023", "DOM", "DOM.Iterable"] },
   "include": ["src", "test/browser", "test/node", "config", "vite.config.ts"],
-  "exclude": ["test/node/sync", "test/node/manifest.test.ts"],
-  "references": [{ "path": "./tsconfig.lib.json" }, { "path": "./test" }]
+  "exclude": ["test/node/sync", "test/node/manifest.test.ts", "src/service-worker*.ts"],
+  "references": [
+    { "path": "./tsconfig.lib.json" },
+    { "path": "./tsconfig.sw.json" },
+    { "path": "./test" }
+  ]
 }

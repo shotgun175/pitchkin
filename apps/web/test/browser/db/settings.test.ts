@@ -30,7 +30,7 @@ describe('the settings', () => {
       goneGroups: [],
       goneOf: null,
       pushFor: null,
-      codesUnseen: false,
+      codesUnseen: [],
     });
   });
 
@@ -49,6 +49,19 @@ describe('the settings', () => {
     (await settings.all()).hiddenNotices.push('a');
     expect((await settings.all()).hiddenNotices).toEqual([]);
   });
+
+  it.each([true, false, null, 'a', { by: 'passkey' }])(
+    'reads %j in the place of the unseen codes as none',
+    async (value) => {
+      const settings = new SettingsStore(connect());
+      await db?.settings.put({ key: 'codesUnseen', value });
+      expect((await settings.all()).codesUnseen).toEqual([]);
+      await settings.update(({ codesUnseen }) => {
+        expect(codesUnseen).toEqual([]);
+        return {};
+      });
+    },
+  );
 
   it('works out a change from what is there, so that no tab writes over another', async () => {
     const [here, there] = [new SettingsStore(connect()), new SettingsStore(openDb())];

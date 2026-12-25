@@ -250,6 +250,12 @@ export default defineConfig({
         // Components run without SvelteKit, so nothing they import may need it; ESLint sees to that.
         plugins: [svelte({ configFile: false }), catalogPlugin({ pseudo: true }), tokensPlugin()],
         define: compileTime(flavorFrom({})),
+        // Only for the real layout of the routes, which hears of the router.
+        resolve: {
+          alias: {
+            '$app/navigation': join(ROOT, 'apps/web/test/browser/fixtures/navigation.ts'),
+          },
+        },
         test: {
           name: 'app-browser',
           include: ['apps/web/test/browser/**/*.test.ts'],
