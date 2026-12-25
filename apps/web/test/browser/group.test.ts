@@ -270,6 +270,21 @@ describe('how Loading ends', () => {
     expect(button('Remove from the list').elements()).toHaveLength(0);
   });
 
+  it('after one round, whatever the phone writes meanwhile', async () => {
+    const app = await world.started();
+    world.timers.clock.advance(60_000);
+    const before = world.syncs.length;
+    world.before = async () => {
+      // Every round has the screen read its group again before it ends.
+      await app.store.commit({ meta: { identity: ANA } });
+      await new Promise((done) => setTimeout(done, 100));
+      return null;
+    };
+    await showGroup(app, G2);
+    await says("This group isn't on this phone.");
+    expect(world.syncs.length - before).toBe(1);
+  });
+
   it('for somebody who is not signed in', async () => {
     world.session = null;
     const app = await world.started();
@@ -458,7 +473,9 @@ describe('the screen for a new group', () => {
     await expectNoAxe(container);
     expect(smallTargets(container).filter((each) => !each.includes('radio'))).toEqual([]);
     await field().fill('Lakeside trip');
-    await page.getByRole('radio', { name: 'Trip' }).click();
+    // A finger is on the words, which lie over the box.
+    await page.getByText('Trip', { exact: true }).click();
+    await expect.element(page.getByRole('radio', { name: 'Trip' })).toBeChecked();
     await page.getByRole('combobox', { name: 'Currency' }).selectOptions('EUR');
     await button('Make the group').dblClick();
     await vi.waitFor(() => expect(went).toHaveLength(1));
