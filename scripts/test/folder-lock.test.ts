@@ -116,12 +116,15 @@ describe('a folder that one process holds', () => {
     expect(beside()).toEqual([]);
   });
 
-  it('is left to one that is too busy to answer at once', async () => {
-    const word = 'late';
-    const port = await program((socket) => setTimeout(() => socket.end(word), 1_000));
-    leave({ pid: process.pid, port, word });
+  it('is left to one that is there and too busy to answer', async () => {
+    const port = await program(() => undefined);
+    leave({ pid: process.pid, port, word: 'busy' });
     expect(await takeFolder(lock)).toEqual({ holder: process.pid });
-    expect(read().word).toBe(word);
+    expect(read().word).toBe('busy');
+    // One that is gone is not busy, whoever has its port now.
+    leave({ pid: await deadPid(), port, word: 'gone' });
+    await take();
+    expect(read().pid).toBe(process.pid);
   });
 
   it('is waited for when its holder is about to go', async () => {

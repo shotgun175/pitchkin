@@ -22,8 +22,8 @@ const TRIES = 40;
 const WAIT_MS = 50;
 /** How long a holder has to be there to count: one that only clears up is gone by then. */
 const STAYS_MS = 500;
-/** How long a holder may take to answer. */
-const ANSWER_MS = 5_000;
+/** How long to wait for an answer, before the holder counts as busy. */
+const ANSWER_MS = 1_000;
 
 /** @param {number} [ms] @returns {Promise<void>} */
 const pause = (ms = WAIT_MS) => new Promise((done) => setTimeout(done, ms));
