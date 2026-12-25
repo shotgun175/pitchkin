@@ -118,6 +118,17 @@ The root layout draws one component, `lib/ui/Frame.svelte`, around the screen of
 
 Above every screen stand at most two banners. `bannersFor` in `lib/app/banners.ts` is the list, the most important first, with the condition of each. To add one, give it a `kind` and a line in that list, its words in `lib/ui/Banners.svelte`, and a line in the test of the order. A browser spec finds a banner by `data-banner`, which is the same in every language.
 
+## Signing in
+
+`/signin` shows `lib/ui/SignIn.svelte`, and `lib/auth/entrance.svelte.ts` decides what happens on it: a passkey, an email and a password, a recovery code, or a reset email. Every way in ends in `App.enter`, the one place that can change who is on this phone.
+
+- **One try at a time.** Whatever is tapped while a request is on its way does nothing. A password and a recovery code leave their fields when they are sent, and when the page is hidden for good. After an answer that was lost the app holds the login, not the password, for four minutes, so that "Try again" can send the same request. When the person leaves instead, one round of the sync finds out who is here.
+- **What would be lost is asked first.** A guest whose session has ended may have left changes on the phone, which only the link of their group can still send. The screen says how many there are and from which day, and no name, because whoever signs in may be somebody else. They are deleted only when the sign-in has worked, and only those that the question counted. For a guest who is still in a group one round runs first; what is left after it leads to a question of its own.
+- **Nobody learns who has an account.** A wrong password, an unknown email and an account that was turned off at the sign-in service give the same text, and so does every request for a reset email.
+- **Afterwards** the screen says what there is to say (a used recovery code, codes that were never shown) and offers a passkey when the device can keep one. Then the app goes to where the person came from, and the way back does not lead to `/signin` again.
+
+A new way in belongs into `Entrance` as one more call of `attempt`, with what it sends going through `wayIn()`: that asks once more, right before the request leaves, whether something would be lost that nobody was asked about. `PasskeyOffer.svelte` and `KeptQuestion.svelte` need nothing of this screen, so another one that lets people in can use them.
+
 ## Joining by a link
 
 `POST /api/join/peek` shows what is behind a link, and `POST /api/join` takes a place there (`src/handlers/join.ts`). Both may be asked without a session, so the only limits on a stranger who has a link are the pre-filter, 30 requests a minute for an address, and what a request costs. That is why neither reads more than it must:

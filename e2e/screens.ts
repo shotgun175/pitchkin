@@ -25,6 +25,13 @@ async function openGroups(page: Page, name: string): Promise<Page> {
   return page;
 }
 
+/** Opens the screen for signing in on a phone. */
+async function openSignin(page: Page): Promise<Page> {
+  await page.goto('/signin');
+  await expect(page.locator('main form')).toBeVisible();
+  return page;
+}
+
 /** Every screen of the app. The sweep looks at each of them. */
 export const SCREENS: readonly Screen[] = [
   {
@@ -62,6 +69,36 @@ export const SCREENS: readonly Screen[] = [
       const page = await openGroups(await w.robin(), NAMES.trip);
       await page.context().setOffline(true);
       await expect(page.locator('[data-banner="offline"]')).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'signin',
+    route: '/signin',
+    core: true,
+    open: async (w) => openSignin(await w.visitor()),
+  },
+  {
+    id: 'signin-code',
+    route: '/signin',
+    open: async (w) => {
+      const page = await openSignin(await w.visitor());
+      await page.locator('main .link').nth(1).click();
+      await expect(page.locator('main input')).toHaveCount(1);
+      return page;
+    },
+  },
+  {
+    id: 'signin-reset-sent',
+    route: '/signin',
+    open: async (w) => {
+      const page = await openSignin(await w.visitor());
+      // An email that nobody has. The answer is the same, and no email is sent.
+      await page.locator('main input[type="email"]').fill('nobody@example.com');
+      await page.locator('main .link').first().click();
+      await page.locator('main form button').click();
+      await expect(page.locator('main form')).toBeHidden();
+      await heading(page);
       return page;
     },
   },

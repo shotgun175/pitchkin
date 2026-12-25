@@ -22,7 +22,7 @@ const OTHERS: AuthCode[] = [
   ...(['firebase_off', 'firebase_offline', 'firebase_other', 'short', 'long'] as const),
   ...(['breached', 'bad_email', 'unconfirmed', 'may_exist', 'over'] as const),
   ...(['passkey_only', 'bound', 'already', 'unsupported', 'signin_unsure'] as const),
-  ...(['password_unsure', 'recovery_unsure', 'signed_out_now'] as const),
+  ...(['password_unsure', 'recovery_unsure', 'signed_out_now', 'sent_now'] as const),
   ...(['signup_unsure', 'add_unsure', 'codes_unseen_passkey', 'codes_unseen_password'] as const),
 ];
 /** The text of every code, so that none is told with the words of another. */
@@ -82,6 +82,7 @@ const AGREED: Record<string, string> = {
   reset_busy:
     'Reset emails are used up for today. Use a passkey or a recovery code, or try again tomorrow.',
   signed_out_now: "You're signed out now. Tap again to go on.",
+  sent_now: 'Your changes are sent. Tap again to go on.',
   signing_out: "This phone hasn't finished signing out. Connect to the internet, then try again.",
   email_exists:
     'That email already has a login. Use its password, reset the password, or use another email.',

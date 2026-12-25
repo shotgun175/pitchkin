@@ -19,6 +19,7 @@ export type PhoneCode =
   | 'already'
   | 'unsupported'
   | 'signed_out_now'
+  | 'sent_now'
   // A request that may have done its work, though its answer was lost.
   | 'signin_unsure'
   | 'recovery_unsure'
@@ -73,6 +74,7 @@ const TEXTS: Record<AuthCode, MessageKey> = {
   blocked: 'auth.error.closed',
   signing_out: 'auth.error.signing_out',
   signed_out_now: 'auth.signin.signed_out_now',
+  sent_now: 'auth.signin.sent_now',
 
   email_exists: 'auth.signup.email_exists',
   wrong_login: 'auth.error.wrong_login',

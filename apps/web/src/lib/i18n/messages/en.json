@@ -143,6 +143,10 @@
     "message": "Your sign-in may have gone through. Try again, and use another code if this one is refused.",
     "note": "Shown when the answer to a sign-in with a recovery code was lost. If it had worked, the same code does not work a second time."
   },
+  "auth.signin.sent_now": {
+    "message": "Your changes are sent. Tap again to go on.",
+    "note": "Shown when a tap on a passkey button first had to send the changes on this phone, and the browser then opened no prompt. The same button is there to be tapped again."
+  },
   "auth.signin.signed_out_now": {
     "message": "You're signed out now. Tap again to go on.",
     "note": "Shown when a tap on a passkey button first had to finish the sign-out of the last person, and the browser then opened no prompt. The same button is there to be tapped again."
@@ -523,6 +527,18 @@
     "message": "Changes that haven't been sent don't move to the Home Screen app. Stay here until they are sent.",
     "note": "The first line below install.title while something was not sent yet."
   },
+  "kept.agree_signin": {
+    "message": "Sign in and remove them",
+    "note": "The last button below kept.title. The changes are deleted only when the sign-in has worked."
+  },
+  "kept.body_signin": {
+    "message": "{n, plural, one {It is from {day}. It will be removed if you sign in. To send it, open the group's link again and pick the same name.} other {The oldest is from {day}. They will be removed if you sign in. To send them, open the group's link again and pick the same name.}}",
+    "note": "Below kept.title. day is a date, such as December 24, 2026."
+  },
+  "kept.link": {
+    "message": "Open the group's link instead",
+    "note": "The main button below kept.title: takes the link of the group, with which the changes can still be sent."
+  },
   "kept.text.bill": {
     "message": "New bill: {name}",
     "note": "A line of a text that a person copies: a bill they added that could not be sent, by its title."
@@ -546,6 +562,34 @@
   "kept.text.person": {
     "message": "New person: {name}",
     "note": "A line of a text that a person copies: somebody they added to the group that could not be sent."
+  },
+  "kept.title": {
+    "message": "{n, plural, one {# change was made as a guest} other {# changes were made as a guest}}",
+    "note": "The title of a question to somebody who signs in, on a phone where a person without an account made changes that were not sent. It may be another person, so nothing else is said of the changes."
+  },
+  "offer.add": {
+    "message": "Add a passkey",
+    "note": "The button on the screen of offer.title. The phone then asks for a face, a finger or a PIN."
+  },
+  "offer.body": {
+    "message": "Then you need no password on this device.",
+    "note": "Below offer.title."
+  },
+  "offer.device": {
+    "message": "My device",
+    "note": "The name that a passkey gets in the person's own list when nobody knows what kind of device it is on. At most 40 characters."
+  },
+  "offer.go": {
+    "message": "Continue",
+    "note": "Goes on from the screens of offer.title and signin.in when there is nothing to choose any more."
+  },
+  "offer.later": {
+    "message": "Not now",
+    "note": "The button that says no to offer.title. It is asked again after the next sign-in."
+  },
+  "offer.title": {
+    "message": "Next time, sign in with Face ID or your fingerprint?",
+    "note": "Asked after a sign-in with a password or a recovery code. Face ID is Apple's name for it."
   },
   "paste.go": {
     "message": "Open",
@@ -627,6 +671,102 @@
     "message": "Your password was changed on {device}. Not you? Sign in with your passkey or a recovery code and check.",
     "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. It may also have been reset by email. This phone is signed out by then, and whoever reads this may not know the new password, so only a passkey or one of the ten recovery codes helps."
   },
+  "reset.go": {
+    "message": "Send the link",
+    "note": "The button below the email of somebody who forgot their password."
+  },
+  "reset.hint": {
+    "message": "We'll email you a link to pick a new one.",
+    "note": "Below the heading signin.forgot."
+  },
+  "reset.sent": {
+    "message": "If that email has an account, a reset link is on its way. It can take a few minutes; check your junk folder. Resetting signs out your other phones.",
+    "note": "Below reset.sent_title. It must not say whether the email is known."
+  },
+  "reset.sent_title": {
+    "message": "Check your email",
+    "note": "The heading of the screen after reset.go."
+  },
+  "signin.again": {
+    "message": "Try again",
+    "note": "A button beside an error on the screen for signing in: does the same once more."
+  },
+  "signin.code": {
+    "message": "Use a recovery code",
+    "note": "A button on the screen for signing in, and the heading of the screen that it opens. The ten codes were shown once, when the account was made."
+  },
+  "signin.code_hint": {
+    "message": "16 letters and numbers. Spaces and small letters are fine.",
+    "note": "Below signin.code_label."
+  },
+  "signin.code_label": {
+    "message": "Recovery code",
+    "note": "The label of the field below the heading signin.code."
+  },
+  "signin.code_used": {
+    "message": "You have used a recovery code.",
+    "note": "Below signin.in, after a sign-in with a recovery code, which works once."
+  },
+  "signin.email": {
+    "message": "Email",
+    "note": "The label of a field on the screens for signing in and for a new password."
+  },
+  "signin.forgot": {
+    "message": "Forgot your password?",
+    "note": "A button on the screen for signing in, and the heading of the screen that it opens."
+  },
+  "signin.go": {
+    "message": "Sign in",
+    "note": "The button below the fields for the email and the password, and below the one for a recovery code."
+  },
+  "signin.hide": {
+    "message": "Hide",
+    "note": "A button in the field of a password that is shown: hides it again. Keep it short."
+  },
+  "signin.in": {
+    "message": "You're signed in",
+    "note": "The heading of a screen that stands for a moment after a sign-in, when there is something to say or to ask."
+  },
+  "signin.invite": {
+    "message": "I have an invite link",
+    "note": "The main button of the screen of signin.unfinished: takes the link, with which the person can finish signing up."
+  },
+  "signin.or": {
+    "message": "or",
+    "note": "Stands alone between the button for a passkey and the fields for the email and the password."
+  },
+  "signin.other": {
+    "message": "Sign in another way",
+    "note": "A button that leads back to the screen with all the ways to sign in."
+  },
+  "signin.passkey": {
+    "message": "Use a passkey",
+    "note": "The main button of the screen for signing in. A passkey is what the phone signs in with by face, finger or PIN: use the word your phone uses."
+  },
+  "signin.password": {
+    "message": "Password",
+    "note": "The label of a field on the screen for signing in."
+  },
+  "signin.remove": {
+    "message": "Remove the login",
+    "note": "The second button of the screen of signin.unfinished: deletes the email and the password, which open nothing."
+  },
+  "signin.removed": {
+    "message": "The login is removed.",
+    "note": "Shown on the screen for signing in after signin.remove."
+  },
+  "signin.show": {
+    "message": "Show",
+    "note": "A button in the field of a password: shows what was typed. Keep it short."
+  },
+  "signin.title": {
+    "message": "Sign in",
+    "note": "The heading of the screen for signing in."
+  },
+  "signin.unfinished": {
+    "message": "No account yet",
+    "note": "The heading of the screen when the email and the password are right, but nobody finished signing up with them. Below it is auth.error.no_account."
+  },
   "tab.activity": {
     "message": "Activity",
     "note": "A tab at the bottom of the screen, in small letters, so keep it short: what happened in the groups."
@@ -658,6 +798,26 @@
   "ui.loading": {
     "message": "Loading",
     "note": "Stands where something is still being fetched: the first screen, or the row of a group."
+  },
+  "unsent.again": {
+    "message": "Try sending them again",
+    "note": "The main button below unsent.title."
+  },
+  "unsent.anyway": {
+    "message": "Sign in anyway",
+    "note": "The last button below unsent.title."
+  },
+  "unsent.body": {
+    "message": "{n, plural, one {If your account already has a name in that group, it will be removed when you sign in.} other {If your account already has a name in that group, they will be removed when you sign in.}}",
+    "note": "Below unsent.title. What will be removed is the change or the changes."
+  },
+  "unsent.stuck": {
+    "message": "That didn't work just now.",
+    "note": "Below unsent.body, after unsent.again could not send the changes."
+  },
+  "unsent.title": {
+    "message": "{n, plural, one {# change on this phone hasn't been sent} other {# changes on this phone haven't been sent}}",
+    "note": "The title of a question to a person who used a group without an account, and now signs in."
   },
   "welcome.again": {
     "message": "Open the group's link again",
