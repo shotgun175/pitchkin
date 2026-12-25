@@ -285,7 +285,7 @@ describe('the screen of an app that cannot start', () => {
 
 describe('the error screen', () => {
   it('leads home, or loads a page that is too old again', async () => {
-    const reload = vi.fn();
+    const reload = vi.fn(() => Promise.resolve());
     const { container, rerender } = await render(Failed, { why: 'nowhere', reload });
     await expect.element(heading("There's nothing here")).toBeVisible();
     expect(find(container, 'a').getAttribute('href')).toBe('/');

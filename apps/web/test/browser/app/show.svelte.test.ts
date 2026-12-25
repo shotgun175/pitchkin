@@ -118,11 +118,10 @@ describe('a start after an answer that was lost', () => {
     expect(app).toMatchObject({ phase: 'signed_out', reason: 'unsure' });
     await world.show(false);
     await world.pass(2 * MINUTE);
-    // Without a network it is still the same that has to be done.
-    world.isOnline = false;
     await world.show(true);
+    // A try that is refused changes nothing about it.
+    await app.enter(() => Promise.resolve({ ok: false, code: 'wrong_code' }));
     expect(app.reason).toBe('unsure');
-    world.isOnline = true;
     await app.enter(asks(world, ANA));
     expect(app).toMatchObject({ phase: 'ready', reason: null });
   });
