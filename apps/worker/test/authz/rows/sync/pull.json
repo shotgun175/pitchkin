@@ -15,7 +15,8 @@
           "guestRevoked": "signed_out",
           "guestOldLink": "link_reset",
           "guestClaimed": "claimed",
-          "accountRemoved": "removed"
+          "accountRemoved": "removed",
+          "guestRemoved": "removed"
         },
         "other": {
           "guest": "unknown",
@@ -27,7 +28,9 @@
           "accountResetFresh": "unknown",
           "accountCodeFresh": "unknown",
           "ownerStale": "unknown",
-          "ownerFresh": "unknown"
+          "ownerFresh": "unknown",
+          "guestRemoved": "unknown",
+          "accountGuest": "unknown"
         }
       }
     },
@@ -49,7 +52,9 @@
           "accountResetFresh": "unknown",
           "accountCodeFresh": "unknown",
           "ownerStale": "unknown",
-          "ownerFresh": "unknown"
+          "ownerFresh": "unknown",
+          "guestRemoved": "unknown",
+          "accountGuest": "unknown"
         }
       }
     },
@@ -71,7 +76,8 @@
           "guestRevoked": "signed_out",
           "guestOldLink": "link_reset",
           "guestClaimed": "claimed",
-          "accountRemoved": "removed"
+          "accountRemoved": "removed",
+          "guestRemoved": "removed"
         },
         "other": {
           "guest": "unknown",
@@ -83,7 +89,9 @@
           "accountResetFresh": "unknown",
           "accountCodeFresh": "unknown",
           "ownerStale": "unknown",
-          "ownerFresh": "unknown"
+          "ownerFresh": "unknown",
+          "guestRemoved": "unknown",
+          "accountGuest": "unknown"
         }
       }
     },
@@ -102,7 +110,8 @@
           "guestRevoked": "signed_out",
           "guestOldLink": "link_reset",
           "guestClaimed": "claimed",
-          "accountRemoved": "removed"
+          "accountRemoved": "removed",
+          "guestRemoved": "removed"
         }
       }
     },
@@ -126,7 +135,9 @@
           "accountFresh": "purged",
           "accountRemoved": "purged",
           "accountResetFresh": "purged",
-          "accountCodeFresh": "purged"
+          "accountCodeFresh": "purged",
+          "guestRemoved": "purged",
+          "accountGuest": "purged"
         }
       }
     },
@@ -150,7 +161,9 @@
           "accountResetFresh": "unknown",
           "accountCodeFresh": "unknown",
           "ownerStale": "unknown",
-          "ownerFresh": "unknown"
+          "ownerFresh": "unknown",
+          "guestRemoved": "unknown",
+          "accountGuest": "unknown"
         }
       }
     }

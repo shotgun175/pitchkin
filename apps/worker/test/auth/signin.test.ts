@@ -86,7 +86,6 @@ describe('signing in with a password', () => {
       account_id: account,
       session_epoch: 1,
       auth_at: TEST_EPOCH,
-      challenge_hash: null,
       label: HERE,
       locale: 'es',
       created_at: TEST_EPOCH,
@@ -109,7 +108,6 @@ describe('signing in with a password', () => {
     expect(await eventsOf(account)).toEqual([
       ['device.signin', id, { m: 'password', f: 1, l: HERE }],
     ]);
-    expect((await rowsOf('auth_links'))[0]?.['last_used_at']).toBe(TEST_EPOCH);
     expect(await jobsNow()).toEqual([]);
     expect(await lives(cookie)).toEqual([200, null]);
   });

@@ -1,7 +1,13 @@
 import type { OpRecord } from '@pitchkin/engine';
 import { GroupScript, TEST_EPOCH } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
-import { EMPTY_META, type LocalStore, type SyncMeta } from '../../../src/lib/sync/types';
+import { retry } from '../../../src/lib/sync/outbox';
+import {
+  EMPTY_META,
+  type LocalStore,
+  type OutboxItem,
+  type SyncMeta,
+} from '../../../src/lib/sync/types';
 import {
   addBill,
   addSeat,
@@ -53,6 +59,7 @@ const META: SyncMeta = {
   refresh: { version: '1.0.0', at: TEST_EPOCH },
   discarded: 2,
   wiped: true,
+  asked: true,
 };
 
 /** The seqs of ops. */
@@ -138,6 +145,40 @@ export function storeContract(makeStore: MakeStore): void {
       expect(seqs(await store.ops(G, { before: 5, limit: 3 }))).toEqual([4, 3, 2]);
       expect(await store.ops(G, { before: 1, limit: 3 })).toEqual([]);
       expect(seqs(await store.opsOf(G, uuid('thing', 1)))).toEqual([3, 4, 6]);
+    });
+
+    it('keeps a doubt about who made a change, and loses it only with the change', async () => {
+      const { store, reopen } = await makeStore();
+      const doubted = queued(addBill(1), 1, { doubt: true, tries: 2 });
+      await store.commit({ outboxPut: [doubted, queued(addBill(2), 2)] });
+      expect(await store.outbox()).toEqual([doubted, queued(addBill(2), 2)]);
+      const again = await reopen();
+      expect(await again.outbox()).toEqual([doubted, queued(addBill(2), 2)]);
+      // What comes in its place says so itself, or there is no doubt any more.
+      await again.commit({ outboxPut: [queued(addBill(1), 1, { tries: 2 })] });
+      expect(Object.keys((await again.outbox())[0] ?? {})).not.toContain('doubt');
+    });
+
+    it('lets a refused change wait again without what was wrong with it', async () => {
+      const { store } = await makeStore();
+      const issues = [{ path: ['s'], code: 'invalid' }] as unknown as OutboxItem['issues'];
+      const refused = queued(addBill(1), 1, { reason: 'seat_cap', doubt: true });
+      await store.commit({
+        meta: { identity: { tag: TAG, account: refused.by.account } },
+        outboxPut: [{ ...refused, ...(issues ? { issues } : {}) }],
+      });
+      expect(await retry(store, refused.id)).toBe(true);
+      expect(await store.outbox()).toEqual([{ ...refused, reason: null }]);
+      expect(Object.keys((await store.outbox())[0] ?? {})).not.toContain('issues');
+      expect(await retry(store, uuid('op', 9))).toBe(false);
+    });
+
+    it('lets a refused change be while nobody is here, whose it could be', async () => {
+      const { store } = await makeStore();
+      const refused = queued(addBill(1), 1, { reason: 'seat_cap' });
+      await store.commit({ outboxPut: [refused] });
+      expect(await retry(store, refused.id)).toBe(false);
+      expect(await store.outbox()).toEqual([refused]);
     });
 
     it('gives the queue in its order, and never takes one place twice', async () => {

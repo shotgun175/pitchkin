@@ -125,7 +125,11 @@ export class Stage implements Turns {
   }
 }
 
-/** The lock that the tabs of one phone share. Who gets it next still waits for a turn. */
+/**
+ * The lock that the tabs of one phone share. Who gets it next still waits for a turn. Tabs with a lock
+ * each are not kept safe: an answer that one asked for before the other changed who is here may settle
+ * what was typed in doubt since. The app does not sync in a browser without a lock for all its tabs.
+ */
 export class StageLock implements Lock {
   /** For each name that is held, who waits for it. */
   private readonly lines = new Map<string, (() => void)[]>();

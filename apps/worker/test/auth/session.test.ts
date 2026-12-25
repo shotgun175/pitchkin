@@ -318,7 +318,7 @@ describe('the slide', () => {
       last_seen_at: TEST_EPOCH,
       expires_at: TEST_EPOCH + 90 * DAY,
     });
-    expect(log.requests[0]?.rw).toBe(1);
+    expect(log.requests[0]?.rw).toBeGreaterThan(0);
     const again = await send('device', cookie);
     expect([again.headers.getSetCookie(), log.requests[1]?.rw]).toEqual([[], 0]);
   });

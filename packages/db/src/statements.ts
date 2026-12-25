@@ -12,6 +12,12 @@ import type {
 } from './rows';
 
 /**
+ * The kinds of jobs that do a lot at once, of which a run takes one. leaseJobs, noteRun and the indexes
+ * jobs_heavy and jobs_light repeat the list, since SQLite uses such an index only for the same words.
+ */
+export const HEAVY_KINDS = ['purge_group', 'purge_account', 'bulk', 'filepurge'] as const;
+
+/**
  * The ledger's hot statements (spec 7.1, 10, 12.4): the reads and counter writes every sync,
  * bootstrap, sign-in and dispatcher run makes. Each binds numbered parameters, a set of ids as one
  * JSON array read through json_each, so neither the statement count nor the parameter count grows
@@ -25,24 +31,6 @@ export const HOT_STATEMENTS = {
   /** A group's seats, for membership and the removal guard. */
   seatsOfGroup:
     'SELECT id, name, account_id, household, status, merged_into, rev, last_seq FROM seats WHERE group_id = ?1',
-  /** The ops at given seqs of one group, for undo and redaction. */
-  opsBySeqs:
-    'SELECT seq, kind, entity_kind, entity_id, rev, prev_seq, state FROM ops WHERE group_id = ?1 AND seq IN (SELECT value FROM json_each(?2))',
-  /** One bill's edit history: its prev_seq chain, one row per version (spec 7.10). */
-  editHistory:
-    'WITH RECURSIVE chain (seq) AS (SELECT ?2 UNION ALL SELECT ops.prev_seq FROM ops JOIN chain ON ops.group_id = ?1 AND ops.seq = chain.seq WHERE ops.prev_seq IS NOT NULL) SELECT ops.seq, ops.kind, ops.state, ops.created_at FROM chain JOIN ops ON ops.group_id = ?1 AND ops.seq = chain.seq',
-  /** The heads of the entities a write touches. */
-  entitiesByIds:
-    'SELECT id, kind, rev, last_seq, last_op_id, deleted, effect, file_ids FROM entities WHERE group_id = ?1 AND id IN (SELECT value FROM json_each(?2))',
-  /** The files a bill names. */
-  filesByIds:
-    'SELECT id, status, entity_id, slot, parts, mime, bytes, detached_at FROM files WHERE owner_id = ?1 AND id IN (SELECT value FROM json_each(?2))',
-  /** An account's devices, through the partial index devices_account. */
-  devicesOfAccount:
-    'SELECT id, kind, label, last_seen_at, revoked_at FROM devices WHERE account_id = ?1',
-  /** A group's guest grants, through guest_grants_group. */
-  grantsOfGroup:
-    'SELECT device_id, seat_id, link_epoch, revoked_at FROM guest_grants WHERE group_id = ?1',
   /** An account by id. */
   accountById:
     'SELECT id, display_name, email, role, status, session_epoch, rev, event_seq FROM accounts WHERE id = ?1',
@@ -60,15 +48,15 @@ FROM passkeys p JOIN accounts a ON a.id = p.account_id WHERE p.credential_id = ?
   /** A recovery code by its hash, and the account it opens, read in one step. */
   codeByHash: `SELECT a.id AS account_id, a.display_name, a.role, a.status, a.session_epoch, a.event_seq, c.used_at
 FROM recovery_codes c JOIN accounts a ON a.id = c.account_id WHERE c.code_hash = ?1`,
-  /** An invite, whether its creator may still invite, and the names it is bound to. */
+  /**
+   * An invite, whether its creator may still invite, and the names it is bound to. One of a group that is
+   * being erased is not there, as nothing else of the group is.
+   */
   inviteById: `SELECT i.secret_hash, i.created_by, i.group_id, i.seat_id, i.expires_at, i.used_at, i.revoked_at,
   a.status AS creator_status, g.name AS group_name, s.name AS seat_name
 FROM invites i JOIN accounts a ON a.id = i.created_by LEFT JOIN groups g ON g.id = i.group_id
   LEFT JOIN seats s ON s.group_id = i.group_id AND s.id = i.seat_id
-WHERE i.id = ?1`,
-  /** An account's invites, through invites_creator. */
-  invitesOfCreator:
-    'SELECT id, group_id, seat_id, expires_at, used_at, revoked_at FROM invites WHERE created_by = ?1',
+WHERE i.id = ?1 AND g.purging_at IS NULL`,
   /** The meta facts the Worker checks at start. */
   metaRead: 'SELECT key, value FROM meta WHERE key IN (SELECT value FROM json_each(?1))',
   /** The device a cookie names, with what the session check needs of its account. */
@@ -81,6 +69,9 @@ WHERE d.id = ?1`,
   /**
    * Every group of a caller: ?1 the device, ?2 its account or null. An account has the active names it
    * claimed; a guest has the grants of the current link whose name is active and unclaimed.
+   *
+   * What makes the place of a guest a live one is written out once more in membershipOne, clearEndedPush,
+   * clearOrphanPush, storePush and dormantGroups. Whoever changes it changes all six.
    */
   membership: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
   g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
@@ -99,7 +90,8 @@ WHERE gg.device_id = ?1 AND gg.revoked_at IS NULL AND gg.link_epoch = g.link_epo
   AND s.status = 'active' AND s.account_id IS NULL AND g.purging_at IS NULL`,
   /**
    * The same for one group, ?3, at the cost of one name: the index on accounts has the group as well,
-   * so neither the names of the group nor the groups of the account are gone through.
+   * so neither the names of the group nor the groups of the account are gone through. It has the rule of a
+   * live place too: see membership.
    */
   membershipOne: `SELECT g.id, g.kind, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
   g.join_epoch, g.epoch, g.deleted_at, g.purge_after, g.quota_day, g.quota_base_seq,
@@ -180,12 +172,22 @@ CROSS JOIN ops f ON f.group_id = e.group_id AND f.seq = e.created_seq`,
   s.last_seq, s.created_seq, s.created_op_id, s.claimed_at, s.created_at
 FROM json_each(?1) AS c CROSS JOIN seats s ON s.group_id = c.value`,
   /**
-   * The names of a group that are in use, and of them those that no account claimed: what a join and a
-   * peek need of a group, however many names have left it. Both are read from the index alone.
+   * The names of a group that are in use: what a peek shows and what a new name is counted with, however
+   * many names have left the group. They are read from the index alone.
    */
   activeSeats: `SELECT id, name, account_id FROM seats WHERE group_id = ?1 AND status = 'active'`,
-  openSeats: `SELECT id, name FROM seats
-WHERE group_id = ?1 AND status = 'active' AND account_id IS NULL`,
+  /**
+   * What a join has to know of the names of a group ?1, in use or not: the one it asks for, ?2, the one
+   * its device ?3 has or had, and the one its account ?4 claimed; the last two may be null. A few rows
+   * however many names there are. The same name may come more than once.
+   */
+  joinSeats: `SELECT id, name, account_id, status FROM seats WHERE group_id = ?1 AND id = ?2
+UNION ALL
+SELECT s.id, s.name, s.account_id, s.status
+FROM guest_grants gg JOIN seats s ON s.group_id = gg.group_id AND s.id = gg.seat_id
+WHERE gg.device_id = ?3 AND gg.group_id = ?1
+UNION ALL
+SELECT id, name, account_id, status FROM seats WHERE account_id = ?4 AND group_id = ?1`,
   /** Single seats, [{g, e}], for an op that needs to know of its own name only. */
   writeSeatsAt: `SELECT s.group_id, s.id, s.name, s.account_id, s.household, s.status, s.merged_into, s.rev,
   s.last_seq, s.created_seq, s.created_op_id, s.claimed_at, s.created_at
@@ -229,7 +231,7 @@ SELECT p.group_id, p.seq, p.op_id, p.bundle_id, p.kind, p.entity_kind, p.entity_
 FROM sized CROSS JOIN ops p ON p.group_id = sized.g AND p.seq = sized.seq
 WHERE sized.own = 1 OR coalesce(sized.before, 0) <= ?2`,
   /**
-   * The four guards insert a 0, which the table's CHECK refuses, only when what the write was planned
+   * The guards insert a 0, which the table's CHECK refuses, only when what the write was planned
    * on is no longer true; the batch then rolls back whole. They never leave a row. Heads are
    * [{g, h, del}]. Without a g or an h the guard refuses; only a del of 1 lets the write land on a
    * deleted group, and on any other group del counts for nothing.
@@ -248,8 +250,6 @@ WHERE e.rev IS NOT c.value->>'r'`,
 SELECT 0 FROM json_each(?1) AS c
 LEFT JOIN seats s ON s.group_id = c.value->>'g' AND s.id = c.value->>'e'
 WHERE s.rev IS NOT c.value->>'r'`,
-  /** A meta key that must not exist yet, for what happens only once. */
-  guardOnce: 'INSERT INTO batch_guard (ok) SELECT 0 FROM meta WHERE key = ?1',
   /** Which of some ids are those of accounts. */
   accountsByIds: 'SELECT id FROM accounts WHERE id IN (SELECT value FROM json_each(?1))',
   /**
@@ -356,8 +356,9 @@ WHERE (group_id, link_epoch) IN (
   AND notify IS NOT NULL`,
   /**
    * Clears the push subscription of the guest devices whose grant a link reset ended in some groups,
-   * and that have no live grant left anywhere: live is what membership counts. Like endGrants it looks
-   * at the grants of the link before the current one only.
+   * and that have no live grant left anywhere: live is what membership counts, whose rule is repeated
+   * here and in the others that membership names. Like endGrants it looks at the grants of the link
+   * before the current one only.
    */
   clearEndedPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
 WHERE id IN (
@@ -371,7 +372,8 @@ WHERE id IN (
       AND s.status = 'active' AND s.account_id IS NULL AND g.purging_at IS NULL)`,
   /**
    * Clears the push subscription of the guest devices with a grant in some groups that have no live
-   * grant left, there or anywhere: live is what membership counts.
+   * grant left, there or anywhere: live is what membership counts, whose rule is repeated here and in
+   * the others that membership names.
    */
   clearOrphanPush: `UPDATE devices SET push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL
 WHERE id IN (
@@ -405,6 +407,13 @@ ON CONFLICT (bucket, window_start) DO UPDATE SET n = n + 1 WHERE counters.n < ?4
   startCounters: `INSERT INTO counters (bucket, window_start, n, expires_at)
 SELECT value, 0, 1, ?2 FROM json_each(?1) WHERE true
 ON CONFLICT (bucket, window_start) DO UPDATE SET expires_at = excluded.expires_at`,
+  /**
+   * What decides on a reset email, in one step for every address: how many of a day, which starts at ?3,
+   * the counters ?1 and ?2 have used, and whether an account here has the address ?4, in capitals or not.
+   */
+  resetState: `SELECT coalesce((SELECT n FROM counters WHERE bucket = ?1 AND window_start = ?3), 0) AS known_used,
+  coalesce((SELECT n FROM counters WHERE bucket = ?2 AND window_start = ?3), 0) AS other_used,
+  EXISTS (SELECT 1 FROM accounts WHERE email = ?4 COLLATE NOCASE) AS is_known`,
   /** The place of a device in a group, also one that is over. */
   grantOf: `SELECT device_id, group_id, seat_id, link_epoch, notify, created_at, revoked_at
 FROM guest_grants WHERE device_id = ?1 AND group_id = ?2`,
@@ -752,8 +761,9 @@ WHERE account_id = ?1 AND id <> ?2 AND (push_endpoint IS NOT NULL OR old_secret_
   pushKeys: 'SELECT push_p256dh, push_auth FROM devices WHERE id = ?1',
   /**
    * Stores a push subscription of device ?1, while its secret has the hash ?2 and its session lives. A
-   * guest's device needs a place that lives, as membership counts it: with its last place what is stored
-   * goes, and without one nothing is stored again.
+   * guest's device needs a place that lives, as membership counts it, whose rule is repeated here and in
+   * the others that membership names: with its last place what is stored goes, and without one nothing is
+   * stored again.
    */
   storePush: `UPDATE devices SET push_endpoint = ?3, push_p256dh = ?4, push_auth = ?5, push_failures = 0,
   push_failed_at = NULL
@@ -820,8 +830,6 @@ ORDER BY c.key`,
   revokeDevice: `UPDATE devices SET revoked_at = ?2, push_endpoint = NULL, push_p256dh = NULL, push_auth = NULL,
   old_secret_hash = NULL
 WHERE id = ?1 AND secret_hash = ?3 AND revoked_at IS NULL`,
-  /** Notes when a login was last used. */
-  touchAuthLink: 'UPDATE auth_links SET last_used_at = ?3 WHERE issuer = ?1 AND subject = ?2',
 
   // Passkeys.
 
@@ -851,8 +859,8 @@ VALUES (?1->>'id', ?1->>'account', ?2, ?1->>'alg', ?1->>'count', ?1->>'transport
 VALUES (?1->>'id', ?1->>'name', ?1->>'email', ?1->>'locale', ?1->>'role', ?1->>'invited_by',
   ?1->>'pw_updated_at', ?1->>'now', ?1->>'now')`,
   /** Lets a login of another service open an account. */
-  insertAuthLink: `INSERT INTO auth_links (issuer, subject, account_id, email, created_at, last_used_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?5)`,
+  insertAuthLink: `INSERT INTO auth_links (issuer, subject, account_id, created_at)
+VALUES (?1, ?2, ?3, ?4)`,
   /** The ten recovery codes of account ?2: ?1 is their hashes, one after the other, 32 bytes each. */
   insertCodes: `INSERT INTO recovery_codes (code_hash, account_id, created_at)
 SELECT substr(?1, 32 * value + 1, 32), ?2, ?3 FROM json_each('[0,1,2,3,4,5,6,7,8,9]')`,
@@ -951,8 +959,11 @@ WHERE id IN (SELECT value FROM json_each(?1)) AND (min(expires_at, coalesce(revo
   /** Deletes events of accounts by their keys, [{a, s}]. */
   dropEvents: `DELETE FROM account_events WHERE (account_id, seq) IN (
   SELECT c.value->>'a', c.value->>'s' FROM json_each(?1) AS c)`,
-  /** Deletes up to ?2 counts of the days before ?1. */
-  dropUsage: `DELETE FROM usage_daily WHERE (day, metric) IN (
+  /**
+   * Deletes up to ?2 counts of the days before ?1, the oldest first. The day stands outside the list as
+   * well: without it, D1 on Cloudflare reads the whole table, though local D1 goes by the key.
+   */
+  dropUsage: `DELETE FROM usage_daily WHERE day < ?1 AND (day, metric) IN (
   SELECT day, metric FROM usage_daily WHERE day < ?1 ORDER BY day, metric LIMIT ?2)`,
 
   // Looking whether the balances of a group are what its log says.
@@ -1048,7 +1059,8 @@ FROM page WHERE (page.purging_at IS NOT NULL OR page.purge_after <= ?2)
   groupsPageEnd: 'SELECT id FROM groups WHERE id > ?1 ORDER BY id LIMIT 1 OFFSET 199',
   /**
    * The first ?4 groups, 50 at most, after ?1 and up to ?2 that nobody used since ?3: no account has a name there,
-   * nothing changed, and no phone with a live grant was seen.
+   * nothing changed, and no phone with a live grant was seen: live is what membership counts, whose rule
+   * is repeated here and in the others that membership names.
    */
   dormantGroups: `SELECT g.id, g.name, g.head_seq, g.rev, g.last_seq, g.balances, g.link_secret, g.link_epoch,
   g.join_epoch, g.last_activity_at, o.state
@@ -1129,6 +1141,9 @@ export type SignInRow = Pick<
 
 /** A row of authLink. */
 export type AuthLinkAccountRow = SignInRow & Pick<AccountRow, 'pw_updated_at'>;
+
+/** The row of resetState. */
+export type ResetStateRow = { known_used: number; other_used: number; is_known: 0 | 1 };
 
 /** A row of codeByHash. */
 export type CodeAccountRow = SignInRow & Pick<RecoveryCodeRow, 'used_at'>;

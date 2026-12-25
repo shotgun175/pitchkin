@@ -237,6 +237,8 @@ describe('graphemeCount and the limits (spec 7.11)', () => {
         utf8Length,
       ),
     ).toEqual([0, 3, 5, 8, 3, 6]);
+    // Half a pair is sent as the sign that replaces it, which takes 3 bytes.
+    expect(['a\u{D800}b', '\u{DC00}', '\u{DC00}\u{D800}'].map(utf8Length)).toEqual([5, 3, 6]);
   });
 
   it('pins the limits of spec 7.11', () => {

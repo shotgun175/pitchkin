@@ -54,7 +54,7 @@ export type Change = {
 };
 
 /** Why a change that is right in itself does not land. */
-export type CapReason = 'balance_cap' | 'seat_cap' | 'currency_cap';
+type CapReason = 'balance_cap' | 'seat_cap' | 'currency_cap';
 
 /** How long joins are watched after a link was reset, in milliseconds. */
 const WATCH_MS = 7 * DAY_MS;

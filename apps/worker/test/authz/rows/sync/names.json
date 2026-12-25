@@ -1,0 +1,70 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "seat.add for an account",
+      "as": "op",
+      "why": "Only an invite and a profile tie a name to an account, never an op of a phone.",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "invalid"
+    },
+    {
+      "case": "seat.set that gives a name to an account",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "invalid"
+    },
+    {
+      "case": "seat.set that removes a name",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "invalid"
+    },
+    {
+      "case": "undo of the name of a claimed seat",
+      "as": "op",
+      "why": "Whoever claimed a name changes it by their own profile, and nobody takes that back.",
+      "own": {
+        "ok": "result 403 forbidden"
+      },
+      "other": {
+        "ok": "result 403 forbidden"
+      }
+    },
+    {
+      "case": "version.restore of the name of a claimed seat",
+      "as": "op",
+      "own": {
+        "ok": "result 403 forbidden"
+      },
+      "other": {
+        "ok": "result 403 forbidden"
+      }
+    },
+    {
+      "case": "undo of the name of a free seat",
+      "as": "op",
+      "lands": ["seats.name"]
+    },
+    {
+      "case": "version.restore of the name of a free seat",
+      "as": "op",
+      "lands": ["seats.name"]
+    }
+  ]
+}

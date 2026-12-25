@@ -63,6 +63,17 @@ export function bundleProblems(sizes, budgets, code) {
 }
 
 /**
+ * Reads the code of a bundle.
+ *
+ * @param {string} folder The folder it was written to.
+ * @returns {string} The content of every file of code in it.
+ */
+export function codeIn(folder) {
+  const files = readdirSync(folder).filter((name) => /\.[cm]?js$/.test(name));
+  return files.map((name) => readFileSync(join(folder, name), 'utf8')).join('\n');
+}
+
+/**
  * Builds the Worker of an environment and reads it.
  *
  * @param {string} environment The environment; production has the empty name.
@@ -72,11 +83,7 @@ export async function bundleOf(environment) {
   const folder = mkdtempSync(join(tmpdir(), 'pitchkin-bundle-'));
   try {
     const sizes = sizesOf(await buildWorker(environment, folder));
-    const files = readdirSync(folder).filter((name) => /\.[cm]?js$/.test(name));
-    return {
-      sizes,
-      code: files.map((name) => readFileSync(join(folder, name), 'utf8')).join('\n'),
-    };
+    return { sizes, code: codeIn(folder) };
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }

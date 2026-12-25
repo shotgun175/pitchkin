@@ -334,6 +334,9 @@ describe('signing in with a passkey', () => {
     expect(await problemOf(refused)).toEqual([429, 'rate_limited']);
     expect(await dumpAll()).toEqual(before);
     expect(await eventsOf(account)).toHaveLength(20);
+    // The day is that of the account: its other passkey has none of its own.
+    expect(await problemOf(await signIn())).toEqual([429, 'rate_limited']);
+    expect(await dumpAll()).toEqual(before);
   }, 60_000);
 
   it('is not counted before the answer was checked', async () => {

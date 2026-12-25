@@ -1,0 +1,167 @@
+import { DB_NAME } from '../db/peek';
+import { log } from '../ports/logger';
+import { CHANNEL, type Told, type WhyWiped } from './channel';
+import { realLimit, type Limit } from './lock';
+
+/**
+ * A sign-out was begun, and is not finished before this is gone. localStorage has one other key, the note
+ * of what was given up to come in (`gave-up.ts`), which every wipe deletes.
+ */
+export const PENDING = 'pending_signout';
+
+/** What a wipe empties, in this order. */
+export type WipeStep =
+  'push' | 'notices' | 'badge' | 'tabs' | 'database' | 'caches' | 'worker' | 'storage';
+
+/** How long one step may take: a browser that hangs must not keep the others from being done. */
+const PATIENCE = 3_000;
+
+/** The message of an error when something took too long. */
+const TOO_SLOW = 'too_slow';
+
+/** Says that a sign-out was begun on this phone. */
+export const hasMarker = (): boolean => localStorage.getItem(PENDING) !== null;
+/**
+ * Takes note that a sign-out has begun.
+ *
+ * @returns Whether the phone took it; one that has no room is emptied all the same, and asked again then.
+ */
+export function setMarker(): boolean {
+  try {
+    localStorage.setItem(PENDING, '1');
+    return true;
+  } catch {
+    return hasMarker();
+  }
+}
+/** Takes note that the sign-out is finished. */
+export const clearMarker = (): void => localStorage.removeItem(PENDING);
+
+/** Waits for something, but not for longer than a time; it rejects when that is over. */
+export function within<T>(ms: number, work: Promise<T>, limit: Limit = realLimit): Promise<T> {
+  return new Promise((done, fail) => {
+    const inTime = limit(ms, () => fail(new Error(TOO_SLOW)));
+    work.then(done, fail).finally(inTime);
+  });
+}
+
+/** The workers of the app; some browsers have none in a private window. */
+const workers = async (): Promise<readonly ServiceWorkerRegistration[]> =>
+  (await (navigator.serviceWorker as ServiceWorkerContainer | undefined)?.getRegistrations()) ?? [];
+
+/** Deletes a database. When something still holds it, it goes as soon as that lets go. */
+const deleteDatabase = (name: string): Promise<void> =>
+  new Promise((done, fail) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onsuccess = () => done();
+    request.onerror = () => fail(new Error('not_deleted'));
+  });
+
+/** What each step does. One whose target is gone already has nothing to do. */
+const stepsFor = (
+  name: string,
+  own: BroadcastChannel | null,
+  why: WhyWiped,
+): Record<WipeStep, () => Promise<unknown>> => ({
+  push: async () => {
+    for (const { pushManager } of await workers())
+      await (await (pushManager as PushManager | undefined)?.getSubscription())?.unsubscribe();
+  },
+  notices: async () => {
+    for (const worker of await workers())
+      for (const notice of await worker.getNotifications()) notice.close();
+  },
+  badge: async () => {
+    await (navigator as { clearAppBadge?: () => Promise<void> }).clearAppBadge?.();
+  },
+  tabs: async () => {
+    const channel = own ?? new BroadcastChannel(CHANNEL);
+    channel.postMessage({ t: 'wipe', why } satisfies Told);
+    if (own === null) channel.close();
+    await Promise.resolve();
+  },
+  database: () => deleteDatabase(name),
+  caches: async () => {
+    for (const key of await caches.keys()) await caches.delete(key);
+  },
+  worker: async () => {
+    for (const worker of await workers()) await worker.unregister();
+  },
+  storage: async () => {
+    // The router keeps where each page was scrolled to for as long as the tab is open.
+    sessionStorage.clear();
+    for (const key of Object.keys(localStorage)) if (key !== PENDING) localStorage.removeItem(key);
+    await Promise.resolve();
+  },
+});
+
+/**
+ * Deletes all that the app keeps on this phone, but for the marker of a sign-out. Every step is tried,
+ * whatever becomes of the others; one that fails is logged by its name.
+ *
+ * @param name The database.
+ * @param o.own The channel of this tab, which does not hear what it says itself.
+ * @param o.why What the other tabs are told.
+ * @param o.limit Ends a step that takes too long.
+ * @returns The steps that failed and whose data may still be there; none when the phone is clean.
+ */
+export async function wipePhone(
+  name: string = DB_NAME,
+  o: { own?: BroadcastChannel | null; why?: WhyWiped; limit?: Limit } = {},
+): Promise<WipeStep[]> {
+  const failed: WipeStep[] = [];
+  for (const [step, run] of Object.entries(stepsFor(name, o.own ?? null, o.why ?? 'other_tab')) as [
+    WipeStep,
+    () => Promise<unknown>,
+  ][])
+    try {
+      await within(PATIENCE, run(), o.limit);
+    } catch {
+      log(`wipe_failed_${step}`);
+      failed.push(step);
+    }
+  const left: WipeStep[] = [];
+  for (const step of failed) if (await isLeft(step, name, o.limit)) left.push(step);
+  return left;
+}
+
+/** Says whether something of the person is still there after a step that failed. */
+async function isLeft(step: WipeStep, name: string, limit?: Limit): Promise<boolean> {
+  const look = async (): Promise<boolean> => {
+    switch (step) {
+      case 'push':
+      case 'worker':
+        return (await workers()).length > 0;
+      case 'caches':
+        return (await caches.keys()).length > 0;
+      case 'database':
+        return (await indexedDB.databases()).some((each) => each.name === name);
+      case 'storage':
+        return (
+          sessionStorage.length > 0 || Object.keys(localStorage).some((key) => key !== PENDING)
+        );
+      default:
+        return false;
+    }
+  };
+  // Where the browser refuses the look too, the app could keep nothing, and nobody may be locked out for
+  // that. A browser that does not answer, or that keeps a database, may have something.
+  return within(PATIENCE, look(), limit).catch(
+    (error: unknown) => step === 'database' || (error as Error).message === TOO_SLOW,
+  );
+}
+
+/** Lists what the app has on this phone still, for the tests and the diagnostics. */
+export async function leftovers(name: string = DB_NAME): Promise<string[]> {
+  const databases = await indexedDB.databases();
+  return [
+    ...databases.filter((each) => each.name === name).map(() => `database:${name}`),
+    ...(await caches.keys()).map((key) => `cache:${key}`),
+    ...(await workers()).map(({ scope }) => `worker:${scope}`),
+    ...Object.keys(localStorage).map((key) => `storage:${key}`),
+    ...Object.keys(sessionStorage).map((key) => `session:${key}`),
+  ];
+}
+
+/** Deletes the pictures of receipts that were kept to be sent. */
+export const dropReceipts = async (): Promise<void> => void (await caches.delete('receipts'));

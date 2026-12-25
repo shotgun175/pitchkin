@@ -1,7 +1,16 @@
-import type { Clock, Join, JoinReply, PhoneOp, Rng, SessionReply } from '@pitchkin/engine';
+import type {
+  Clock,
+  Join,
+  JoinReply,
+  PhoneOp,
+  Rng,
+  SessionReply,
+  SyncReply,
+  SyncRequest,
+} from '@pitchkin/engine';
 import { SyncClient, type SendAnswer } from '../../../apps/web/src/lib/sync/client';
 import { MemoryStore } from '../../../apps/web/src/lib/sync/memory-store';
-import { dropQueued, enqueue, type Dropped } from '../../../apps/web/src/lib/sync/outbox';
+import { dropQueued, enqueue, retry, type Dropped } from '../../../apps/web/src/lib/sync/outbox';
 import { OUTBOX_LOCK, type Reply, type Transport } from '../../../apps/web/src/lib/sync/ports';
 import type { SyncOutcome } from '../../../apps/web/src/lib/sync/round';
 import { httpTransport } from '../../../apps/web/src/lib/sync/transport';
@@ -55,6 +64,22 @@ export class SimPhone {
   readonly droppedFiles: string[] = [];
   /** How many commits still land before the app is stopped; null for no stop. */
   commitsLeft: number | null = null;
+  /**
+   * Whether the phone asked for something that can change who is here and does not know how it ended. The
+   * model counts it by what the phone heard, whatever the client makes of it.
+   */
+  isUnsure = false;
+  /**
+   * Whether it is about to ask such a thing, and the request has not left yet. What is typed then is still
+   * that of whoever was here, but the client may already have its mark and be careful with it.
+   */
+  isAboutToAsk = false;
+  /** The device that the phone was when it last heard who is here; a cookie may be newer than that. */
+  toldDevice: string | null = null;
+  /** Whether somebody was on the phone at any time. */
+  wasSomebodys = false;
+  /** Hears every answer to a sync that reaches the phone. */
+  hears: (reply: SyncReply) => Promise<void> = () => Promise.resolve();
   /** How long the client waited inside its rounds. */
   readonly pauses: number[] = [];
   private client: SyncClient;
@@ -71,7 +96,17 @@ export class SimPhone {
     this.start = o.start;
     this.clock = { now: () => o.clock.now() + this.ahead };
     this.lock = new StageLock(net.stage);
-    this.transport = httpTransport(net.fetchFor(o.name, this.jar), '');
+    const line = httpTransport(net.fetchFor(o.name, this.jar), '');
+    this.transport = {
+      send: async (r) => {
+        const reply = await line.send(r);
+        if (r.path !== '/api/sync' || reply.kind !== 'ok') return reply;
+        this.isUnsure = false;
+        await this.hears(reply.body as SyncReply);
+        this.toldDevice = this.device;
+        return reply;
+      },
+    };
     this.client = this.tab();
   }
 
@@ -97,6 +132,7 @@ export class SimPhone {
     const groups = await this.memory.groups();
     const before = await this.memory.outbox();
     await this.memory.commit(c);
+    this.wasSomebodys ||= identity !== null || (await this.memory.meta()).identity !== null;
     const kept = new Set((await this.memory.outbox()).map(({ id }) => id));
     const seats = new Map(groups.map(({ id, member }) => [id, member.seat]));
     for (const item of before)
@@ -154,15 +190,26 @@ export class SimPhone {
     return client.sync();
   }
 
-  /** Puts something new in the queue, and gives it as it waits there. */
-  async type(op: PhoneOp): Promise<OutboxItem> {
-    const put = (): Promise<OutboxItem> => enqueue(this.store, op, this.clock.now());
+  /**
+   * Puts something new in the queue, and gives it as it waits there. Whoever wants to know who was here at
+   * that very moment can look right before: until the change is there nothing else goes on.
+   */
+  async type(op: PhoneOp, look?: () => Promise<void>): Promise<OutboxItem> {
+    const put = async (): Promise<OutboxItem> => {
+      await look?.();
+      return enqueue(this.store, op, this.clock.now());
+    };
     return (await this.lock.run(OUTBOX_LOCK, put)) as OutboxItem;
   }
 
   /** Takes something out of the queue again. */
   async takeBack(id: string): Promise<Dropped> {
     return (await this.lock.run(OUTBOX_LOCK, () => dropQueued(this.store, id))) as Dropped;
+  }
+
+  /** Lets something that was refused wait again, and says whether it does. */
+  async retry(id: string): Promise<boolean> {
+    return (await this.lock.run(OUTBOX_LOCK, () => retry(this.store, id))) === true;
   }
 
   /** Sends a change that cannot wait. */
@@ -175,15 +222,42 @@ export class SimPhone {
     return this.client.history(g);
   }
 
+  /** Sends a sync past the client, as an app would that has a fault. The phone makes nothing of the answer. */
+  async ask(body: SyncRequest): Promise<Reply> {
+    return httpTransport(this.net.fetchFor(this.name, this.jar), '').send({
+      ...{ method: 'POST', path: '/api/sync', body },
+    });
+  }
+
   /** Asks for something that changes who is here. The client stores what the answer says of it. */
   private async session(path: string, body?: object): Promise<Reply> {
     let reply: Reply = { kind: 'offline' };
-    await this.client.changeWho(async () => {
+    let isStillUnsure = true;
+    this.isAboutToAsk = true;
+    const asking = this.client.changeWho(async () => {
+      const wasUnsure = this.isUnsure;
+      this.isAboutToAsk = false;
+      this.isUnsure = true;
       reply = await this.transport.send({ method: 'POST', path, body });
+      // An error of the server may have come after it did its part.
+      if (reply.kind === 'problem' && reply.status < 500) {
+        isStillUnsure = wasUnsure;
+        return 'refused';
+      }
       if (reply.kind !== 'ok') return undefined;
       this.signIns += 1;
-      return body === undefined ? null : (reply.body as JoinReply | SessionReply);
+
+      const answer = body === undefined ? null : (reply.body as JoinReply | SessionReply);
+      // A guest whose question before this one was not heard may have another name in any group.
+      isStillUnsure = wasUnsure && answer !== null && answer.me.account === null;
+      return answer;
     });
+    await asking.finally(() => {
+      this.isAboutToAsk = false;
+    });
+    // Not when the app was stopped before it stored the answer.
+    this.isUnsure = isStillUnsure;
+    if ((reply as Reply).kind === 'ok') this.toldDevice = this.device;
     return reply;
   }
 

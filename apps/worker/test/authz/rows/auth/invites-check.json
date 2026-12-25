@@ -16,6 +16,34 @@
       "other": {
         "ok": "404 invite_invalid"
       }
+    },
+    {
+      "case": "an invite that was used",
+      "as": "none",
+      "why": "Whoever holds it learns what became of it, and no longer whom it was for."
+    },
+    {
+      "case": "an invite whose time is over",
+      "as": "none"
+    },
+    {
+      "case": "an invite that was revoked",
+      "as": "none"
+    },
+    {
+      "case": "an invite of a deactivated account",
+      "as": "none"
+    },
+    {
+      "case": "an invite for a group that is being erased",
+      "as": "none",
+      "on": {
+        "own": "purging"
+      },
+      "own": {
+        "ok": "404 invite_invalid"
+      },
+      "why": "Nothing says any more that there was such a group."
     }
   ]
 }

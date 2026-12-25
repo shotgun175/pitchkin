@@ -206,7 +206,12 @@ const COUNTERS: [
     'emails for a new password of everybody',
     () => 'reset:*',
     50,
-    () => postTo('/api/auth/reset', { email: `${newId()}@example.com`, locale: 'en' }),
+    // Only addresses of accounts count against this one.
+    async ({ account }) => {
+      const email = 'ana@example.com';
+      await run('UPDATE accounts SET email = ?2 WHERE id = ?1', account, email);
+      return postTo('/api/auth/reset', { email, locale: 'en' });
+    },
     200,
     [429, 'reset_busy'],
   ],

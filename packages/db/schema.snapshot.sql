@@ -40,9 +40,7 @@ CREATE TABLE auth_links (
   issuer TEXT NOT NULL,
   subject TEXT NOT NULL,
   account_id TEXT NOT NULL,
-  email TEXT NULL,
   created_at INTEGER NOT NULL,
-  last_used_at INTEGER NULL,
   PRIMARY KEY (issuer, subject)
 );
 
@@ -91,7 +89,6 @@ CREATE TABLE devices (
   account_id TEXT NULL REFERENCES accounts (id) ON DELETE CASCADE,
   session_epoch INTEGER NULL,
   auth_at INTEGER NULL,
-  challenge_hash BLOB NULL,
   label TEXT NULL,
   locale TEXT NULL,
   created_at INTEGER NOT NULL,
@@ -283,8 +280,7 @@ CREATE TABLE receipt_slots (
   status TEXT NOT NULL,
   bytes_used INTEGER NOT NULL DEFAULT 0,
   file_count INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL,
-  full_at INTEGER NULL
+  created_at INTEGER NOT NULL
 );
 
 CREATE TABLE recovery_codes (
@@ -319,6 +315,8 @@ CREATE TABLE usage_daily (
   PRIMARY KEY (day, metric)
 );
 
+CREATE INDEX accounts_email ON accounts (email COLLATE NOCASE) WHERE email IS NOT NULL;
+
 CREATE INDEX devices_account ON devices (account_id) WHERE account_id IS NOT NULL;
 
 CREATE INDEX guest_grants_group ON guest_grants (group_id, link_epoch);
@@ -338,3 +336,20 @@ CREATE INDEX passkeys_account ON passkeys (account_id);
 CREATE INDEX seats_account ON seats (account_id, group_id) WHERE account_id IS NOT NULL;
 
 CREATE INDEX seats_active ON seats (group_id, account_id, id, name) WHERE status = 'active';
+
+-- set: receipts
+
+CREATE TABLE blobs (
+  owner_id TEXT NOT NULL,
+  file_id TEXT NOT NULL,
+  part INTEGER NOT NULL DEFAULT 0,
+  data TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, file_id, part)
+);
+
+CREATE TABLE slot_meta (
+  environment TEXT NOT NULL,
+  slot INTEGER NOT NULL,
+  PRIMARY KEY (slot)
+);

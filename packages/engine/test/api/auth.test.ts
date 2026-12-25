@@ -132,8 +132,8 @@ describe('the bodies of sign-in, invites, joining and push', () => {
     [
       'a new name of 41',
       'join',
-      { seat: undefined, newSeatName: 'x'.repeat(41) },
-      'newSeatName',
+      { seat: undefined, newSeat: { id: 's000000001', name: 'x'.repeat(41) } },
+      'newSeat.name',
       'too_long',
     ],
     [
@@ -164,7 +164,27 @@ describe('the bodies of sign-in, invites, joining and push', () => {
     ['a blank display name', 'signup', { displayName: ' ' }, 'displayName', 'name_invalid'],
     ['another purpose', 'options', { purpose: 'delete' }, 'purpose', 'enum'],
     ['a response that is no object', 'verify', { response: 'x' }, 'response', 'type'],
-    ['both a name and a new name', 'join', { newSeatName: 'Bo' }, 'seat', 'invalid'],
+    [
+      'both a name and a new name',
+      'join',
+      { newSeat: { id: 's000000001', name: 'Bo' } },
+      'seat',
+      'invalid',
+    ],
+    [
+      'a new name without an id',
+      'join',
+      { seat: undefined, newSeat: { name: 'Bo' } },
+      'newSeat.id',
+      'missing',
+    ],
+    [
+      'an id of a new name that is none of a name',
+      'join',
+      { seat: undefined, newSeat: { id: 'S000000001', name: 'Bo' } },
+      'newSeat.id',
+      'seat_id',
+    ],
     ['neither a name nor a new name', 'join', { seat: undefined }, 'seat', 'invalid'],
     ['a link secret of 23 characters', 'peek', { secret: `${SECRET}w` }, 'secret', 'invalid'],
     [
@@ -201,10 +221,13 @@ describe('the bodies of sign-in, invites, joining and push', () => {
     const parsed = parseWith(JoinSchema, {
       group: GROUP,
       secret: SECRET,
-      newSeatName: '  Bo   Lee ',
+      newSeat: { id: 's000000001', name: '  Bo   Lee ' },
       locale,
     });
-    expect(parsed).toMatchObject({ ok: true, value: { newSeatName: 'Bo Lee' } });
+    expect(parsed).toMatchObject({
+      ok: true,
+      value: { newSeat: { id: 's000000001', name: 'Bo Lee' } },
+    });
     const signup = parseWith(SignupSchema, { invite, idToken, displayName: ' Ana  L ', locale });
     expect(signup).toMatchObject({ ok: true, value: { displayName: 'Ana L' } });
   });

@@ -35,6 +35,8 @@ export type Exchange = {
   answer: SimResponse | null;
   /** What the phone heard: that answer, another one, or nothing. */
   heard: 'answer' | 'changed' | 'nothing';
+  /** Set when it got there after a later one. */
+  isLate?: true;
 };
 
 /**
@@ -52,7 +54,9 @@ export type Jar = { cookie: string | null };
 /** What the network does to one phone. */
 type Line = {
   isOffline: boolean;
-  once: ('none' | 'lose' | 'double' | 'fail')[];
+  once: ('none' | 'lose' | 'cut' | 'drop' | 'double' | 'fail' | 'delay')[];
+  /** A request that is under way still. */
+  late: SimRequest | null;
   fault: Fault | null;
 };
 
@@ -83,7 +87,7 @@ export class Network {
   private line(phone: string): Line {
     let line = this.lines.get(phone);
     if (line === undefined)
-      this.lines.set(phone, (line = { isOffline: false, once: [], fault: null }));
+      this.lines.set(phone, (line = { isOffline: false, once: [], fault: null, late: null }));
     return line;
   }
 
@@ -102,9 +106,24 @@ export class Network {
     this.line(phone).once.push('lose');
   }
 
+  /** Lets the answer to the next request break off after its head: the browser has the cookie, and no more. */
+  cutNext(phone: string): void {
+    this.line(phone).once.push('cut');
+  }
+
+  /** Lets the next request get lost before it arrives. */
+  dropNext(phone: string): void {
+    this.line(phone).once.push('drop');
+  }
+
   /** Lets the next request arrive a second time, at any moment; nobody hears the second answer. */
   duplicateNext(phone: string): void {
     this.line(phone).once.push('double');
+  }
+
+  /** Lets the next request arrive only after a later one was answered; nobody hears its answer. */
+  delayNext(phone: string): void {
+    this.line(phone).once.push('delay');
   }
 
   /** Lets the next request end in an error page, before the server sees it. */
@@ -158,6 +177,11 @@ export class Network {
     };
     if (line.isOffline) return lost(null);
     const mishap = line.once.shift();
+    if (mishap === 'drop') return lost(null);
+    if (mishap === 'delay') {
+      line.late = sent;
+      return lost(null);
+    }
     const { fault } = line;
     const first = fault?.before?.(sent) ?? sent;
     const early = mishap === 'fail' ? errorPage(500) : 'status' in first ? first : null;
@@ -175,8 +199,23 @@ export class Network {
     }
     await this.stage.schedule(Promise.resolve(), `${phone} to server`);
     const answer = await this.server(request);
+    if (line.late !== null) {
+      const late = { ...line.late, ray: `${line.late.ray}-late` };
+      line.late = null;
+      this.stage.spawn(`${phone} late`, async () => {
+        const reply = await this.server(late);
+        this.exchanges.push({
+          phone,
+          request: late,
+          answer: reply,
+          heard: 'nothing',
+          isLate: true,
+        });
+      });
+    }
     await this.stage.schedule(Promise.resolve(), `${phone} back`);
-    if (mishap === 'lose' || line.isOffline) return lost(answer);
+    if (mishap === 'cut' && answer.cookie !== undefined) jar.cookie = answer.cookie;
+    if (mishap === 'lose' || mishap === 'cut' || line.isOffline) return lost(answer);
     const heard = fault?.after?.(sent, answer) ?? answer;
     this.exchanges.push({
       phone,

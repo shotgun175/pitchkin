@@ -22,6 +22,44 @@
     {
       "case": "to add one",
       "as": "fresh"
+    },
+    {
+      "case": "an invite that was used",
+      "as": "none",
+      "own": {
+        "ok": "404 invite_invalid"
+      }
+    },
+    {
+      "case": "an invite whose time is over",
+      "as": "none",
+      "own": {
+        "ok": "404 invite_invalid"
+      }
+    },
+    {
+      "case": "an invite that was revoked",
+      "as": "none",
+      "own": {
+        "ok": "404 invite_invalid"
+      }
+    },
+    {
+      "case": "an invite of a deactivated account",
+      "as": "none",
+      "own": {
+        "ok": "404 invite_invalid"
+      }
+    },
+    {
+      "case": "an invite for a group that is being erased",
+      "as": "none",
+      "on": {
+        "own": "purging"
+      },
+      "own": {
+        "ok": "404 invite_invalid"
+      }
     }
   ]
 }

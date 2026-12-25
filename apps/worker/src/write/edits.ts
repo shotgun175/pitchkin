@@ -67,11 +67,38 @@ export function isClaimed({ seats }: GroupWork, e: string): boolean {
   return (seats.get(e)?.account_id ?? null) !== null;
 }
 
+/**
+ * Says whether an op that landed is the very change of a group or a name that a phone sends once more: the
+ * same fields with the same values, as they are stored. Its id does not say that, for the id of every op is
+ * in the copy of every member, who may send anything under it.
+ */
+export function isSamePatch(landed: OpRecord, op: Op<'group.set' | 'seat.set'>): boolean {
+  const { kind, entity_kind: entityKind, entity_id: entityId, state: before, patch } = landed;
+  const keys = Object.keys(op.p);
+  if (kind !== op.k || patch === null) return false;
+  if (!same(Object.keys(patch).sort(), [...keys].sort())) return false;
+  // Made on what it led to, the same change changes nothing.
+  const removed = keys.filter((key) => op.p[key] === null);
+  const state = omit({ ...before, ...op.p }, ...removed);
+  const checked = checkState({ kind, entityKind, entityId, before, state });
+  return checked.ok && same(checked.state, before);
+}
+
 /** The op that made something what it is. Whoever changes a thing has read it. */
 function currentOp(work: Working, group: GroupWork, kind: OpRecord['entity_kind'], e: string) {
   const head = work.headOf(group, kind, e);
   if (head === undefined) throw new InternalError('state_misfit');
   return head;
+}
+
+/** The refusal of a change of a group or a name that names nothing, or what no phone may change; or null. */
+export function refusedKeys(op: Op<'group.set' | 'seat.set'>): Answer | null {
+  const keys = Object.keys(op.p);
+  if (keys.length === 0) return invalid([{ path: 'p', code: 'empty' }]);
+  const allowed = keysOf(op.k === 'group.set' ? 'group' : 'seat');
+  return keys.every((key) => allowed.includes(key))
+    ? null
+    : invalid([{ path: 'p', code: 'unknown_key' }]);
 }
 
 /** Changes some settings of a group or some fields of a name, also beside changes of others. */
@@ -83,11 +110,6 @@ export function planPatch(
   const kind = op.k === 'group.set' ? 'group' : 'seat';
   const e = op.k === 'group.set' ? op.g : op.e;
   const keys = Object.keys(op.p);
-  if (keys.length === 0) return invalid([{ path: 'p', code: 'empty' }]);
-  const allowed = keysOf(kind);
-  if (!keys.every((key) => allowed.includes(key)))
-    return invalid([{ path: 'p', code: 'unknown_key' }]);
-
   const head = currentOp(work, group, kind, e);
   if (op.b > head.rev) return conflictAt(work, head);
   if (op.b < head.rev) {

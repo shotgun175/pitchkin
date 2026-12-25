@@ -15,12 +15,16 @@ const LEFT: ReadonlySet<OutboxReason> = new Set<GoneReason>([
   'unknown',
 ]);
 
-/** The reasons that are over once the group is back on the phone. */
+/**
+ * The reasons that are over once the group is back on the phone. How it left says nothing of an item then,
+ * whatever became of the name the phone had: whoever made it may send it, and the server decides anew. The
+ * group may also have been restored meanwhile. An item that is refused again waits until the group has left
+ * and come back once more, so it never goes round.
+ */
 const OVER_WHEN_BACK: ReadonlySet<OutboxReason> = new Set<OutboxReason>([
-  'signed_out',
-  'link_reset',
-  'unknown',
+  ...LEFT,
   'not_found',
+  'group_deleted',
 ]);
 
 /**
@@ -39,7 +43,7 @@ export function findOwnOp(
 }
 
 /** Says whether an op row is the one a queued item became: its id, its group and its entity. */
-export const isOwnRow = ({ id, op }: Pick<OutboxItem, 'id' | 'op'>, row: OpRecord): boolean =>
+const isOwnRow = ({ id, op }: Pick<OutboxItem, 'id' | 'op'>, row: OpRecord): boolean =>
   row.op_id === id && row.group_id === op.g && row.entity_id === entityOf(op);
 
 /** What an answer of the server says that matters to the queue. */
@@ -54,6 +58,8 @@ export type Answer = {
   back: ReadonlySet<string>;
   /** The phone's name in each group the server lists. */
   seats: ReadonlyMap<string, string>;
+  /** The names it had on the phone until this answer. */
+  shown: ReadonlyMap<string, string>;
   me: Identity;
 };
 
@@ -86,6 +92,16 @@ function reasonOf(result: OpResult, waits: boolean, isListed: boolean): OutboxRe
   return waits && (reason === 'seat_unknown' || reason === 'target_missing') ? null : reason;
 }
 
+/**
+ * Says whether the server changed who is here behind the back of whoever typed an item that is not this
+ * one's: they had no way to know, so it is not given up. It was typed in doubt, or an older ledger gave a
+ * guest an earlier name back.
+ */
+function isUnawares({ by, g, doubt }: OutboxItem, { me, shown }: Answer): boolean {
+  const isGuestStill = by.account === null && me.account === null && by.tag === me.tag;
+  return doubt === true || (isGuestStill && shown.get(g) === by.seat);
+}
+
 /** Goes through the queue with an answer: what landed goes, what was refused is marked, the rest waits. */
 export function settle(items: readonly OutboxItem[], answer: Answer): Settled {
   const { sent, rows, gone, back, seats, me } = answer;
@@ -116,11 +132,19 @@ export function settle(items: readonly OutboxItem[], answer: Answer): Settled {
     const result = results.get(item.id);
     if (item.by.tag === null && item.reason !== 'identity')
       next.by = { ...me, seat: seats.get(item.g) ?? item.by.seat };
-    // Who claimed the name is the one who made it, but only with that name.
-    const isOver =
-      OVER_WHEN_BACK.has(item.reason) ||
-      (item.reason === 'claimed' && ownerOf(next, me, seats) === 'mine');
-    if (back.has(item.g) && isOver) next.reason = null;
+    const owner = ownerOf(next, me, seats);
+    if (owner === 'other' && isUnawares(item, answer)) {
+      delete next.issues;
+      delete next.doubt;
+      const by = { tag: null, account: null, seat: null };
+      settled.put.push({ ...next, by, reason: 'identity' });
+      continue;
+    }
+    if (owner === 'mine') delete next.doubt;
+    // Nothing of somebody else's is sent for that, nor of one whose owner cannot be told yet.
+    if (back.has(item.g) && OVER_WHEN_BACK.has(item.reason)) next.reason = null;
+    // The phone may have been out and in again without losing the group.
+    if (item.reason === 'not_found' && seats.has(item.g)) next.reason = null;
     if (why !== undefined) {
       if (item.reason === null || LEFT.has(item.reason)) next.reason = why;
     } else if (result !== undefined) {

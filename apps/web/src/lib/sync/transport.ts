@@ -58,9 +58,20 @@ async function read(answer: FetchAnswer): Promise<Reply> {
   };
 }
 
+/**
+ * The requests that may be sent twice, because they use nothing up. The first one may have done its work
+ * before its answer was lost, so a recovery code, an invite or the challenge of a passkey is never sent
+ * again: the second answer would say that it is no good, and hide that it worked.
+ */
+const REPEATABLE: ReadonlySet<string> = new Set([
+  '/api/auth/signin',
+  '/api/auth/passkey/options',
+  '/api/auth/reset',
+]);
+
 /** Says whether a request is worth repeating at once: the first sign-in of a new isolate may be stopped. */
 const isColdStart = (path: string, reply: Reply): boolean =>
-  path.startsWith('/api/auth/') &&
+  REPEATABLE.has(path) &&
   reply.kind === 'blocked' &&
   (reply.status === 500 || reply.status === 503);
 

@@ -85,7 +85,7 @@ export async function createAccount(ctx: Ctx, a: NewAccount): Promise<SignupRepl
         : [stmt(H.guardInvite, invite.id, now), stmt(H.useInvite, invite.id, id, now)]),
       stmt(H.guardNewAccount, id),
       stmt(H.insertAccount, JSON.stringify(account)),
-      ...(link ? [stmt(H.insertAuthLink, link.iss, link.sub, id, link.email, now)] : []),
+      ...(link ? [stmt(H.insertAuthLink, link.iss, link.sub, id, now)] : []),
       ...(passkey ? [insertPasskey(passkey, id, a.passkeyLabel ?? null, now)] : []),
       stmt(H.insertCodes, blob, id, now),
     ],

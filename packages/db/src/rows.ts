@@ -90,9 +90,7 @@ export const LEDGER_TABLES = {
     issuer: req('TEXT', { pk: 1 }),
     subject: req('TEXT', { pk: 2 }),
     account_id: req('TEXT'),
-    email: opt('TEXT'),
     created_at: req('INTEGER'),
-    last_used_at: opt('INTEGER'),
   },
   passkeys: {
     credential_id: req('TEXT', { pk: 1 }),
@@ -120,7 +118,6 @@ export const LEDGER_TABLES = {
     account_id: opt('TEXT', { references: accounts }),
     session_epoch: opt('INTEGER'),
     auth_at: opt('INTEGER'),
-    challenge_hash: opt('BLOB'),
     label: opt('TEXT'),
     locale: opt('TEXT'),
     created_at: req('INTEGER'),
@@ -297,7 +294,6 @@ export const LEDGER_TABLES = {
     bytes_used: req('INTEGER', { default: '0' }),
     file_count: req('INTEGER', { default: '0' }),
     created_at: req('INTEGER'),
-    full_at: opt('INTEGER'),
   },
   jobs: {
     id: req('TEXT', { pk: 1 }),
@@ -333,8 +329,9 @@ export const LEDGER_TABLES = {
   batch_guard: { ok: req('INTEGER') },
 } as const;
 
-/** The ledger's eight secondary indexes; every other lookup uses a primary key. */
+/** The ledger's secondary indexes; every other lookup uses a primary key. */
 export const LEDGER_INDEXES = {
+  accounts_email: { table: 'accounts', columns: ['email'], partial: true },
   passkeys_account: { table: 'passkeys', columns: ['account_id'], partial: false },
   devices_account: { table: 'devices', columns: ['account_id'], partial: true },
   guest_grants_group: {
@@ -353,6 +350,24 @@ export const LEDGER_INDEXES = {
   jobs_alert: { table: 'jobs', columns: ['ref_id', 'rank', 'due_at'], partial: true },
   jobs_heavy: { table: 'jobs', columns: ['due_at'], partial: true },
   jobs_light: { table: 'jobs', columns: ['due_at'], partial: true },
+} as const;
+
+/**
+ * The two tables of a receipt database (spec 7.4). The owner leads the key of blobs, because phones choose
+ * the ids of files.
+ */
+export const RECEIPT_TABLES = {
+  blobs: {
+    owner_id: req('TEXT', { pk: 1 }),
+    file_id: req('TEXT', { pk: 2 }),
+    part: req('INTEGER', { default: '0', pk: 3 }),
+    data: req('TEXT'),
+    created_at: req('INTEGER'),
+  },
+  slot_meta: {
+    environment: req('TEXT'),
+    slot: req('INTEGER', { pk: 1 }),
+  },
 } as const;
 
 /** A ledger table's name. */
@@ -392,3 +407,7 @@ export type FxRateRow = RowOf<typeof LEDGER_TABLES.fx_rates>;
 export type CounterRow = RowOf<typeof LEDGER_TABLES.counters>;
 export type UsageDailyRow = RowOf<typeof LEDGER_TABLES.usage_daily>;
 export type BatchGuardRow = RowOf<typeof LEDGER_TABLES.batch_guard>;
+
+/** The row types of a receipt database, one per table (spec 7.4). */
+export type BlobRow = RowOf<typeof RECEIPT_TABLES.blobs>;
+export type SlotMetaRow = RowOf<typeof RECEIPT_TABLES.slot_meta>;

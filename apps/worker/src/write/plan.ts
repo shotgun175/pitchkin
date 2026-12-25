@@ -2,22 +2,25 @@ import {
   KIND_ENTITY,
   PHONE_KINDS,
   type EntityKind,
+  type OpRecord,
   type OpResult,
   type PhoneOp,
 } from '@pitchkin/engine';
 import {
   BUSY,
   conflictAt,
+  conflictSince,
   FORBIDDEN,
   invalid,
   NOT_FOUND,
   rejected,
   replayed,
+  sinceOf,
   type Answer,
 } from './answers';
 import { changeThing, moveGroup } from './changes';
 import { createGroup, createThing } from './creates';
-import { isClaimed, planPatch, planRestore, planUndo } from './edits';
+import { isClaimed, isSamePatch, planPatch, planRestore, planUndo, refusedKeys } from './edits';
 import { Missing, type PlanInput, type Want } from './input';
 import { linkedBefore, planLink } from './links';
 import { capAnswer, limitOf } from './quota';
@@ -37,13 +40,17 @@ function subjectOf(op: GroupOp): Subject {
   return { kind, e: 'e' in op ? op.e : op.g, base };
 }
 
-/** The answer to an op that adds a thing whose id exists, or null: a replay only for the op that did. */
+/**
+ * The answer to an op that adds a thing whose id exists, or null: a replay only for the op that did. The id
+ * of the group itself exists too: the log and the phones find what happened to a thing by its id alone.
+ */
 function createdBefore(
   work: Working,
   { g, seats }: GroupWork,
   { kind, e }: Subject,
   id: string,
 ): Answer | null {
+  if (e === g) return rejected('id_taken');
   if (kind !== 'seat') {
     const thing = work.entity(g, e);
     if (thing === undefined) return null;
@@ -57,24 +64,38 @@ function createdBefore(
 }
 
 /**
- * The answer to an edit whose id is that of the current op, or null. It is a replay only when it asks
- * for what that op did: an id alone could be used again for something that was never stored.
+ * Says whether an op that landed on the thing of an edit, under the same id, is that very edit. An id alone
+ * could be used again for something that was never stored.
  */
+function isSameEdit(landed: OpRecord, { kind, base }: Subject, op: GroupOp): boolean {
+  if (landed.kind !== op.k || landed.entity_kind !== kind || base === null) return false;
+  if (op.k === 'group.set' || op.k === 'seat.set')
+    return base < landed.rev && isSamePatch(landed, op);
+  return base + 1 === landed.rev && (!('u' in op) || landed.undoes_seq === op.u);
+}
+
+/** The answer to an edit whose id is that of the current op, or null. */
 function editedBefore(
   work: Working,
   group: GroupWork,
-  { kind, e, base }: Subject,
+  subject: Subject,
   op: GroupOp,
 ): Answer | null {
-  const head = work.headOf(group, kind, e);
-  if (head?.op_id !== op.id || base === null) return null;
-  const patches = op.k === 'group.set' || op.k === 'seat.set';
-  const same =
-    head.kind === op.k &&
-    head.entity_kind === kind &&
-    (patches ? base < head.rev : base + 1 === head.rev) &&
-    (!('u' in op) || head.undoes_seq === op.u);
-  return same ? replayed(head.seq, head.rev) : rejected('id_taken');
+  const head = work.headOf(group, subject.kind, subject.e);
+  if (head?.op_id !== op.id || subject.base === null) return null;
+  return isSameEdit(head, subject, op) ? replayed(head.seq, head.rev) : rejected('id_taken');
+}
+
+/**
+ * Says whether the id of an edit belongs to another op of the same thing since the revision it was made on.
+ * That is as far as anybody looks: an older id on the current revision lands like any change, and the log
+ * has it twice.
+ */
+function isTaken(work: Working, group: GroupWork, subject: Subject, op: GroupOp): boolean {
+  if (subject.base === null) return false;
+  const { ops } = sinceOf(work, group, subject.kind, subject.e, subject.base);
+  const landed = ops.find(({ op_id }) => op_id === op.id);
+  return landed !== undefined && !isSameEdit(landed, subject, op);
 }
 
 /** The answer to an op that did already what it asks for, or null when it is to be planned. */
@@ -87,6 +108,24 @@ function donePreviously(
   if (op.k === 'link.set' || op.k === 'link.reset') return linkedBefore(group, op);
   if (subject.base === null) return createdBefore(work, group, subject, op.id);
   return editedBefore(work, group, subject, op);
+}
+
+/**
+ * The answer to whoever changes the name of somebody who has an account, on whatever revision: nobody may.
+ * Only who sends a rename again that landed before the claim is shown the ops since then, its own among
+ * them. Neither answer writes anything, so no rename of such a name ever gets to be planned.
+ */
+function renameOfClaimed(
+  work: Working,
+  group: GroupWork,
+  op: Extract<GroupOp, { k: 'seat.set' }>,
+): Answer {
+  // The revision it names tells nothing once an older ledger came back.
+  if (op.ep !== group.row.epoch) return FORBIDDEN;
+  const { ops } = sinceOf(work, group, 'seat', op.e, op.b);
+  return ops.some((landed) => landed.op_id === op.id && isSamePatch(landed, op))
+    ? conflictSince(work, group, 'seat', op.e, op.b)
+    : FORBIDDEN;
 }
 
 /** Says whether the thing an edit is about is there, and of the kind the op says. */
@@ -147,11 +186,15 @@ function decide(work: Working, op: PhoneOp): Answer {
   if (group.row.deleted_at !== null && !isWayOut(op)) return rejected('group_deleted');
   const full = capAnswer(work, group, limitOf(op));
   if (full !== null) return full;
-  // Whatever revision it is made on: nobody renames somebody who has an account.
-  if (op.k === 'seat.set' && Object.hasOwn(op.p, 'name') && isClaimed(group, e)) return FORBIDDEN;
+  if (op.k === 'seat.set' && Object.hasOwn(op.p, 'name') && isClaimed(group, e))
+    return renameOfClaimed(work, group, op);
   // The copy the phone read was replaced by a restored one, so its revisions mean nothing here.
   if (base !== null && op.ep !== group.row.epoch)
     return conflictAt(work, work.headOf(group, kind, e));
+  // Before the next check, which may read all that happened to the thing since.
+  const wrong = op.k === 'group.set' || op.k === 'seat.set' ? refusedKeys(op) : null;
+  if (wrong !== null) return wrong;
+  if (isTaken(work, group, subject, op)) return rejected('id_taken');
   return planOne(work, group, op);
 }
 

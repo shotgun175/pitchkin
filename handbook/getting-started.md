@@ -53,7 +53,7 @@ npx --no-install playwright install chromium firefox webkit
 | `npm run check:audit`          | `npm audit` of shipped packages, with the dated allowlist                                                                                                |
 | `npm run check:migrations`     | The migration lint, the schema snapshot, and against the last `v*` tag and `main` the expand-only and frozen-migration checks                            |
 | `npm run check:append-only`    | Golden and upcaster fixtures against their index files, and these and the authorization rows against the last `v*` tag                                   |
-| `npm run check:owner-sql`      | What the SQL of each owner route reads, against the columns that the route declares and those that no owner may see                                      |
+| `npm run check:owner-sql`      | The statements that the owner's routes can run, against the closed list of what the owner may see                                                        |
 | `npm run check:bundle`         | The Worker built as for a deploy, and sent nowhere: its size against `size-budgets.json`, and no code of tests or of the sign-in emulator in it          |
 | `npm run test:compat -- <tag>` | The Worker tests of a release on the migrations of today, in a folder of their own (5 to 10 minutes)                                                     |
 | `npm run test:engine`          | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                                                          |
@@ -119,6 +119,47 @@ The answer names the account, and `scratch/cookies.txt` holds the session. Git i
 ```bash
 curl -s -b scratch/cookies.txt http://localhost:8787/api/sync -H "Origin: http://localhost:5173" -H "Content-Type: application/json" -d '{"tag":null,"account":null,"cursors":{},"account_seq":null,"account_rev":null,"client_version":"0.0.0","ops":[],"diag":null}'
 ```
+
+That sync brings nothing yet. Now make a group with two people and a bill of 10 dollars that Robin paid for both. A phone makes the ids itself, sends the bill with what each person owes, and names the account and the device tag (`me`) that the first sync told it. This script does the same and writes the body of the request:
+
+```bash
+curl -s -b scratch/cookies.txt http://localhost:8787/api/sync -H "Origin: http://localhost:5173" -H "Content-Type: application/json" -d '{"tag":null,"account":null,"cursors":{},"account_seq":null,"account_rev":null,"client_version":"0.0.0","ops":[],"diag":null}' > scratch/first.json
+cat > scratch/bill.mjs <<'EOF'
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+const { me } = JSON.parse(readFileSync('scratch/first.json', 'utf8'));
+const at = Date.now();
+// The id of a person in a group is 10 letters and digits, every other id is a UUID.
+const [g, bill] = [randomUUID(), randomUUID()];
+const [robin, bo] = [randomBytes(5).toString('hex'), randomBytes(5).toString('hex')];
+const link = randomBytes(16).toString('base64url');
+const op = (k, more) => ({ id: randomUUID(), g, at, k, ...more });
+const ops = [
+  op('group.create', {
+    s: { name: 'Lake trip', t: 'trip', cur: 'USD', simp: 0 },
+    create: { kind: 'group', seat: { id: robin, name: 'Robin' }, link },
+  }),
+  op('seat.add', { e: bo, s: { name: 'Bo', st: 'active' } }),
+  op('expense.put', {
+    e: bill,
+    b: 0,
+    s: {
+      ...{ d: 'Boat', date: '2026-10-15', cat: 'other.general', cur: 'USD', exp: 2, tot: 1000, ref: 0 },
+      pay: [{ s: robin, a: 1000 }],
+      split: { m: 'equal', in: { seats: [robin, bo] } },
+      owed: { [robin]: 500, [bo]: 500 },
+      eng: 1,
+    },
+  }),
+];
+const rest = { cursors: {}, account_seq: null, account_rev: null, client_version: '0.0.0', diag: null };
+console.log(JSON.stringify({ tag: me.tag, account: me.account, ...rest, ops }));
+EOF
+node scratch/bill.mjs > scratch/bill.json
+curl -s -b scratch/cookies.txt http://localhost:8787/api/sync -H "Origin: http://localhost:5173" -H "Content-Type: application/json" -d @scratch/bill.json
+```
+
+In the answer, `results` has a `"status":200` for each of the three changes, and `groups` holds the new group with its balances: plus 500 cents for Robin and minus 500 for Bo. Send the same file again: nothing is stored twice, and every change gets its old answer with `"replay":1`.
 
 Every request that writes needs the `Origin` header: the Worker takes writes only from the app's own address, which is `http://localhost:5173` here.
 

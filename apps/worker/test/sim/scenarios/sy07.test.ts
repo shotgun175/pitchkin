@@ -30,11 +30,14 @@ import {
 
 afterEach(() => overrideDeps(null));
 
-/** Makes a copy of the database, which takes the place of the one before. */
-const backup = (w: World) => step(w, () => doStep(w, { do: 'backup', p: 0, a: 0, b: 0 }));
+/** Puts a copy of the database on one of two shelves, in the place of the one that was there. */
+const backup = (w: World, b = 0) => step(w, () => doStep(w, { do: 'backup', p: 0, a: 0, b }));
 
-/** Puts the copy in the database's place and moves the epochs on, as the owner does by hand. */
-const restore = (w: World) => step(w, () => doStep(w, { do: 'travel', p: 0, a: 0, b: 0 }));
+/**
+ * Puts the copy of a shelf in the database's place and moves the epochs on, as the owner does by hand.
+ * With an odd `a` nobody has compared the groups, so all of them move.
+ */
+const restore = (w: World, b = 0, a = 0) => step(w, () => doStep(w, { do: 'travel', p: 0, a, b }));
 
 /** The epoch of a group on the server. */
 const epochOf = (w: World, g: string) => w.ledger.groups.find(({ id }) => id === g)?.epoch;
@@ -191,6 +194,46 @@ describe('SY7: an older copy of the database comes back', () => {
       for (const { e, s } of now)
         expect(await phone.memory.entity(g, e)).toMatchObject({ rev: 2, state: s });
       expect(lost.filter((id) => phone.memory.dump().includes(id))).toEqual([]);
+    }
+    await end(w);
+  });
+
+  it('a restore that is undone moves a group whose head did not go back', async () => {
+    const { w, ana, bo, cy, trip, quiet } = await opening();
+    const { g } = trip;
+    await backup(w);
+    const lost = await queueBill(w, ana, trip, 9_000);
+    await rounds(w, ana, bo, cy);
+    const head = logOf(w, g).length;
+    await backup(w, 1);
+    await restore(w);
+    await rounds(w, ana, bo);
+    // Ana types the lost bill again. It has the very seq that the lost one had.
+    const again = await queueBill(w, ana, trip, 9_000);
+    await rounds(w, ana, bo);
+    expect(await placeOn(bo, g)).toEqual([head, epochOf(w, g)]);
+    const first = epochOf(w, g) ?? 0;
+
+    await restore(w, 1);
+    expect(logOf(w, g)).toHaveLength(head);
+    expect(epochOf(w, g)).toBeGreaterThan(first);
+    expect(epochOf(w, quiet.g)).toBe(1);
+    await rounds(w, ana, bo, cy);
+    for (const phone of [ana, bo, cy]) {
+      expect(await phone.memory.entity(g, lost.e)).toMatchObject({ rev: 1 });
+      expect(await phone.memory.entity(g, again.e)).toBeNull();
+    }
+    await end(w);
+  });
+
+  it('every group is loaded again when nobody has compared the copies', async () => {
+    const { w, ana, bo, cy, trip, quiet } = await opening();
+    await backup(w);
+    await restore(w, 0, 1);
+    const talk = (await rounds(w, ana, bo, cy)).flatMap((each) => each.talk);
+    for (const { g } of [trip, quiet]) {
+      expect(epochOf(w, g)).toBeGreaterThan(1);
+      expect(pagesIn(talk, g)).toHaveLength(3);
     }
     await end(w);
   });

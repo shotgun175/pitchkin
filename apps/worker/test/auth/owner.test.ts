@@ -123,6 +123,35 @@ describe('the first account', () => {
     expect(await problemOf(await begin())).toEqual([404, 'invite_invalid']);
   });
 
+  it('can start over, as the handbook says, when the answer with the codes was lost', async () => {
+    const page = Object.values(
+      import.meta.glob('../../../../handbook/operations/deploy.md', {
+        query: '?raw',
+        import: 'default',
+        eager: true,
+      }),
+    )[0];
+    const [, sql = ''] = /--command "(UPDATE accounts [^"]+)"/.exec(page ?? '') ?? [];
+    const old = await Authenticator.create();
+    const cookie = cookieOf(await finish(old, await begun()));
+    expect((await post('/api/sync', {}, cookie)).status).toBe(400);
+
+    await env.LEDGER.batch(sql.split(';').map((each) => env.LEDGER.prepare(each)));
+    // The first link has some of its hour left, and is over all the same.
+    expect(await problemOf(await begin())).toEqual([404, 'invite_invalid']);
+    owner = await makeOwnerInvite();
+    const again = await finish(await Authenticator.create(), await begun());
+    const { account, codes } = (await again.json()) as { account: { id: string }; codes: string[] };
+    expect(codes).toHaveLength(10);
+    expect(await meta()).toBe(account.id);
+    expect((await rowsOf('accounts')).filter(({ role }) => role === 'owner')).toMatchObject([
+      { id: account.id },
+    ]);
+    // The phone of the old account is signed out.
+    given();
+    expect((await post('/api/sync', {}, cookie)).status).toBe(401);
+  });
+
   it('needs the whole secret', async () => {
     for (const secret of ['A'.repeat(43), `${owner.secret.slice(0, 42)}-`])
       expect(await problemOf(await begin({ ...owner, secret }))).toEqual([404, 'invite_invalid']);

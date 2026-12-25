@@ -3,11 +3,13 @@
   "rows": [
     {
       "case": "link.set",
-      "as": "op"
+      "as": "op",
+      "lands": ["groups.link_secret"]
     },
     {
       "case": "link.set, off",
-      "as": "op"
+      "as": "op",
+      "lands": ["groups.link_secret"]
     }
   ]
 }

@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { bundleOf, bundleProblems, sizesOf } from '../bundle-check.mjs';
+import { bundleOf, bundleProblems, codeIn, sizesOf } from '../bundle-check.mjs';
 import { ownRoot } from '../lib/git.mjs';
 
 const BUDGETS = { workerUpload: 2_000, workerGzip: 1_000 };
@@ -29,6 +30,24 @@ describe('bundle-check', () => {
       'size-budgets.json: workerGzip is not a number of bytes',
       'the bundle is empty',
     ]);
+  });
+
+  it('refuses budgets that have no such size', () => {
+    expect(bundleProblems(SIZES, { workerUpload: 2_000 }, 'x')).toEqual([
+      'size-budgets.json: workerGzip is not a number of bytes',
+    ]);
+  });
+
+  it('reads every file of a bundle that is code', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'pitchkin-bundle-'));
+    try {
+      writeFileSync(join(folder, 'a.js'), 'first');
+      writeFileSync(join(folder, 'b.mjs'), 'demo-pitchkin');
+      writeFileSync(join(folder, 'b.mjs.map'), 'a map');
+      expect(codeIn(folder)).toBe('first\ndemo-pitchkin');
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it('finds what a build for tests or for this computer holds, in a real one', async () => {

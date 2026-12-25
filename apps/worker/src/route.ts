@@ -50,8 +50,8 @@ export type RouteDef<S = unknown> = {
   limits: readonly CapName[];
   /** The schema of its JSON body, or of its query when it takes none; built on first use, then kept. */
   schema: (() => v.GenericSchema<unknown, S>) | null;
-  /** The columns an owner route may read, as table.column. */
-  ownerReads?: readonly `${string}.${string}`[];
+  /** The names of the statements that an owner route runs; its database refuses every other. */
+  ownerStatements?: readonly string[];
   /**
    * Answers the request. Its input is what the schema gave; without a schema it is the parsed JSON, the
    * bytes, or undefined. It is a method, so routes of any input fit one table.

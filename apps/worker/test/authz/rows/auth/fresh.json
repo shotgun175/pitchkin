@@ -8,7 +8,8 @@
       "own": {
         "ownerStale": "401 token_invalid",
         "ownerFresh": "401 token_invalid"
-      }
+      },
+      "lands": ["devices.auth_at", "devices.secret_hash", "account_events", "accounts.event_seq"]
     },
     {
       "case": "the login of somebody else",

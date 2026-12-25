@@ -16,6 +16,7 @@ import { webPush, type PushSender } from './ports/push-sender';
 import { anonLimit, type RateLimit } from './ports/rate-limit';
 import { systemRng } from './ports/rng';
 import { countedSend, type Calls } from './ports/upstream';
+import { KeptNames } from './write/names';
 
 /** True only in the build the tests run; every other build leaves out the code behind it. */
 declare const __TEST_HOOKS__: boolean;
@@ -33,6 +34,8 @@ export type Deps = {
   rate: RateLimit;
   /** What this isolate counted since it last wrote its totals. */
   usage: Usage;
+  /** The names of groups that this isolate read lately. */
+  names: KeptNames;
   /** What signs a person in with a password. */
   tokens: IdTokenVerifier;
   passwords: PasswordProvider;
@@ -50,6 +53,7 @@ export type Deps = {
 /** The settings, parsed once: they never change while an isolate lives. */
 let config: Config | null = null;
 const usage = new Usage();
+const names = new KeptNames();
 
 let overrides: Partial<Deps> | null = null;
 let last: Promise<void> = Promise.resolve();
@@ -83,6 +87,7 @@ export function makeDeps(env: Env): Deps {
     limits: SYNC_LIMITS,
     rate: anonLimit(env.ANON_LIMIT),
     usage,
+    names,
     tokens: firebaseTokens(config, googleKeys(send)),
     passwords: identityToolkit(config, consoleLogger, send),
     pwned: pwnedPasswords(consoleLogger, send),

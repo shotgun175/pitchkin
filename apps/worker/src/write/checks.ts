@@ -47,7 +47,7 @@ function sameSplit(state: unknown, before: unknown): boolean {
 }
 
 /** Checks what a state points to: active names, a live bill, and no file it did not have before. */
-export function checkReferences(
+function checkReferences(
   work: Working,
   { g, seats }: GroupWork,
   entityKind: EntityKind,

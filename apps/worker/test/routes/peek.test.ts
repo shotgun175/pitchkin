@@ -106,7 +106,8 @@ describe('a peek at a group', () => {
   it('stays in its budget', async () => {
     const { g } = await shared();
     const { cookie } = await bystander();
-    await askPeek(g);
+    // Not a peek: the names would be kept from it.
+    await call('/api/health');
     expect((await askPeek(g, SECRET, cookie)).status).toBe(200);
     const budget = BUDGETS['POST /api/join/peek#open'];
     const { q, rr = 999, rw } = log.requests.at(-1) ?? {};

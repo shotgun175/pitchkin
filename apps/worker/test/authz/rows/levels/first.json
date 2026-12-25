@@ -1,0 +1,107 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/health",
+    "level": "none"
+  },
+  {
+    "method": "POST",
+    "path": "/api/sync",
+    "level": "device"
+  },
+  {
+    "method": "GET",
+    "path": "/api/groups/:group/bootstrap",
+    "level": "member"
+  },
+  {
+    "method": "GET",
+    "path": "/api/groups/:group/history",
+    "level": "member"
+  },
+  {
+    "method": "POST",
+    "path": "/api/join/peek",
+    "level": "none"
+  },
+  {
+    "method": "POST",
+    "path": "/api/join",
+    "level": "none"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/signin",
+    "level": "none"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/fresh",
+    "level": "account"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/password-changed",
+    "level": "fresh"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/reset",
+    "level": "none"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/signout",
+    "level": "device",
+    "lands": {
+      "guests": ["devices.revoked_at", "devices.push_endpoint"],
+      "accounts": [
+        "devices.revoked_at",
+        "devices.push_endpoint",
+        "account_events",
+        "accounts.event_seq"
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/pwned-range",
+    "level": "none"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/passkey/options",
+    "level": "none"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/passkey/verify",
+    "level": "none"
+  },
+  {
+    "method": "POST",
+    "path": "/api/invites/check",
+    "level": "none"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/signup",
+    "level": "none"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/recovery",
+    "level": "none"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/push/subscription",
+    "level": "device"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/push/subscription",
+    "level": "device",
+    "lands": ["devices.push_endpoint"]
+  }
+]

@@ -1,4 +1,4 @@
-import { HOT_STATEMENTS } from '@pitchkin/db';
+import { HEAVY_KINDS, HOT_STATEMENTS } from '@pitchkin/db';
 import type { Db, Stmt } from '../ports/db';
 import type { InternalCode } from '../ports/logger';
 import type { JobResult, LeasedJob } from './types';
@@ -11,7 +11,7 @@ export const MAX_FAILURES = 5;
 /** The kinds in the order in which the lease prefers them. The ones it does not name come after. */
 const PRIORITY = ['alert', 'owner_alert', 'notify', 'remind', 'recur', 'fx'];
 /** The kinds that do a lot at once. The lease takes one of them, and it comes last. */
-const HEAVY: ReadonlySet<string> = new Set(['purge_group', 'purge_account', 'bulk', 'filepurge']);
+const HEAVY: ReadonlySet<string> = new Set(HEAVY_KINDS);
 
 /** The place of a job among those of one run. */
 function place({ kind }: LeasedJob): number {

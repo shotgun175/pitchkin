@@ -6,6 +6,7 @@ export {
   outboxStatus,
   ownerOf,
   QueueError,
+  retry,
   reviewList,
   takeDiscarded,
   type ReviewList,
@@ -15,7 +16,7 @@ export type { SyncOutcome } from './round';
 export { dueAt, type Trigger } from './schedule';
 export { findOwnOp, unowned } from './settle';
 export { httpTransport, type FetchFn } from './transport';
-export { viewGroup, viewGroups, type GroupView, type Mark } from './view';
+export { viewGroup, viewGroups, type GroupView } from './view';
 export type {
   Commit,
   Identity,

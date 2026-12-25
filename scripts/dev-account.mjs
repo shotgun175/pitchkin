@@ -58,7 +58,7 @@ async function post(send, who, url, body, headers = {}) {
  * @param {Send} send Sends a request.
  * @returns {Promise<{ email: string, password: string, idToken: string }>} The login and its token.
  */
-export async function makeLogin(send) {
+async function makeLogin(send) {
   const who = 'The sign-in emulator';
   const email = `robin-${randomBytes(4).toString('hex')}@example.com`;
   const password = randomBytes(12).toString('base64url');

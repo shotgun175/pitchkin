@@ -1,11 +1,15 @@
 import { env } from 'cloudflare:workers';
 import type { JoinReply, PhoneOp, SyncReply } from '@pitchkin/engine';
-import { seededRng } from '@pitchkin/testkit';
+import { seededRng, TEST_EPOCH } from '@pitchkin/testkit';
 import {
+  checkInvariants,
+  doStep,
   errorPage,
   Killed,
   makeNetwork,
   makePhone,
+  makeWorld,
+  opening,
   Stage,
   StageLock,
   type Network,
@@ -18,6 +22,7 @@ import { adds, bill, creates, puts, SECRET, seatNo } from '../helpers/plan';
 import { emptyLedger } from '../helpers/signin';
 import { ISSUER } from '../helpers/tokens';
 import { makeAccount } from '../helpers/world';
+import { replayOf } from './hear';
 import { SimServer, type ServerOptions } from './server';
 
 const G = '0199f2a0-0000-7000-8000-0000000000aa';
@@ -68,6 +73,52 @@ const billsStored = async (): Promise<unknown> =>
 
 beforeEach(emptyLedger);
 afterEach(() => overrideDeps(null));
+
+describe('a story that went wrong', () => {
+  it('comes with the command that tells it again, and as few others as that takes', () => {
+    // Five seeds share the stories of a run, so the eighth story of one is there from 36 on.
+    expect(replayOf(12, 6, '7')).toBe(
+      'SIM_SEED=12 SIM_PHONES=6 SIM_RUNS=40 npm run test:worker -- apps/worker/test/sim/stories.test.ts -t "new stories"',
+    );
+    expect(replayOf(1, 12, null)).toContain('SIM_SEED=1 SIM_PHONES=12 SIM_RUNS=5 ');
+  });
+});
+
+describe('a new story', () => {
+  const day = new Date(TEST_EPOCH).toISOString().slice(0, 10);
+
+  // More than half of the rows of a day make the jobs wait, and then no group is erased any more.
+  it('starts without the costs and the notes of those before it', async () => {
+    await env.LEDGER.batch([
+      env.LEDGER.prepare(
+        "INSERT INTO usage_daily (day, metric, value) VALUES (?1, 'd1_rows_written', 60000)",
+      ).bind(day),
+      env.LEDGER.prepare("INSERT INTO meta (key, value) VALUES ('write_budget_paused', '1')"),
+    ]);
+    const w = await makeWorld((stage) => new SimServer(stage), { phones: 3 });
+    const kept = await env.LEDGER.prepare('SELECT key FROM meta ORDER BY key').all();
+    expect(kept.results.map(({ key }) => key)).toEqual([
+      'app_origin',
+      'environment',
+      'firebase_issuer',
+      'schema_version',
+    ]);
+    const story = [
+      { do: 'groupDelete', p: 0, a: 0, b: 0 },
+      { do: 'purge', p: 0, a: 0, b: 3 },
+    ];
+    for (const step of [...opening(3), ...story]) {
+      await doStep(w, step);
+      await checkInvariants(w);
+    }
+    expect(w.erased.size).toBe(1);
+  });
+
+  it('starts without the names that the server kept in its memory', () => {
+    const [first, second] = [new SimServer(new Stage()).deps(), new SimServer(new Stage()).deps()];
+    expect(first.names).not.toBe(second.names);
+  });
+});
 
 describe('a phone and the Worker', () => {
   it('join, type and read what the other one typed', async () => {
@@ -178,6 +229,26 @@ describe('the network', () => {
       [{ status: 200, seq: 5, replay: 1 }],
     ]);
     expect(net.exchanges.map(({ heard }) => heard)).toEqual(['answer', 'nothing']);
+    expect(await billsStored()).toBe(1);
+  });
+
+  it('lets a request arrive after a later one', async () => {
+    const { stage, net, ana } = await world();
+    await ana.type(newBill(1_000));
+    net.delayNext('ana');
+    // The phone asks once more, without its bill. Only then the first request arrives and lands it.
+    await stage.play([{ label: 'ana', work: () => ana.sync() }]);
+    const [first, second] = net.exchanges;
+    expect(first).toMatchObject({ answer: null, heard: 'nothing' });
+    expect(second).toMatchObject({ answer: { status: 200 }, heard: 'answer' });
+    const at = net.exchanges.findIndex(({ isLate }) => isLate);
+    expect(at).toBeGreaterThan(1);
+    expect(net.exchanges[at]).toMatchObject({
+      heard: 'nothing',
+      request: { body: first?.request.body },
+    });
+    const late = JSON.parse(net.exchanges[at]?.answer?.text ?? '') as SyncReply;
+    expect(late.results).toMatchObject([{ status: 200, seq: 5 }]);
     expect(await billsStored()).toBe(1);
   });
 

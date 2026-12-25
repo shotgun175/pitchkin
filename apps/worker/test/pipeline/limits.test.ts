@@ -58,7 +58,8 @@ function taking(cap: CapName, ids: string[], listed: readonly CapName[] = [cap])
       limits: listed,
       schema: null,
       handler: async (ctx) => {
-        if (cap === 'reset') return reply(ctx, { took: await takeCap(ctx, cap, ...ids) });
+        if (cap === 'reset' || cap === 'reset_other')
+          return reply(ctx, { took: await takeCap(ctx, cap, ...ids) });
         await requireCap(ctx, cap, ...ids);
         return reply(ctx, { took: true });
       },
@@ -101,6 +102,7 @@ const TABLE: [CapName, string[], string, number, string | null][] = [
   ['push_sub', ['d1'], 'push_sub:d1', 20, 'rate_limited'],
   ['reset', ['h1'], 'reset:h1', 3, null],
   ['reset_all', [], 'reset:*', 50, 'reset_busy'],
+  ['reset_other', [], 'reset_other', 200, null],
   ['recovery_fail', ['d1'], 'recovery_fail:d1', 10, 'rate_limited'],
   ['pwned', ['d1'], 'pwned:d1', 10, 'rate_limited'],
   ['pwned_all', [], 'pwned:*', 300, 'rate_limited'],

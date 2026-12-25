@@ -1,12 +1,14 @@
 import type { JoinReply, SessionReply } from '@pitchkin/engine';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { MemoryStore } from '../../../src/lib/sync/memory-store';
 import { reviewList, takeDiscarded } from '../../../src/lib/sync/outbox';
 import type { Identity } from '../../../src/lib/sync/types';
 import { viewGroup } from '../../../src/lib/sync/view';
-import { addBill, bill, G, G2, queued, seat, uuid } from './helpers/make';
+import { addBill, addComment, bill, G, G2, queued, seat, uuid } from './helpers/make';
 import {
   addShared,
   ANA,
+  answers,
   BRUNO,
   copyOf,
   GUEST,
@@ -16,8 +18,9 @@ import {
   type,
   world,
 } from './helpers/phone';
-import { LedgerServer, type Session } from './helpers/server';
+import { LedgerServer, problem, type Session } from './helpers/server';
 
+const { commit } = MemoryStore.prototype;
 const mom = seat(3);
 /** Mom as a guest on the device that a join made for her phone, and with an account on the same one. */
 const NEXT: Session = { tag: BRUNO.tag, account: null };
@@ -77,6 +80,14 @@ async function rejoined(): Promise<{ server: LedgerServer; phone: Phone }> {
   return { server, phone };
 }
 
+/** What the phone keeps, but for the mark that a question has no answer yet, which has to be there. */
+async function withoutMark(phone: Phone): Promise<unknown> {
+  expect((await phone.memory.meta()).asked).toBe(true);
+  const kept = new MemoryStore(phone.memory.dump());
+  await kept.commit({ meta: { asked: false } });
+  return JSON.parse(kept.dump());
+}
+
 const byOf = async (phone: Phone): Promise<unknown[]> =>
   (await phone.memory.outbox()).map(({ by }) => by);
 
@@ -100,9 +111,23 @@ describe('a join on a phone whose session is over', () => {
     server.enter(G, `d:${NEXT.tag}`, mom);
     phone.commits = 0;
     await join(phone, NEXT);
-    expect(phone.commits).toBe(1);
+    // The first one, before the request, only says that something was asked.
+    expect(phone.commits).toBe(2);
+    phone.commitsLeft = 1;
+    await expect(join(phone, NEXT, seat(2))).rejects.toThrow(Killed);
     expect((await phone.memory.meta()).identity).toEqual(NEXT);
     expect((await phone.memory.group(G))?.member.seat).toBe(mom);
+  });
+
+  it('makes an account a guest where it joins under another name', async () => {
+    const { server, phone } = world();
+    server.addName(G, mom, 'Mom');
+    await phone.client.sync();
+    expect((await phone.memory.group(G))?.member).toMatchObject({ via: 'account' });
+    await phone.client.changeWho(() => Promise.resolve({ group: G, seat: seat(1), me: ANA }));
+    expect((await phone.memory.group(G))?.member).toMatchObject({ seat: seat(1), via: 'account' });
+    await phone.client.changeWho(() => Promise.resolve({ group: G, seat: mom, me: ANA }));
+    expect((await phone.memory.group(G))?.member).toMatchObject({ seat: mom, via: 'guest' });
   });
 
   it('leaves what was typed before it to whoever typed it', async () => {
@@ -150,7 +175,7 @@ describe('a join on a phone whose session is over', () => {
       return Promise.resolve(undefined);
     });
     expect(lost).toBeUndefined();
-    expect(phone.memory.dump()).toBe(before);
+    expect(await withoutMark(phone)).toEqual(JSON.parse(before));
     await join(phone, NEXT);
     await type(phone, addBill(1));
     await signIn(phone, MOM);
@@ -277,7 +302,7 @@ describe('a sign-out by hand', () => {
     await phone.memory.commit({ meta: { discarded: 2 } });
     expect(await phone.client.changeWho(() => Promise.resolve(null))).toBeNull();
     const meta = await phone.memory.meta();
-    expect(meta).toMatchObject({ identity: null, set: null, discarded: 2 });
+    expect(meta).toMatchObject({ identity: null, set: null, discarded: 3 });
     expect([await phone.memory.groups(), await phone.memory.outbox()]).toEqual([[], []]);
   });
 });
@@ -301,10 +326,11 @@ describe('the lock around a change of who is here', () => {
     const before = phone.memory.dump();
     const broken = phone.client.changeWho(() => Promise.reject(new Error('no network')));
     await expect(broken).rejects.toThrow('no network');
+    // The answer to the first question is still missing, so the mark is there already.
     phone.commitsLeft = 0;
     server.enter(G, `d:${NEXT.tag}`, mom);
     await expect(join(phone, NEXT)).rejects.toThrow(Killed);
-    expect(phone.memory.dump()).toBe(before);
+    expect(await withoutMark(phone)).toEqual(JSON.parse(before));
     phone.start();
     // The next answer of the server says who is here, as it always did.
     expect((await phone.client.sync()).status).toBe('done');
@@ -318,4 +344,112 @@ describe('the lock around a change of who is here', () => {
     expect(answer).toEqual({ problem: 'identity' });
     expect(server.landed.size).toBe(0);
   });
+});
+
+describe('what somebody gave up for a sign-in without an answer', () => {
+  /** Who the app was told is here, and how things stood on the phone then. */
+  type Said = { me: Identity | null; stored: Identity | null; sent: number; waiting: number };
+  /** Ana's phone with three bills, of which the app says that the first two were given up. */
+  async function given(): Promise<{
+    phone: Phone;
+    said: Said[];
+    drop: { ids: string[]; isOn: boolean };
+  }> {
+    const said: Said[] = [];
+    const drop: { ids: string[]; isOn: boolean } = { ids: [], isOn: true };
+    const { phone } = world({
+      givenUp: {
+        ids: () => drop.ids,
+        decide: async (me) => {
+          const waiting = (await phone.memory.outbox()).length;
+          const { identity: stored } = await phone.memory.meta();
+          said.push({ me, stored, sent: phone.syncs.flatMap(({ ops }) => ops).length, waiting });
+          if (!drop.isOn) return;
+          await phone.memory.commit({ outboxDel: drop.ids });
+          drop.ids = [];
+        },
+      },
+    });
+    await phone.client.sync();
+    await type(phone, addBill(1), addBill(2), addBill(3));
+    drop.ids = [uuid('op', 1), uuid('op', 2)];
+    said.length = 0;
+    phone.requests.length = 0;
+    return { phone, said, drop };
+  }
+  const opsOf = (phone: Phone): string[][] => phone.syncs.map(({ ops }) => ops.map(({ id }) => id));
+
+  it('is in no request before the server said who is here, and the app decides at once then', async () => {
+    const { phone, said } = await given();
+    await phone.client.sync();
+    expect(opsOf(phone)[0]).toEqual([uuid('op', 3)]);
+    expect(said[0]).toEqual({ me: ANA, stored: ANA, sent: 1, waiting: 2 });
+    expect(opsOf(phone).flat()).toEqual([uuid('op', 3)]);
+  });
+
+  it('is decided on before anything is given up or sent for the next person', async () => {
+    const { phone, said } = await given();
+    phone.session = MOM;
+    expect(await phone.client.sync()).toMatchObject({ status: 'done', discarded: 1 });
+    expect(said[0]).toMatchObject({ me: MOM, waiting: 3 });
+    expect((await phone.memory.meta()).discarded).toBe(1);
+  });
+
+  it('is not sent for as long as the app holds it back, nor what needs it', async () => {
+    const { phone, drop } = await given();
+    drop.isOn = false;
+    drop.ids = [uuid('op', 1)];
+    await type(phone, addComment(4, uuid('thing', 1)));
+    await phone.client.sync();
+    await phone.client.sync();
+    expect(opsOf(phone).flat()).toEqual([uuid('op', 2), uuid('op', 3)]);
+    expect((await phone.memory.outbox()).map(({ id, reason }) => [id, reason])).toEqual([
+      [uuid('op', 1), null],
+      [uuid('op', 4), null],
+    ]);
+  });
+
+  it('stays held back when its group left and is back, which ends every reason it had', async () => {
+    const { phone, drop } = await given();
+    drop.isOn = false;
+    const server = (phone as unknown as { server: LedgerServer }).server;
+    const reasons = async () => (await phone.memory.outbox()).map(({ reason }) => reason);
+    phone.before = (r) =>
+      ((r.body as { ops?: unknown[] }).ops ?? []).length > 0 ? { kind: 'offline' } : null;
+    server.leave(G, `a:${ANA.account}`, 'removed');
+    await phone.client.sync();
+    phone.before = () => null;
+    await phone.client.sync();
+    expect(await reasons()).toEqual(['removed', 'removed', 'removed']);
+    server.enter(G, `a:${ANA.account}`, seat(1));
+    await phone.client.sync();
+    await phone.client.sync();
+    expect(await reasons()).toEqual([null, null]);
+    expect([...server.landed.keys()]).toEqual([uuid('op', 3)]);
+    drop.isOn = true;
+    await phone.client.sync();
+    expect(await phone.memory.outbox()).toEqual([]);
+    expect(server.landed.size).toBe(1);
+  });
+
+  it('goes nowhere when the app cannot delete it', async () => {
+    const { phone, drop } = await given();
+    const error = new Error('no');
+    vi.spyOn(phone.memory, 'commit').mockImplementation((c) =>
+      c.outboxDel?.length === 2 ? Promise.reject(error) : Reflect.apply(commit, phone.memory, [c]),
+    );
+    await expect(phone.client.sync()).rejects.toBe(error);
+    expect(drop.ids).toHaveLength(2);
+    expect(opsOf(phone).flat()).toEqual([uuid('op', 3)]);
+  });
+
+  it.each(['signed_out', 'device_revoked'])(
+    'is decided on before the store changes when nobody is here any more (%s)',
+    async (code) => {
+      const { phone, said } = await given();
+      phone.before = answers(problem(401, code));
+      await phone.client.sync();
+      expect(said).toEqual([{ me: null, stored: ANA, sent: 1, waiting: 3 }]);
+    },
+  );
 });

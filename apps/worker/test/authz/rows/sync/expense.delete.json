@@ -3,7 +3,8 @@
   "rows": [
     {
       "case": "expense.delete",
-      "as": "op"
+      "as": "op",
+      "lands": ["entities.deleted"]
     }
   ]
 }

@@ -75,6 +75,26 @@
       "own": {
         "ok": "404 not_found"
       }
+    },
+    {
+      "case": "a group whose link is off",
+      "as": "none",
+      "own": {
+        "ok": "404 not_found"
+      },
+      "other": {
+        "ok": "404 not_found"
+      }
+    },
+    {
+      "case": "a group that was put away too long ago",
+      "as": "none",
+      "on": {
+        "own": "away"
+      },
+      "own": {
+        "ok": "404 not_found"
+      }
     }
   ]
 }

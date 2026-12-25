@@ -137,6 +137,7 @@ export {
 } from './api/events';
 export type { ByteText } from './api/fields';
 export {
+  KnownOpSchema,
   PHONE_KINDS,
   SyncRequestSchema,
   type AccountEvent,

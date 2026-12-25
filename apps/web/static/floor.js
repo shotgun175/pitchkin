@@ -17,8 +17,8 @@
         CSS.supports('color', 'color-mix(in srgb, red, blue)') &&
         window.CompressionStream
       );
-      /* A new phone that lacks these is locked down. */
-      if (isNew && !(navigator.locks && window.indexedDB)) return 2;
+      /* A new phone that lacks these, or lets nobody look at them, is locked down or blocks all storage. */
+      if (isNew && !(navigator.locks && window.indexedDB && window.localStorage)) return 2;
       return isNew && window.Intl && Intl.Segmenter && window.structuredClone ? -1 : 0;
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- browsers of that age need the name
     } catch (e) {
@@ -55,6 +55,8 @@
   var first = problem();
   if (first < 0) return;
   window.__pkFloor = false;
+  /* The page asks for the app's worker by itself once it is loaded. It would keep an app that never starts. */
+  if (navigator.serviceWorker) navigator.serviceWorker.register = function () {};
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
   else show();
   /* The app that would take the secret of a link out of the address never starts. The whole address is used,
