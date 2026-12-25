@@ -55,8 +55,13 @@
         </ul>
       </Card>
     {/if}
-    {#if activity.hasTrouble}
-      <Live role="status"><p><Msg key="feed.offline" /></p></Live>
+    {#if activity.problem !== null}
+      <Live role="status"
+        ><p>
+          {#if activity.problem === 'offline'}<Msg key="feed.offline" />
+          {:else}<Msg key="feed.trouble" />{/if}
+        </p></Live
+      >
     {/if}
     {#if page.hasMore}
       <Button kind="quiet" busy={activity.isBusy} onclick={() => void activity.more()}

@@ -6,6 +6,9 @@ import { readFeed, type FeedPage } from './pages';
 /** How many lines come at a time. */
 const STEP = 50;
 
+/** Why older changes did not come: only without a network is there something that a person can do. */
+export type Trouble = 'offline' | 'other';
+
 /** What the feed needs of the app. */
 export type FeedApp = Pick<App, 'store' | 'history'>;
 
@@ -17,7 +20,7 @@ export class Activity {
   private count = $state(STEP);
   private shown = $state.raw<FeedPage | null>(null);
   private busy = $state(false);
-  private trouble = $state(false);
+  private trouble = $state<Trouble | null>(null);
 
   /** Creates it; nothing is read before `watch`. */
   constructor(app: FeedApp) {
@@ -32,8 +35,8 @@ export class Activity {
   get isBusy(): boolean {
     return this.busy;
   }
-  /** Says that the last try to get older changes failed. */
-  get hasTrouble(): boolean {
+  /** Why the last try to get older changes failed; null when it did not. */
+  get problem(): Trouble | null {
     return this.trouble;
   }
 
@@ -55,7 +58,7 @@ export class Activity {
   async more(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
-    this.trouble = false;
+    this.trouble = null;
     const count = (this.shown?.lines.length ?? 0) + STEP;
     try {
       const asked: string[] = [];
@@ -67,7 +70,7 @@ export class Activity {
         const answer = await this.app.history(next);
         if ('more' in answer || answer.problem === 'loading') continue;
         if (answer.problem !== 'not_found') {
-          this.trouble = true;
+          this.trouble = answer.problem === 'offline' ? 'offline' : 'other';
           break;
         }
         this.left = [...this.left, next];

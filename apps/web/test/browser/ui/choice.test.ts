@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import Choice from '../../../src/lib/ui/Choice.svelte';
 import Row from '../../../src/lib/ui/Row.svelte';
 import Toggle from '../../../src/lib/ui/Toggle.svelte';
-import { find, resetPage, words } from './look.ts';
+import { expectNoOverflow, find, resetPage, words } from './look.ts';
 
 afterEach(resetPage);
 
@@ -75,5 +75,13 @@ describe('a row that leads out of the app', () => {
     expect([link.target, link.rel]).toEqual(['_blank', 'noopener noreferrer']);
     const inside = await render(Row, { href: '/you', children: words('You') });
     expect(find<HTMLAnchorElement>(inside.container, 'a').target).toBe('');
+    // Nobody is sent away without knowing: a word for whoever hears the page, an icon for whoever sees it.
+    const called = 'Licenses (opens outside Pitchkin)';
+    await expect.element(page.getByRole('link', { name: called, exact: true })).toBeVisible();
+    await expect.element(page.getByRole('link', { name: 'You', exact: true })).toBeVisible();
+    const shape = (container: Element): string | null =>
+      find(container, '.more path').getAttribute('d');
+    expect(shape(container)).not.toBe(shape(inside.container));
+    expectNoOverflow(container);
   });
 });

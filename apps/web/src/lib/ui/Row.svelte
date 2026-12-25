@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { t } from '../i18n/index.svelte.ts';
   import Busy from './Busy.svelte';
   import Icon from './Icon.svelte';
   import { takeFocus } from './press.ts';
@@ -42,6 +43,9 @@
     {#if trailing}<span class="trailing">{@render trailing()}</span>{/if}
   </span>
   {#if busy}<span class="busy"><Busy /></span>
+  {:else if isOutside}
+    <!-- Whoever hears the page gets in words what the icon says to the others. -->
+    <span class="more" role="img" aria-label={t('ui.outside')}><Icon name="outside" /></span>
   {:else if href !== undefined}<span class="more"><Icon name="forward" /></span>{/if}
 {/snippet}
 

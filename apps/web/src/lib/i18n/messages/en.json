@@ -669,7 +669,7 @@
   },
   "feed.offline": {
     "message": "You need a connection for this.",
-    "note": "Shown when somebody pressed feed.more and the older lines could not be had."
+    "note": "Shown when somebody pressed feed.more without a network, and the older lines could not be had."
   },
   "feed.other": {
     "message": "Something changed in {group}.",
@@ -686,6 +686,10 @@
   "feed.seat.set": {
     "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} changed a name in {group} to {name}.",
     "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. name is the new name of a person. group is the name of a group."
+  },
+  "feed.trouble": {
+    "message": "That didn't work. Try again later.",
+    "note": "In the place of feed.offline when the phone has a network and the older lines did not come all the same."
   },
   "floor.blocked.body": {
     "message": "This phone or browser blocks the storage Pitchkin needs. If Lockdown Mode is on, turn it off for this website, then open Pitchkin again.",
@@ -1146,6 +1150,10 @@
   "ui.loading": {
     "message": "Loading",
     "note": "Stands where something is still being fetched: the first screen, or the row of a group."
+  },
+  "ui.outside": {
+    "message": "(opens outside Pitchkin)",
+    "note": "Read aloud after the name of a link, such as \"Source code\", that opens a page which is no part of the app. Nobody sees it."
   },
   "welcome.again": {
     "message": "Open the group's link again",

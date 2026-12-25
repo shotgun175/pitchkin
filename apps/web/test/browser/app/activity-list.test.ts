@@ -2,10 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { Activity } from '../../../src/lib/activity/activity.svelte';
+import type { FeedLine } from '../../../src/lib/activity/feed';
+import { readFeed } from '../../../src/lib/activity/pages';
 import type { App } from '../../../src/lib/app/app.svelte';
 import { openDb } from '../../../src/lib/db/schema';
 import { opened } from '../../../src/lib/app/links';
 import { i18n } from '../../../src/lib/i18n/index.svelte';
+import { formatWhen } from '../../../src/lib/i18n/intl';
 import ActivityList from '../../../src/lib/ui/ActivityList.svelte';
 import { createGroup, G, G2 } from '../../node/sync/helpers/make';
 import { expectNoAxe } from '../ui/axe';
@@ -34,6 +37,9 @@ const more = page.getByRole('button', { name: 'Show more' });
 const answering = (app: App, history: App['history']): FeedApp => ({
   ...{ store: app.store, history, tried: true, time: app.time },
 });
+/** The newest line that the phone has. */
+const newest = async (app: App): Promise<FeedLine> =>
+  (await readFeed(app.store, 1, [])).lines[0] as FeedLine;
 /** Takes the oldest change of a group off the phone, so that only the server has it. */
 async function hasOlder(g = G): Promise<void> {
   const db = openDb({ name: world.name });
@@ -82,6 +88,21 @@ describe('what happened', () => {
     await expectNoAxe(document.body);
   });
 
+  it('says when, by the clock of now', async () => {
+    const app = await world.started();
+    const { rerender } = await render(ActivityList, { app: answering(app, vi.fn()) });
+    await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    const { at } = await newest(app);
+    const first = (): string | null | undefined => document.querySelector('li small')?.textContent;
+    const soon = formatWhen(at, app.time, i18n.region);
+    await expect.poll(first).toBe(soon);
+    const time = app.time + 3 * 60 * 60_000;
+    const later = formatWhen(at, time, i18n.region);
+    expect(later).not.toBe(soon);
+    await rerender({ app: { ...answering(app, vi.fn()), time } });
+    await expect.poll(first).toBe(later);
+  });
+
   it('gives up a link that a notice left open, or no new version would come', async () => {
     const app = await world.started();
     opened.put({ kind: 'group', id: G, secret: 's' });
@@ -107,18 +128,26 @@ describe('Show more', () => {
     expect(document.body.innerText).not.toContain('You need a connection');
   });
 
-  it.each(['offline', 'rate_limited'])('says after %s that it needs a connection', async (why) => {
+  const OFFLINE = 'You need a connection for this.';
+  const OTHER = "That didn't work. Try again later.";
+  it.each([
+    ['offline', OFFLINE],
+    ['busy', OTHER],
+    ['no_space', OTHER],
+    ['daily_cap', OTHER],
+  ])('says after %s what is true of it', async (why, words) => {
     const app = await world.started();
     await hasOlder();
     const answers: unknown[] = [{ problem: why }, { more: true }];
     const history = vi.fn(() => Promise.resolve(answers.shift()));
     await render(ActivityList, { app: answering(app, history as unknown as App['history']) });
     await more.click();
-    await expect.element(page.getByText('You need a connection for this.')).toBeVisible();
+    await expect.element(page.getByText(words)).toBeVisible();
+    expect(document.body.innerText).not.toContain(words === OTHER ? OFFLINE : OTHER);
     // It can be tried again.
     await more.click();
     await vi.waitFor(() => expect(history).toHaveBeenCalledTimes(2));
-    await expect.element(page.getByText('You need a connection for this.')).not.toBeInTheDocument();
+    await expect.element(page.getByText(words)).not.toBeInTheDocument();
   });
 
   it('keeps the button while the group is still loading, and says nothing', async () => {
@@ -148,6 +177,19 @@ describe('Show more', () => {
     const history = vi.fn(() => Promise.resolve({ more: true }));
     const activity = new Activity({ store: app.store, history });
     await Promise.all([activity.more(), activity.more()]);
+    expect(history).toHaveBeenCalledOnce();
+  });
+
+  it('asks for no other group after one without an answer', async () => {
+    const app = await world.started();
+    await app.create(createGroup(1, G2));
+    await world.pass(5_000);
+    await hasOlder(G);
+    await hasOlder(G2);
+    const history = vi.fn(() => Promise.resolve({ problem: 'offline' }));
+    await render(ActivityList, { app: answering(app, history) });
+    await more.click();
+    await expect.element(page.getByText(OFFLINE)).toBeVisible();
     expect(history).toHaveBeenCalledOnce();
   });
 
