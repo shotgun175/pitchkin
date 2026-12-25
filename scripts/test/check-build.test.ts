@@ -76,8 +76,9 @@ function write(path: string, text: string): void {
 const add = (path: string, text: string) => (): void => appendFileSync(join(folder, path), text);
 /** Takes a file or a folder out of the build. */
 const drop = (path: string) => (): void => rmSync(join(folder, path), { recursive: true });
-/** The worker of the build that is there. */
-const workerOf = (): string => `${WORKER}self.c = '${workerStamp(folder)}';`;
+/** The worker of the build that is there. A test build has the texts of the test language there too. */
+const workerOf = (name: FlavorName = 'production'): string =>
+  `${WORKER}self.c = '${workerStamp(folder)}';${name === 'production' ? '' : "self.d = 'en-XA';"}`;
 /** Changes the page of the build. */
 const change = (from: string | RegExp, to: string | ((found: string) => string)) => (): void => {
   const before = readFileSync(join(folder, 'index.html'), 'utf8');
@@ -93,7 +94,10 @@ const movePolicy = (from: string, to: (tag: string) => string) => (): void => {
 };
 
 /** Writes a whole build, as SvelteKit and the build script leave it. */
-function writeBuild(flavor: Flavor, { worker = false } = {}): void {
+function writeBuild(
+  flavor: Flavor,
+  { worker = flavor.name !== 'production' && !flavor.killSwitch } = {},
+): void {
   rmSync(folder, { recursive: true, force: true });
   cpSync(STATIC, folder, { recursive: true });
   const script = startScript({
@@ -127,7 +131,7 @@ function writeBuild(flavor: Flavor, { worker = false } = {}): void {
   const dexie = 'export const a = /^(http|https):\\/\\/(localhost|127\\.0\\.0\\.1)/.test("a");';
   write(CHUNK, flavor.name === 'production' ? dexie : `${dexie} export const b = "en-XA";`);
   write(STYLE, '.a { color: red; background: url(/fonts/a.woff2); }');
-  if (worker) write('service-worker.js', workerOf());
+  if (worker) write('service-worker.js', workerOf(flavor.name));
 }
 const flavor = (env: string, more = {}): Flavor => readFlavor('.', { env, ...more });
 const problems = (name: FlavorName = 'production'): string[] => buildProblems(folder, name);
@@ -313,6 +317,22 @@ describe('check-build', () => {
     expect(problems()).toEqual(['index.html: registers the worker that is to go']);
   });
 
+  it.each(['staging', 'e2e'] as const)('passes a kill switch build for %s', (name) => {
+    writeBuild(flavor(name, { killSwitch: true }));
+    write('service-worker.js', KILL);
+    expect(problems(name)).toEqual([]);
+  });
+
+  it('wants the test language in the worker of a test build too', () => {
+    for (const name of ['staging', 'e2e'] as const) {
+      writeBuild(flavor(name));
+      write('service-worker.js', workerOf());
+      expect(problems(name)).toEqual([
+        'service-worker.js: en-XA is not there, so its ban in production proves nothing',
+      ]);
+    }
+  });
+
   it('wants the worker that belongs to the build', () => {
     writeBuild(flavor('production'), { worker: true });
     write('service-worker.js', KILL);
@@ -366,6 +386,7 @@ describe('check-build', () => {
       writeBuild(flavor(name));
       const withIt = readFileSync(join(folder, 'floor.js'), 'utf8');
       cpSync(join(STATIC, 'floor.js'), join(folder, 'floor.js'));
+      write('service-worker.js', workerOf(name));
       expect(problems(name)).toEqual([
         'floor.js: has other texts than the catalog; build again',
         'floor.js: en-XA is not there, so its ban in production proves nothing',

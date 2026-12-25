@@ -89,7 +89,7 @@ const INLINE_ADDRESS = /^\s*(?:data:[\w+.-]*(?:\/[\w+.-]+)?[;,]|javascript:)/;
  * proves nothing once a mark has another name. The check asks for a line here as soon as a build holds a mark
  * in a new place; _app stands for all the hashed scripts.
  */
-export const PROVEN = ['floor.js: en-XA', '_app: en-XA'];
+export const PROVEN = ['floor.js: en-XA', '_app: en-XA', 'service-worker.js: en-XA'];
 
 /** The most that the service worker may weigh after gzip: every phone reads it anew at every start of it. */
 const WORKER_GZIP = 40 * 1024;
@@ -694,7 +694,11 @@ export function buildProblems(folder, name, { root = ownRoot(), proven = PROVEN 
     .map((path) => ({ path, texts: textsOf(readFileSync(join(folder, path), 'utf8')) }));
   const hashed = codes.filter(({ path }) => path.startsWith('_app/'));
   const { problems: wrongFlavor, flavor } = readBuiltFlavor(hashed, name, root);
-  problems.push(...wrongFlavor, ...codeProblems(codes, name, root, proven));
+  // The worker of a kill switch takes itself off the phone and says nothing, so it has no texts.
+  const wanted = flavor?.killSwitch
+    ? proven.filter((mark) => !mark.startsWith('service-worker.js'))
+    : proven;
+  problems.push(...wrongFlavor, ...codeProblems(codes, name, root, wanted));
   if (flavor !== null && page.version !== '') {
     const version = join(folder, '_app', 'version.json');
     if (page.version !== flavor.buildId)
