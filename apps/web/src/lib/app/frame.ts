@@ -1,0 +1,35 @@
+// What the frame of the app shows: the screen of the route, or one of its own.
+import type { Phase } from './app.svelte';
+
+/** A screen of the frame, or that of the `route`. */
+export type View = 'route' | 'welcome' | Exclude<Phase, 'ready' | 'signed_out'>;
+
+/** The tabs, by their path. */
+const TABS = ['/', '/friends', '/activity', '/you'];
+/** Whatever else is of use only to somebody who is here, beside the tabs and what lies below `/you`. */
+const OTHERS = ['/new'];
+
+/** Says whether a screen is about the person who is here, so that nobody else can use it. */
+const needsSomebody = (path: string): boolean =>
+  TABS.includes(path) ||
+  OTHERS.includes(path) ||
+  (path.startsWith('/you/') && path !== '/you/about');
+
+/**
+ * Says what to show.
+ *
+ * @param phase The phase of the app.
+ * @param path The path of the address.
+ * @param isKept Whether the session ended while somebody typed into the screen, which then stays.
+ */
+export function viewOf(phase: Phase, path: string, isKept: boolean): View {
+  if (phase === 'signed_out') return needsSomebody(path) && !isKept ? 'welcome' : 'route';
+  return phase === 'ready' ? 'route' : phase;
+}
+
+/** The tab that a path belongs to, for the screens that have the bar of the tabs; null for the others. */
+export function tabOf(path: string): string | null {
+  // A group is opened from the list, and that is the way back.
+  if (/^\/g\/[^/]+$/.test(path)) return '/';
+  return TABS.includes(path) ? path : null;
+}

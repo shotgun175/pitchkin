@@ -12,6 +12,7 @@ export const ICONS = {
   you: `${circle(12, 7.25, 3.75)}M5 20.5a7 7 0 0 1 14 0z`,
   back: 'M15 5l-7 7 7 7',
   forward: 'M9 5l7 7-7 7',
+  more: 'M12 5.5h.01M12 12h.01M12 18.5h.01',
   close: 'M6 6l12 12M18 6L6 18',
   plus: 'M12 5v14M5 12h14',
   check: 'M5 12.5l4.5 4.5L19 7.5',

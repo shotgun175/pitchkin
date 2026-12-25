@@ -37,11 +37,14 @@
     box-sizing: border-box;
     width: 100%;
     max-width: calc(560px + var(--sai-left) + var(--sai-right));
-    min-height: 100vh;
-    min-height: 100dvh;
+    /* Below banners the frame gives it what is left of the page, and nothing covers its top. */
+    flex: 1 0 auto;
+    min-height: var(--screen, 100vh);
+    min-height: var(--screen, 100dvh);
     margin: 0 auto;
-    padding: calc(var(--space-4) + var(--sai-top)) max(var(--space-4), var(--sai-right))
-      calc(var(--space-5) + var(--sai-bottom)) max(var(--space-4), var(--sai-left));
+    padding: calc(var(--space-4) + var(--over, var(--sai-top)))
+      max(var(--space-4), var(--sai-right)) calc(var(--space-5) + var(--sai-bottom))
+      max(var(--space-4), var(--sai-left));
     overflow-wrap: anywhere;
   }
 

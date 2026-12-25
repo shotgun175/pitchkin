@@ -87,6 +87,12 @@ function testKeys(): { SERVER_KEY: string; VAPID_PRIVATE_KEY: string; VAPID_PUBL
 }
 
 /**
+ * For the page around the browser tests. When a file cannot be loaded, Vite lays an error over that page, and
+ * the next click of another test goes to the error. Vitest leaves no setting for it, so it gets an empty one.
+ */
+const NO_OVERLAY = `customElements.define('vite-error-overlay', class extends HTMLElement { close() { this.remove(); } });`;
+
+/**
  * The Vitest projects (spec 12.2). New projects go after these, which are never renamed. The Worker's
  * tests run at the bindings and the compatibility date of wrangler.jsonc. Coverage is a root setting in
  * Vitest 4, so npm run test:engine runs engine-node alone with --coverage.
@@ -250,15 +256,28 @@ export default defineConfig({
         // Components run without SvelteKit, so nothing they import may need it; ESLint sees to that.
         plugins: [svelte({ configFile: false }), catalogPlugin({ pseudo: true }), tokensPlugin()],
         define: compileTime(flavorFrom({})),
+        // Only for the real layout of the routes, which hears of the router.
+        resolve: {
+          alias: {
+            '$app/navigation': join(ROOT, 'apps/web/test/browser/fixtures/navigation.ts'),
+            '$app/state': join(ROOT, 'apps/web/test/browser/fixtures/state.svelte.ts'),
+          },
+        },
         test: {
           name: 'app-browser',
           include: ['apps/web/test/browser/**/*.test.ts'],
+          // Pages for each browser. Vitest does not hand --maxWorkers on to a project, and would open up to 12;
+          // VITEST_MAX_WORKERS wins over this. Projects with another number need a turn of their own, so these
+          // begin when the others are through.
+          maxWorkers: 3,
+          sequence: { groupOrder: 1 },
           browser: {
             enabled: true,
             // The day there is far ahead of the day of most people, which finds a date that moves.
             provider: playwright({ contextOptions: { timezoneId: 'Pacific/Kiritimati' } }),
             headless: true,
             screenshotFailures: false,
+            orchestratorScripts: [{ type: 'text/javascript', content: NO_OVERLAY }],
             instances: [{ browser: 'chromium' }, { browser: 'webkit' }],
           },
         },

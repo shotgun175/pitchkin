@@ -5,6 +5,9 @@ import type { Enter } from '../../../src/lib/auth/api';
 import { errorKey, type AuthCode } from '../../../src/lib/auth/errors';
 import { firebaseClient } from '../../../src/lib/auth/firebase';
 import { PasswordSignIn, recoverySignIn } from '../../../src/lib/auth/signin';
+import type { UnseenCodes } from '../../../src/lib/db/settings';
+import type { Lock } from '../../../src/lib/sync';
+import { FakeSettings, FakeSignups } from './fakes';
 import { CONFIG, FakeGoogle, refuse, subjectOf } from './google';
 import { FakeWeb, type Answer } from './web';
 
@@ -21,6 +24,11 @@ let google: FakeGoogle;
 let says: Answer[];
 let enter: Enter;
 let signin: PasswordSignIn;
+let signups: FakeSignups;
+let settings: FakeSettings;
+let isFree: boolean;
+/** The lock between the tabs. */
+let lock: Lock['run'];
 
 beforeEach(() => {
   clock = testClock(TEST_EPOCH);
@@ -28,11 +36,19 @@ beforeEach(() => {
   google.add(EMAIL, PASSWORD, true);
   says = [{ json: HERE }];
   enter = (ask) => ask();
+  signups = new FakeSignups();
+  settings = new FakeSettings();
+  isFree = true;
+  lock = (_, fn) => fn();
   web = new FakeWeb().install();
   web.answer = (r) =>
     google.answer(r) ?? (says.length > 1 ? says.shift() : says[0]) ?? new Error('no answer');
   signin = new PasswordSignIn({
     enter: (ask, ids) => enter(ask, ids),
+    finishSignOut: () => Promise.resolve(isFree),
+    state: () => signups,
+    settings: () => settings,
+    lock: { run: (name, fn) => lock(name, fn) },
     firebase: firebaseClient(CONFIG, web.fetch),
     clock,
     locale: () => 'en-XA',
@@ -65,6 +81,23 @@ describe('a sign-in with a password', () => {
     expect(body).toEqual({ idToken: body['idToken'], locale: 'en-XA' });
     expect(subjectOf(body['idToken'] ?? '')).toBe('uid-1');
     expect(JSON.stringify(signin)).not.toContain('refresh:');
+  });
+
+  it('says whose the sign-up was that gave the person this login', async () => {
+    const lost: UnseenCodes = {
+      by: 'password',
+      invite: 'invite-1',
+      key: 'uid-1',
+      account: null,
+      at: TEST_EPOCH,
+    };
+    const other = { ...lost, key: 'uid-2' };
+    settings.now.codesUnseen = [lost, other];
+    says = [no('busy'), { json: HERE }];
+    await signin.signIn(EMAIL, PASSWORD);
+    expect(settings.now.codesUnseen).toEqual([lost, other]);
+    expect(await signin.again()).toEqual(DONE);
+    expect(settings.now.codesUnseen).toEqual([{ ...lost, account: 'a' }, other]);
   });
 
   it.each([
@@ -146,6 +179,79 @@ describe('a sign-in with a password', () => {
     expect(await signin.again()).toMatchObject(failed('login_gone', 'password'));
   });
 
+  it.each<[string, () => void]>([
+    ['is left', () => signin.forget()],
+    ['asks for another sign-in', () => void signin.signIn('', '')],
+  ])('sends nothing to our server when the page %s meanwhile', async (_, leave) => {
+    const waiting = signin.signIn(EMAIL, PASSWORD);
+    leave();
+    expect(await waiting).toEqual({ ok: false, code: 'cancelled', problem: null, next: null });
+    expect(web.sent).toEqual([]);
+  });
+
+  it('sends nothing to our server when the page is left before the service has answered', async () => {
+    const { answer } = web;
+    web.answer = (r) => {
+      signin.forget();
+      return answer(r);
+    };
+    expect(await signin.signIn(EMAIL, PASSWORD)).toMatchObject({ code: 'cancelled' });
+    expect(ours()).toEqual([]);
+    expect(JSON.stringify(signin)).not.toContain('refresh:');
+  });
+
+  it('keeps the login of the next sign-in when the last one is refused late', async () => {
+    const { answer } = web;
+    const late = no('token_invalid');
+    says = [no('busy'), { json: HERE }];
+    web.answer = async (r) => {
+      if (!r.url.startsWith('/api/')) return answer(r);
+      web.answer = answer;
+      expect(await signin.signIn(EMAIL, PASSWORD)).toMatchObject(failed('busy', 'again'));
+      return late;
+    };
+    expect(await signin.signIn(EMAIL, PASSWORD)).toMatchObject({ code: 'token_invalid' });
+    expect(await signin.again()).toEqual(DONE);
+  });
+
+  it('sends nothing either when the page is left while the app is busy', async () => {
+    enter = async (ask) => {
+      signin.forget();
+      return ask();
+    };
+    expect(await signin.signIn(EMAIL, PASSWORD)).toMatchObject({ code: 'cancelled' });
+    expect(ours()).toEqual([]);
+  });
+
+  it('tells the truth when the page is left after the last request was sent', async () => {
+    const { answer } = web;
+    web.answer = (r) => {
+      if (r.url.startsWith('/api/')) signin.forget();
+      return answer(r);
+    };
+    expect(await signin.signIn(EMAIL, PASSWORD)).toEqual(DONE);
+  });
+
+  it('keeps two sign-ins at once apart', async () => {
+    google.add('mom@example.com', PASSWORD, true);
+    says = [no('no_account')];
+    const [first, second] = await Promise.all([
+      signin.signIn(EMAIL, PASSWORD),
+      signin.signIn('mom@example.com', PASSWORD),
+    ]);
+    expect(first).toMatchObject({ code: 'cancelled' });
+    expect(second).toMatchObject(failed('no_account', 'remove'));
+    expect(ours().map(({ idToken = '' }) => subjectOf(idToken))).toEqual(['uid-2']);
+    await signin.removeLogin();
+    expect(google.deleted).toEqual(['uid-2']);
+  });
+
+  it('does not begin while a sign-out waits', async () => {
+    isFree = false;
+    expect(await signin.signIn(EMAIL, PASSWORD)).toMatchObject(failed('signing_out', 'password'));
+    expect(web.sent).toEqual([]);
+  });
+
   it('is refused by the app without a request', async () => {
     enter = (() => Promise.resolve({ ok: false, code: 'signing_out' })) as unknown as Enter;
     expect(await signin.signIn(EMAIL, PASSWORD)).toMatchObject(failed('signing_out', 'again'));
@@ -192,6 +298,57 @@ describe('a login without an account', () => {
     },
   );
 
+  it('is gone when the answer to its removal was lost', async () => {
+    says = [no('no_account')];
+    await signin.signIn(EMAIL, PASSWORD);
+    const { answer } = web;
+    web.answer = (r) => (r.url.includes(':delete') && answer(r) && !isAgain ? LOST : answer(r));
+    let isAgain = false;
+    expect(await signin.removeLogin()).toMatchObject(failed('firebase_offline', 'remove'));
+    isAgain = true;
+    expect(await signin.removeLogin()).toBeNull();
+    expect(JSON.stringify(signin)).not.toContain('refresh:');
+  });
+
+  /** A sign-up that waits on this phone, by the login it uses. */
+  const waits = (uid: string) => ({
+    ...{ invite: { id: 'invite-1', secret: 'of-the-link' }, name: 'Ana', email: EMAIL, uid },
+    ...{ step: 'verify' as const, made: true, sent: false, startedAt: TEST_EPOCH },
+  });
+
+  it.each([
+    ['uid-1', null],
+    ['uid-2', 'uid-2'],
+  ])('ends the sign-up that waits with it, not that of another: %s', async (uid, left) => {
+    signups.kept = waits(uid);
+    says = [no('no_account')];
+    await signin.signIn(EMAIL, PASSWORD);
+    expect(signups.kept.uid).toBe(uid);
+    expect(await signin.removeLogin()).toBeNull();
+    expect((await signups.get())?.uid ?? null).toBe(left);
+  });
+
+  it('is told as gone also when the phone does not answer about a sign-up', async () => {
+    says = [no('no_account')];
+    await signin.signIn(EMAIL, PASSWORD);
+    signups.get = () => Promise.reject(new Error('gone'));
+    expect(await signin.removeLogin()).toBeNull();
+  });
+
+  it('is asked about and removed with no other tab in between', async () => {
+    says = [no('no_account')];
+    await signin.signIn(EMAIL, PASSWORD);
+    const seen: unknown[] = [];
+    lock = async (name, fn) => {
+      seen.push(name, ours().length);
+      const answer = await fn();
+      seen.push(ours().length, google.deleted.length);
+      return answer;
+    };
+    await signin.removeLogin();
+    expect(seen).toEqual(['pitchkin-signup', 1, 2, 1]);
+  });
+
   it('says so when the service did not remove it', async () => {
     says = [no('no_account')];
     await signin.signIn(EMAIL, PASSWORD);
@@ -220,7 +377,7 @@ describe('a sign-in with a recovery code', () => {
   it.each<[Answer, AuthCode, AuthCode?]>([
     [no('code_invalid'), 'code_invalid'],
     [no('rate_limited'), 'rate_limited'],
-    [LOST, 'offline', 'signin_unsure'],
+    [LOST, 'offline', 'recovery_unsure'],
   ])('after %j says %s', async (answer, code, text) => {
     says = [answer];
     expect(await recoverySignIn(CODE, enter, 'en')).toMatchObject(failed(code, null, text));

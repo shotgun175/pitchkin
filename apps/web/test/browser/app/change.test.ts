@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../../src/lib/app/app.svelte';
 import { type Reply } from '../../../src/lib/sync';
+import { DexieStore } from '../../../src/lib/db/store';
 import { addBill, bill, G, seat, uuid } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
 import { problem, World, edit, syncsGet } from './tab';
@@ -159,16 +160,32 @@ describe('a change that only the server can take', () => {
   });
 });
 
+describe('a store that cannot say whether another tab asks who is here', () => {
+  it('lets no change and no older page out, and says that it is for later', async () => {
+    const app = await world.started();
+    const other = await world.started();
+    await other.enter(() => Promise.resolve({ ok: false, code: 'offline' }));
+    vi.spyOn(DexieStore.prototype, 'meta').mockRejectedValue(new Error('no'));
+    const { length } = world.requests;
+    expect(await app.change(edit(1, 20))).toEqual({ ok: false, why: 'later' });
+    expect(await app.history(G)).toEqual({ problem: 'busy' });
+    expect(world.requests).toHaveLength(length);
+    vi.restoreAllMocks();
+  });
+});
+
 describe('an older page of changes', () => {
   it('comes, and finds the session over as a round does', async () => {
     const app = await world.started();
     await world.pass(5 * SECOND);
     expect(await app.history(G)).toEqual({ more: false });
-    for (let n = 1; n < 150; n += 1)
+    for (let n = 1; n < 25; n += 1)
       world.server.putBill(G, uuid('thing', n), bill(uuid('thing', n), [seat(1), seat(2)]));
     const next = new World();
     try {
       for (const [id, group] of world.server.groups) next.server.groups.set(id, group);
+      // Pages of the real size would take 150 bills.
+      next.server.limits.recent = 10;
       next.server.limits.history = 10;
       const fresh = await next.started();
       expect(await fresh.history(G)).toEqual({ more: true });

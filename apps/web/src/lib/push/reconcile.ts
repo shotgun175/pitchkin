@@ -8,9 +8,9 @@ declare const TextEncoder: new () => { encode(text: string): Uint8Array };
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
-/** The name a sync gives a push address: the first 16 base64url letters of its SHA-256. */
-async function addressName(endpoint: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint));
+/** The name a sync gives a push address or a public key: the first 16 base64url letters of its SHA-256. */
+export async function shortName(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   const bits = [...new Uint8Array(digest, 0, 12)]
     .map((byte) => byte.toString(2).padStart(8, '0'))
     .join('');
@@ -30,7 +30,7 @@ export async function reconcilePush(
   const { subscribed, ep } = cfg.push;
   if (!wanted) return subscribed ? 'clear' : 'none';
   if (browser === null || browser.keyFp !== cfg.vapid.fp) return 'resubscribe';
-  return subscribed && ep === (await addressName(browser.endpoint)) ? 'keep' : 'send';
+  return subscribed && ep === (await shortName(browser.endpoint)) ? 'keep' : 'send';
 }
 
 /** What the server takes of a subscription: its address and its two keys. A browser gives more. */

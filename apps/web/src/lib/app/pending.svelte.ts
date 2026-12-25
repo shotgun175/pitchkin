@@ -37,8 +37,8 @@ export class Pending {
   /** Finishes a sign-out that was begun, if there is one; false when that has to wait. */
   async finish(): Promise<boolean> {
     const end = await finishLeaving(this.p.exits());
-    if (end === 'none' || end === 'done') return true;
     if (this.p.isOver()) return false;
+    if (end === 'none' || end === 'done') return true;
     this.isPending = true;
     this.p.waits(end);
     this.dropAgain();

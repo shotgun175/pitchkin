@@ -2,14 +2,20 @@ import type { JoinReply, PhoneOp, SessionReply, SyncRequest } from '@pitchkin/en
 import { seededRng } from '@pitchkin/testkit';
 import { App, type AppPorts } from '../../../src/lib/app/app.svelte';
 import { realLimit } from '../../../src/lib/app/lock';
+import { clearMarker } from '../../../src/lib/app/wipe';
+import { openDb } from '../../../src/lib/db/schema';
 import { OUTBOX_LOCK, SYNC_LOCK, type Identity, type Reply } from '../../../src/lib/sync';
 import { FakeTimers } from '../../node/app/fake-timers';
 import { addBill, bill, G, seat, TAG, uuid } from '../../node/sync/helpers/make';
 import { addShared, ANA, type Request } from '../../node/sync/helpers/phone';
 import { LedgerServer, type Session } from '../../node/sync/helpers/server';
 import { deleteDatabase, newName, until } from '../db/names';
+import { isAtWork } from './work';
 
 export { problem } from '../../node/sync/helpers/server';
+
+/** What a phone has stored at some time. */
+export type Past = { at: number; rows: ReadonlyMap<string, unknown[]> };
 
 /** One phone: its server, its cookie, its database and its clock. Several tabs may be open on it. */
 export class World {
@@ -73,6 +79,31 @@ export class World {
     return app;
   }
 
+  /** Copies what the phone has stored, for other phones with the same past. */
+  async past(): Promise<Past> {
+    const db = openDb({ name: this.name });
+    try {
+      const rows = new Map<string, unknown[]>();
+      for (const table of db.tables) rows.set(table.name, await table.toArray());
+      return { at: this.timers.clock.now(), rows };
+    } finally {
+      db.close();
+    }
+  }
+
+  /** Gives a phone that is new the past of another one, before any tab is open on it. */
+  async begin({ at, rows }: Past): Promise<void> {
+    this.timers.clock.advance(at - this.timers.clock.now());
+    const db = openDb({ name: this.name });
+    try {
+      await db.transaction('rw', db.tables, async () => {
+        for (const table of db.tables) await table.bulkAdd(rows.get(table.name) ?? []);
+      });
+    } finally {
+      db.close();
+    }
+  }
+
   /** Closes a tab, as when the app is stopped. */
   async stop(app: App): Promise<void> {
     app.close();
@@ -80,18 +111,13 @@ export class World {
     await this.quiet();
   }
 
-  /** Waits until no round and no change of the queue is under way in any tab. */
+  /** Waits until no round and no change of the queue is under way in any tab, and no store is asked. */
   async quiet(): Promise<void> {
     let calm = 0;
-    await until(async () => {
-      // What a tab asked its store before this is answered by now.
-      if (calm === 0) for (const { store } of this.tabs) await store.meta().catch(() => undefined);
-      const { held = [], pending = [] } = await navigator.locks.query();
-      const isBusy = [...held, ...pending].some(
-        ({ name }) => name === SYNC_LOCK || name === OUTBOX_LOCK,
-      );
-      const isAtWork = [...this.tabs].some((app) => app['working'] > 0);
-      calm = isBusy || isAtWork ? 0 : calm + 1;
+    await until(() => {
+      const isBusy = isAtWork() || [...this.tabs].some((app) => app['working'] > 0);
+      // One look is not enough: a word to another tab is on its way for a moment, and nobody works then.
+      calm = isBusy ? 0 : calm + 1;
       return calm > 3;
     });
   }
@@ -134,6 +160,8 @@ export class World {
     for (const name of [SYNC_LOCK, OUTBOX_LOCK])
       await navigator.locks.request(name, { steal: true }, () => undefined);
     await deleteDatabase(this.name);
+    // The next file may get the same page, and its phones would begin with a sign-out that was not finished.
+    clearMarker();
   }
 }
 

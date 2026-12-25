@@ -11,7 +11,7 @@
     busy?: boolean;
     leading?: Snippet;
     children: Snippet;
-    trailing?: Snippet;
+    trailing?: Snippet | undefined;
   };
   const { href, onclick, busy = false, leading, children, trailing }: Props = $props();
 

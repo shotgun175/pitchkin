@@ -98,6 +98,20 @@ describe('a request that can change who is here', () => {
     expect(await askInside(full, () => Promise.resolve(good))).toEqual(good);
   });
 
+  it('is lost when the app fails while the request is on its way', async () => {
+    const never = (): Promise<never> => new Promise(() => undefined);
+    const fails: Enter = async (ask) => {
+      void ask();
+      return Promise.reject(new Error('the lock is gone'));
+    };
+    expect(await askInside(fails, never)).toEqual(refusal('offline'));
+    const leaves = (async (ask: () => Promise<unknown>) => {
+      void ask();
+      return Promise.resolve({ ok: false, code: 'signing_out' });
+    }) as unknown as Enter;
+    expect(await askInside(leaves, never)).toEqual(refusal('offline'));
+  });
+
   it('is refused when the app lets nobody in now', async () => {
     const ask = vi.fn(() => Promise.resolve(good));
     const leaving = (() => Promise.resolve({ ok: false, code: 'signing_out' })) as unknown as Enter;

@@ -128,6 +128,33 @@ describe('another tab', () => {
     expect(deleted).toHaveBeenCalledTimes(1);
     expect(reload).not.toHaveBeenCalled();
   });
+
+  it.each<[string, (name: string) => Promise<unknown>]>([
+    ['deletes', deleteDatabase],
+    ['upgrades', (name) => later(name).open()],
+  ])('that %s it does not wait for one that was closed while it opened', async (_, change) => {
+    const name = newName();
+    const [deleted, reload] = [vi.fn(), vi.fn()];
+    await new DexieStore(connect({ name })).meta();
+    for (const other of open) other.close();
+    const db = connect({ name, deleted, reload });
+    const ask = IDBFactory.prototype.open;
+    const asked = vi.spyOn(IDBFactory.prototype, 'open').mockImplementationOnce(function (
+      this: IDBFactory,
+      ...args
+    ) {
+      // Right after it has asked, and surely before it has the answer.
+      queueMicrotask(() => db.close());
+      return ask.apply(this, args);
+    });
+    expect(await db.open().catch(() => 'closed')).toBe('closed');
+    asked.mockRestore();
+    let isDone = false;
+    void change(name).then(() => (isDone = true));
+    await until(() => isDone, 1_000);
+    expect(deleted).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
 });
 
 describe('a connection that the browser closes', () => {

@@ -44,6 +44,12 @@ export function formatDay(day: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(date);
 }
 
+/** Writes the day of a time where the phone is, or "\u2026" when it is no time. */
+export function formatDayOf(at: number, locale: string): string {
+  if (Number.isNaN(new Date(at).getTime())) return NONE;
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'long' }).format(at);
+}
+
 /**
  * Says when something was: "just now", "5 min. ago", and after an hour the date and the time.
  *

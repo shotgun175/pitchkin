@@ -4,7 +4,7 @@
   type Props = {
     name: string;
     /** Something about the person or the group, below the name. */
-    note?: string;
+    note?: string | undefined;
     lines?: 1 | 2;
   };
   const { name, note, lines = 2 }: Props = $props();

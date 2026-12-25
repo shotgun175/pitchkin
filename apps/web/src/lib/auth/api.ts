@@ -6,10 +6,25 @@ import {
   type SessionReply,
 } from '@pitchkin/engine';
 import type { App } from '../app/app.svelte';
-import { httpTransport } from '../sync';
+import { askForScreen } from '../app/ask';
+import type { CodesSettings } from './codes';
 
 /** The one way in, as the app gives it; a screen may bind the changes to it that the person gives up. */
 export type Enter = App['enter'];
+/** What everything here needs of the app that can change who is here. */
+export type Way = {
+  enter: Enter;
+  /** Finishes a sign-out that waits for the network; false when that cannot be done now. */
+  finishSignOut: App['finishSignOut'];
+  /** Gives the settings of now: after a sign-out the app has others. */
+  settings: () => CodesSettings;
+};
+/**
+ * Says whether somebody new can come in. It is asked before anything else, because until then the server
+ * takes this phone for the one of the last person, and the app has no store to keep anything in.
+ */
+export const isFree = (way: Pick<Way, 'finishSignOut'>): Promise<boolean> =>
+  way.finishSignOut().catch(() => false);
 /** Why a request to our own API did not work; `signing_out` is the app's own word for a sign-out that waits. */
 export type Trouble = ErrorCode | 'offline' | 'blocked' | 'signing_out';
 /** A request that did not work; `retryAfter` is in seconds, and `reason` belongs to `rejected`. */
@@ -22,15 +37,6 @@ export type Refusal = {
 /** The answer to a request. */
 export type Api<T> = { ok: true; body: T } | Refusal;
 
-/** How long a request may take, as for a round of the sync. */
-const PATIENCE = 30_000;
-
-/** The sync's way to the server. It alone repeats a request, and only one that uses nothing up. */
-const transport = httpTransport(
-  (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(PATIENCE) }),
-  '',
-);
-
 /** Makes the refusal for a code. */
 export const refusal = (code: Trouble): Refusal => ({
   ok: false,
@@ -41,15 +47,13 @@ export const refusal = (code: Trouble): Refusal => ({
 
 const isCode = (code: string): code is ErrorCode => Object.hasOwn(ERROR_STATUS, code);
 
-/** Sends one request to our own API. It never throws. */
+/** Sends one request to our own API, on the sync's way, which alone repeats some. It never throws. */
 export async function call<T>(
   method: 'POST' | 'PUT' | 'DELETE',
   path: `/api/${string}`,
   body?: unknown,
 ): Promise<Api<T>> {
-  const reply = await transport.send(
-    body === undefined ? { method, path } : { method, path, body },
-  );
+  const reply = await askForScreen(body === undefined ? { method, path } : { method, path, body });
   if (reply.kind === 'ok') return { ok: true, body: reply.body as T };
   if (reply.kind !== 'problem') return refusal(reply.kind);
   const { code, retryAfter, details } = reply;
@@ -84,14 +88,18 @@ export async function askInside<T extends SessionReply>(
   ask: () => Promise<Api<T>>,
 ): Promise<Api<T>> {
   const heard: { answer?: Api<T> } = {};
+  let isAsked = false;
+  // `busy` says that nothing was sent, which nobody knows any more once the question was asked.
+  const unheard = (code: Trouble): Refusal => refusal(isAsked ? 'offline' : code);
   try {
     const answer = await enter(async () => {
+      isAsked = true;
       heard.answer = await ask().catch(() => refusal('busy'));
       return heard.answer;
     });
     // Without a question the app has refused by itself.
-    return heard.answer ?? refusal(answer.ok ? 'busy' : answer.code);
+    return heard.answer ?? unheard(answer.ok ? 'busy' : answer.code);
   } catch {
-    return heard.answer ?? refusal('busy');
+    return heard.answer ?? unheard('busy');
   }
 }

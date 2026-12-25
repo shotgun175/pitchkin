@@ -1,0 +1,205 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { App } from '../../../src/lib/app/app.svelte';
+import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
+import { call } from '../../../src/lib/auth/api';
+import { errorKey } from '../../../src/lib/auth/errors';
+import { firebaseClient } from '../../../src/lib/auth/firebase';
+import { PasswordSignIn } from '../../../src/lib/auth/signin';
+import { PasswordSignup } from '../../../src/lib/auth/signup';
+import { CONFIG, FakeGoogle } from '../../node/auth/google';
+import { FakeWeb, type Answer } from '../../node/auth/web';
+import { ANA } from '../../node/sync/helpers/phone';
+import { asks, MOM, signedIn, World } from '../app/tab';
+import { until } from '../db/names';
+
+// The sign-up and the sign-in on the real app: its stores, its sign-out and the locks of the browser.
+
+const EMAIL = 'ana@example.com';
+const PASSWORD = 'four words nobody knows';
+const INPUT = {
+  invite: { id: 'invite-1', secret: 'the-secret-of-the-link' },
+  name: 'Ana',
+  email: EMAIL,
+  password: PASSWORD,
+};
+const CODES = ['one', 'two'];
+
+let world: World;
+let web: FakeWeb;
+let google: FakeGoogle;
+/** Whether the login had an account when it was asked for. */
+let hasAccount: boolean;
+beforeEach(() => {
+  world = new World();
+  world.session = null;
+  google = new FakeGoogle();
+  hasAccount = true;
+  web = new FakeWeb().install();
+  web.answer = (r) => google.answer(r) ?? ours(r.url);
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+});
+afterEach(async () => {
+  localStorage.removeItem(PENDING);
+  await world.end();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function ours(url: string): Answer {
+  if (url === '/api/auth/pwned-range') return { json: { range: null } };
+  if (!hasAccount) return { status: 403, json: { code: 'no_account' } };
+  world.session = ANA;
+  return { json: { ...signedIn(ANA), codes: CODES } };
+}
+
+/** What a page gives to a sign-up and a sign-in; no lock, so they take the one of the app. */
+const portsOf = (app: App) => ({
+  enter: ((ask, ids) => app.enter(ask, ids)) as App['enter'],
+  finishSignOut: () => app.finishSignOut(),
+  firebase: firebaseClient(CONFIG, web.fetch),
+  state: () => app.signup,
+  settings: () => app.settings,
+  clock: world.timers.clock,
+  locale: () => 'en',
+});
+const sentTo = (end: string): number =>
+  web.sent.filter(({ url }) => (url.split('?')[0] ?? '').endsWith(end)).length;
+
+describe('while a sign-out waits', () => {
+  let app: App;
+  beforeEach(async () => {
+    world.isOnline = false;
+    setMarker();
+    app = await world.started();
+  });
+  /** The network is back, and nobody has told the app. */
+  const reach = (): void => {
+    world.isOnline = true;
+    world.before = ({ path }) => (path === '/api/auth/signout' ? { kind: 'ok', body: {} } : null);
+  };
+
+  it('a sign-up makes no login, and the same page goes on after it', async () => {
+    const signup = new PasswordSignup(portsOf(app));
+    const waits = { at: 'stopped', problem: { key: errorKey('signing_out') } };
+    expect(await signup.start(INPUT)).toMatchObject(waits);
+    expect(web.sent).toEqual([]);
+
+    reach();
+    expect(await signup.start(INPUT)).toMatchObject({ at: 'verify', needsPassword: false });
+    expect(hasMarker()).toBe(false);
+    expect(google.deleted).toEqual([]);
+    google.confirm(EMAIL);
+    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+    await world.quiet();
+    expect(app.phase).toBe('ready');
+  });
+
+  it('a sign-in does not ask for the password in vain', async () => {
+    google.add(EMAIL, PASSWORD, true);
+    const signin = new PasswordSignIn(portsOf(app));
+    expect(await signin.signIn(EMAIL, PASSWORD)).toMatchObject({ code: 'signing_out' });
+    expect(web.sent).toEqual([]);
+    reach();
+    expect(await signin.signIn(EMAIL, PASSWORD)).toMatchObject({ ok: true });
+    await world.quiet();
+  });
+});
+
+describe('a request of a screen that is told of a sign-out from elsewhere', () => {
+  const ask = (): ReturnType<typeof call> =>
+    call('POST', '/api/auth/passkey/options', { purpose: 'add' });
+  const revoked = { status: 401, json: { code: 'device_revoked' } };
+
+  it('empties the phone', async () => {
+    world.session = ANA;
+    const app = await world.started();
+    await caches.open('receipts');
+    web.answer = () => revoked;
+    // The answer takes the cookie along, so the next round would only hear that nobody is signed in.
+    world.session = null;
+    expect(await ask()).toMatchObject({ code: 'device_revoked' });
+    await until(() => app.phase === 'ended');
+    expect(app.reason).toBe('revoked');
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
+  it('empties nothing when somebody has signed in since it was sent', async () => {
+    world.session = ANA;
+    const app = await world.started();
+    let answer: (a: Answer) => void = () => undefined;
+    web.answer = () => new Promise((done) => (answer = done));
+    const asked = ask();
+    await until(() => web.sent.length === 1);
+    await app.enter(asks(world, MOM));
+    answer(revoked);
+    await asked;
+    await world.pass(5_000);
+    expect(app).toMatchObject({ phase: 'ready', identity: MOM });
+  });
+
+  it('tells no app that is closed', async () => {
+    world.session = ANA;
+    const app = await world.started();
+    await world.stop(app);
+    web.answer = () => revoked;
+    await ask();
+    expect(app.phase).toBe('ready');
+    expect(await leftovers(world.name)).toEqual([`database:${world.name}`]);
+  });
+});
+
+describe('two tabs', () => {
+  /** Holds the requests that end so until they are let go. */
+  function hold(end: string): () => void {
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((done) => (letGo = done));
+    const { answer } = web;
+    web.answer = async (r) => {
+      const given = await answer(r);
+      if ((r.url.split('?')[0] ?? '').endsWith(end)) await held;
+      return given;
+    };
+    return letGo;
+  }
+
+  it('never delete a login while the other one signs up with it', async () => {
+    const [one, two] = [await world.started(), await world.started()];
+    const canceling = new PasswordSignup(portsOf(one));
+    const going = new PasswordSignup(portsOf(two));
+    await canceling.start(INPUT);
+    // One tab hears that the email is not confirmed; then it is, and the other tab goes on.
+    const letGo = hold('/token');
+    const canceled = canceling.cancel();
+    await until(() => sentTo('/token') === 1);
+    google.confirm(EMAIL);
+    const step = going.tapped(PASSWORD);
+    await until(async () => ((await navigator.locks.query()).pending ?? []).length > 0);
+    expect(sentTo(':signInWithPassword')).toBe(0);
+    expect(sentTo('/api/auth/signup')).toBe(0);
+    letGo();
+    await canceled;
+    expect(google.deleted).toEqual(['uid-1']);
+    expect(await step).toMatchObject({ at: 'stopped', problem: { key: errorKey('over') } });
+    expect(sentTo('/api/auth/signup')).toBe(0);
+  });
+
+  it('never remove a login without an account while the other one signs up with it', async () => {
+    const [one, two] = [await world.started(), await world.started()];
+    const going = new PasswordSignup(portsOf(two));
+    await going.start(INPUT);
+    google.confirm(EMAIL);
+    hasAccount = false;
+    const removing = new PasswordSignIn(portsOf(one));
+    expect(await removing.signIn(EMAIL, PASSWORD)).toMatchObject({ next: 'remove' });
+    const letGo = hold(':delete');
+    const removed = removing.removeLogin();
+    await until(() => sentTo(':delete') === 1);
+    const step = going.tapped();
+    await until(async () => ((await navigator.locks.query()).pending ?? []).length > 0);
+    expect(sentTo('/api/auth/signup')).toBe(0);
+    letGo();
+    expect(await removed).toBeNull();
+    expect(await step).toMatchObject({ at: 'stopped', problem: { key: errorKey('over') } });
+    expect(sentTo('/api/auth/signup')).toBe(0);
+  });
+});

@@ -29,15 +29,25 @@ import { below, everything, isNode, readTree } from './lib/svelte-tree.mjs';
 export const BY_HAND = {
   'apps/web/src/hooks.client.ts': {
     uses: ['goto'],
-    why: 'goes to the path of a link of ours that was opened in the same tab, which links.ts has read by its shape',
+    why: 'goes to the path of a link of ours that was opened in the same tab, which links.ts has read by its shape, or to that of a notice, which the service worker makes from none of its message',
   },
   'apps/web/src/lib/app/links.ts': {
     uses: ['location', 'history'],
     why: 'takes the secret of a link out of the address before anything else can read it there',
   },
   'apps/web/src/lib/app/page.ts': {
-    uses: ['location', 'document.visibilityState', 'document.addEventListener'],
-    why: 'loads the page again or goes to the start of the app, and hears when it is hidden or seen',
+    uses: [
+      'location',
+      'document.visibilityState',
+      'document.addEventListener',
+      'document.querySelector',
+      'document.querySelectorAll',
+    ],
+    why: 'loads the page again or goes to the start of the app, and hears when it is hidden or seen; it compares the path with that of a notice, gives the focus to the heading of a new screen, and reads the addresses of the files of the app from its head',
+  },
+  'apps/web/src/lib/app/typing.ts': {
+    uses: ['document.documentElement'],
+    why: 'sees that a form into which somebody typed has left the page; it changes nothing there',
   },
   'apps/web/src/lib/i18n/catalog-plugin.ts': {
     uses: ['node:'],
@@ -50,6 +60,14 @@ export const BY_HAND = {
   'apps/web/src/lib/ui/Sheet.svelte': {
     uses: ['bind:this', 'document.activeElement', 'activeElement'],
     why: 'opens and closes its own <dialog>, for which Svelte has no attribute, and gives the focus back',
+  },
+  'apps/web/src/service-worker-kill.ts': {
+    uses: ['navigate'],
+    why: 'loads the open pages again at the address that they have, without the secret of a link',
+  },
+  'apps/web/src/service-worker.ts': {
+    uses: ['location', 'openWindow'],
+    why: 'compares the origin of a request with its own, and opens the app at the path of a notice that was tapped, which it makes from none of the message',
   },
 };
 

@@ -17,6 +17,7 @@ const pick = <T>(list: readonly T[], n: number): T | undefined =>
   list.length === 0 ? undefined : list[n % list.length];
 
 const ACCOUNT = 'SELECT id FROM accounts WHERE id = ?1';
+const NAME_OF = 'SELECT id FROM seats WHERE group_id = ?1 AND account_id = ?2';
 const INVITE = `INSERT INTO invites (id, secret_hash, created_by, created_at, expires_at)
   VALUES (?1, ?2, ?3, ?4, ?5)`;
 const PLACES =
@@ -131,8 +132,13 @@ async function changeSeat(w: World, g: string, e: string, change: SeatChange): P
   const found = await findSeat(w, g, e);
   if (found === null) return false;
   const { row, before } = found;
-  w.since.seats.add(`${g}/${e}`);
   const { kind, state, sql, value, signOut } = change;
+  // An account has one name in a group. A claim that lands after this look moves the head, and the write
+  // below fails on it.
+  const isTwice =
+    kind === 'seat.claim' && (await w.server.ledger.first(NAME_OF, g, value as string)) !== null;
+  if (isTwice) return false;
+  w.since.seats.add(`${g}/${e}`);
   const { op, seat } = nextOf(row, found.seat, kind, state(before));
   return commitOwn(w, row, [op], {
     seatRevs: [{ g, e, r: found.seat.rev }],

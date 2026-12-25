@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 import { parse } from 'acorn';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { floorTexts, withFloorTexts } from '../app-build.mjs';
 
 const FLOOR = readFileSync('apps/web/static/floor.js', 'utf8');
@@ -254,5 +254,190 @@ describe('the texts of floor.js', () => {
     expect(run(device, { source }).body.items).toMatchObject([
       { lang: expected, items: [{ textContent: all[expected as keyof typeof all][0] }, {}] },
     ]);
+  });
+});
+
+describe('floor.js on a phone whose version does not start', () => {
+  /** A version that has its files and waits for the app to let it take over. */
+  function newWorker() {
+    const heard: unknown[] = [];
+    let changed = (): void => undefined;
+    const worker = {
+      state: 'installed',
+      addEventListener: (_: string, fn: () => void) => void (changed = fn),
+      postMessage: (message: unknown) => void heard.push(message),
+    };
+    const become = (state: string): void => {
+      worker.state = state;
+      changed();
+    };
+    return { worker, heard, become };
+  }
+
+  /** Runs the script in a page with workers, a memory and a time that the test makes pass. */
+  function open({
+    waiting = null as object | null,
+    memory = new Map<string, string>(),
+    at = 0,
+    change = null as ((device: Phone) => void) | null,
+  }) {
+    const device = phone();
+    change?.(device);
+    const registration = { waiting };
+    const events = new Map<string, () => void>();
+    const timers: { at: number; fn: () => void }[] = [];
+    const seen = { now: at, loads: 0 };
+    Object.assign(device.navigator, {
+      serviceWorker: { getRegistration: () => Promise.resolve(registration) },
+    });
+    Object.assign(device, {
+      sessionStorage: {
+        getItem: (key: string) => memory.get(key) ?? null,
+        setItem: (key: string, value: string) => void memory.set(key, value),
+      },
+      setTimeout: (fn: () => void, ms: number) => void timers.push({ at: seen.now + ms, fn }),
+      addEventListener: (what: string, fn: () => void) => void events.set(what, fn),
+      Date: class {
+        getTime = (): number => seen.now;
+      },
+    });
+    const { page, replaced } = run(device);
+    Object.assign(page['location'] as object, { reload: () => void (seen.loads += 1) });
+    const calm = (): Promise<void> => new Promise((done) => setImmediate(done));
+    return {
+      page,
+      replaced,
+      registration,
+      seen,
+      fail: async (what = 'error') => {
+        events.get(what)?.();
+        await calm();
+      },
+      pass: async (ms: number) => {
+        const end = seen.now + ms;
+        for (;;) {
+          const next = timers.findIndex((timer) => timer.at <= end);
+          const [timer] = next < 0 ? [] : timers.splice(next, 1);
+          if (timer === undefined) break;
+          seen.now = timer.at;
+          timer.fn();
+          await calm();
+        }
+        seen.now = end;
+      },
+    };
+  }
+  const SKIP = [{ t: 'skip' }];
+
+  it('lets the one that waits take over, and loads once when it has', async () => {
+    const { worker, heard, become } = newWorker();
+    const { pass, seen } = open({ waiting: worker });
+    await pass(4_999);
+    expect(heard).toEqual([]);
+    await pass(20_000);
+    expect(heard).toEqual(SKIP);
+    become('activating');
+    expect(seen.loads).toBe(0);
+    become('activated');
+    expect(seen.loads).toBe(1);
+  });
+
+  // The verdict may be a mistake of this version, which the next one has mended.
+  it('does so too where it stopped the page as too old, and gives the link back for it', async () => {
+    const { worker, heard, become } = newWorker();
+    const { pass, seen, page, replaced } = open({
+      waiting: worker,
+      change: (device) => delete device.CompressionStream,
+    });
+    expect(page['__pkFloor']).toBe(false);
+    await pass(20_000);
+    expect(heard).toEqual(SKIP);
+    expect(replaced.map((args) => args[2])).toEqual(['https://example.com/i/a?b=1']);
+    become('activated');
+    expect(seen.loads).toBe(1);
+    expect(replaced.at(-1)?.[2]).toBe('https://example.com/i/a?b=1#secret');
+  });
+
+  it.each(['error', 'unhandledrejection'])('does so at once after an %s', async (what) => {
+    const { worker, heard } = newWorker();
+    const { fail } = open({ waiting: worker });
+    await fail(what);
+    await fail(what);
+    expect(heard).toEqual(SKIP);
+  });
+
+  it('goes on looking while there is none, and asks each one once', async () => {
+    const [one, two] = [newWorker(), newWorker()];
+    const { pass, fail, registration } = open({});
+    await fail();
+    await pass(30_000);
+    registration.waiting = one.worker;
+    await pass(30_000);
+    registration.waiting = two.worker;
+    await pass(30_000);
+    expect([one.heard, two.heard]).toEqual([SKIP, SKIP]);
+  });
+
+  it('leaves it to an app that lives, whenever that says so', async () => {
+    const { worker, heard } = newWorker();
+    const early = open({ waiting: worker });
+    early.page['__pkAlive'] = true;
+    await early.fail();
+    await early.pass(60_000);
+    expect(heard).toEqual([]);
+    const asking = open({ waiting: worker });
+    const failed = asking.fail();
+    asking.page['__pkAlive'] = true;
+    await failed;
+    expect(heard).toEqual([]);
+    const late = newWorker();
+    const { page, fail, seen } = open({ waiting: late.worker });
+    await fail();
+    page['__pkAlive'] = true;
+    late.become('activated');
+    expect(late.heard).toEqual(SKIP);
+    expect(seen.loads).toBe(0);
+  });
+
+  it('loads by itself once a minute at most', async () => {
+    const memory = new Map<string, string>();
+    const loads: number[] = [];
+    for (const at of [1_000_000, 1_059_999, 1_060_000, 900_000]) {
+      const { worker, become } = newWorker();
+      const { fail, seen } = open({ waiting: worker, memory, at });
+      await fail();
+      become('activated');
+      loads.push(seen.loads);
+    }
+    // The last clock was set back, which says nothing.
+    expect(loads).toEqual([1, 0, 1, 1]);
+  });
+
+  it('leaves the load to the person where the tab cannot remember it', async () => {
+    const { worker, heard, become } = newWorker();
+    const memory = new Map<string, string>();
+    memory.set = () => {
+      throw new Error('QuotaExceededError');
+    };
+    const { fail, seen } = open({ waiting: worker, memory });
+    await fail();
+    become('activated');
+    expect(heard).toEqual(SKIP);
+    expect(seen.loads).toBe(0);
+  });
+
+  it('says nothing where the browser refuses to look', async () => {
+    const device = phone();
+    const getRegistration = vi.fn(() => Promise.reject(new Error('no')));
+    Object.assign(device.navigator, { serviceWorker: { getRegistration } });
+    const events: (() => void)[] = [];
+    Object.assign(device, {
+      setTimeout: () => undefined,
+      addEventListener: (_: string, fn: () => void) => void events.push(fn),
+    });
+    run(device);
+    events[0]?.();
+    await new Promise((done) => setImmediate(done));
+    expect(getRegistration).toHaveBeenCalledOnce();
   });
 });

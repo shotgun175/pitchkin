@@ -18,9 +18,12 @@ export type PhoneCode =
   // Passkeys.
   | 'already'
   | 'unsupported'
+  | 'signed_out_now'
   // A request that may have done its work, though its answer was lost.
   | 'signin_unsure'
+  | 'recovery_unsure'
   | 'signup_unsure'
+  | 'password_unsure'
   | 'add_unsure'
   // Recovery codes that nobody saw, by the way the person came in.
   | 'codes_unseen_passkey'
@@ -69,6 +72,7 @@ const TEXTS: Record<AuthCode, MessageKey> = {
   offline: 'auth.error.offline',
   blocked: 'auth.error.closed',
   signing_out: 'auth.error.signing_out',
+  signed_out_now: 'auth.signin.signed_out_now',
 
   email_exists: 'auth.signup.email_exists',
   wrong_login: 'auth.error.wrong_login',
@@ -93,7 +97,9 @@ const TEXTS: Record<AuthCode, MessageKey> = {
   already: 'auth.passkey.already',
   unsupported: 'auth.passkey.unsupported',
   signin_unsure: 'auth.signin.unsure',
+  recovery_unsure: 'auth.signin.recovery_unsure',
   signup_unsure: 'auth.signup.unsure',
+  password_unsure: 'auth.signup.password_unsure',
   add_unsure: 'auth.passkey.unsure',
   codes_unseen_passkey: 'auth.codes.unseen_passkey',
   codes_unseen_password: 'auth.codes.unseen_password',

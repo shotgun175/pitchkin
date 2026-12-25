@@ -2,15 +2,21 @@ import type { AccountSet, Clock, PhoneOp, Rng, SyncConfig } from '@pitchkin/engi
 import { liveQuery } from 'dexie';
 import { DB_NAME, openDb, type PitchkinDb } from '../db/schema';
 import { peekUnsent } from '../db/peek';
-import { SettingsStore } from '../db/settings';
+import { SettingsStore, SignupStore, type Settings } from '../db/settings';
 import { isFullError } from '../db/errors';
 import { DexieStore } from '../db/store';
 import { systemClock } from '../ports/clock';
 import { log } from '../ports/logger';
 import { systemRng } from '../ports/rng';
 import {
+  PushNotices,
+  pushOwner,
+  realBrowser,
+  type NoticesAnswer,
+  type PushBrowser,
+} from '../push/browser';
+import {
   enqueue,
-  httpTransport,
   OUTBOX_LOCK,
   QueueError,
   retry,
@@ -19,6 +25,7 @@ import {
   takeDiscarded,
   type Identity,
   type LocalStore,
+  type Reply,
   type ReviewList,
   type SyncOutcome,
   type Transport,
@@ -30,14 +37,17 @@ import { cspDiag } from './diag';
 import { AppError } from './error';
 import { GaveUp } from './gave-up';
 import { beginLeaving, isCertain, isLeaving, leavePhone, type ExitPorts, type Loss } from './exits';
+import { leave } from './leave.svelte';
 import { opened } from './links';
 import { hasLocks, realLimit, webLock, type Limit } from './lock';
 import { keepGone, readLook, type Look } from './look';
-import { goHome, isPageSeen, reloadPage, watchPage, type PageEvent } from './page';
+import { goHome, isPageSeen, watchPage, type PageEvent } from './page';
 import { Pending } from './pending.svelte';
 import { Question, type Entry } from './question.svelte';
+import { server, watchScreens } from './ask';
 import { Triggers, type Ended } from './triggers';
 import { dropItem, dropNobodys, unsentOf, type Taken, type Unsent } from './unsent';
+import { forceUpdate, hold, update } from './update.svelte';
 
 import { dropReceipts, hasMarker, setMarker, wipePhone } from './wipe';
 
@@ -51,9 +61,18 @@ export type Phase = 'booting' | 'signed_out' | 'ready' | 'ending' | 'ended' | 'b
  * `unfinished` the phone does not remember that, so the person has to open the app with a network once more.
  * While a sign-out is `pending` it says what that waits for: `offline`, or an `other_tab` that holds
  * something of the app. An app that is `broken` cannot use the `storage`, or the browser has no `locks`.
+ * After `unsure` the answer to a sign-in was lost before this start, and then nobody was signed in.
  */
 type Reason =
-  'expired' | WhyWiped | 'emptied' | 'offline' | 'unfinished' | 'storage' | 'locks' | null;
+  | 'expired'
+  | 'unsure'
+  | WhyWiped
+  | 'emptied'
+  | 'offline'
+  | 'unfinished'
+  | 'storage'
+  | 'locks'
+  | null;
 
 /** What the app needs of the page around it; each has the real one as its default. */
 export type AppPorts = {
@@ -81,10 +100,12 @@ export type AppPorts = {
   forceUpdate: () => Promise<void>;
   /** Keeps the page from loading again until the function that it gives is called. */
   hold: (why: 'session') => () => void;
+  /** The part of the browser that has to do with notices. */
+  push: PushBrowser;
 };
 
-/** How long a request may take, because a round lets nobody else start one until it has ended. */
-const PATIENCE = 30_000;
+/** How often what goes by the time is worked out anew. */
+const MINUTE = 60_000;
 const isSame = (a: Identity | null, b: Identity | null): boolean =>
   a?.tag === b?.tag && a?.account === b?.account;
 
@@ -101,18 +122,16 @@ function realPorts(): AppPorts {
     limit: realLimit,
     rng: systemRng,
     version: __PK_CONFIG__.version,
-    transport: httpTransport(
-      (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(PATIENCE) }),
-      '',
-    ),
+    transport: server,
     diag: cspDiag((window.__pkCsp as Record<string, number> | undefined) ?? {}),
     isOnline: () => navigator.onLine,
     isVisible: isPageSeen,
-    reload: reloadPage,
+    reload: () => update.reload(),
     home: goHome,
-    upgrade: () => Promise.resolve(),
-    forceUpdate: () => Promise.resolve(),
-    hold: () => () => undefined,
+    upgrade: () => update.free(),
+    forceUpdate,
+    hold,
+    push: realBrowser,
   };
 }
 
@@ -122,6 +141,7 @@ export class App {
   private readonly triggers: Triggers;
   private readonly question: Question;
   private readonly pendingOut: Pending;
+  private readonly push: PushNotices;
   private channel: BroadcastChannel | null = null;
   private readonly letGoOf: (() => void)[] = [];
 
@@ -137,6 +157,10 @@ export class App {
   /** Says that the server has answered since somebody came, so what is nobody's by now stays so. */
   private isSettled = $state(false);
   private seen = $state.raw<Look | null>(null);
+  /** Counts the minutes that somebody watches. */
+  private minutes = $state(0);
+  /** Says that this page began while the answer to a sign-in was missing. */
+  private beganUnsure = $state(false);
   /** How many changes the phone held before it was emptied. */
   private held = 0;
   private isEmptied = false;
@@ -158,13 +182,12 @@ export class App {
   private isRevoking = false;
   /** Says that this tab has begun to use the database, so that a wipe is for it too. */
   private isUsing = false;
-  private isUpdating = false;
   private isClosed = false;
   private readonly counted = $derived.by((): Unsent => {
     const { seen } = this;
     const isIn = seen !== null && seen.meta.identity !== null;
     const { review = NOTHING, items = [] } = seen ?? {};
-    const all = unsentOf(review, items, isIn, this.p.clock.now());
+    const all = unsentOf(review, items, isIn, this.time);
     // Until the server has answered, some of it may still turn out to be theirs.
     const isEarly = this.shownPhase === 'ready' && !this.isSettled;
     return isEarly ? { ...all, nobodys: { count: 0, oldest: null } } : all;
@@ -193,10 +216,11 @@ export class App {
       work: (fn) => this.work(fn),
       stop: () => this.triggers.stop(),
       goOn: (isNews) => this.goOn(isNews),
-      came: (givenUp) => {
+      gives: async (ids) => this.gaveUp.ask(ids, (await this.store.meta()).identity),
+      came: () => {
         this.signIns += 1;
         // Before it is stored who is here: from then on another tab could send them.
-        this.gaveUp.add(givenUp);
+        this.gaveUp.settle();
       },
       welcome: (before) => this.welcome(before),
       left: () => (this.isSignedOut = false),
@@ -215,10 +239,20 @@ export class App {
       },
       restart: async () => {
         this.show('signed_out');
-        this.opened = this.connect();
         await this.open();
       },
       broke: () => this.breakDown('storage'),
+    });
+    this.push = new PushNotices({
+      browser: this.p.push,
+      settings: () => this.settings,
+      send: async (r) => {
+        const reply = await this.send(r);
+        this.endIfRevoked();
+        return reply;
+      },
+      who: () => this.identity,
+      isOnline: () => this.p.isOnline(),
     });
   }
 
@@ -275,8 +309,10 @@ export class App {
     return this.strandedCount;
   }
   /**
-   * How many changes that the person gave up could not be deleted yet. Nothing is sent until they are, so
-   * that none of them goes out after all.
+   * How many changes that the person gave up are still here: the store did not delete them yet, and then
+   * nothing is sent until it has, or nobody can say whether the request worked for which they were given
+   * up. Those stay unsent until the next request to come in, whose choice counts then, or until they are
+   * removed.
    */
   get undropped(): number {
     return this.undroppedCount;
@@ -284,6 +320,27 @@ export class App {
   /** Says that nobody can type now, because a question about who is here is open. */
   get asking(): boolean {
     return this.question.isHere;
+  }
+  /**
+   * Says whether a form can be saved now. It cannot when nobody is here, nor while nobody can say who is:
+   * a tab asks for it, or this page began while the answer to a sign-in was missing.
+   */
+  get canSave(): boolean {
+    const isOpen = this.beganUnsure && this.seen?.meta.asked === true;
+    return this.shownPhase === 'ready' && !this.asking && !isOpen;
+  }
+  /** Says whether the server has answered since somebody came, or since the start. */
+  get answered(): boolean {
+    return this.isSettled;
+  }
+  /** The group of the first change that the server refused. */
+  get refusedIn(): string | null {
+    return this.seen?.review.mine.find(({ reason }) => reason !== null)?.g ?? null;
+  }
+  /** The time, for what a screen says of it. It moves only while somebody calls for it with `watchTime`. */
+  get time(): number {
+    void this.minutes;
+    return this.p.clock.now();
   }
   /** The phone's copy. */
   get store(): DexieStore {
@@ -293,11 +350,28 @@ export class App {
   get settings(): SettingsStore {
     return this.now.settings;
   }
+  /** The sign-up that was begun on this phone. Like the settings, it can be read when no sign-out waits. */
+  get signup(): SignupStore {
+    return this.now.signup;
+  }
 
   /** Opens the database, shows what is there, and starts the first round. */
   start(): Promise<void> {
     this.started ??= this.boot();
     return this.started;
+  }
+
+  /** Works out every minute anew what goes by the time, until the function that it gives is called. */
+  watchTime(): () => void {
+    let drop = (): void => undefined;
+    const wait = (): void => {
+      drop = this.p.after(MINUTE, () => {
+        this.minutes += 1;
+        wait();
+      });
+    };
+    wait();
+    return () => drop();
   }
 
   /** Asks for a round, as when the person pulls the page down. */
@@ -329,8 +403,7 @@ export class App {
 
   /** Makes a change that only the server can take, and says what came of it. */
   async change(op: PhoneOp): Promise<ChangeAnswer> {
-    if (this.shownPhase !== 'ready' || (await this.question.isOpen()))
-      return { ok: false, why: 'later' };
+    if (this.shownPhase !== 'ready' || (await this.isAsked())) return { ok: false, why: 'later' };
     if (!this.p.isOnline()) return { ok: false, why: 'offline' };
     const me = this.identity;
     const plain = $state.snapshot(op) as PhoneOp;
@@ -345,9 +418,14 @@ export class App {
     }).catch((): ChangeAnswer => ({ ok: false, why: 'later' }));
   }
 
+  /** Says whether a tab asks who is here, also when the store cannot say it. */
+  private isAsked(): Promise<boolean> {
+    return this.question.isOpen().catch(() => true);
+  }
+
   /** Brings older changes of a group; `more` says whether there are still older ones. */
   async history(g: string): Promise<{ more: boolean } | { problem: string }> {
-    if (this.shownPhase !== 'ready' || (await this.question.isOpen())) return { problem: 'busy' };
+    if (this.shownPhase !== 'ready' || (await this.isAsked())) return { problem: 'busy' };
     return this.work(async (before) => {
       const answer = await this.tryTo(() => this.now.client.history(g));
       const problem = answer !== null && 'problem' in answer ? answer.problem : null;
@@ -387,6 +465,33 @@ export class App {
   }
 
   /**
+   * Turns the notices of this phone on. Call it from a tap and wait for nothing before it, or the browser
+   * does not ask the person. It rejects when the phone cannot store the choice.
+   */
+  async turnOnNotices(): Promise<NoticesAnswer> {
+    if (this.shownPhase !== 'ready' || this.asking) throw new AppError('not_ready');
+    return this.push.turnOn(this.config?.vapid.key ?? null);
+  }
+
+  /** Turns the notices of this phone off, for the server too as soon as it can be reached. */
+  async turnOffNotices(): Promise<void> {
+    if (this.shownPhase !== 'ready' || this.asking) throw new AppError('not_ready');
+    await this.push.turnOff();
+  }
+
+  /** Says by the settings whether the person who is here gets notices on this phone. */
+  hasNotices(settings: Pick<Settings, 'notices' | 'pushFor'>): boolean {
+    return this.push.isOn(settings);
+  }
+
+  /** What the browser and the server say of the notices, for the diagnostics. */
+  async pushState(): Promise<
+    Awaited<ReturnType<PushNotices['state']>> & { server: SyncConfig['push'] | null }
+  > {
+    return { ...(await this.push.state()), server: this.config?.push ?? null };
+  }
+
+  /**
    * The only way in: a join, a sign-in, a sign-up, a recovery code or a passkey. Until its answer is stored
    * nobody types, and no tab asks the server who is here.
    *
@@ -395,15 +500,29 @@ export class App {
    *
    * @param ask Sends the one request that can change who is here, and nothing that waits for a person.
    * @param givenUp The ids of the changes that the person gives up if it works. They are deleted before
-   *   anything is sent; when that fails, `undropped` says so.
+   *   anything is sent; when that fails, `undropped` says so. After an answer that was lost they wait until
+   *   the server says who is here.
    */
   async enter<R extends Entry>(ask: () => Promise<R>, givenUp: readonly string[] = []): Promise<R> {
     if (!['booting', 'signed_out', 'ready'].includes(this.shownPhase))
       throw new AppError('not_ready');
     // A sign-out that was begun comes before anybody new.
-    if (this.pending && !(await this.pendingOut.resume()))
+    if (this.pending && !(await this.finishSignOut()))
       return { ok: false, code: 'signing_out' } as R;
     return this.question.enter(ask, givenUp);
+  }
+
+  /**
+   * Finishes a sign-out that waits, if there is one, for a screen that has something to do before `enter`.
+   * After true the settings and the sign-up can be read, unless the app is broken or its page has ended.
+   * When nothing waits it asks nobody and takes no lock, so what follows a tap stays close to it.
+   *
+   * @returns Whether none waits any more.
+   */
+  async finishSignOut(): Promise<boolean> {
+    // The start may still be finding out whether there is one.
+    await this.started;
+    return this.pendingOut.resume();
   }
 
   /**
@@ -421,7 +540,11 @@ export class App {
       () => this.countLoss(),
       () => this.stopFor('ending'),
       this.p.limit,
-    );
+    ).catch((error: unknown) => {
+      // Another tab signed the phone out while this one looked, and its page has ended by that.
+      if (this.isOver()) return null;
+      throw error;
+    });
     if (begun === null) throw new AppError('signing_out');
     if ('ask' in begun) return begun;
     try {
@@ -468,6 +591,7 @@ export class App {
     db: PitchkinDb;
     store: DexieStore;
     settings: SettingsStore;
+    signup: SignupStore;
     client: SyncClient;
   } {
     const { name, clock, rng, version, diag, reload, upgrade, pause } = this.p;
@@ -483,24 +607,35 @@ export class App {
       diag,
       signIns: () => this.signIns,
       pause,
+      givenUp: { ids: () => this.gaveUp.all, decide: (me) => this.hearGivenUp(me) },
     });
-    return { db, store, settings: new SettingsStore(db), client };
+    return { db, store, settings: new SettingsStore(db), signup: new SignupStore(db), client };
   }
 
   /** Sends a request, and takes note of what matters beyond the round that asked. */
-  private async send(r: {
-    method: string;
-    path: string;
-    body?: unknown;
-  }): Promise<Awaited<ReturnType<Transport['send']>>> {
+  private async send(r: Parameters<Transport['send']>[0]): Promise<Reply> {
     const { signIns } = this;
     const reply = await this.p.transport.send(r);
+    if (signIns === this.signIns && reply.kind === 'ok' && r.path === '/api/sync')
+      this.answers += 1;
+    this.heed(reply, signIns);
+    return reply;
+  }
+
+  /** Takes note when an answer says that the phone was signed out from elsewhere. */
+  private heed(reply: Reply, signIns: number): void {
     // An answer to a question from before the last sign-in is void, and says nothing of who is here now.
-    if (signIns !== this.signIns) return reply;
-    if (reply.kind === 'ok' && r.path === '/api/sync') this.answers += 1;
+    if (signIns !== this.signIns) return;
     if (reply.kind === 'problem' && reply.status === 401 && reply.code === 'device_revoked')
       this.isRevoked = true;
-    return reply;
+  }
+
+  /**
+   * Empties the phone when a request that is no round was told of a sign-out from elsewhere. The cookie went
+   * with that answer, so the next round would only hear that nobody is signed in, and leave everything here.
+   */
+  private endIfRevoked(): void {
+    if (this.isRevoked) void this.revoke(this.held);
   }
 
   /** Goes from nothing to the first screen. */
@@ -527,9 +662,12 @@ export class App {
 
   /** Opens the database, shows what is there, and starts the first round. */
   private async open(): Promise<void> {
+    // A sign-out that had to be finished first has closed it.
+    if (this.now.db.isOver) this.opened = this.connect();
     this.isUsing = true;
     await this.now.db.open();
     const first = await this.look();
+    this.beganUnsure = first.meta.asked;
     await this.keepList(first, first);
     if (this.isOver()) return;
     // Dexie loses the transaction of a question that is not an async function itself.
@@ -549,7 +687,16 @@ export class App {
 
   /** Hears of the page and of the other tabs. */
   private listen(): void {
-    this.letGoOf.push(watchPage((what) => this.hear(what)));
+    this.letGoOf.push(
+      watchPage((what) => this.hear(what)),
+      watchScreens(() => {
+        const { signIns } = this;
+        return (reply) => {
+          this.heed(reply, signIns);
+          this.endIfRevoked();
+        };
+      }),
+    );
     this.channel = new BroadcastChannel(CHANNEL);
     this.channel.onmessage = ({ data }: MessageEvent<Told>) => {
       if (data.t === 'who') void this.hearWho();
@@ -595,13 +742,20 @@ export class App {
       await this.pendingOut.resume();
       return;
     }
+    // The tab with the sign-in may be closed before it has looked at the notices of the phone.
+    this.push.isDue = true;
     // An answer to what was asked before that is void.
     this.signIns += 1;
     this.isSignedOut = false;
     this.isSettled = false;
+    // The word may be late: what a request of this tab has given up since stands in the place of the older.
+    if (!this.question.hasNoted) this.gaveUp.yield();
     await this.look().catch(() => undefined);
     this.question.endByOther();
     this.follow();
+    // Where nobody was, no clock runs that would ask for the first round. Whether that is so cannot be told
+    // here: the store may have said who came before this word did.
+    void this.triggers.fire('change');
   }
 
   /** Reads all that the app shows of itself, in one transaction. */
@@ -623,7 +777,7 @@ export class App {
       (this.isEmptied || (seen?.meta.identity ?? null) !== null);
     if (this.undroppedCount > 0) {
       // Another tab may have managed to delete them.
-      const { ids } = this.gaveUp;
+      const ids = [...this.gaveUp.ids, ...this.gaveUp.held];
       this.undroppedCount = look.items.filter(({ id }) => ids.includes(id)).length;
     }
     if (!this.isEmptied) this.held = look.items.length;
@@ -655,6 +809,8 @@ export class App {
 
   /** Shows other screens. */
   private show(phase: Phase, reason: Reason = null): void {
+    // The screen that somebody was asked about goes with the phase; before the first one there was none.
+    if (this.shownPhase !== 'booting' && phase !== this.shownPhase) leave.stay();
     this.shownPhase = phase;
     this.shownReason = reason;
   }
@@ -667,7 +823,10 @@ export class App {
         this.shownPhase === 'ready' ||
         this.shownReason === 'expired' ||
         (this.seen?.items.length ?? 0) > 0;
-      this.show('signed_out', isExpired ? 'expired' : status === 'offline' ? 'offline' : null);
+      const isUnsure =
+        this.shownReason === 'unsure' || (this.beganUnsure && status === 'signed_out');
+      const other = isUnsure ? 'unsure' : status === 'offline' ? 'offline' : null;
+      this.show('signed_out', isExpired ? 'expired' : other);
     }
   }
 
@@ -712,8 +871,15 @@ export class App {
         this.undroppedCount = length;
         return false;
       }
-    this.undroppedCount = 0;
+    this.undroppedCount = this.gaveUp.held.length;
     return true;
+  }
+
+  /** Lets go of what was given up, or not, by what the server says of who is here. */
+  private async hearGivenUp(me: Identity | null): Promise<void> {
+    await this.gaveUp.hear(this.store, me);
+    // The round ends here, so nothing is sent beside them.
+    if (!(await this.dropGivenUp())) throw new AppError('busy');
   }
 
   /** Makes one round, unless a tab asks who is here. */
@@ -736,6 +902,8 @@ export class App {
       if (this.answers > answers) this.isSettled = true;
       if (outcome !== null && !this.isOver()) this.lastOutcome = outcome;
       await this.settle(before, outcome?.status ?? null, outcome ?? undefined);
+      // Only an answer from after the last sign-in says what the server knows of this session.
+      if (this.answers > answers) void this.settlePush();
       if (outcome === null) throw new AppError('busy');
       return outcome.status === 'busy' ? 'busy' : 'done';
     });
@@ -756,19 +924,18 @@ export class App {
       this.isSignedOut = true;
       void dropReceipts().catch(() => log('receipts_failed'));
     }
-    if (status === 'maintenance' && this.lastOutcome?.status !== status)
+    // A single request can learn this as well as a round.
+    if ((status === 'maintenance' || status === 'refresh') && this.lastOutcome?.status !== status)
       this.lastOutcome = { status, discarded: 0, newOps: 0, gone: [] };
     try {
       const now = await this.look();
       await this.keepList(before, now, gone);
+      await this.keepPush(before, now);
     } catch {
       // The store is gone or full, and what it held last is shown on.
     }
     if (this.isOver()) return;
-    if (status === 'refresh' && !this.isUpdating) {
-      this.isUpdating = true;
-      void this.p.forceUpdate().catch(() => log('update_failed'));
-    }
+    if (status === 'refresh') void this.p.forceUpdate().catch(() => log('update_failed'));
     // Another tab is at it, and will know who is here.
     if (status !== 'busy' || this.shownPhase !== 'booting') this.showWho(status);
   }
@@ -778,12 +945,43 @@ export class App {
     return keepGone(this.settings, before, after, gone, this.p.clock.now());
   }
 
+  /** Lets a guest who signed in on this phone keep the notices: to the server it is the same device. */
+  private async keepPush(before: Look, after: Look): Promise<void> {
+    const [was, is] = [before.meta.identity, after.meta.identity];
+    if (is === null || isSame(was, is)) return;
+    this.push.isDue = true;
+    if (was === null || was.account !== null || was.tag !== is.tag) return;
+    await this.settings.update(({ pushFor }) =>
+      pushFor === pushOwner(was) ? { pushFor: pushOwner(is) } : {},
+    );
+  }
+
+  /**
+   * Keeps the push subscription right, once after a start and once after everybody who came. What could not
+   * be done is done again after the next round that is answered.
+   */
+  private async settlePush(): Promise<void> {
+    const { config } = this;
+    if (!this.push.isDue || this.shownPhase !== 'ready' || config === null) return;
+    this.push.isDue = false;
+    try {
+      if (!(await this.push.settle(config))) this.push.isDue = true;
+    } catch {
+      // The next start tries again.
+      if (!this.isOver()) log('push_failed');
+    }
+  }
+
   /** Shows the app to whoever came. */
   private async welcome(before: Look): Promise<void> {
     this.isSignedOut = false;
     this.isSettled = false;
     await this.dropGivenUp();
-    await this.keepList(before, await this.look()).catch(() => undefined);
+    const now = await this.look();
+    await this.keepList(before, now).catch(() => undefined);
+    await this.keepPush(before, now).catch(() => undefined);
+    // Also for somebody who came back: a lost cookie makes a new device, which the server never writes to.
+    this.push.isDue = true;
     this.channel?.postMessage({ t: 'who' } satisfies Told);
     this.showWho(null);
   }

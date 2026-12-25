@@ -1,4 +1,4 @@
-import { DEFAULTS, type Settings } from './settings';
+import { DEFAULTS, type Settings } from './defaults';
 
 /** The name of the app's database. It stands here because the service worker must not load Dexie. */
 export const DB_NAME = 'pitchkin';

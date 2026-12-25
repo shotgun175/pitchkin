@@ -1,23 +1,30 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { firebaseClient } from '../../../src/lib/auth/firebase';
 import { PasswordSignup } from '../../../src/lib/auth/signup';
-import { openDb } from '../../../src/lib/db/schema';
-import { SignupStore } from '../../../src/lib/db/settings';
 import { CONFIG, FakeGoogle } from '../../node/auth/google';
 import { FakeWeb, type Answer } from '../../node/auth/web';
 import { ANA } from '../../node/sync/helpers/phone';
 import { signedIn, World } from '../app/tab';
 import { databases } from '../db/names';
 
-const EMAIL = 'ana@example.com';
-const PASSWORD = 'four words nobody knows';
+// Test files run beside each other in one browser and share what it keeps, so these are only used here.
+const EMAIL = 'ana.leaks@example.com';
+const PASSWORD = 'four words of this file';
 const CODES = ['new-code-1', 'new-code-2'];
 
 let world: World;
 let web: FakeWeb;
 let google: FakeGoogle;
 let ours: Answer;
+/** The databases that this page has opened, under whatever name. */
+let opened: Set<string>;
 beforeEach(() => {
+  opened = new Set();
+  const open = Reflect.get(IDBFactory.prototype, 'open') as IDBFactory['open'];
+  vi.spyOn(IDBFactory.prototype, 'open').mockImplementation(function (this: IDBFactory, ...args) {
+    opened.add(args[0]);
+    return Reflect.apply(open, this, args);
+  });
   world = new World();
   world.session = null;
   google = new FakeGoogle();
@@ -32,7 +39,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-/** Reads everything that the page keeps in the browser, whoever put it there. */
+/**
+ * Reads everything that this page keeps in the browser. The databases of the files beside it are not
+ * touched: they hold what those need, and to open one is to stand in its way.
+ */
 async function everything(): Promise<string> {
   const rows: unknown[] = [
     { ...localStorage },
@@ -40,7 +50,7 @@ async function everything(): Promise<string> {
     document.cookie,
     location.href,
   ];
-  for (const name of await databases()) {
+  for (const name of (await databases()).filter((each) => opened.has(each))) {
     const db = await new Promise<IDBDatabase>((done, fail) => {
       const request = indexedDB.open(name);
       request.onsuccess = () => done(request.result);
@@ -59,12 +69,12 @@ async function everything(): Promise<string> {
 
 it('a sign-up in the running app leaves no password, token or code in the browser', async () => {
   const app = await world.started();
-  const db = openDb({ name: world.name });
   const signup = new PasswordSignup({
     enter: (ask, ids) => app.enter(ask, ids),
     firebase: firebaseClient(CONFIG, web.fetch),
-    state: new SignupStore(db),
-    settings: app.settings,
+    finishSignOut: () => app.finishSignOut(),
+    state: () => app.signup,
+    settings: () => app.settings,
     clock: world.timers.clock,
     locale: () => 'en',
   });
@@ -95,6 +105,5 @@ it('a sign-up in the running app leaves no password, token or code in the browse
   const after = await everything();
   expect(after).not.toMatch(secrets);
   expect(after).not.toContain(EMAIL);
-  expect((await app.settings.all()).codesUnseen).toBe(true);
-  db.close();
+  expect((await app.settings.all()).codesUnseen).toHaveLength(1);
 });

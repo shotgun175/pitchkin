@@ -1,4 +1,11 @@
-import type { GroupState, OpRecord, OpResult, SyncReply, SyncRequest } from '@pitchkin/engine';
+import type {
+  GoneReason,
+  GroupState,
+  OpRecord,
+  OpResult,
+  SyncReply,
+  SyncRequest,
+} from '@pitchkin/engine';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
 import type { LocalGroup, OutboxItem } from '../../../src/lib/sync/types';
@@ -32,7 +39,7 @@ import {
   type,
   world,
 } from './helpers/phone';
-import { LedgerServer, problem } from './helpers/server';
+import { LedgerServer, problem, type Session } from './helpers/server';
 
 /** What is left in a phone's queue, as ids of ops by their number, with the reasons. */
 async function left(phone: Phone): Promise<[number, OutboxItem['reason']][]> {
@@ -889,23 +896,123 @@ describe('a group that left', () => {
     expect((await phone.client.sync()).gone).toEqual([{ g: G, why: 'signed_out' }]);
   });
 
-  it.each([
-    ['signed_out', null],
-    ['link_reset', null],
-    ['unknown', null],
-    ['removed', 'removed'],
-  ] as const)('sends its items when it comes back after %s: %s', async (why, reason) => {
+  // Every way a group leaves is here, so that a new one needs a decision.
+  const ways: Record<GoneReason, true> = {
+    ...{ purged: true, signed_out: true, link_reset: true, claimed: true, removed: true },
+    unknown: true,
+  };
+  const people = { 'an account': ANA, 'a guest': GUEST };
+  const all = Object.entries(people).flatMap(([who, me]) =>
+    (Object.keys(ways) as GoneReason[]).map((why) => [who, why, me] as const),
+  );
+
+  /** A phone with a bill of whoever is here as seat 1, and the way they are known in the group. */
+  async function typed(me: Session) {
     const { server, phone } = world();
+    const holder = me.account === null ? `d:${me.tag}` : `a:${me.account}`;
+    server.enter(G, holder, seat(1));
+    phone.session = me;
     await phone.client.sync();
     await type(phone, addBill(1));
-    server.leave(G, `a:${ANA.account}`, why);
+    return { server, phone, holder };
+  }
+
+  it.each(all)('sends what %s typed when they are back after %s', async (_who, why, me) => {
+    const { server, phone, holder } = await typed(me);
+    server.leave(G, holder, why);
+    await phone.client.sync();
+    // It waits with the reason for as long as they are out.
     await phone.client.sync();
     expect(await left(phone)).toEqual([[1, why]]);
-    server.enter(G, `a:${ANA.account}`, seat(1));
-    await phone.client.sync();
-    expect(await left(phone)).toEqual(reason === null ? [] : [[1, reason]]);
+    server.enter(G, holder, seat(1));
+    expect(await phone.client.sync()).toMatchObject({ status: 'done', discarded: 0 });
+    expect(await left(phone)).toEqual([]);
+    expect(server.landed.get(uuid('op', 1))).toMatchObject({ ...me, seat: seat(1) });
     expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
   });
+
+  // An account has its changes under any name; a guest is no more than the name.
+  it.each(all)('knows what %s typed under another name after %s', async (_who, why, me) => {
+    const { server, phone, holder } = await typed(me);
+    server.addName(G, seat(3), 'Chandra');
+    server.leave(G, holder, why);
+    await phone.client.sync();
+    server.enter(G, holder, seat(3));
+    const isTheirs = me.account !== null;
+    expect(await phone.client.sync()).toMatchObject({ discarded: isTheirs ? 0 : 1 });
+    expect(await left(phone)).toEqual([]);
+    expect([...server.landed.values()]).toMatchObject(isTheirs ? [{ ...me, seat: seat(3) }] : []);
+  });
+
+  // The answer says of the bill that there is no such group, and does not say why the group is gone.
+  it.each(Object.entries(people))(
+    'sends what was not found once %s is back in the group',
+    async (_who, me) => {
+      const { server, phone, holder } = await typed(me);
+      server.leave(G, holder, 'unknown');
+      server.odd.isSilent = () => true;
+      await phone.client.sync();
+      expect(await left(phone)).toEqual([[1, 'not_found']]);
+      server.odd.isSilent = () => false;
+      await phone.client.sync();
+      server.enter(G, holder, seat(1));
+      await phone.client.sync();
+      expect(await left(phone)).toEqual([]);
+      expect(server.landed.size).toBe(1);
+    },
+  );
+
+  it.each(Object.entries(people))(
+    'asks once more about the bill of %s in a deleted group they come back to',
+    async (_who, me) => {
+      const { server, phone, holder } = await typed(me);
+      const asked = () => phone.syncs.filter(({ ops }) => ops.length > 0).length;
+      const gone = { id: uuid('op', 91), entityKind: 'group', entityId: G } as const;
+      const state = server.head(G, G)?.state ?? {};
+      server.write(G, { ...gone, kind: 'group.delete', state: { ...state, del: 1 } });
+      await phone.client.sync();
+      expect([await left(phone), asked()]).toEqual([[[1, 'group_deleted']], 1]);
+
+      // Still deleted when they are back: it is refused again, and then it waits.
+      server.leave(G, holder, 'link_reset');
+      await phone.client.sync();
+      expect(await left(phone)).toEqual([[1, 'group_deleted']]);
+      server.enter(G, holder, seat(1));
+      for (let n = 0; n < 4; n += 1) await phone.client.sync();
+      expect([await left(phone), asked()]).toEqual([[[1, 'group_deleted']], 2]);
+
+      server.leave(G, holder, 'link_reset');
+      await phone.client.sync();
+      server.write(G, { ...gone, id: uuid('op', 92), kind: 'group.restore', state });
+      server.enter(G, holder, seat(1));
+      await phone.client.sync();
+      expect([await left(phone), asked()]).toEqual([[], 3]);
+    },
+  );
+
+  // The answer comes while they are let in again: it says neither that they are in the group nor why not.
+  it.each(Object.entries(people))(
+    'sends what was not found when %s was let in again before the group left the phone',
+    async (_who, me) => {
+      const { server, phone, holder } = await typed(me);
+      server.leave(G, holder, 'unknown');
+      server.odd.isSilent = () => true;
+      const heard: unknown[] = [];
+      phone.after = (r, reply) => {
+        if (!hasOps(r)) return reply;
+        phone.after = (_r2, later) => later;
+        if (reply.kind === 'ok') heard.push((reply.body as SyncReply).results);
+        server.enter(G, holder, seat(1));
+        server.odd.isSilent = () => false;
+        return reply;
+      };
+      await phone.client.sync();
+      await phone.client.sync();
+      expect(heard).toMatchObject([[{ status: 404 }]]);
+      expect(await left(phone)).toEqual([]);
+      expect(server.landed.size).toBe(1);
+    },
+  );
 
   it('keeps an old refusal of an item', async () => {
     const { server, phone } = world();
@@ -914,6 +1021,11 @@ describe('a group that left', () => {
     server.leave(G, `a:${ANA.account}`, 'signed_out');
     await phone.client.sync();
     expect(await left(phone)).toEqual([[1, 'seat_cap']]);
+    server.enter(G, `a:${ANA.account}`, seat(1));
+    await phone.client.sync();
+    await phone.client.sync();
+    expect(await left(phone)).toEqual([[1, 'seat_cap']]);
+    expect(server.landed.size).toBe(0);
   });
 });
 

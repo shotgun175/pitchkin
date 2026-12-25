@@ -41,6 +41,9 @@ export function takeLink(loc: Location, hist: History): Link | null {
   return link;
 }
 
+/** The path of a link, without its secret. */
+export const linkPath = ({ kind, id }: Link): string => `/${kind === 'group' ? 'g' : 'i'}/${id}`;
+
 /** The link of a group. */
 export const groupUrl = (origin: string, id: string, secret: string): string =>
   `${origin}/g/${id}#${secret}`;
@@ -57,7 +60,7 @@ function change(next: Link | null): void {
   changed();
 }
 
-/** The link that was opened, until its screen is done with it. It is in memory only. */
+/** The link that was opened, until its screen is done with it. It is in memory only, but for `giveBack`. */
 export const opened: { readonly link: Link | null; put(l: Link): void; clear(): void } = {
   get link() {
     subscribe();
@@ -66,6 +69,15 @@ export const opened: { readonly link: Link | null; put(l: Link): void; clear(): 
   put: change,
   clear: () => change(null),
 };
+
+/**
+ * Puts the secret of the link that is open back into the address. Only for the moment before the page loads
+ * again: whatever starts then takes it out first of all, and else the link would be lost.
+ */
+export function giveBack(hist: History = history): void {
+  if (link === null) return;
+  hist.replaceState(hist.state, '', `${linkPath(link)}#${link.secret}`);
+}
 
 /** The page whose address is watched. */
 type Page = {

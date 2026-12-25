@@ -10,16 +10,11 @@
   Strict-Transport-Security: max-age=63072000; includeSubDomains
   X-Robots-Tag: noindex, nofollow
   Permissions-Policy: accelerometer=(), autoplay=(), bluetooth=(), browsing-topics=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(self), geolocation=(), gyroscope=(), hid=(), identity-credentials-get=(), idle-detection=(), local-fonts=(), magnetometer=(), microphone=(), midi=(), otp-credentials=(), payment=(), picture-in-picture=(), publickey-credentials-create=(self), publickey-credentials-get=(self), screen-wake-lock=(), serial=(), storage-access=(), usb=(), window-management=(), xr-spatial-tracking=()
-/_app/immutable/*
-  ! Cache-Control
-  Cache-Control: public, max-age=31536000, immutable
 /service-worker.js
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'
 /ocr/*
-  ! Cache-Control
   ! Content-Security-Policy
-  Cache-Control: public, max-age=31536000, immutable
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'
 /.well-known/security.txt
   Content-Type: text/plain; charset=utf-8

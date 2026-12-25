@@ -291,6 +291,11 @@ export class World {
   readonly everIn = new Map<string, Set<string>>();
   readonly places = new Map<string, string[]>();
   /**
+   * The names that a phone had in a group last, by phone and group: the one at the last look at which it was
+   * in, and those it had for a moment since. A phone may not have heard of the latest.
+   */
+  readonly lastAs = new Map<string, Set<string>>();
+  /**
    * The groups in which an older ledger gave a guest's phone the name back that it had before its last
    * join, by phone, each with the name that the phone shows until its next round.
    */

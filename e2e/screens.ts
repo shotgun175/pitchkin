@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import type { World } from './world';
+import { NAMES, type World } from './world';
 
 /** A screen of the app in one of its states. handbook/testing.md says how to add one. */
 export type Screen = {
@@ -14,6 +14,17 @@ export type Screen = {
   open(w: World): Promise<Page>;
 };
 
+/** Waits for the heading of a screen, whatever the language. */
+const heading = (page: Page): Promise<void> => expect(page.locator('main h1')).toBeVisible();
+/** Opens the list of groups of a phone, and waits until the trip is in it. */
+async function openGroups(page: Page, name: string): Promise<Page> {
+  await page.goto('/');
+  await expect(page.getByRole('link', { name })).toBeVisible();
+  // Its people come a moment after its name.
+  await expect(page.locator('main li small')).toBeVisible();
+  return page;
+}
+
 /** Every screen of the app. The sweep looks at each of them. */
 export const SCREENS: readonly Screen[] = [
   {
@@ -23,7 +34,72 @@ export const SCREENS: readonly Screen[] = [
     open: async (w) => {
       const page = await w.visitor();
       await page.goto('/');
-      await expect(page.getByRole('heading', { name: 'Pitchkin' })).toBeVisible();
+      await expect(page.locator('main a[href="/signin"]')).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'groups',
+    route: '/',
+    core: true,
+    open: async (w) => openGroups(await w.robin(), NAMES.trip),
+  },
+  {
+    id: 'groups-empty',
+    route: '/',
+    open: async (w) => {
+      const { page } = await w.people.account('Sam');
+      await page.goto('/');
+      await expect(page.locator('main h2')).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'offline',
+    route: '/',
+    isOffline: true,
+    open: async (w) => {
+      const page = await openGroups(await w.robin(), NAMES.trip);
+      await page.context().setOffline(true);
+      await expect(page.locator('[data-banner="offline"]')).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'error',
+    route: '/',
+    open: async (w) => {
+      const page = await w.visitor();
+      await page.goto('/nowhere');
+      await heading(page);
+      return page;
+    },
+  },
+  {
+    id: 'ended',
+    route: '/',
+    open: async (w) => {
+      const { page, context } = await w.people.account('Sam');
+      await page.goto('/');
+      await expect(page.locator('main h2')).toBeVisible();
+      // Somebody signs this phone out from elsewhere, and it hears of it at its next sync.
+      const cookies = await context.cookies();
+      expect((await w.people.api(context, 'POST', '/api/auth/signout')).ok()).toBe(true);
+      await context.addCookies(cookies);
+      await page.evaluate(() => dispatchEvent(new Event('online')));
+      await expect(page.locator('main h2')).toBeHidden();
+      await heading(page);
+      return page;
+    },
+  },
+  {
+    id: 'floor',
+    route: '/',
+    open: async (w) => {
+      const page = await w.visitor();
+      await page.addInitScript(() => Reflect.deleteProperty(window, 'CompressionStream'));
+      await page.goto('/');
+      await heading(page);
       return page;
     },
   },

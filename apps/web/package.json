@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "sync": "svelte-kit sync",
-    "typecheck": "svelte-check --fail-on-warnings --tsconfig ./tsconfig.json"
+    "typecheck": "svelte-check --fail-on-warnings --tsconfig ./tsconfig.json && tsc -p ./tsconfig.sw.json"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "5.3.1",

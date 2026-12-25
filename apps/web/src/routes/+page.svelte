@@ -1,5 +1,7 @@
 <script lang="ts">
-  import Screen from '../lib/ui/Screen.svelte';
+  import { theApp } from '../lib/app/app.svelte';
+  import { leave } from '../lib/app/leave.svelte';
+  import GroupList from '../lib/ui/GroupList.svelte';
 </script>
 
-<Screen><h1>Pitchkin</h1></Screen>
+<GroupList app={theApp()} {leave} />

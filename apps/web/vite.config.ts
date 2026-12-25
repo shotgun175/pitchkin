@@ -8,6 +8,11 @@ import { tokensPlugin } from './config/tokens-plugin.ts';
 import { catalogPlugin } from './src/lib/i18n/catalog-plugin.ts';
 
 const flavor = flavorFrom(process.env);
+/**
+ * The dev server has no files to keep, and would show an old page for ever. A browser that has the worker of
+ * a build from the same address gets rid of it there.
+ */
+const isWithoutWorker = flavor.killSwitch || flavor.name === 'dev';
 type Directives = NonNullable<NonNullable<Config['csp']>['directives']>;
 
 export default defineConfig({
@@ -33,7 +38,9 @@ export default defineConfig({
       }),
       paths: { relative: false },
       csp: { mode: 'hash', directives: cspDirectives(flavor) as Directives },
-      serviceWorker: { register: !flavor.killSwitch },
+      files: { serviceWorker: `src/service-worker${isWithoutWorker ? '-kill' : ''}` },
+      // The page of a build with the kill switch never asks for a worker, so it cannot start over.
+      serviceWorker: { register: !isWithoutWorker },
       version: { name: flavor.buildId },
     }),
   ],
