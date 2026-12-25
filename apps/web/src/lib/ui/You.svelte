@@ -127,7 +127,10 @@
 
 <Screen title={t('tab.you')} tabs>
   {#if isGuest}
-    <Card title={t('you.guest_title')}><p><Msg key="you.guest" /></p></Card>
+    <Card title={t('you.guest_title')}
+      ><p><Msg key="you.guest" /></p>
+      <Button href="/signin"><Msg key="welcome.signin" /></Button></Card
+    >
   {:else if app.profile !== null}
     {@const { name, email } = app.profile}
     <Card>

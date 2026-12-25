@@ -14,7 +14,7 @@
 
   // Every round of the sync can change them.
   $effect(() => {
-    void app.last;
+    void [app.last, app.answered, app.identity];
     let isOld = false;
     void diagnosticLines(app).then((next) => {
       if (!isOld) lines = next;

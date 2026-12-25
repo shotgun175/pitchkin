@@ -57,7 +57,8 @@ const FIRST_SYNC: SyncRequest = {
   diag: null,
 };
 
-const randomText = (bytes: number): string =>
+/** Random letters and digits, as a secret of a link is made of. */
+export const randomText = (bytes: number): string =>
   Buffer.from(rng.fill(new Uint8Array(bytes))).toString('base64url');
 
 /** Asks the API. The Worker takes a change only from its own origin, which the browser would say. */

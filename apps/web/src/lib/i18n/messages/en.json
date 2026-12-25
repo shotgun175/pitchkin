@@ -808,7 +808,7 @@
     "note": "A heading of the page about privacy."
   },
   "privacy.out": {
-    "message": "Open You and tap \"Sign out\", or \"Leave on this phone\" if you are a guest. That removes everything Pitchkin keeps on this phone. Your groups and your account stay on the server.",
+    "message": "Open You and tap \"Sign out\", or \"Leave on this phone\" if you are a guest. That removes everything Pitchkin keeps on this phone. Without a network, the cookie and one of the marks go once you are online again. Your groups and your account stay on the server.",
     "note": "A paragraph of the page about privacy. \"You\" is tab.you, \"Sign out\" is signout.account and \"Leave on this phone\" is signout.guest: use the same words."
   },
   "privacy.out_title": {
@@ -820,15 +820,15 @@
     "note": "A paragraph of the page about privacy. What is kept is not hidden from the owner of this Pitchkin."
   },
   "privacy.phone_title": {
-    "message": "What is only on this phone",
+    "message": "What is on this phone",
     "note": "A heading of the page about privacy."
   },
   "privacy.phones": {
-    "message": "Also which kind of browser and phone you use, such as Safari on iPhone, and when you last used Pitchkin.",
+    "message": "Also which kind of browser and phone you use, such as Safari on iPhone, its language, and when you last used Pitchkin.",
     "note": "A paragraph of the page about privacy. It goes on from privacy.kept."
   },
   "privacy.push": {
-    "message": "Notices pass through the service of your phone's maker or your browser: Apple, Google, Microsoft or Mozilla. They never hold an amount.",
+    "message": "Notices pass through the service of your phone's maker or your browser: Apple, Google, Microsoft or Mozilla. They never hold an amount. Pitchkin keeps the address that this service gives your phone.",
     "note": "A paragraph of the page about privacy. "
   },
   "privacy.pwned": {

@@ -78,6 +78,7 @@ describe('who is here', () => {
     expect(container.innerText).toContain(
       'Sign in or use an invite to keep your groups on every phone.',
     );
+    expect(container.querySelector('a[href="/signin"]')?.textContent).toContain('Sign in');
     await expect.element(button('Leave on this phone')).toBeVisible();
     await expectNoAxe(container);
   });

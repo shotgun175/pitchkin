@@ -4,10 +4,12 @@ import { render } from 'vitest-browser-svelte';
 import type { App } from '../../../src/lib/app/app.svelte';
 import { diagnosticLines, type DiagnosticApp } from '../../../src/lib/app/diagnostics';
 import { i18n } from '../../../src/lib/i18n/index.svelte';
+import type { SettingsStore } from '../../../src/lib/db/settings';
 import About from '../../../src/lib/ui/About.svelte';
 import Friends from '../../../src/lib/ui/Friends.svelte';
 import Privacy from '../../../src/lib/ui/Privacy.svelte';
 import Safety from '../../../src/lib/ui/Safety.svelte';
+import { ShownApp } from '../fixtures/shown-app.svelte';
 import { expectNoAxe } from '../ui/axe';
 import { expectNoOverflow, find } from '../ui/look';
 
@@ -48,6 +50,18 @@ describe('About', () => {
     await expect.poll(() => container.querySelector('.pk-diagnostics li')).not.toBeNull();
     expectNoOverflow(container);
     await expectNoAxe(container);
+  });
+
+  it('reads the lines anew once the server has answered', async () => {
+    const early = new ShownApp({} as SettingsStore);
+    early.answered = false;
+    const { container } = await render(About, {
+      app: Object.assign(early, { pushState: app.pushState }).asApp,
+    });
+    const lines = find(container, 'main');
+    await expect.poll(() => lines.innerText).toContain('session answered: no');
+    early.answered = true;
+    await expect.poll(() => lines.innerText).toContain('session answered: yes');
   });
 
   it('copies the lines that it shows, and nothing else', async () => {

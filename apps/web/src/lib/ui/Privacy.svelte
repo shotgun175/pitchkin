@@ -1,6 +1,6 @@
 <!--
   What Pitchkin does with what people type, as it is today. Every sentence is true of the code: whoever changes
-  what is stored, or who gets something, changes it here in the same step, and packages/db/inventory.json.
+  what is stored, or who gets something, changes it here in the same step, and inventory.json.
 -->
 <script lang="ts">
   import type { App } from '../app/app.svelte.ts';

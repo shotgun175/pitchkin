@@ -1,4 +1,8 @@
 import { expect, type Page } from '@playwright/test';
+import { newEntityId } from '@pitchkin/engine';
+import { randomText } from './people';
+import { clock } from './ports/clock';
+import { rng } from './ports/rng';
 import { hasWorker, queueComments } from './queue';
 import { NAMES, type World } from './world';
 
@@ -126,7 +130,8 @@ export const SCREENS: readonly Screen[] = [
       await context.setOffline(true);
       await queueComments(page, path.slice('/g/'.length, path.indexOf('#')), 3);
       await openYou(page);
-      await page.locator('main > button').last().tap();
+      // The phone of some projects has no touch.
+      await page.locator('main > button').last().click();
       await expect(page.locator('dialog[open] strong')).toBeVisible();
       return page;
     },
@@ -154,7 +159,20 @@ export const SCREENS: readonly Screen[] = [
     id: 'activity-empty',
     route: '/activity',
     open: async (w) => {
-      const { page } = await w.people.account('Sam');
+      // An account has its own sign-in there, so only a guest whose last place has ended sees none.
+      const { people } = w;
+      const { context } = await people.account('Sam');
+      const { id, path, secret } = await people.group(
+        { context },
+        { name: 'Book club', seats: [] },
+      );
+      const { page } = await people.guest(path, 'Kim');
+      const to = randomText(16);
+      const at = clock.now();
+      const { results } = await people.sendOps(context, [
+        { id: newEntityId(clock, rng), g: id, at, k: 'link.reset', link: { from: secret, to } },
+      ]);
+      expect(results.map(({ status }) => status)).toEqual([200]);
       await page.goto('/activity');
       await expect(page.locator('main h2')).toBeVisible();
       return page;
