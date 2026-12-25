@@ -1,6 +1,6 @@
 import type { GoneReason } from '@pitchkin/engine';
 import type { GoneGroup, Settings } from '../db/settings';
-import type { Identity, OutboxItem } from '../sync';
+import { ownerOf, type Identity, type OutboxItem } from '../sync';
 
 /** What a round, a sign-in or a change left behind, to work out the list of groups that left. */
 export type Left = {
@@ -45,16 +45,23 @@ const reasonIn = (items: readonly OutboxItem[], g: string): GoneReason =>
 
 /**
  * Works out the groups that are no longer on this phone, newest first. The list is one person's: nobody
- * who comes later reads the names on it. A group with changes that were not sent stays on it for as long
- * as they are here, so that they can be found.
+ * who comes later reads the names on it, or hears that there was a group. A group with changes that were not
+ * sent stays on it for as long as they are here and may be of whoever is, so that they can be found.
  */
 export function goneAfter(o: Left): Pick<Settings, 'goneGroups' | 'goneOf'> {
   const { me, here, items, now } = o;
-  const kept = new Set(items.filter(({ reason }) => reason !== 'identity').map(({ g }) => g));
+  const kept = new Set(
+    items
+      .filter((item) => item.reason !== 'identity')
+      // The groups that left have no name of this person any more, so there is none to compare.
+      .filter((item) => me === null || ownerOf(item, me, new Map()) !== 'other')
+      .map(({ g }) => g),
+  );
   const list = new Map<string, GoneGroup>();
   const isTheirs = isSamePerson(o.owner, me);
   for (const entry of o.list) {
-    if (isTheirs) list.set(entry.id, entry);
+    // One without a name is there for its changes only: it may be from before anybody could say who is here.
+    if (isTheirs && entry.name !== null) list.set(entry.id, entry);
     else if (kept.has(entry.id)) list.set(entry.id, { ...entry, name: null });
   }
   const add = (id: string, name: string | null, why: GoneReason): void => {

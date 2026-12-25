@@ -1,6 +1,7 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { App } from '../app/app.svelte.ts';
-  import { groupRows, type GroupRow } from '../app/groups.ts';
+  import { readGroups, type GroupRow, type GroupsRead } from '../app/groups.ts';
   import type { Leave } from '../app/leave.svelte.ts';
   import { live } from '../app/live.svelte.ts';
   import { DEFAULTS } from '../db/defaults.ts';
@@ -18,52 +19,75 @@
   import Tile from './Tile.svelte';
 
   type Props = {
-    app: Pick<App, 'store' | 'settings' | 'identity' | 'answered' | 'last'>;
+    app: Pick<App, 'store' | 'settings' | 'identity' | 'online' | 'tried'>;
     leave: Pick<Leave, 'open'>;
   };
   const { app, leave }: Props = $props();
 
-  const groups = live(() => app.store.read(groupRows), []);
+  const NOTHING: GroupsRead = { rows: [], isListed: false, unsent: new Map() };
+  const read = live(() => app.store.read(readGroups), NOTHING);
+  const groups = $derived(read.value.rows);
   const settings = live(() => app.settings.all(), DEFAULTS);
   const isGuest = $derived(app.identity !== null && app.identity.account === null);
   // A group may be back while the note that it went is still there.
   const gone = $derived(
-    settings.value.goneGroups.filter(({ id }) => !groups.value.some((group) => group.id === id)),
+    settings.value.goneGroups.filter(({ id }) => !groups.some((group) => group.id === id)),
   );
-  const isEmpty = $derived(groups.value.length === 0);
-  /** Nobody can say yet that there are none: the first answer of the server is on its way. */
-  const isEarly = $derived(
-    !groups.ready || !settings.ready || (isEmpty && !app.answered && app.last === null),
-  );
+  const isEmpty = $derived(groups.length === 0);
+  const isRead = $derived(read.ready && settings.ready);
+  /** Only the server can say that there are none. Until it has, an answer may be on its way, or not. */
+  const isUnknown = $derived(isEmpty && !read.value.isListed);
+  const isComing = $derived(app.online && !app.tried);
 
   /** What stands below the name of a group. */
   function noteOf({ people, isAway }: GroupRow): string | undefined {
     if (isAway) return t('groups.away');
     return people === null ? undefined : t('groups.people', { n: people });
   }
+
+  /** What stands at the end of the row of a group. */
+  const markOf = ({ mark }: GroupRow): Snippet | undefined =>
+    mark === null ? undefined : mark === 'refused' ? refused : waiting;
 </script>
 
 {#snippet add()}<Button kind="spark" href="/new"
     ><Icon name="plus" /><Msg key="groups.new" /></Button
   >{/snippet}
 {#snippet paste()}<PasteLink {leave}><Msg key="welcome.paste" /></PasteLink>{/snippet}
+<!-- What works also while nobody can say which groups there are. -->
+{#snippet way()}{#if isGuest}{@render paste()}{:else}{@render add()}{/if}{/snippet}
+{#snippet refused()}
+  <small class="refused"><Icon name="warning" /><Msg key="groups.refused" /></small>
+{/snippet}
+{#snippet waiting()}
+  <small><Icon name="waiting" /><Msg key="groups.waiting" /></small>
+{/snippet}
 
 <Screen title={t('tab.groups')} tabs>
-  {#if isEarly}
+  {#if !isRead}
     <Busy label={t('ui.loading')} />
   {:else}
-    {#if isEmpty && isGuest}
-      <Empty icon="groups" title={t('groups.empty_guest')} action={paste} />
+    {#if isUnknown && isComing}
+      <Busy label={t('ui.loading')} />
+      {@render way()}
+    {:else if isUnknown}
+      <Empty icon="groups" title={t('groups.not_loaded')} action={way}
+        ><Msg key="groups.keeps_trying" /></Empty
+      >
+    {:else if isEmpty && isGuest}
+      <Empty icon="groups" title={t('groups.empty_guest')} action={way} />
     {:else if isEmpty}
-      <Empty icon="groups" title={t('groups.empty')} action={add} />
+      <Empty icon="groups" title={t('groups.empty')} action={way}
+        ><Msg key="groups.what_for" /></Empty
+      >
     {/if}
     {#if !isEmpty || gone.length > 0}
       <Card rows>
         <ul>
-          {#each groups.value as group (group.id)}
+          {#each groups as group (group.id)}
             <li>
               <!-- ui-lint href: a path made of a group id -->
-              <Row href={`/g/${group.id}`} trailing={group.mark === null ? undefined : mark}>
+              <Row href={`/g/${group.id}`} trailing={markOf(group)}>
                 {#snippet leading()}<Tile seed={group.id} name={group.name} />{/snippet}
                 {#if group.name === '' && group.people === null}
                   <Msg key="ui.loading" />
@@ -71,25 +95,19 @@
                   <Name name={group.name} note={noteOf(group)} />
                 {/if}
               </Row>
-              {#snippet mark()}
-                <small>
-                  {#if group.mark === 'refused'}
-                    <Icon name="warning" /><Msg key="groups.refused" />
-                  {:else}
-                    <Icon name="waiting" /><Msg key="groups.waiting" />
-                  {/if}
-                </small>
-              {/snippet}
             </li>
           {/each}
           {#each gone as { id, name } (id)}
+            {@const n = read.value.unsent.get(id) ?? 0}
+            {@const note = n > 0 ? t('groups.left_unsent', { n }) : t('groups.gone')}
             <li class="gone">
-              <Row>
+              <!-- ui-lint href: a path made of a group id -->
+              <Row href={n > 0 ? `/g/${id}` : undefined} trailing={n > 0 ? refused : undefined}>
                 {#snippet leading()}<Tile seed={id} name={name ?? ''} />{/snippet}
                 {#if name === null}
-                  <Msg key="groups.nameless" /><small><Msg key="groups.gone" /></small>
+                  <Msg key="groups.nameless" /><small>{note}</small>
                 {:else}
-                  <Name {name} note={t('groups.gone')} />
+                  <Name {name} {note} />
                 {/if}
               </Row>
             </li>
@@ -97,13 +115,22 @@
         </ul>
       </Card>
     {/if}
-    {#if !isEmpty && !isGuest}{@render add()}{/if}
+    {#if !isEmpty}
+      {#if !isGuest}{@render add()}{/if}
+      <!-- A link that is tapped somewhere else opens the browser, not the app on the Home Screen. -->
+      {@render paste()}
+    {/if}
   {/if}
 </Screen>
 
 <style>
   li > :global(.row small) {
     color: var(--text2);
+  }
+
+  /* It asks something of the person, as its banner does. */
+  li > :global(.row small.refused) {
+    color: var(--owe);
   }
 
   .gone > :global(.row .leading) {

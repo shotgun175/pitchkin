@@ -455,6 +455,14 @@
     "message": "Not on this phone anymore",
     "note": "Below the name of a group at the end of the list: the person was in it on this phone, and is not now."
   },
+  "groups.keeps_trying": {
+    "message": "Pitchkin keeps trying.",
+    "note": "Below groups.not_loaded, in smaller letters: nobody has to do anything."
+  },
+  "groups.left_unsent": {
+    "message": "{n, plural, one {# change not sent. Open the group's link to send it.} other {# changes not sent. Open the group's link to send them.}}",
+    "note": "Below the name of a group that is not on the phone any more: the person made changes in it that the server never got. A tap on the row leads to where the link is asked for."
+  },
   "groups.nameless": {
     "message": "A group you were in",
     "note": "Stands for the name of a group with groups.gone, when the phone must not say the name."
@@ -462,6 +470,10 @@
   "groups.new": {
     "message": "New group",
     "note": "A button in the list of groups, for a person with an account."
+  },
+  "groups.not_loaded": {
+    "message": "Your groups couldn't be loaded yet.",
+    "note": "Stands in the place of the list of groups while the server has not said yet which there are. groups.keeps_trying follows below."
   },
   "groups.people": {
     "message": "{n, plural, one {# person} other {# people}}",
@@ -474,6 +486,10 @@
   "groups.waiting": {
     "message": "Not sent yet",
     "note": "Beside a group in the list, with a small cloud: something in it is only on this phone so far."
+  },
+  "groups.what_for": {
+    "message": "Make one for a trip, a home or a dinner.",
+    "note": "Below groups.empty and above the button groups.new: what a group is good for."
   },
   "install.android_add": {
     "message": "Tap \"Add to Home screen\" or \"Install app\".",
