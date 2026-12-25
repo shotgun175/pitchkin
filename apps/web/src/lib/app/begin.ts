@@ -1,7 +1,7 @@
 import { peekSetting } from '../db/peek';
 import { i18n } from '../i18n/index.svelte';
 import type { App } from './app.svelte';
-import { leave } from './leave.svelte';
+import { leave, type Go } from './leave.svelte';
 import { watchInstall } from './install';
 import { giveBack, watchLinks } from './links';
 import { watchTaps } from './page';
@@ -17,9 +17,9 @@ import { update } from './update.svelte';
  *   What it gives settles when the screen is there.
  * @param app Gives the app, which goes on starting while the router does.
  */
-export async function begin(go: (path: string) => unknown, app: () => App): Promise<void> {
+export async function begin(go: Go, app: () => App): Promise<void> {
   if (window.__pkFloor === false) await new Promise(() => undefined);
-  watchLinks(go);
+  watchLinks((path) => go(path));
   let running: App;
   try {
     watchForms();
