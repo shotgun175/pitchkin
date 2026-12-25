@@ -87,6 +87,12 @@ function testKeys(): { SERVER_KEY: string; VAPID_PRIVATE_KEY: string; VAPID_PUBL
 }
 
 /**
+ * For the page around the browser tests. When a file cannot be loaded, Vite lays an error over that page, and
+ * the next click of another test goes to the error. Vitest leaves no setting for it, so it gets an empty one.
+ */
+const NO_OVERLAY = `customElements.define('vite-error-overlay', class extends HTMLElement { close() { this.remove(); } });`;
+
+/**
  * The Vitest projects (spec 12.2). New projects go after these, which are never renamed. The Worker's
  * tests run at the bindings and the compatibility date of wrangler.jsonc. Coverage is a root setting in
  * Vitest 4, so npm run test:engine runs engine-node alone with --coverage.
@@ -265,6 +271,7 @@ export default defineConfig({
             provider: playwright({ contextOptions: { timezoneId: 'Pacific/Kiritimati' } }),
             headless: true,
             screenshotFailures: false,
+            orchestratorScripts: [{ type: 'text/javascript', content: NO_OVERLAY }],
             instances: [{ browser: 'chromium' }, { browser: 'webkit' }],
           },
         },

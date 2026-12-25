@@ -305,6 +305,19 @@ describe('the notices of a phone', () => {
       expect(settings).toEqual({ notices: 'off', pushFor: ME });
     });
 
+    it('are told to the server later also when the browser fails without a network', async () => {
+      const cfg = await fake.config(fake.endpoint);
+      answer = { kind: 'offline' };
+      fake.stuck = new DOMException('', 'AbortError');
+      push.isDue = false;
+      await expect(push.turnOff()).rejects.toThrow();
+      expect(push.isDue).toBe(true);
+      answer = OK;
+      expect(await push.settle(cfg)).toBe(true);
+      expect(fake.log).toEqual(['DELETE', 'DELETE']);
+      expect(settings.notices).toBe('off');
+    });
+
     it('unsubscribe at once without a network, and tell the server later', async () => {
       const cfg = await fake.config(fake.endpoint);
       answer = { kind: 'offline' };

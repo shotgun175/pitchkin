@@ -159,9 +159,10 @@ export class PushNotices {
       }
       await settings.set({ notices: 'off', pushFor: pushOwner(me) });
       const sent = await this.request(me, 'DELETE');
+      // Before the browser is asked, which may fail as well.
+      if (isUnheard(sent)) this.isDue = true;
       const manager = await this.p.browser.manager();
       await (await manager?.getSubscription())?.unsubscribe();
-      if (isUnheard(sent)) this.isDue = true;
       return !isUnheard(sent);
     })) as boolean;
   }

@@ -62,7 +62,9 @@ export function shareLock(name: string): () => Promise<void> {
     .request(name, { mode: 'shared', signal: patience.signal }, () => {
       return new Promise<void>((done) => (letGo = done));
     })
-    // It was let go of before its turn had come.
+    // It was let go of before its turn had come. The browser may have given it in the same moment, and takes
+    // that back only then; it answers a question about the locks after that.
+    .catch(async () => void (await navigator.locks.query()))
     .catch(() => undefined);
   return () => {
     patience.abort();
