@@ -51,6 +51,14 @@ describe('what a guest left on the phone', () => {
   });
 });
 
+const NAMES = new Map([
+  [seat(1), 'Bo'],
+  [seat(2), 'Ana'],
+  [seat(8), 'Kim'],
+]);
+const nameOf = (id: string): string | null => NAMES.get(id) ?? null;
+const nobody = (): null => null;
+
 describe('its text', () => {
   const [kept] = keptGuest([
     kim,
@@ -60,12 +68,12 @@ describe('its text', () => {
   ]);
 
   it('has a line for each change, with the names and no id', () => {
-    const text = keptText(kept!, 'Bo', 'Lakeside trip');
+    const text = keptText(kept!, nameOf, 'Lakeside trip');
     expect(text.split('\n')).toEqual([
       'Lakeside trip, as Bo:',
       'New person: Kim',
       'New person: Alex',
-      'New bill: Dinner at the lake',
+      'New bill: Dinner at the lake, $10.00, paid by Bo',
       'New comment: Kim paid the tip',
     ]);
     // No id of anything, and no sign that nobody sees, which would go along into a chat.
@@ -73,10 +81,31 @@ describe('its text', () => {
     expect(text).not.toContain(TAG);
   });
 
+  /** The line of one bill, with some of its state changed. */
+  const lineOf = (change: object, names = nameOf): string | undefined => {
+    const op = addBill(8, [seat(1), seat(2)], { d: 'Lunch', tot: 1_250 });
+    const items = [
+      queued({ ...op, s: { ...(op as { s: object }).s, ...change } } as never, 8, guest(1)),
+    ];
+    return keptText({ g: G, seat: seat(1), items }, names, 'Trip').split('\n')[1];
+  };
+
+  it('says what somebody needs to type a bill again: the amount, and who paid how much', () => {
+    expect(lineOf({})).toBe('New bill: Lunch, $12.50, paid by Bo');
+    const pay = [
+      { s: seat(1), a: 1_000 },
+      { s: seat(2), a: 250 },
+    ];
+    expect(lineOf({ pay })).toBe('New bill: Lunch, $12.50, paid by Bo $10.00, Ana $2.50');
+    // A bill of a later version of the app, and one of somebody who is not known any more.
+    expect(lineOf({ later: 1 })).toBe('New bill: Lunch');
+    expect(lineOf({ pay }, (id) => (id === seat(1) ? 'Bo' : null))).toBe('New bill: Lunch, $12.50');
+  });
+
   it('says what it can when the name or the group is not known any more', () => {
-    expect(keptText(kept!, null, 'Lakeside trip')).toMatch(/^Lakeside trip:\n/);
-    expect(keptText(kept!, 'Bo', null)).toMatch(/^A group you were in, as Bo:\n/);
-    expect(keptText(kept!, null, null)).toMatch(/^A group you were in:\n/);
+    expect(keptText(kept!, nobody, 'Lakeside trip')).toMatch(/^Lakeside trip:\n/);
+    expect(keptText(kept!, nameOf, null)).toMatch(/^A group you were in, as Bo:\n/);
+    expect(keptText(kept!, nobody, null)).toMatch(/^A group you were in:\n/);
   });
 
   it('never has the secret of a link, nor what it cannot read', () => {
@@ -84,13 +113,13 @@ describe('its text', () => {
       queued(createGroup(5), 5, guest(1)),
       queued({ ...addSeat(6, seat(8)), s: null } as never, 6, guest(1)),
     ];
-    expect(keptText({ g: G, seat: seat(1), items: odd }, 'Bo', 'Trip')).toBe(
+    expect(keptText({ g: G, seat: seat(1), items: odd }, nameOf, 'Trip')).toBe(
       'Trip, as Bo:\nOne more change\nOne more change',
     );
   });
 
   it('keeps a comment of several lines on one line', () => {
     const items = [queued(addComment(7, uuid('thing', 1), 'one\ntwo'), 7, guest(1))];
-    expect(keptText({ g: G, seat: seat(1), items }, 'Bo', 'Trip').split('\n')).toHaveLength(2);
+    expect(keptText({ g: G, seat: seat(1), items }, nameOf, 'Trip').split('\n')).toHaveLength(2);
   });
 });

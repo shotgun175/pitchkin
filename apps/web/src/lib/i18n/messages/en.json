@@ -603,6 +603,14 @@
     "message": "New bill: {name}",
     "note": "A line of a text that a person copies: a bill they added that could not be sent, by its title."
   },
+  "kept.text.bill_amount": {
+    "message": "New bill: {name}, {amount}",
+    "note": "The same as kept.text.bill, with the amount of the bill."
+  },
+  "kept.text.bill_paid": {
+    "message": "New bill: {name}, {amount}, paid by {who}",
+    "note": "The same as kept.text.bill_amount, with who paid: one name, or several names, each with what they paid."
+  },
   "kept.text.comment": {
     "message": "New comment: {text}",
     "note": "A line of a text that a person copies: a comment they wrote that could not be sent."
