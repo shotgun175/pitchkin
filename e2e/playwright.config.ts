@@ -14,11 +14,11 @@ const IPHONE = {
 const APP = `http://localhost:${appPort()}`;
 
 /** Of the projects that this names no screen is swept: the others hold every screen to all that is asked. */
-const NO_SWEEP = { testIgnore: '**/sweep.spec.ts' };
+const NO_SWEEP = { testIgnore: '**/sweep*.spec.ts' };
 
 /**
  * The seven Playwright projects of spec 12.6, on the stack of scripts/e2e-stack.mjs. screens.ts lists the
- * screens that sweep.spec.ts holds to the same checks, and a11y-exceptions.ts what it lets pass.
+ * screens that sweep.spec.ts holds to the checks of sweep.ts, and a11y-exceptions.ts what it lets pass.
  */
 export default defineConfig<PitchkinOptions>({
   testDir: './specs',
