@@ -170,7 +170,7 @@ A longer `MAY_SHOW` changes what the privacy notice promises, and a longer `MAY_
 
 ## The size of the Worker
 
-`npm run check:bundle` builds the Worker as a deploy to production would, with wrangler's dry run, into a temporary folder. It needs no Cloudflare account and sends nothing. It compares the size of the upload, and the size after gzip, with `workerUpload` and `workerGzip` in `size-budgets.json`, in bytes. It also fails when the bundle holds code that only tests or the local sign-in emulator use.
+`npm run check:bundle` builds the Worker as a deploy to production would, with wrangler's dry run, into a temporary folder. A deploy uploads the built app too, so run `npm run build` first. It needs no Cloudflare account and sends nothing. It compares the size of the upload, and the size after gzip, with `workerUpload` and `workerGzip` in `size-budgets.json`, in bytes. It also fails when the bundle holds code that only tests or the local sign-in emulator use.
 
 When a size is above its budget, first look at what made it grow: `npx wrangler deploy --dry-run --env="" --outdir=<a folder> --metafile=<a file>` in `apps/worker` writes the size of every module. A budget rises only in a pull request that says why. Cloudflare's free plan takes at most 3 MiB after gzip.
 

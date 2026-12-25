@@ -16,12 +16,13 @@ const USAGE = 'Usage: npm run db:local [-- --env <dev|e2e> --persist-to <folder>
  * Runs the command.
  *
  * @param {string[]} args The arguments of the command.
- * @param {{ entry?: string, root?: string, print?: (line: string) => void }} [parts] What a test puts in
- *   the place of wrangler, the repository and the terminal.
+ * @param {{ entry?: string, root?: string, print?: (line: string) => void, signal?: AbortSignal }} [parts]
+ *   What a test puts in the place of wrangler, the repository and the terminal, and what says that nobody
+ *   wants the databases any more. A step that is under way still comes to its end, so none is left half done.
  * @returns {Promise<number>} The exit code.
  */
 export async function main(args, parts = {}) {
-  const { entry, root = ownRoot(), print = (line) => console.log(line) } = parts;
+  const { entry, root = ownRoot(), print = (line) => console.log(line), signal } = parts;
   const read = readArgs(args);
   if (read === null || read.slots !== undefined || !['dev', 'e2e'].includes(read.env)) {
     print(USAGE);
@@ -41,10 +42,14 @@ export async function main(args, parts = {}) {
       ? databases.flatMap(([binding]) => Number(/^RECEIPTS_(\d+)$/.exec(binding)?.[1] ?? 0) || [])
       : [];
     for (const [binding, name] of databases)
-      if (binding === 'LEDGER' || receipts) await d1Migrate(target, name, options);
-    await seedMeta({ env, slots, persistTo, root }, (to, database, file) =>
-      d1Execute(to, database, file, options),
-    );
+      if (binding === 'LEDGER' || receipts) {
+        signal?.throwIfAborted();
+        await d1Migrate(target, name, options);
+      }
+    await seedMeta({ env, slots, persistTo, root }, (to, database, file) => {
+      signal?.throwIfAborted();
+      return d1Execute(to, database, file, options);
+    });
     print(`The databases of ${env} on this computer are ready.`);
     return 0;
   } catch (error) {

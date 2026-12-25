@@ -305,6 +305,17 @@ console.log(JSON.stringify([{ results }]));
     },
   );
 
+  it.each([1, 3, 4, 6])('stop after step %i of 7 when they are told to', async (step) => {
+    // The one who asks gives up as soon as that step is under way, which still comes to its end.
+    const signal = {
+      throwIfAborted: () => {
+        if (calls().length >= step) throw new Error('told to stop');
+      },
+    } as AbortSignal;
+    expect(await dbLocal([], { entry, print, signal })).toBe(1);
+    expect(calls()).toHaveLength(step);
+  });
+
   it('are not marked when a migration fails, and what wrangler said is shown', async () => {
     process.env['FAIL_APPLY'] = '1';
     try {

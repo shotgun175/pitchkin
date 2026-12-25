@@ -80,6 +80,7 @@ describe('eslint.config.js (spec 12.2)', () => {
       'apps/worker/src/handlers/sync.ts',
       'apps/web/src/lib/x.ts',
       'packages/engine/src/money/x.ts',
+      'e2e/specs/x.spec.ts',
     ])
       for (const read of reads)
         expect(await ruleIds(path, `export const x = ${read};`), `${path}: ${read}`).toHaveLength(
@@ -107,7 +108,7 @@ describe('eslint.config.js (spec 12.2)', () => {
       'crypto.getRandomValues(new Uint8Array(4))',
       'globalThis.crypto.randomUUID()',
     ];
-    for (const ports of ['apps/worker/src/ports', 'apps/web/src/lib/ports']) {
+    for (const ports of ['apps/worker/src/ports', 'apps/web/src/lib/ports', 'e2e/ports']) {
       const found = async (file: string, call: string): Promise<number> =>
         (await ruleIds(`${ports}/${file}`, `export const x = ${call};`)).length;
       for (const call of clock) {
@@ -118,6 +119,46 @@ describe('eslint.config.js (spec 12.2)', () => {
         expect(await found('clock.ts', call), `${ports}/clock.ts: ${call}`).toBe(1);
         expect(await found('rng.ts', call), `${ports}/rng.ts: ${call}`).toBe(0);
       }
+    }
+  });
+
+  it('keeps every end-to-end test behind the proxy that records (spec 12.1)', async () => {
+    const guarded = ['e2e/specs/x.spec.ts', 'e2e/specs-policy/x.spec.ts', 'e2e/people.ts'];
+    const free = ['e2e/fixtures.ts', 'e2e/playwright.config.ts', 'e2e/policy.config.ts'];
+    for (const code of [
+      "import { test } from '@playwright/test';",
+      "import { expect, test as base } from '@playwright/test';",
+      "import base from '@playwright/test';",
+      "import * as playwright from '@playwright/test';",
+      "import { test } from 'playwright/test';",
+    ]) {
+      for (const path of guarded)
+        expect(await ruleIds(path, code), `${path}: ${code}`).toEqual(['no-restricted-imports']);
+      for (const path of free) expect(await ruleIds(path, code), `${path}: ${code}`).toEqual([]);
+    }
+    for (const code of [
+      "export const x = { proxy: { server: 'per-context' } };",
+      "export const x = { 'proxy': undefined };",
+      "export const x = { ['proxy']: undefined };",
+      'export const f = (proxy: object) => ({ proxy });',
+      'export const f = (x: { proxy?: object }) => { x.proxy = {}; };',
+      "export const f = (x: { proxy?: object }) => { x['proxy'] = {}; };",
+    ]) {
+      for (const path of [...guarded, 'e2e/ports/clock.ts', 'e2e/ports/rng.ts'])
+        expect(await ruleIds(path, code), `${path}: ${code}`).toEqual(['no-restricted-syntax']);
+      for (const path of free) expect(await ruleIds(path, code), `${path}: ${code}`).toEqual([]);
+    }
+    for (const path of [...guarded, ...free]) {
+      expect(await ruleIds(path, 'export const t = Date.now();')).toEqual([
+        'no-restricted-properties',
+      ]);
+      expect(await ruleIds(path, 'export const t = new Date();')).toEqual(['no-restricted-syntax']);
+      expect(await ruleIds(path, 'export const n = globalThis.Math.random();')).toEqual([
+        'no-restricted-syntax',
+      ]);
+      expect(await ruleIds(path, "import { expect, type Page } from '@playwright/test';")).toEqual(
+        [],
+      );
     }
   });
 

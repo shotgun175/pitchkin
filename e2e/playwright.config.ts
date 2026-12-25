@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import type { PitchkinOptions } from './fixtures';
+import { appPort, ROOT } from './stack';
 
 /** The owner's phone profile (spec 12.6): 390 by 664 (height shortened for the browser toolbars), scale 3, mobile, touch. */
 const IPHONE = {
@@ -10,9 +11,11 @@ const IPHONE = {
   hasTouch: true,
 };
 
+const APP = `http://localhost:${appPort()}`;
+
 /**
- * The seven Playwright projects of spec 12.6. The webServer (the Auth emulator and wrangler dev),
- * the screen inventory and the accessibility exceptions come with the app's first screens.
+ * The seven Playwright projects of spec 12.6, on the stack of scripts/e2e-stack.mjs. The screen inventory
+ * and the accessibility exceptions come with the app's first screens.
  */
 export default defineConfig<PitchkinOptions>({
   testDir: './specs',
@@ -20,10 +23,24 @@ export default defineConfig<PitchkinOptions>({
   forbidOnly: true,
   fullyParallel: true,
   retries: process.env['CI'] ? 1 : 0,
+  // A pull request may retry a test; the nightly run and the one before a tag say which need it (spec 12.8).
+  failOnFlakyTests: process.env['E2E_SCOPE'] === 'full',
   reporter: process.env['CI'] ? [['list'], ['github']] : [['list']],
+  webServer: {
+    command: 'node scripts/e2e-stack.mjs',
+    cwd: ROOT,
+    url: `${APP}/api/health`,
+    timeout: 120_000,
+    reuseExistingServer: false,
+    // A Playwright that is killed can stop nothing, so the stack looks whether this process is still there.
+    env: { E2E_PARENT: String(process.pid) },
+    // Windows has no such signal: Playwright kills the stack there, and what is left cleans up by itself.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
+  },
   use: {
-    // Nothing listens on port 9, so whatever is not for this machine fails to connect. The other
-    // half of the guard, in fixtures.ts, records what the test's own pages ask for.
+    baseURL: APP,
+    // fixtures.ts puts a proxy that records in the place of this server and keeps the bypass list. Nothing
+    // listens on port 9, so a spec that forgets the fixtures still reaches this machine only.
     proxy: { server: 'http://127.0.0.1:9', bypass: 'localhost,127.0.0.1,[::1]' },
     locale: 'en-US',
     timezoneId: 'America/New_York',

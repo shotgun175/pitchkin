@@ -109,8 +109,8 @@ describe('ci.yml (spec 12.8)', () => {
     ).scripts;
     const checks = Object.keys(scripts).filter((name) => name.startsWith('check:'));
     expect(checks).toEqual(expect.arrayContaining(['check:migrations', 'check:append-only']));
-    // Two need something built: the Worker's bundle, and the app. The others are in static.
-    const elsewhere: Record<string, string> = { 'check:bundle': 'worker', 'check:build': 'app' };
+    // Two need the built app, the Worker's bundle because it is uploaded with it. The others are in static.
+    const elsewhere: Record<string, string> = { 'check:bundle': 'app', 'check:build': 'app' };
     for (const name of checks)
       expect(jobs.get(elsewhere[name] ?? 'static'), name).toContain(`      - run: npm run ${name}`);
   });
@@ -120,6 +120,24 @@ describe('ci.yml (spec 12.8)', () => {
     const build = block.indexOf('      - run: npm run build');
     expect(build).toBeGreaterThanOrEqual(0);
     expect(block.indexOf('      - run: npm run check:build')).toBeGreaterThan(build);
+    expect(block.indexOf('      - run: npm run check:bundle')).toBeGreaterThan(build);
+  });
+
+  it('gives the browser suites the emulator, the build and the changed routes, and skips all of it for texts', () => {
+    const block = (jobs.get('e2e') ?? []).join('\n');
+    const steps = block.split(/^ {6}- /m).slice(1);
+    const at = (part: string): number => steps.findIndex((step) => step.includes(part));
+    const packages = at('run: npm ci --ignore-scripts\n');
+    const emulator = at('run: npm ci --ignore-scripts --prefix tools/firebase-emulator');
+    const build = at('run: npm run build:e2e');
+    const suite = at('run: npm run test:e2e -- --project="$PROJECT"');
+    expect(packages).toBeGreaterThanOrEqual(0);
+    expect(emulator).toBeGreaterThan(packages);
+    expect(build).toBeGreaterThan(packages);
+    expect(suite).toBeGreaterThan(Math.max(emulator, build));
+    for (const step of [emulator, build, suite])
+      expect(steps[step]).toMatch(/^if: env\.RUN_E2E == 'true'\n/);
+    expect(steps[suite]).toContain('          E2E_ROUTES: ${{ needs.changes.outputs.routes }}\n');
   });
 
   it('installs WebKit for engine-webkit before the engine tests, cached by Playwright version', () => {

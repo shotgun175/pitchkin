@@ -89,7 +89,7 @@ const INLINE_ADDRESS = /^\s*(?:data:[\w+.-]*(?:\/[\w+.-]+)?[;,]|javascript:)/;
  * proves nothing once a mark has another name. The check asks for a line here as soon as a build holds a mark
  * in a new place; _app stands for all the hashed scripts.
  */
-export const PROVEN = ['floor.js: en-XA'];
+export const PROVEN = ['floor.js: en-XA', '_app: en-XA'];
 
 /** The most that the service worker may weigh after gzip: every phone reads it anew at every start of it. */
 const WORKER_GZIP = 40 * 1024;

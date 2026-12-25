@@ -124,7 +124,8 @@ function writeBuild(flavor: Flavor, { worker = false } = {}): void {
     write('floor.js', withFloorTexts(own, readFloorTexts('.', flavor)));
   }
   // Dexie asks in this way whether the page runs on the developer's computer.
-  write(CHUNK, 'export const a = /^(http|https):\\/\\/(localhost|127\\.0\\.0\\.1)/.test("a");');
+  const dexie = 'export const a = /^(http|https):\\/\\/(localhost|127\\.0\\.0\\.1)/.test("a");';
+  write(CHUNK, flavor.name === 'production' ? dexie : `${dexie} export const b = "en-XA";`);
   write(STYLE, '.a { color: red; background: url(/fonts/a.woff2); }');
   if (worker) write('service-worker.js', workerOf());
 }
@@ -150,7 +151,7 @@ beforeEach(() => {
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
 const HAS = 'index.html: line';
-const PROVED = [...PROVEN, '_app: en-XA', '_app: pk-diagnostics'];
+const PROVED = [...PROVEN, '_app: pk-diagnostics'];
 
 describe('check-build', () => {
   it.each(['production', 'staging', 'e2e'] as const)('passes a build for %s', (name) => {
@@ -382,13 +383,16 @@ describe('check-build', () => {
     for (const name of ['staging', 'e2e'] as const) {
       writeBuild(flavor(name));
       const inApp = PROVED.filter((mark) => mark.startsWith('_app'));
+      write(CHUNK, 'export const a = "none of them";');
       expect(buildProblems(folder, name, { proven: PROVED })).toEqual(
         inApp.map((mark) => `${mark} is not there, so its ban in production proves nothing`),
       );
       write(CHUNK, "export const a = ['en-XA', 'pk-diagnostics'];");
       expect(buildProblems(folder, name, { proven: PROVED })).toEqual([]);
       expect(problems(name)).toEqual(
-        inApp.map((mark) => `${mark} is there now; add it to PROVEN in scripts/check-build.mjs`),
+        inApp
+          .filter((mark) => !PROVEN.includes(mark))
+          .map((mark) => `${mark} is there now; add it to PROVEN in scripts/check-build.mjs`),
       );
     }
   });
