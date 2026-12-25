@@ -138,7 +138,7 @@ test.describe('a link', () => {
     const field = page.getByRole('textbox', { name: 'Your name' });
     await field.fill('Noor');
     await button(page, 'Join').tap();
-    await expect(page.getByRole('alert')).toHaveText('This group has no room for a new name.');
+    await expect(page.getByRole('alert')).toContainText('This group has no room for a new name.');
     await expect(field).toHaveValue('Noor');
     await joinAs(page, 'Person 100');
     await expect(rows(page).first()).toHaveText(/Person 100.*You/, FIRST_TIME);

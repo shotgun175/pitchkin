@@ -270,6 +270,10 @@
     color: var(--text2);
   }
 
+  small {
+    display: block;
+  }
+
   .said,
   .more {
     margin-bottom: var(--space-3);
