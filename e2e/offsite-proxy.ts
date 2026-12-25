@@ -9,6 +9,9 @@ export type OffsiteProxy = { url: string; hosts: string[]; stop(): Promise<void>
 const REFUSAL = 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n';
 /** What is recorded for a request that names no host, because it still tried to leave this machine. */
 const UNREADABLE = 'unreadable';
+/** How long an address and its headers may be together, and what is recorded for a request with longer ones. */
+const MAX_HEAD = 64 * 1024;
+const TOO_LONG = 'too long to read';
 
 /** The host and port that a request is for, and nothing else of its address, which may hold a secret. */
 function hostOf({ method, url = '', headers }: IncomingMessage): string {
@@ -29,7 +32,7 @@ export async function startOffsiteProxy(): Promise<OffsiteProxy> {
   const hosts: string[] = [];
   const sockets = new Set<Socket>();
   // Node would answer a request without a Host header by itself, and nobody would hear of it.
-  const server = createServer({ requireHostHeader: false });
+  const server = createServer({ requireHostHeader: false, maxHeaderSize: MAX_HEAD });
   const refuse = (socket: Duplex, host: string): void => {
     hosts.push(host);
     socket.end(REFUSAL);
@@ -47,7 +50,8 @@ export async function startOffsiteProxy(): Promise<OffsiteProxy> {
   );
   server.on('clientError', (error: NodeJS.ErrnoException, socket) => {
     // Node's parser gives these codes. Any other error is a client that went away.
-    if (error.code?.startsWith('HPE_') && socket.writable) refuse(socket, UNREADABLE);
+    if (error.code?.startsWith('HPE_') && socket.writable)
+      refuse(socket, error.code === 'HPE_HEADER_OVERFLOW' ? TOO_LONG : UNREADABLE);
     else socket.destroy();
   });
   server.on('connection', (socket) => {
@@ -70,10 +74,19 @@ export async function startOffsiteProxy(): Promise<OffsiteProxy> {
   };
 }
 
+/**
+ * The mark of a request that no test has answered for. The test that made it has passed already, so a second
+ * try of the test that hears of it proves nothing: retry-reporter.ts ends a run that saw this as failed.
+ */
+export const LEFTOVER = 'OffsiteLeftover';
+
 /** Throws when hosts arrived that no test has answered for, and empties the list, so that it says so once. */
-export function refuseLeftovers(hosts: string[], by: string): void {
+export function refuseLeftovers(hosts: string[], when: string): void {
   const late = hosts.splice(0);
-  if (late.length > 0) throw new Error(`asked for by ${by}: ${late.join(', ')}`);
+  if (late.length === 0) return;
+  const error = new Error(`asked for ${when}: ${late.join(', ')}`);
+  error.name = LEFTOVER;
+  throw error;
 }
 
 /** Runs the proxy for as long as a Playwright worker lives. */
@@ -84,5 +97,5 @@ export async function withOffsiteProxy(use: (proxy: OffsiteProxy) => Promise<voi
   } finally {
     await proxy.stop();
   }
-  refuseLeftovers(proxy.hosts, 'the last test of this worker');
+  refuseLeftovers(proxy.hosts, 'by the last test of this worker');
 }

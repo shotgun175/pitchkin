@@ -20,7 +20,11 @@ beforeAll(() => {
     `export default {
       testDir: '.', outputDir: './results', retries: 1, workers: 1,
       reporter: [[${JSON.stringify(REPORTER)}]],
-      projects: [{ name: 'phone' }, { name: 'desk', grep: /good/ }],
+      projects: [
+        { name: 'phone', testIgnore: /late/ },
+        { name: 'desk', testIgnore: /late/, grep: /good/ },
+        { name: 'late', testMatch: /late/ },
+      ],
     };`,
   );
   writeFileSync(
@@ -33,6 +37,13 @@ beforeAll(() => {
     });
     test('meant to fail', () => { test.fail(); expect(1).toBe(2); });
     test('left out', () => { test.skip(); });`,
+  );
+  writeFileSync(
+    join(folder, 'late.spec.mjs'),
+    `import { test } from ${library};
+    import { refuseLeftovers } from ${JSON.stringify(pathToFileURL(resolve('e2e/offsite-proxy.ts')).href)};
+    test('late', ({}, { retry }) => refuseLeftovers(retry ? [] : ['example.com:443'], 'before this test began'));
+    test('late, and meant to fail', () => { test.fail(); refuseLeftovers(['example.com:81'], 'too late'); });`,
   );
 });
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -52,7 +63,7 @@ describe('the list of retried tests in the summary of a job', () => {
   it('has a line for the shaky test and the bad one, and says when there is none', () => {
     const summary = join(folder, 'summary.md');
     writeFileSync(summary, 'what was there before\n');
-    const { status, stderr } = run(summary);
+    const { status, stderr } = run(summary, ['--project=phone', '--project=desk']);
     expect(stderr).toBe('');
     expect(status).toBe(1);
     expect(readFileSync(summary, 'utf8')).toBe(
@@ -89,5 +100,19 @@ describe('the list of retried tests in the summary of a job', () => {
   it('does nothing outside of a job', () => {
     const { status, stdout, stderr } = run(undefined, ['--project=desk']);
     expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: '', stderr: '' });
+  });
+
+  it('ends a run as failed when a request came after its test, whatever a second attempt says', () => {
+    for (const [name, host] of [
+      ['late$', 'before this test began: example.com:443'],
+      ['meant to fail', 'too late: example.com:81'],
+    ] as const) {
+      const { status, stderr } = run(undefined, ['--project=late', `--grep=${name}`]);
+      expect(status, name).toBe(1);
+      expect(stderr, name).toBe(
+        'The run fails: a request to another machine came after its test was over.\n' +
+          `  OffsiteLeftover: asked for ${host}\n`,
+      );
+    }
   });
 });

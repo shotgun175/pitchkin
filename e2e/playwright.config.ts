@@ -28,7 +28,11 @@ export default defineConfig<PitchkinOptions>({
   retries: process.env['CI'] ? 1 : 0,
   // A pull request may retry a test; the nightly run and the one before a tag say which need it (spec 12.8).
   failOnFlakyTests: process.env['E2E_SCOPE'] === 'full',
-  reporter: process.env['CI'] ? [['list'], ['github'], ['./retry-reporter.ts']] : [['list']],
+  reporter: [
+    ['list'],
+    ...(process.env['CI'] ? [['github'] as const] : []),
+    ['./retry-reporter.ts'] as const,
+  ],
   webServer: {
     command: 'node scripts/e2e-stack.mjs',
     cwd: ROOT,
