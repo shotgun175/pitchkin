@@ -140,6 +140,21 @@ describe('ci.yml (spec 12.8)', () => {
     expect(steps[suite]).toContain('          E2E_ROUTES: ${{ needs.changes.outputs.routes }}\n');
   });
 
+  it('keeps the pictures of every screen for 14 days, on every run of the phone project', () => {
+    const block = (jobs.get('e2e') ?? []).join('\n');
+    const steps = block.split(/^ {6}- /m).slice(1);
+    const pictures = steps.filter((step) => step.includes('name: phone-screens'));
+    expect(pictures).toHaveLength(1);
+    // A red run has pictures too, and then they are wanted most.
+    expect(pictures[0]).toMatch(
+      /^if: always\(\) && env\.RUN_E2E == 'true' && matrix\.project == 'iphone-webkit'\n {8}uses: actions\/upload-artifact@/,
+    );
+    expect(pictures[0]).toContain('          path: e2e/__screenshots__/\n');
+    expect(pictures[0]).toMatch(/^ {10}retention-days: 14$/m);
+    const suite = steps.findIndex((step) => step.includes('npm run test:e2e'));
+    expect(steps.indexOf(pictures[0] ?? '')).toBeGreaterThan(suite);
+  });
+
   it('installs WebKit for engine-webkit before the engine tests, cached by Playwright version', () => {
     const block = jobs.get('engine') ?? [];
     const install = block.findIndex(
