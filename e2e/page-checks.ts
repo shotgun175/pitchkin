@@ -554,20 +554,18 @@ export async function axeProblems(page: Page, allowed: readonly string[] = []): 
   const found = await page.evaluate(
     async ({ values, unsure }) => {
       const dialog = [...document.querySelectorAll<HTMLElement>('dialog:modal')].at(-1);
-      if (dialog !== undefined) {
-        document.body.style.visibility = 'hidden';
-        dialog.style.visibility = 'visible';
-      }
-      const { violations, incomplete } = await (window as unknown as Required<Window>).axe.run(
-        document,
-        {
+      const parts = dialog === undefined ? [] : [document.body, dialog];
+      const before = parts.map(({ style }) => style.visibility);
+      parts.forEach(({ style }, at) => (style.visibility = at === 0 ? 'hidden' : 'visible'));
+      const { violations, incomplete } = await (window as unknown as Required<Window>).axe
+        .run(document, {
           runOnly: { type: 'tag', values },
           resultTypes: ['violations', 'incomplete'],
           elementRef: true,
-        },
-      );
-      document.body.style.visibility = '';
-      if (dialog !== undefined) dialog.style.visibility = '';
+        })
+        .finally(() => {
+          parts.forEach(({ style }, at) => (style.visibility = before[at] ?? ''));
+        });
       const list = (results: axe.Result[], more: string) =>
         results.flatMap(({ id, nodes }) =>
           nodes.map(({ target, element, any }) => {

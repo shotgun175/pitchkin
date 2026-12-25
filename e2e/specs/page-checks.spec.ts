@@ -475,7 +475,43 @@ test('axe also tells of a contrast that it is not sure of, but in what is listed
   };
   expect(await dialog('')).toEqual([]);
   expect(await dialog(pale('card'))).toEqual(['color-contrast, not sure (bgGradient): b']);
-  await expect(page.getByText('Behind')).toBeVisible();
+});
+
+test('axe leaves the page as it was, also when it fails', async ({ page }) => {
+  await show(
+    page,
+    `<p>Behind</p><dialog style="visibility: inherit;"><button class="control">Done</button></dialog>`,
+  );
+  await page.evaluate(() => {
+    document.body.style.visibility = 'visible';
+    document.querySelector('dialog')?.showModal();
+  });
+  const styles = (): Promise<(string | null)[]> =>
+    page.evaluate(() =>
+      [document.body, document.querySelector('dialog')].map(
+        (element) => element?.getAttribute('style') ?? null,
+      ),
+    );
+  const before = await styles();
+  const texts = async (): Promise<string[]> =>
+    (await checksIn(page)).evaluate((all) => all.untranslated());
+  const seen = await texts();
+  expect(seen).toHaveLength(2);
+
+  expect(await axeProblems(page)).toEqual([]);
+  expect(await styles()).toEqual(before);
+  expect(await texts()).toEqual(seen);
+  // Hidden while axe looks, and there again after it failed.
+  await page.evaluate(() =>
+    Object.assign(window, {
+      axe: {
+        run: () => Promise.reject(new Error(getComputedStyle(document.body).visibility)),
+      },
+    }),
+  );
+  await expect(axeProblems(page)).rejects.toThrow('hidden');
+  expect(await styles()).toEqual(before);
+  expect(await texts()).toEqual(seen);
 });
 
 test('only a screen without a network may say that the API was not reached', async ({
