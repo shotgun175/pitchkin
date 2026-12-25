@@ -236,6 +236,45 @@ describe('the list of groups', () => {
       await vi.waitFor(() => expect(text()).toContain(NONE));
     });
 
+    it.each([
+      ['an older round', true],
+      ['the very first round', false],
+    ])('does not take the end of %s for the first one of who came since', async (_, isLater) => {
+      world.session = null;
+      const app = world.tab();
+      if (isLater) {
+        await app.start();
+        await world.pass(61 * SECOND);
+      }
+      // It has let go of its lock, and reads the store once more, when the sign-in is over already.
+      let letGo: () => void = () => undefined;
+      const over = new Promise<void>((done) => (letGo = done));
+      const inside = app as unknown as { settle: (...all: unknown[]) => Promise<void> };
+      const settle = inside.settle.bind(app);
+      const end = vi.spyOn(inside, 'settle').mockImplementationOnce(async (...all) => {
+        await over;
+        await settle(...all);
+      });
+      const old = isLater ? app.syncNow('visible') : app.start();
+      await vi.waitFor(() => expect(end).toHaveBeenCalledOnce());
+      const answerSyncs = holdSyncs();
+      await app.enter(asks(world, ANA));
+      await show(app);
+      const said: string[] = [];
+      const watch = new MutationObserver(() => said.push(text()));
+      watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+      const { length } = world.syncs;
+      letGo();
+      await old;
+      await vi.waitFor(() => expect(world.syncs).toHaveLength(length + 1));
+      await vi.waitFor(() => expect(text()).toContain('New group'));
+      expect(text()).toContain('Loading');
+      answerSyncs();
+      await vi.waitFor(() => expect(text()).toContain(NONE));
+      watch.disconnect();
+      expect(said.filter((each) => each.includes(NOT_YET))).toEqual([]);
+    });
+
     it('finds out by itself when the other tab got nowhere', async () => {
       world.session = null;
       const app = await world.started();

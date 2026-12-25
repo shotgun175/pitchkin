@@ -533,7 +533,8 @@ describe('the banners of the running app', () => {
     await say(ONLY_HERE);
     await expect.element(button('Send now')).not.toBeInTheDocument();
     // In the short rest after a round it would not be tried again in a few minutes either.
-    await app.syncNow('visible');
+    await app.store.commit({ meta: { nextAt: world.timers.clock.now() + 2 * SECOND } });
+    await until(() => app.nextTry > 0);
     await moment();
     expect(shown()).toEqual([ONLY_HERE]);
   });
