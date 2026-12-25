@@ -114,7 +114,12 @@ async function sweepPage(job: LeasedJob, run: Run): Promise<Place | null> {
     writes.first.push(guardLease(job));
     const committed = await commitWrites(deps.db, now, writes);
     if (committed !== 'ok' && n > 1) return { after, n: Math.max(1, Math.floor(rows.length / 2)) };
-    if (committed !== 'ok') deps.log.error({ rid: '', name: 'JobError', code: 'dormant_skipped' });
+    if (committed !== 'ok') {
+      // Somebody uses it right now, which is a moment of any write. Only a key that exists is damage: the
+      // sweep would meet it each week.
+      const code = committed === 'guard' ? 'stale_guard' : 'dormant_skipped';
+      deps.log.error({ rid: '', name: 'JobError', code });
+    }
   }
   const last = rows.length === n ? rows.at(-1)?.id : end?.id;
   return last === undefined ? null : { after: last, n: AT_ONCE };

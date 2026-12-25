@@ -197,6 +197,27 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       },
     ],
   ],
+  'a group that somebody uses twice at the moment in which it is put away as unused': [
+    12,
+    [
+      {
+        do: 'together',
+        steps: [
+          ...steps(['signUp', 3, 850, 343], ['dormant', 9, 850, 343]),
+          ...steps(['unclaim', 4, 850, 343], ['lose', 7, 850, 343]),
+        ],
+        order: [3, 1, 3, 1, 0, 1],
+      },
+      {
+        do: 'together',
+        steps: [
+          ...steps(['history', 5, 994, 548], ['dormant', 11, 296, 907]),
+          ...steps(['linkReset', 7, 685, 718], ['bill', 8, 40, 419]),
+        ],
+        order: [0, 3, 3, 3, 2, 3, 3, 2, 1, 3, 0, 3],
+      },
+    ],
+  ],
   // The first number means a sign-out and then a join, the second that the answer is lost after its cookie.
   'an account that signs out and a guest who joins on its phone, and neither answer is heard': [
     3,

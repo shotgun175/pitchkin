@@ -221,6 +221,35 @@ describe('the sweep that puts groups away', () => {
 });
 
 describe('a group that cannot be put away', () => {
+  it('is left alone as one that is in use, when that happens twice in a row', async () => {
+    const [g = '', h = ''] = [await idle(), await idle()].sort();
+    await queued();
+    let used = 0;
+    const use = (): Promise<unknown> =>
+      run(
+        'UPDATE groups SET head_seq = head_seq + 1, last_activity_at = ?2 WHERE id = ?1',
+        g,
+        // Still long ago the first time, so that the sweep takes the group once more.
+        (used += 1) === 1 ? 5 : LATER,
+      );
+    const db = beforeBatch(HOT_STATEMENTS.guardHeads, use, 2);
+    const codes: string[][] = [];
+    const away: unknown[][] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const { log, outcomes } = await sweep(LATER + i * MINUTE, withDb(db));
+      expect(outcomes).toEqual(['again']);
+      codes.push(log.errors.map(({ code }) => code));
+      away.push([await awayAt(g), await awayAt(h)]);
+    }
+    expect(codes).toEqual([[], ['stale_guard'], []]);
+    expect(away).toEqual([
+      [null, null],
+      [null, null],
+      [null, LATER + 2 * MINUTE],
+    ]);
+    expect((await waiting())['sweep:dormant']).toMatchObject({ due_at: SUNDAY, attempts: 0 });
+  });
+
   it('is left out by a code, and those before and after it go', async () => {
     const groups: string[] = [];
     for (let i = 0; i < 5; i += 1) groups.push(await idle());
