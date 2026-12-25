@@ -99,6 +99,23 @@ describe('a folder that one process holds', () => {
     expect(readdirSync(lock)).toEqual(['holder']);
   });
 
+  // Before the file "holder", each layer had one named after its process, and every killed run left a layer.
+  it('is taken over with all its layers from the time when they piled up', async () => {
+    const pid = await deadPid();
+    let layer = lock;
+    for (let depth = 0; depth < 60; depth += 1, layer = join(layer, 'next')) {
+      mkdirSync(layer, { recursive: true });
+      // Some of the numbers belong to other programs by now.
+      writeFileSync(join(layer, String(depth % 7 === 1 ? process.pid : pid)), '');
+    }
+    const taken = await take();
+    expect(readdirSync(lock)).toEqual(['holder']);
+    expect(read().pid).toBe(process.pid);
+    expect(beside()).toEqual(['lock']);
+    await taken.release();
+    expect(beside()).toEqual([]);
+  });
+
   it('is left to one that is too busy to answer at once', async () => {
     const word = 'late';
     const port = await program((socket) => setTimeout(() => socket.end(word), 1_000));
