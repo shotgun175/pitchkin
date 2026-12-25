@@ -97,13 +97,14 @@ describe('the lock between tabs', () => {
   });
 
   it('is free again however soon a sharer lets go', async () => {
-    const name = newName();
-    for (let ms = 0; ms < 12; ms += 1) {
+    // The browser may give the lock in the same moment, and that takes a chance or two to happen.
+    for (let round = 0; round < 60; round += 1) {
+      const name = newName();
       const letGo = shareLock(name);
-      if (ms > 0) await new Promise((done) => setTimeout(done, ms / 2));
+      if (round % 3 > 0) await new Promise((done) => setTimeout(done, (round % 3) / 2));
       await letGo();
+      expect(await isHeld(name), `round ${round}`).toBe(false);
     }
-    expect(await isHeld(name)).toBe(false);
   });
 
   it('is not taken by a sharer who let go before the turn came', async () => {
