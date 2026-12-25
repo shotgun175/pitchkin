@@ -19,7 +19,7 @@
   import Tile from './Tile.svelte';
 
   type Props = {
-    app: Pick<App, 'store' | 'settings' | 'identity' | 'online' | 'tried'>;
+    app: Pick<App, 'store' | 'settings' | 'identity' | 'tried'>;
     leave: Pick<Leave, 'open'>;
   };
   const { app, leave }: Props = $props();
@@ -37,7 +37,6 @@
   const isRead = $derived(read.ready && settings.ready);
   /** Only the server can say that there are none. Until it has, an answer may be on its way, or not. */
   const isUnknown = $derived(isEmpty && !read.value.isListed);
-  const isComing = $derived(app.online && !app.tried);
 
   /** What stands below the name of a group. */
   function noteOf({ people, isAway }: GroupRow): string | undefined {
@@ -67,7 +66,7 @@
   {#if !isRead}
     <Busy label={t('ui.loading')} />
   {:else}
-    {#if isUnknown && isComing}
+    {#if isUnknown && !app.tried}
       <Busy label={t('ui.loading')} />
       {@render way()}
     {:else if isUnknown}

@@ -12,6 +12,7 @@ import { ANA } from '../../node/sync/helpers/phone';
 import { deleteDatabase, newName, until } from '../db/names';
 import { NOW, ShownApp, ShownUpdate } from '../fixtures/shown-app.svelte';
 import { expectNoAxe } from '../ui/axe';
+import '../ui/look';
 import { asks, GUEST, MOM, problem, syncsGet, World } from './tab';
 
 const SECOND = 1_000;
@@ -505,7 +506,7 @@ describe('the banners of the running app', () => {
     await say();
   });
 
-  it('say after a tap that Pitchkin has to wait, when another tab was told so', async () => {
+  it('say that Pitchkin has to wait also when another tab was told so', async () => {
     const app = await world.started();
     world.before = syncsGet(problem(500, 'internal'));
     await app.create(addBill(1));
@@ -513,12 +514,12 @@ describe('the banners of the running app', () => {
     await show(app, TAB);
     const now = (): number => world.timers.clock.now();
     while (app.nextTry > 0) await world.pass(Math.max(app.nextTry - now(), 1));
-    await app.store.commit({ meta: { nextAt: now() + 240 * SECOND } });
     await say(ONLY_HERE);
-    await button('Send now').click();
+    await expect.element(button('Send now')).toBeVisible();
+    await app.store.commit({ meta: { nextAt: now() + 240 * SECOND } });
     await say(`${ONLY_HERE} ${SOON}`);
+    await expect.element(button('Send now')).not.toBeInTheDocument();
     await app.store.commit({ meta: { nextAt: now() + 7_200 * SECOND } });
-    await app.syncNow('visible');
     await say(`${ONLY_HERE} Pitchkin will try again later.`);
   });
 

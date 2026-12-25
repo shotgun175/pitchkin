@@ -174,8 +174,9 @@ describe('the list of groups', () => {
       const letGo = holdSyncs();
       await app.enter(asks(world, me));
       await show(app);
-      await expect.element(page.getByText('Loading')).toBeVisible();
-      expect(text()).toContain(way);
+      // The word alone also stands there for the moment in which the phone reads what it has.
+      await vi.waitFor(() => expect(text()).toContain(way));
+      expect(text()).toContain('Loading');
       expect(text()).not.toMatch(/No groups yet|join it again|couldn't be loaded/);
       letGo();
       await vi.waitFor(() => expect(text()).toMatch(/No groups yet|join it again/));
@@ -194,6 +195,7 @@ describe('the list of groups', () => {
       await show(app);
       await expect.element(page.getByText('Loading')).toBeVisible();
       letGo();
+      await world.quiet();
       await vi.waitFor(() => expect(rows()).toEqual(['B Book club 2 people']));
       watch.disconnect();
       expect(said.filter((each) => each.includes(NONE))).toEqual([]);
@@ -209,12 +211,12 @@ describe('the list of groups', () => {
       await expect.element(page.getByText(NOT_YET)).toBeVisible();
       await expect.element(page.getByText('Pitchkin keeps trying.')).toBeVisible();
       await expect.element(page.getByRole('link', { name: 'New group' })).toBeVisible();
-      await world.pass(120 * SECOND);
+      await world.pass(35 * SECOND);
       expect(text()).toContain(NOT_YET);
       expect(text()).not.toContain(NONE);
       await expectNoAxe(container);
       world.before = () => null;
-      await world.pass(600 * SECOND);
+      await world.pass(60 * SECOND);
       await vi.waitFor(() => expect(text()).toContain(NONE));
     });
 

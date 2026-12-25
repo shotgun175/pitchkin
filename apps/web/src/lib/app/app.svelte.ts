@@ -393,10 +393,8 @@ export class App {
   }
 
   /** Asks for a round, as when the person pulls the page down. */
-  async syncNow(trigger: Trigger): Promise<void> {
-    await this.triggers.fire(trigger);
-    // Another tab may have been told to wait, and then this one shows it from now on.
-    if (!this.isOver()) await this.look().catch(() => undefined);
+  syncNow(trigger: Trigger): Promise<void> {
+    return this.triggers.fire(trigger);
   }
 
   /**
@@ -707,12 +705,10 @@ export class App {
 
   /** Asks for the first round since somebody came or since the start, and takes note of its end. */
   private async tryFirst(trigger: 'open' | 'change'): Promise<void> {
-    const { signIns } = this;
     try {
       await this.triggers.fire(trigger);
     } finally {
-      // Whoever came meanwhile has a first round of their own.
-      if (signIns === this.signIns) this.hasTried = true;
+      this.hasTried = true;
     }
   }
 
