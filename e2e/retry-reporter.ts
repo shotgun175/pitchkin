@@ -1,11 +1,15 @@
 import { appendFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 import type { FullConfig, Reporter, Suite, TestCase } from '@playwright/test/reporter';
+import { LEFTOVER } from './offsite-proxy';
 
 /**
  * Lists in the summary of a GitHub job which tests needed more than one attempt (spec 12.8): a pull request
  * passes with such a test, and nobody would hear of it. A run that takes no shaky test (failOnFlakyTests)
- * lists the same tests, as what became of their last attempt, and ends red. Elsewhere this does nothing.
+ * lists the same tests, as what became of their last attempt, and ends red.
+ *
+ * It also ends every run as failed in which a request arrived after its test was over (spec 12.1). The test that
+ * hears of it is not the one that asked, so it passes at its second attempt.
  */
 export default class RetryReporter implements Reporter {
   #rootDir = '';
@@ -16,7 +20,21 @@ export default class RetryReporter implements Reporter {
     this.#projects = suites;
   }
 
-  onEnd(): void {
+  async onEnd(): Promise<{ status: 'failed' } | undefined> {
+    this.#listRetried();
+    const late = this.#projects
+      .flatMap((project) => project.allTests())
+      .flatMap(({ results }) => results.flatMap(({ errors }) => errors))
+      .filter(({ message }) => message?.startsWith(`${LEFTOVER}: `));
+    if (late.length === 0) return undefined;
+    process.stderr.write(
+      'The run fails: a request to another machine came after its test was over.\n',
+    );
+    for (const { message } of late) process.stderr.write(`  ${message}\n`);
+    return { status: 'failed' };
+  }
+
+  #listRetried(): void {
     const summary = process.env['GITHUB_STEP_SUMMARY'];
     if (summary === undefined || summary === '') return;
     for (const project of this.#projects) {

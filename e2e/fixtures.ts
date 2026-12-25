@@ -47,9 +47,9 @@ function pretendStandalone(): void {
 }
 
 /** Records and refuses what the pages of a context ask for beyond this machine. */
-async function guard(context: BrowserContext, { urls }: Offsite): Promise<void> {
+async function guard(context: BrowserContext, offsite: Offsite): Promise<void> {
   context.on('request', (request) => {
-    if (!isLocalUrl(request.url())) urls.push(request.url());
+    if (!isLocalUrl(request.url())) offsite.urls.push(request.url());
   });
   await context.route(
     (url) => !isLocalUrl(url.href),
@@ -59,7 +59,7 @@ async function guard(context: BrowserContext, { urls }: Offsite): Promise<void> 
   await context.routeWebSocket(
     (url) => !isLocalUrl(url.href),
     async (socket) => {
-      urls.push(socket.url());
+      offsite.urls.push(socket.url());
       await socket.close();
     },
   );
@@ -80,8 +80,10 @@ async function dress(context: BrowserContext, standalone: boolean): Promise<void
  * - The proxy (offsite-proxy.ts) refuses and records the host of all the rest: browser.newContext(), the
  *   request fixture, service workers, the WebSockets of workers, and what a redirect leads to. Chromium
  *   shows the guard what a service worker fetches too, so there the address is recorded.
- * WebRTC goes through no proxy and is not covered; Pitchkin has none. A test that asks for another machine
- * on purpose holds `offsite` against what it expects and empties both lists.
+ * Not seen are WebRTC, which goes through no proxy, and WebTransport, which Chromium refuses behind a proxy
+ * without a word; Pitchkin has neither. WebKit sends [::1] to the proxy in browser.newContext(), so there a
+ * request to it fails the test although it stays here. A test that asks for another machine on purpose holds
+ * `offsite` against what it expects and empties both lists.
  *
  * It also brings what makes people and groups (people.ts). Every test makes its own.
  */
@@ -98,8 +100,10 @@ export const test = base.extend<
   // Playwright wants a pattern here, also of a fixture that needs no other.
   // eslint-disable-next-line no-empty-pattern
   offsiteProxy: [({}, use) => withOffsiteProxy(use), { scope: 'worker' }],
-  proxy: async ({ proxy, offsiteProxy }, use) => {
-    await use({ ...proxy, server: offsiteProxy.url });
+  proxy: async ({ proxy, browserName, offsiteProxy }, use) => {
+    // Chromium goes around a proxy for all of 127.0.0.0/8 and for link-local addresses, unless told not to.
+    const all = browserName === 'chromium' ? '<-loopback>,' : '';
+    await use({ server: offsiteProxy.url, bypass: `${all}${proxy?.bypass ?? ''}` });
   },
   context: async ({ context, standalone }, use) => {
     await dress(context, standalone);
@@ -107,12 +111,16 @@ export const test = base.extend<
   },
   offsite: [
     async ({ context, offsiteProxy }, use) => {
-      refuseLeftovers(offsiteProxy.hosts, 'the test before this one');
+      refuseLeftovers(offsiteProxy.hosts, 'before this test began');
       const offsite: Offsite = { urls: [], hosts: offsiteProxy.hosts };
       await guard(context, offsite);
       await use(offsite);
+      // A page that is still open could ask after the check, and nobody would hear of it.
+      await context.close();
       // Taken out, so that the next test does not hear of them again.
       const seen: Offsite = { urls: offsite.urls, hosts: offsiteProxy.hosts.splice(0) };
+      // What the guard refuses from now on is for the next test, as what the proxy refuses.
+      offsite.urls = offsiteProxy.hosts;
       expect(seen, 'requests that tried to leave this machine').toEqual({ urls: [], hosts: [] });
     },
     { auto: true },
