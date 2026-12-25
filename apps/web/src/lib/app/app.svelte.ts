@@ -17,7 +17,6 @@ import {
 } from '../push/browser';
 import {
   enqueue,
-  httpTransport,
   OUTBOX_LOCK,
   QueueError,
   retry,
@@ -26,6 +25,7 @@ import {
   takeDiscarded,
   type Identity,
   type LocalStore,
+  type Reply,
   type ReviewList,
   type SyncOutcome,
   type Transport,
@@ -44,6 +44,7 @@ import { keepGone, readLook, type Look } from './look';
 import { goHome, isPageSeen, watchPage, type PageEvent } from './page';
 import { Pending } from './pending.svelte';
 import { Question, type Entry } from './question.svelte';
+import { server, watchScreens } from './ask';
 import { Triggers, type Ended } from './triggers';
 import { dropItem, dropNobodys, unsentOf, type Taken, type Unsent } from './unsent';
 import { forceUpdate, hold, update } from './update.svelte';
@@ -94,8 +95,6 @@ export type AppPorts = {
   push: PushBrowser;
 };
 
-/** How long a request may take, because a round lets nobody else start one until it has ended. */
-const PATIENCE = 30_000;
 const isSame = (a: Identity | null, b: Identity | null): boolean =>
   a?.tag === b?.tag && a?.account === b?.account;
 
@@ -112,10 +111,7 @@ function realPorts(): AppPorts {
     limit: realLimit,
     rng: systemRng,
     version: __PK_CONFIG__.version,
-    transport: httpTransport(
-      (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(PATIENCE) }),
-      '',
-    ),
+    transport: server,
     diag: cspDiag((window.__pkCsp as Record<string, number> | undefined) ?? {}),
     isOnline: () => navigator.onLine,
     isVisible: isPageSeen,
@@ -236,7 +232,11 @@ export class App {
     this.push = new PushNotices({
       browser: this.p.push,
       settings: () => this.settings,
-      send: (r) => this.send(r),
+      send: async (r) => {
+        const reply = await this.send(r);
+        this.endIfRevoked();
+        return reply;
+      },
       who: () => this.identity,
       isOnline: () => this.p.isOnline(),
     });
@@ -565,19 +565,29 @@ export class App {
   }
 
   /** Sends a request, and takes note of what matters beyond the round that asked. */
-  private async send(r: {
-    method: string;
-    path: string;
-    body?: unknown;
-  }): Promise<Awaited<ReturnType<Transport['send']>>> {
+  private async send(r: Parameters<Transport['send']>[0]): Promise<Reply> {
     const { signIns } = this;
     const reply = await this.p.transport.send(r);
+    if (signIns === this.signIns && reply.kind === 'ok' && r.path === '/api/sync')
+      this.answers += 1;
+    this.heed(reply, signIns);
+    return reply;
+  }
+
+  /** Takes note when an answer says that the phone was signed out from elsewhere. */
+  private heed(reply: Reply, signIns: number): void {
     // An answer to a question from before the last sign-in is void, and says nothing of who is here now.
-    if (signIns !== this.signIns) return reply;
-    if (reply.kind === 'ok' && r.path === '/api/sync') this.answers += 1;
+    if (signIns !== this.signIns) return;
     if (reply.kind === 'problem' && reply.status === 401 && reply.code === 'device_revoked')
       this.isRevoked = true;
-    return reply;
+  }
+
+  /**
+   * Empties the phone when a request that is no round was told of a sign-out from elsewhere. The cookie went
+   * with that answer, so the next round would only hear that nobody is signed in, and leave everything here.
+   */
+  private endIfRevoked(): void {
+    if (this.isRevoked) void this.revoke(this.held);
   }
 
   /** Goes from nothing to the first screen. */
@@ -626,7 +636,16 @@ export class App {
 
   /** Hears of the page and of the other tabs. */
   private listen(): void {
-    this.letGoOf.push(watchPage((what) => this.hear(what)));
+    this.letGoOf.push(
+      watchPage((what) => this.hear(what)),
+      watchScreens(() => {
+        const { signIns } = this;
+        return (reply) => {
+          this.heed(reply, signIns);
+          this.endIfRevoked();
+        };
+      }),
+    );
     this.channel = new BroadcastChannel(CHANNEL);
     this.channel.onmessage = ({ data }: MessageEvent<Told>) => {
       if (data.t === 'who') void this.hearWho();

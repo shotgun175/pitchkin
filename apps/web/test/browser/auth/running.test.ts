@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '../../../src/lib/app/app.svelte';
-import { hasMarker, PENDING, setMarker } from '../../../src/lib/app/wipe';
+import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
+import { call } from '../../../src/lib/auth/api';
 import { errorKey } from '../../../src/lib/auth/errors';
 import { firebaseClient } from '../../../src/lib/auth/firebase';
 import { PasswordSignIn } from '../../../src/lib/auth/signin';
@@ -8,7 +9,7 @@ import { PasswordSignup } from '../../../src/lib/auth/signup';
 import { CONFIG, FakeGoogle } from '../../node/auth/google';
 import { FakeWeb, type Answer } from '../../node/auth/web';
 import { ANA } from '../../node/sync/helpers/phone';
-import { signedIn, World } from '../app/tab';
+import { asks, MOM, signedIn, World } from '../app/tab';
 import { until } from '../db/names';
 
 // The sign-up and the sign-in on the real app: its stores, its sign-out and the locks of the browser.
@@ -101,6 +102,49 @@ describe('while a sign-out waits', () => {
     reach();
     expect(await signin.signIn(EMAIL, PASSWORD)).toMatchObject({ ok: true });
     await world.quiet();
+  });
+});
+
+describe('a request of a screen that is told of a sign-out from elsewhere', () => {
+  const ask = (): ReturnType<typeof call> =>
+    call('POST', '/api/auth/passkey/options', { purpose: 'add' });
+  const revoked = { status: 401, json: { code: 'device_revoked' } };
+
+  it('empties the phone', async () => {
+    world.session = ANA;
+    const app = await world.started();
+    await caches.open('receipts');
+    web.answer = () => revoked;
+    // The answer takes the cookie along, so the next round would only hear that nobody is signed in.
+    world.session = null;
+    expect(await ask()).toMatchObject({ code: 'device_revoked' });
+    await until(() => app.phase === 'ended');
+    expect(app.reason).toBe('revoked');
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
+  it('empties nothing when somebody has signed in since it was sent', async () => {
+    world.session = ANA;
+    const app = await world.started();
+    let answer: (a: Answer) => void = () => undefined;
+    web.answer = () => new Promise((done) => (answer = done));
+    const asked = ask();
+    await until(() => web.sent.length === 1);
+    await app.enter(asks(world, MOM));
+    answer(revoked);
+    await asked;
+    await world.pass(5_000);
+    expect(app).toMatchObject({ phase: 'ready', identity: MOM });
+  });
+
+  it('tells no app that is closed', async () => {
+    world.session = ANA;
+    const app = await world.started();
+    await world.stop(app);
+    web.answer = () => revoked;
+    await ask();
+    expect(app.phase).toBe('ready');
+    expect(await leftovers(world.name)).toEqual([`database:${world.name}`]);
   });
 });
 

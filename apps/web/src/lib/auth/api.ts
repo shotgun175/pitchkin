@@ -6,7 +6,7 @@ import {
   type SessionReply,
 } from '@pitchkin/engine';
 import type { App } from '../app/app.svelte';
-import { httpTransport } from '../sync';
+import { askForScreen } from '../app/ask';
 import type { CodesSettings } from './codes';
 
 /** The one way in, as the app gives it; a screen may bind the changes to it that the person gives up. */
@@ -37,15 +37,6 @@ export type Refusal = {
 /** The answer to a request. */
 export type Api<T> = { ok: true; body: T } | Refusal;
 
-/** How long a request may take, as for a round of the sync. */
-const PATIENCE = 30_000;
-
-/** The sync's way to the server. It alone repeats a request, and only one that uses nothing up. */
-const transport = httpTransport(
-  (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(PATIENCE) }),
-  '',
-);
-
 /** Makes the refusal for a code. */
 export const refusal = (code: Trouble): Refusal => ({
   ok: false,
@@ -56,15 +47,13 @@ export const refusal = (code: Trouble): Refusal => ({
 
 const isCode = (code: string): code is ErrorCode => Object.hasOwn(ERROR_STATUS, code);
 
-/** Sends one request to our own API. It never throws. */
+/** Sends one request to our own API, on the sync's way, which alone repeats some. It never throws. */
 export async function call<T>(
   method: 'POST' | 'PUT' | 'DELETE',
   path: `/api/${string}`,
   body?: unknown,
 ): Promise<Api<T>> {
-  const reply = await transport.send(
-    body === undefined ? { method, path } : { method, path, body },
-  );
+  const reply = await askForScreen(body === undefined ? { method, path } : { method, path, body });
   if (reply.kind === 'ok') return { ok: true, body: reply.body as T };
   if (reply.kind !== 'problem') return refusal(reply.kind);
   const { code, retryAfter, details } = reply;

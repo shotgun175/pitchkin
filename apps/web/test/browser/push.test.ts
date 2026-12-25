@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '../../src/lib/app/app.svelte';
 import { isApplePhone } from '../../src/lib/app/device';
+import { leftovers } from '../../src/lib/app/wipe';
 import { DEFAULTS, type Settings } from '../../src/lib/db/settings';
 import { keyFingerprint, PushNotices } from '../../src/lib/push/browser';
 import type { Identity, Reply } from '../../src/lib/sync';
 import { ANA } from '../node/sync/helpers/phone';
-import { until } from './db/names';
+import { addBill } from '../node/sync/helpers/make';
+import { deleteDatabase, until } from './db/names';
 import { FakePush, KEY, NEXT_KEY } from './fixtures/fake-push';
 import { asks, GUEST, joined, MOM, problem, World } from './app/tab';
 
@@ -615,6 +617,30 @@ describe('the running app', () => {
     await settled();
     expect(fake.log).toEqual(['DELETE']);
   });
+
+  it.each([
+    ['cleared nothing itself', false],
+    ['cleared everything with the answer', true],
+  ])(
+    'empties the phone when this is how it hears of a sign-out from elsewhere, and the browser %s',
+    async (_, isCleared) => {
+      const app = await withNotices();
+      await world.network(false);
+      await app.create(addBill(1));
+      const { before } = world;
+      world.before = async (r) => {
+        // The answer takes the cookie along, so nothing after it would say why.
+        if (r.path !== PATH) return problem(401, 'signed_out');
+        if (isCleared) await deleteDatabase(world.name);
+        return problem(401, 'device_revoked');
+      };
+      await app.turnOffNotices().catch(() => undefined);
+      await until(() => app.phase === 'ended' && app.reason === 'revoked');
+      expect(app.lost).toBe(1);
+      expect(await leftovers(world.name)).toEqual([]);
+      world.before = before;
+    },
+  );
 
   it('does nothing before the server has said what it knows of this session', async () => {
     await world.stop(await withNotices());
