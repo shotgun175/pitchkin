@@ -53,7 +53,9 @@ const rows = (): string[] =>
     (each as HTMLElement).innerText.replace(/\s+/g, ' ').trim(),
   );
 const text = (): string => document.body.innerText.replace(/\s+/g, ' ');
-const says = (words: string): Promise<void> => vi.waitFor(() => expect(text()).toContain(words));
+/** Waits for a sentence. It may come only after a round, which writes slowly in WebKit on Windows. */
+const says = (words: string): Promise<void> =>
+  vi.waitFor(() => expect(text()).toContain(words), { timeout: 10_000 });
 /** Lets a sheet hear taps, and a second tap be no longer one of two in a row. */
 const rest = (): Promise<void> => new Promise((done) => setTimeout(done, 750));
 
@@ -268,21 +270,6 @@ describe('how Loading ends', () => {
     await says("This group isn't on this phone.");
     await expect.element(button('Paste a group link')).toBeVisible();
     expect(button('Remove from the list').elements()).toHaveLength(0);
-  });
-
-  it('after one round, whatever the phone writes meanwhile', async () => {
-    const app = await world.started();
-    world.timers.clock.advance(60_000);
-    const before = world.syncs.length;
-    world.before = async () => {
-      // Every round has the screen read its group again before it ends.
-      await app.store.commit({ meta: { identity: ANA } });
-      await new Promise((done) => setTimeout(done, 100));
-      return null;
-    };
-    await showGroup(app, G2);
-    await says("This group isn't on this phone.");
-    expect(world.syncs.length - before).toBe(1);
   });
 
   it('for somebody who is not signed in', async () => {

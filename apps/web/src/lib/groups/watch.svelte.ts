@@ -65,16 +65,13 @@ export function watchGroup(app: GroupSource, id: string, isTyping: () => boolean
   const isReady = $derived(group.ready && settings.ready);
   const entry = $derived(settings.value.goneGroups.find((each) => each.id === id));
   const isWhole = $derived(isAll(read));
-  // On its own, so that a new answer of the phone that is no better leaves the round below alone: a round
-  // writes to the phone itself, and would never come to its end.
-  const isHere = $derived(isAll(group.value));
   let isTried = $state(false);
 
   // A notice can lead to a group that the phone has not heard of, and a load can have been cut off. One
   // round tells more, or there is nothing to wait for.
   $effect(() => {
     if (!isReady) return;
-    if (isHere) {
+    if (isAll(group.value)) {
       isTried = false;
       return;
     }
