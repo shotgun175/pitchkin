@@ -36,7 +36,15 @@ import { CHANNEL, type Told, type WhyWiped } from './channel';
 import { cspDiag } from './diag';
 import { AppError } from './error';
 import { GaveUp } from './gave-up';
-import { beginLeaving, isCertain, isLeaving, leavePhone, type ExitPorts, type Loss } from './exits';
+import {
+  beginLeaving,
+  emptyPhone,
+  isCertain,
+  isLeaving,
+  leavePhone,
+  type ExitPorts,
+  type Loss,
+} from './exits';
 import { leave } from './leave.svelte';
 import { opened } from './links';
 import { hasLocks, realLimit, webLock, type Limit } from './lock';
@@ -49,7 +57,7 @@ import { Triggers, type Ended } from './triggers';
 import { dropItem, dropNobodys, unsentOf, type Taken, type Unsent } from './unsent';
 import { forceUpdate, hold, update } from './update.svelte';
 
-import { clearMarker, dropReceipts, hasMarker, setMarker, wipePhone } from './wipe';
+import { dropReceipts, hasMarker, yieldMarker } from './wipe';
 
 export { AppError, type ChangeAnswer };
 
@@ -219,6 +227,7 @@ export class App {
       gives: async (ids) => this.gaveUp.ask(ids, (await this.store.meta()).identity),
       came: () => {
         this.signIns += 1;
+        yieldMarker();
         // Before it is stored who is here: from then on another tab could send them.
         this.gaveUp.settle();
       },
@@ -1039,22 +1048,13 @@ export class App {
     this.now.db.close();
   }
 
-  /** Empties a phone that was signed out from elsewhere. The session is over, so nobody is told. */
+  /** Ends this page, and empties the phone, because it was signed out from elsewhere. */
   private async revoke(lost: number): Promise<void> {
     if (this.isRevoking || this.isClosed) return;
     this.isRevoking = true;
     this.stopFor('ending');
     this.now.db.close();
-    // An app that is stopped in the middle finishes at its next start, and no tab takes a new change now.
-    setMarker();
-    const left = await wipePhone(this.p.name, {
-      own: this.channel,
-      why: 'revoked',
-      limit: this.p.limit,
-    });
-    if (left.length === 0) clearMarker();
-    // The wipe has made room for it on a phone that was full.
-    else setMarker();
+    await emptyPhone(this.exits());
     this.lostCount = lost;
     this.show('ended', 'revoked');
   }

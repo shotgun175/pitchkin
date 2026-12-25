@@ -1,6 +1,6 @@
 import { OUTBOX_LOCK, SYNC_LOCK, type Reply, type Transport } from '../sync';
 import { isHeld, lockWithin, type Limit } from './lock';
-import { clearMarker, hasMarker, setMarker, wipePhone, within } from './wipe';
+import { clearMarker, hasMarker, isGone, marker, setMarker, wipePhone, within } from './wipe';
 
 /** How long a sign-out waits for a round that is under way, and for the server. */
 const ROUND = 5_000;
@@ -8,7 +8,7 @@ const ANSWER = 8_000;
 /** How long it waits for a change of the queue that is under way in another tab, and for another sign-out. */
 const QUEUE = 5_000;
 const TURN = 1_000;
-/** How long the start waits for another tab that finishes the sign-out. */
+/** How long to wait for another tab that finishes a sign-out, or in which somebody is coming in. */
 const OTHER = 40_000;
 
 /**
@@ -130,6 +130,38 @@ export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline' | '
     return isOver ? 'online' : 'offline';
   } finally {
     letGo?.();
+  }
+}
+
+/**
+ * Empties a phone that was signed out from elsewhere. The session is over, so nobody is told. The marker comes
+ * first: an app that is stopped in the middle finishes at its next start, and no tab takes a new change.
+ *
+ * What the person made goes under the lock of the sync. Whoever finishes a sign-out or comes in needs it too,
+ * so the last look at the marker still holds when the database goes. A sign-up that is under way ends before
+ * that look, and keeps its recovery codes, which are shown only once.
+ */
+export async function emptyPhone(p: Pick<ExitPorts, 'name' | 'channel' | 'limit'>): Promise<void> {
+  setMarker('elsewhere');
+  const mark = marker();
+  let letGo: (() => void) | null = null;
+  try {
+    const left = await wipePhone(p.name, {
+      own: p.channel,
+      why: 'revoked',
+      limit: p.limit,
+      mark,
+      turn: async () => {
+        letGo = await lockWithin(SYNC_LOCK, OTHER, p.limit);
+      },
+    });
+    // The marker that is here now belongs to somebody else.
+    if (isGone(mark)) return;
+    if (left.length === 0) clearMarker();
+    // The wipe has made room for it on a phone that was full.
+    else setMarker('elsewhere');
+  } finally {
+    (letGo as (() => void) | null)?.();
   }
 }
 

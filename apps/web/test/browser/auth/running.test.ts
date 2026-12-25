@@ -285,4 +285,38 @@ describe('two tabs', () => {
     expect(await step).toMatchObject({ at: 'stopped', problem: { key: errorKey('over') } });
     expect(sentTo('/api/auth/signup')).toBe(0);
   });
+
+  it.each(['while the server answers', 'before it is sent'])(
+    'never lose recovery codes to the other one that empties the phone, begun %s',
+    async (when) => {
+      const [one, two] = [await world.started(), await world.started()];
+      const going = new PasswordSignup(portsOf(two));
+      await going.start(INPUT);
+      google.confirm(EMAIL);
+      // One tab hears late that the session before was ended from elsewhere.
+      const empties = (): void => {
+        one['heed'](problem(401, 'device_revoked'), one['signIns']);
+        one['endIfRevoked']();
+      };
+      let goOn = (): void => undefined;
+      if (when === 'before it is sent') {
+        const held = new Promise<never[]>((done) => (goOn = () => done([])));
+        vi.spyOn(navigator.serviceWorker, 'getRegistrations').mockReturnValueOnce(held);
+        empties();
+      }
+      const letGo = hold('/api/auth/signup');
+      const step = going.tapped();
+      await until(() => sentTo('/api/auth/signup') === 1);
+      if (when === 'while the server answers') empties();
+      goOn();
+      await new Promise((done) => setTimeout(done, 500));
+      letGo();
+      expect(await step).toEqual({ at: 'done', codes: CODES });
+      await until(() => one.phase === 'ended');
+      await world.quiet();
+      // The page still shows its screens, and knows of the codes that nobody has seen.
+      expect([two.phase, two.identity, hasMarker()]).toEqual(['ready', ANA, false]);
+      expect((await two.settings.all()).codesUnseen).toHaveLength(1);
+    },
+  );
 });
