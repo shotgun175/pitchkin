@@ -135,3 +135,20 @@ export function takesLinks(world: World): (r: Request) => Reply | null {
     return { kind: 'ok', body: { ...synced, results: [...synced.results, ...results] } };
   };
 }
+
+/**
+ * Lets the clock of a world run until something is so. The round after a join, or after a change, comes some
+ * seconds later by that clock, and what the browser itself does in between takes real time.
+ */
+export async function later(world: World, is: () => void): Promise<void> {
+  for (let turns = 200; ; turns -= 1) {
+    try {
+      is();
+      return;
+    } catch (error) {
+      if (turns === 0) throw error;
+    }
+    await world.pass(1_000);
+    await new Promise((done) => setTimeout(done, 30));
+  }
+}

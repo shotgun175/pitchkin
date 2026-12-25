@@ -9,7 +9,7 @@ import ShareGroup from '../../src/lib/ui/ShareGroup.svelte';
 import { createGroup, G, G2 } from '../node/sync/helpers/make';
 import { ANA } from '../node/sync/helpers/phone';
 import type { Request } from '../node/sync/helpers/phone';
-import { takesLinks } from './app/door';
+import { later as laterIn, takesLinks } from './app/door';
 import { World } from './app/tab';
 import { expectNoAxe } from './ui/axe';
 import { expectNoOverflow, resetPage, smallTargets, THEMES, useTheme } from './ui/look';
@@ -43,6 +43,9 @@ afterEach(async () => {
 const soon = (is: () => void): Promise<void> => vi.waitFor(is, { timeout: 10_000 });
 const text = (): string =>
   document.body.innerText.replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ');
+/** The same, when the clock has to run for it. */
+const saysLater = (words: string): Promise<void> =>
+  laterIn(world, () => expect(text()).toContain(words));
 const says = (words: string): Promise<void> => soon(() => expect(text()).toContain(words));
 const sheet = (): HTMLElement | null => document.querySelector('dialog[open]');
 const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -116,7 +119,7 @@ describe('giving the link away', () => {
       if (had !== undefined) Object.defineProperty(navigator, 'share', had);
     });
     const main = (container: HTMLElement): string[] =>
-      [...container.querySelectorAll<HTMLElement>('[data-kind="main"]')].map((each) =>
+      [...container.querySelectorAll<HTMLElement>('main [data-kind="main"]')].map((each) =>
         each.innerText.trim(),
       );
 
@@ -156,9 +159,12 @@ describe('giving the link away', () => {
 
   it('gives the link of now, not the one that the phone knew', async () => {
     const app = await world.started();
+    // Whoever comes right after a round has what it brought.
+    await world.pass(3_000);
+    const { length } = world.syncs;
     world.server.need(G).link = OTHER;
     await show(app);
-    await soon(() => expect(world.syncs.length).toBeGreaterThan(1));
+    await soon(() => expect(world.syncs).toHaveLength(length + 1));
     await world.quiet();
     await button('Copy').click();
     expect(copy.mock.lastCall).toEqual([textOf(OTHER)]);
@@ -189,7 +195,7 @@ describe('giving the link away', () => {
       state,
     });
     await show(app);
-    await says("This group was deleted, so its link doesn't work.");
+    await saysLater("This group was deleted, so its link doesn't work.");
     expect(button('Copy').query()).toBeNull();
   });
 });
@@ -271,7 +277,7 @@ describe('a new link', () => {
     loses(true);
     await button('Make a new link').click();
     await answer('Make a new link');
-    await says("There's a new link");
+    await saysLater("There's a new link");
     await button('Copy').click();
     expect(copy.mock.lastCall).toEqual([textOf(linkNow() ?? '')]);
     expect(changes()).toHaveLength(1);
@@ -284,7 +290,7 @@ describe('a new link', () => {
     loses(false);
     await button('Make a new link').click();
     await answer('Make a new link');
-    await says("This didn't work. Try again in a moment.");
+    await saysLater("This didn't work. Try again in a moment.");
     expect(linkNow()).toBe(OLD);
     await button('Copy').click();
     expect(copy.mock.lastCall).toEqual([textOf(OLD)]);
@@ -365,7 +371,7 @@ describe('a link that is off', () => {
     await world.quiet();
     world.server.need(G).link = null;
     await app.syncNow('visible');
-    await says('The link is off.');
+    await saysLater('The link is off.');
     expect(button('Copy').query()).toBeNull();
   });
 });

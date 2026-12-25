@@ -13,7 +13,7 @@ import OpenedGroup from '../../src/lib/ui/OpenedGroup.svelte';
 import { addSeat, G, G2, seat } from '../node/sync/helpers/make';
 import { addShared, ANA } from '../node/sync/helpers/phone';
 import type { Answer } from '../node/auth/web';
-import { Door, refusal } from './app/door';
+import { Door, later as laterIn, refusal } from './app/door';
 import { GUEST, World } from './app/tab';
 import { expectNoAxe } from './ui/axe';
 import { expectNoOverflow, resetPage, smallTargets, THEMES, useTheme } from './ui/look';
@@ -65,18 +65,7 @@ const soon = (is: () => void): Promise<void> => vi.waitFor(is, { timeout: 10_000
 const wordsOf = (element: HTMLElement | null): string =>
   (element?.innerText ?? '').replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ');
 const text = (): string => wordsOf(document.body);
-/** Lets time pass until something is so: the round after a join comes up to two seconds later. */
-async function later(is: () => void): Promise<void> {
-  for (let n = 0; n < 8; n += 1) {
-    await world.pass(3_000);
-    try {
-      return is();
-    } catch {
-      // Not yet.
-    }
-  }
-  is();
-}
+const later = (is: () => void): Promise<void> => laterIn(world, is);
 const says = (words: string): Promise<void> => soon(() => expect(text()).toContain(words));
 const sheet = (): HTMLElement | null => document.querySelector('dialog[open]');
 const sheetText = (): string => wordsOf(sheet());
