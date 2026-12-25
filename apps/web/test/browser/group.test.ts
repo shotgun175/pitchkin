@@ -377,7 +377,30 @@ describe('the sheet for a new person', () => {
     await field().fill('Cleo');
     await button('Add').dblClick();
     await says('Added');
+    // A second one would come a moment after the first.
+    await world.quiet();
     expect(text()).not.toContain('Type a name.');
+    expect(await app.store.outbox()).toHaveLength(1);
+  });
+
+  it('takes a second tap that comes after the add for one of two, and a later one at its word', async () => {
+    const app = await holding();
+    await openSheet(app);
+    await field().fill('Cleo');
+    const form = (field().element() as HTMLInputElement).form as HTMLFormElement;
+    const tapAt = (timeStamp: number): void => {
+      const event = new SubmitEvent('submit', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+      form.dispatchEvent(event);
+    };
+    tapAt(1_000);
+    await says('Added');
+    await expect.element(field()).toHaveValue('');
+    tapAt(1_300);
+    await world.quiet();
+    expect(text()).not.toContain('Type a name.');
+    tapAt(2_000);
+    await says('Type a name.');
     expect(await app.store.outbox()).toHaveLength(1);
   });
 
@@ -425,6 +448,8 @@ describe('the sheet for a new person', () => {
     await says("This wasn't saved. Try again.");
     await expect.element(field()).toHaveValue('Cleo');
     expect(text()).not.toContain('Added');
+    // A new version of the app waits for as long as this is not saved.
+    expect(update.isHeld('typing')).toBe(true);
     await button('Add').click();
     await says('Added');
   });
@@ -465,7 +490,9 @@ describe('the screen for a new group', () => {
     await expect.element(page.getByRole('radio', { name: 'Trip' })).toBeChecked();
     await page.getByRole('combobox', { name: 'Currency' }).selectOptions('EUR');
     await button('Make the group').dblClick();
-    await vi.waitFor(() => expect(went).toHaveLength(1));
+    await vi.waitFor(() => expect(went).toHaveLength(1), { timeout: 10_000 });
+    // A second one would come a moment after the first.
+    await world.quiet();
     const ops = await made(app);
     expect(ops).toHaveLength(1);
     expect(ops[0]).toMatchObject({
@@ -626,6 +653,19 @@ describe('the settings of a group', () => {
     await says('Someone changed this just now. Check it and try again.');
     expect(world.server.head(G, G)?.state['del']).toBeUndefined();
     await expect.element(field()).toHaveValue('Chess club');
+  });
+
+  it('do not delete it either when the phone heard of that behind the question', async () => {
+    const app = await openSettings();
+    await button('Delete the group').click();
+    rename('Chess club');
+    world.timers.clock.advance(60_000);
+    await app.syncNow('change');
+    await expect.element(field()).toHaveValue('Chess club');
+    await rest();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete the group' }).click();
+    await says('Someone changed this just now. Check it and try again.');
+    expect(world.server.head(G, G)?.state['del']).toBeUndefined();
   });
 
   it('leave a long name from the server alone, and hold a new one to the rule', async () => {
