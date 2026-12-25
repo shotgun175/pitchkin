@@ -234,6 +234,19 @@ describe('the banners say', () => {
     expect((await app.settings.all()).hiddenNotices).toEqual(['one']);
   });
 
+  it('what the owner has to say also after a sign-out that had to wait', async () => {
+    app.notices({ id: 'one', code: 'info', since: NOW, text: 'Back at 6' });
+    [app.phase, app.pending] = ['signed_out', true];
+    // Until it is finished the app has no database to read.
+    const all = vi.spyOn(app.settings, 'all').mockRejectedValue(new Error('no'));
+    await show();
+    await moment();
+    expect(shown()).toHaveLength(1);
+    all.mockRestore();
+    app.pending = false;
+    await say('Back at 6');
+  });
+
   it('that there is a new version, and what it waits for', async () => {
     update.state = 'ready';
     await show();

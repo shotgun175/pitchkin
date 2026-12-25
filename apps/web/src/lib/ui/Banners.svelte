@@ -51,7 +51,8 @@
     device = { hint: installHint(), isInstalled: isInstalled(), isApple: isApplePhone() },
   }: Props = $props();
 
-  const canRead = $derived(app.phase === 'ready' || app.phase === 'signed_out');
+  /** While a sign-out waits, the app has no database to read. */
+  const canRead = $derived(app.phase === 'ready' || (app.phase === 'signed_out' && !app.pending));
   const settings = $derived(
     canRead ? live<Settings | null>(() => app.settings.all(), null) : { value: null },
   );
