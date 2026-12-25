@@ -14,6 +14,15 @@
   const { leave, hasKept = false }: Props = $props();
 </script>
 
+{#snippet signIn()}
+  <Button href="/signin" kind={hasKept ? 'quiet' : 'main'}><Msg key="welcome.signin" /></Button>
+{/snippet}
+{#snippet paste()}
+  <PasteLink {leave} kind={hasKept ? 'main' : 'quiet'}
+    >{#if hasKept}<Msg key="welcome.again" />{:else}<Msg key="welcome.paste" />{/if}</PasteLink
+  >
+{/snippet}
+
 <Screen>
   <div class="hello">
     <Mark size={96} />
@@ -21,10 +30,8 @@
     <p class="line"><Msg key="welcome.line" /></p>
   </div>
   <div class="ways">
-    <Button href="/signin" kind={hasKept ? 'quiet' : 'main'}><Msg key="welcome.signin" /></Button>
-    <PasteLink {leave} kind={hasKept ? 'main' : 'quiet'}
-      >{#if hasKept}<Msg key="welcome.again" />{:else}<Msg key="welcome.paste" />{/if}</PasteLink
-    >
+    <!-- What the person has to do comes first. -->
+    {#if hasKept}{@render paste()}{@render signIn()}{:else}{@render signIn()}{@render paste()}{/if}
   </div>
   <p class="new"><Msg key="welcome.new" /></p>
   <nav>

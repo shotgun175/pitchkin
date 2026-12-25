@@ -116,6 +116,15 @@ describe('the list of groups', () => {
     expect(text()).not.toContain('New group');
   });
 
+  it('offers a guest who has a group no other one', async () => {
+    world.session = GUEST;
+    world.server.addName(G, seat(3), 'Bo');
+    world.server.enter(G, `d:${GUEST.tag}`, seat(3));
+    await show(await world.started());
+    await vi.waitFor(() => expect(rows()).toEqual(['B Book club 3 people']));
+    expect(text()).not.toContain('New group');
+  });
+
   it('does not say that there are none before the server has answered', async () => {
     world.server.groups.clear();
     const app = await world.started();

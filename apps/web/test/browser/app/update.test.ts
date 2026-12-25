@@ -758,6 +758,8 @@ describe('a version that the server refuses', () => {
     const next = here.workers.arrive();
     await refuse(here);
     expect(here.update.state).toBe('held');
+    // The server asked for it, and not the person.
+    expect(here.update.asked).toBe(false);
     await here.update.apply();
     await pass(10 * MINUTE);
     never(here.reload);
