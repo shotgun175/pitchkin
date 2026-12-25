@@ -163,6 +163,8 @@ export class App {
   private hasTried = $state(false);
   /** Says that the last round found another tab at it, whose answer is still to come. */
   private isOthers = false;
+  /** The number of sign-ins when the round that runs began; null when none runs. */
+  private roundSince: number | null = null;
   /** Lets go of the end of the wait for another tab. */
   private dropWait = (): void => undefined;
   private seen = $state.raw<Look | null>(null);
@@ -730,14 +732,20 @@ export class App {
 
   /** Asks for the first round since somebody came or since the start, and takes note of its end. */
   private async tryFirst(trigger: 'open' | 'change'): Promise<void> {
+    const { roundSince, signIns } = this;
     this.isOthers = false;
     this.dropWait();
     try {
+      // The round of whoever was here before may be at its end still, and is not the one that is asked for.
+      if (roundSince !== null && roundSince !== signIns) await this.triggers.fire(trigger);
       await this.triggers.fire(trigger);
     } finally {
-      // The next round of this tab says more. The other one may never end, as when the phone put it to sleep.
-      if (!this.isOthers) this.hasTried = true;
-      else if (!this.isClosed) this.dropWait = this.p.after(OTHERS, () => (this.hasTried = true));
+      // Whoever came meanwhile has a first round of their own.
+      if (signIns === this.signIns) {
+        // The next round of this tab says more. The other one may never end, as when the phone put it to sleep.
+        if (!this.isOthers) this.hasTried = true;
+        else if (!this.isClosed) this.dropWait = this.p.after(OTHERS, () => (this.hasTried = true));
+      }
     }
   }
 
@@ -941,6 +949,16 @@ export class App {
 
   /** Makes one round, unless a tab asks who is here. */
   private async round(): Promise<Ended> {
+    this.roundSince = this.signIns;
+    try {
+      return await this.oneRound(this.signIns);
+    } finally {
+      this.roundSince = null;
+    }
+  }
+
+  /** Does the work of a round that began after so many sign-ins. */
+  private async oneRound(signIns: number): Promise<Ended> {
     if (this.isOver()) return 'done';
     // Another tab has begun to sign the phone out.
     if (await isCertain(this.p.limit)) this.gone();
@@ -961,10 +979,14 @@ export class App {
       await this.settle(before, outcome?.status ?? null, outcome ?? undefined);
       // Only an answer from after the last sign-in says what the server knows of this session.
       if (this.answers > answers) void this.settlePush();
-      this.isOthers = outcome?.status === 'busy';
-      if (!this.isOthers) this.hasTried = true;
+      const isBusy = outcome?.status === 'busy';
+      // Of whoever came since, it says nothing.
+      if (signIns === this.signIns) {
+        this.isOthers = isBusy;
+        if (!isBusy) this.hasTried = true;
+      }
       if (outcome === null) throw new AppError('busy');
-      return this.isOthers ? 'busy' : 'done';
+      return isBusy ? 'busy' : 'done';
     });
   }
 

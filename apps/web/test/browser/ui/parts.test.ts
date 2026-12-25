@@ -232,6 +232,8 @@ describe('Name', () => {
   });
 
   it('gets no more lines where only the place is narrow', async () => {
+    // Another font leaves the name more room. A page that may not have this one fails here, and says so.
+    await document.fonts.load('17px "Bricolage Grotesque Variable"');
     const { container } = await render(NameRow, { name: LONG + LONG, amount: true, lines: 1 });
     const name = find(container, '.name');
     expect(find(container, '.main').clientWidth).toBeLessThan(153);
