@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App, AppPorts } from '../../../src/lib/app/app.svelte';
 import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
-import { SYNC_LOCK } from '../../../src/lib/sync';
+import { SYNC_LOCK, type Reply } from '../../../src/lib/sync';
 import { addBill } from '../../node/sync/helpers/make';
 import { until } from '../db/names';
 import { asks, MOM, problem, World } from './tab';
 
 // A phone is signed out from elsewhere, and while one page empties it others go on.
 
+const SIGN_OUT = '/api/auth/signout';
 /** A page that the browser froze: its timers stand still too, so no step of it ends by a limit. */
 const FROZEN: Partial<AppPorts> = { limit: () => () => undefined };
 
@@ -23,6 +24,13 @@ afterEach(async () => {
   localStorage.clear();
   for (const key of await caches.keys()) await caches.delete(key);
 });
+
+/** The server ends the session, as a sign-out does. */
+const signsOut = ({ path }: { path: string }): Reply | null => {
+  if (path !== SIGN_OUT) return null;
+  world.session = null;
+  return { kind: 'ok', body: {} };
+};
 
 /** One tab hears that the phone was signed out from elsewhere; the cookie went with that answer. */
 function hears(app: App): void {
@@ -205,4 +213,34 @@ it('leaves the marker of a sign-out that a person asked for, whoever comes in me
   await app.enter(asks(world, MOM));
   expect(mark).not.toBeNull();
   expect(localStorage.getItem(PENDING)).toBe(mark);
+});
+
+describe('a tab that has ended', () => {
+  it('goes on saying why when the phone of the next person is signed out from elsewhere', async () => {
+    const [one, two] = [await world.started(), await world.started()];
+    world.before = signsOut;
+    await one.signOut(null);
+    await until(() => two.phase === 'ended');
+    expect(two.reason).toBe('other_tab');
+    await world.stop(one);
+    const next = await world.started();
+    await next.enter(asks(world, MOM));
+    await world.quiet();
+    hears(next);
+    await until(() => next.phase === 'ended');
+    await new Promise((done) => setTimeout(done, 300));
+    expect([next.reason, two.reason]).toEqual(['revoked', 'other_tab']);
+  });
+
+  it.each(['offline', 'unfinished'] as const)(
+    'goes on saying that its own sign-out is %s, whatever it hears first',
+    async (reason) => {
+      const [one, two] = [await world.started(), await world.started()];
+      one['show']('ended', reason);
+      hears(two);
+      await until(() => two.phase === 'ended');
+      await new Promise((done) => setTimeout(done, 300));
+      expect(one.reason).toBe(reason);
+    },
+  );
 });

@@ -190,6 +190,8 @@ export class App {
   private isRevoking = false;
   /** Says that this tab has begun to use the database, so that a wipe is for it too. */
   private isUsing = false;
+  /** Says that this tab has heard why the phone was emptied. A later word is about somebody else. */
+  private isTold = false;
   private isClosed = false;
   private readonly counted = $derived.by((): Unsent => {
     const { seen } = this;
@@ -718,8 +720,9 @@ export class App {
 
   /** Ends the page, or says better why it has ended: it may have seen before the word that all is going. */
   private hearWipe(why: WhyWiped): void {
-    if (this.shownPhase === 'ended' && ['emptied', 'other_tab'].includes(this.shownReason ?? ''))
-      this.show('ended', why);
+    const isBetter = !this.isTold && ['emptied', 'other_tab'].includes(this.shownReason ?? '');
+    this.isTold = true;
+    if (this.shownPhase === 'ended' && isBetter) this.show('ended', why);
     this.gone(why);
   }
 
