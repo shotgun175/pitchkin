@@ -267,6 +267,17 @@ describe('what was given up for a sign-in whose answer was lost', { timeout: 30_
     expect((await store.outbox()).map(({ id }) => id)).toEqual([second, KEPT]);
   });
 
+  it('that is certain by now stays so when the next request works too', () => {
+    const [first, second] = GIVEN as [string, string];
+    const gaveUp = new GaveUp();
+    gaveUp.ask([first], null);
+    gaveUp.settle();
+    // The store has not deleted the first one yet.
+    gaveUp.ask([second], null);
+    gaveUp.settle();
+    expect(gaveUp.ids).toEqual([first, second]);
+  });
+
   it('that is certain by now stays so when somebody comes in elsewhere, also without room', () => {
     const [first, second] = GIVEN as [string, string];
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
