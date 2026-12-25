@@ -216,11 +216,11 @@
     "note": "A banner on the first screen when a session is over."
   },
   "banner.expired_account": {
-    "message": "You've been signed out on this phone. {n, plural, one {Your # unsent change is still here. Sign in to the same account to send it.} other {Your # unsent changes are still here. Sign in to the same account to send them.}}",
-    "note": "The same as banner.expired when a person with an account made changes that were not sent."
+    "message": "You've been signed out on this phone. {n, plural, one {Your # unsent change is still here. Sign in to the same account to send it. Another account would remove it.} other {Your # unsent changes are still here. Sign in to the same account to send them. Another account would remove them.}}",
+    "note": "The same as banner.expired when a person with an account made changes that were not sent. They are deleted when somebody signs in to another account."
   },
   "banner.expired_both": {
-    "message": "You've been signed out on this phone. Your {n} unsent changes are still here. Open the group's link again and pick the same name to send some of them. Sign in to the same account to send the others.",
+    "message": "You've been signed out on this phone. Your {n} unsent changes are still here. Open the group's link again and pick the same name to send some of them. Sign in to the same account to send the others. Another account would remove them.",
     "note": "The same as banner.expired when some of the changes were made without an account and some with one. There are two or more."
   },
   "banner.expired_guest": {

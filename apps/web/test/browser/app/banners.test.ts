@@ -86,13 +86,13 @@ describe('the banners say', () => {
       "an account's",
       2,
       0,
-      `${KEPT} Your 2 unsent changes are still here. Sign in to the same account to send them.`,
+      `${KEPT} Your 2 unsent changes are still here. Sign in to the same account to send them. Another account would remove them.`,
     ],
     [
       'those of both',
       3,
       1,
-      `${KEPT} Your 3 unsent changes are still here. Open the group's link again and pick the same name to send some of them. Sign in to the same account to send the others.`,
+      `${KEPT} Your 3 unsent changes are still here. Open the group's link again and pick the same name to send some of them. Sign in to the same account to send the others. Another account would remove them.`,
     ],
   ])('what a session that ended left here: %s', async (_whose, kept, keptGuest, words) => {
     Object.assign(app, { phase: 'signed_out', reason: 'expired', identity: null });
