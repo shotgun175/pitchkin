@@ -838,6 +838,10 @@ function isRightReason(
       ? namesOn(op.s as unknown as Json).map((id) => book?.last(id)?.state)
       : [];
   const isOut = wasIn && places?.has(g) !== true;
+  // Somebody may take a new group back in one tab while they type in it in another.
+  const isTakenBack = [...w.typed.values()].some(
+    (each) => each.op.k === 'group.create' && each.op.g === g && w.letGo.has(each.op.id),
+  );
   // The reason is that of the phone, which may have had another name since the change was typed. A log that
   // was erased says nothing.
   const names = [...(w.lastAs.get(`${phone.name}/${g}`) ?? [])];
@@ -854,6 +858,7 @@ function isRightReason(
       return op.k === 'group.create' && op.create.seat.name === ' ';
     // A group that never was, or in which the phone is, is not one that it left.
     case 'not_found':
+      return isOut || (isTakenBack && places?.has(g) !== true);
     case 'unknown':
     case 'link_reset':
     case 'signed_out':

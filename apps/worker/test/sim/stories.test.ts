@@ -1,4 +1,5 @@
 import { HOT_STATEMENTS } from '@pitchkin/db';
+import type { PhoneOp } from '@pitchkin/engine';
 import {
   Broken,
   checkInvariants,
@@ -16,6 +17,7 @@ import {
 import fc from 'fast-check';
 import { describe, expect, inject, it } from 'vitest';
 import { reviewList } from '../../../web/src/lib/sync/outbox';
+import type { OutboxItem } from '../../../web/src/lib/sync/types';
 import { DAILY } from '../../src/limits';
 import type { Db } from '../../src/ports/db';
 import { hear, PER_STORY, SEEDS, share, stories, tellAll, WIDE } from './hear';
@@ -218,6 +220,17 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       },
     ],
   ],
+  'a new group that is taken back in one tab while a bill for it is typed in another': [
+    3,
+    [
+      { do: 'group', p: 5, a: 9, b: 0 },
+      {
+        do: 'together',
+        steps: steps(['takeBack', 11, 815, 730], ['bill', 2, 815, 730]),
+        order: [],
+      },
+    ],
+  ],
   // The first number means a sign-out and then a join, the second that the answer is lost after its cookie.
   'an account that signs out and a guest who joins on its phone, and neither answer is heard': [
     3,
@@ -387,6 +400,31 @@ describe('phones against the real server', () => {
       await expect(checkQuiescent(w)).rejects.toThrow('what was refused was refused rightly');
     },
   );
+
+  // Only a start that was taken back, and that did not land after all, leaves a bill without a group.
+  it.each([
+    ['its start still waits', 1],
+    ['its start was on its way when it was taken back, and landed', 2],
+    ['the start that was taken back is that of another group', 2],
+  ])('a phone that takes a group for unknown though %s', async (why, p) => {
+    const w = await hear([], 3);
+    const phone = w.phone(p);
+    // The start of a guest is refused, and stays.
+    await go(w, steps(['group', p, 9]));
+    const start = (await phone.memory.outbox()).find(({ op }) => op.k === 'group.create');
+    expect(start).toBeDefined();
+    await comeToRest(w);
+    await checkQuiescent(w);
+    expect(w.landed.has(start?.id ?? '')).toBe(p === 2);
+    if (p === 2) w.letGo.add(start?.id ?? '');
+
+    const g = why.includes('another') ? w.newId() : (start?.g ?? '');
+    const head = { id: w.newId(), g, at: 0, e: w.newId(), b: 0 };
+    await w.type(phone, { ...head, k: 'expense.put', s: {} } as PhoneOp, null);
+    const item = (await phone.memory.outbox()).find(({ id }) => id === head.id) as OutboxItem;
+    await phone.memory.commit({ outboxPut: [{ ...item, reason: 'not_found' }] });
+    await expect(checkQuiescent(w)).rejects.toThrow('what was refused was refused rightly');
+  });
 
   // It never hears that it was in the group again, so it asks nothing of it and keeps the older reason.
   it('a phone that is told of a removed name, and is in and out again without hearing of it', async () => {
