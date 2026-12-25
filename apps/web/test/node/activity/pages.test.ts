@@ -39,7 +39,10 @@ const event = (seq: number, at: number): AccountEvent => ({
 describe('the feed that the phone has', () => {
   it('has nothing on a phone without a group', async () => {
     const page = await read(new Phone(null, null));
-    expect(page).toEqual({ lines: [], titles: new Map(), ask: [], hasMore: false });
+    expect(page).toEqual({
+      ...{ lines: [], titles: new Map(), ask: [], hasMore: false },
+      isListed: false,
+    });
   });
 
   it('mixes the groups by time, and names their people', async () => {

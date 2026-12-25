@@ -24,7 +24,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-type FeedApp = Pick<App, 'store' | 'history' | 'answered' | 'last' | 'time'>;
+type FeedApp = Pick<App, 'store' | 'history' | 'tried' | 'time'>;
 const rows = (): string[] =>
   [...document.querySelectorAll<HTMLElement>('li')].map(({ innerText }) =>
     innerText.replace(/\s+/g, ' ').trim(),
@@ -32,7 +32,7 @@ const rows = (): string[] =>
 const more = page.getByRole('button', { name: 'Show more' });
 /** An app whose older changes a test answers for. */
 const answering = (app: App, history: App['history']): FeedApp => ({
-  ...{ store: app.store, history, answered: true, last: app.last, time: app.time },
+  ...{ store: app.store, history, tried: true, time: app.time },
 });
 /** Takes the oldest change of a group off the phone, so that only the server has it. */
 async function hasOlder(g = G): Promise<void> {
@@ -54,18 +54,28 @@ describe('what happened', () => {
     await expectNoAxe(container);
   });
 
-  it('says that nothing has happened only once the server has answered', async () => {
+  it('says that nothing has happened only once the server has said which groups there are', async () => {
     const app = await world.started();
-    const store = {
-      read: () => Promise.resolve({ lines: [], titles: new Map(), ask: [], hasMore: false }),
-    } as unknown as App['store'];
-    const early: FeedApp = { ...answering(app, vi.fn()), store, answered: false, last: null };
+    const empty = (isListed: boolean): FeedApp['store'] =>
+      ({
+        read: () =>
+          Promise.resolve({ lines: [], titles: new Map(), ask: [], hasMore: false, isListed }),
+      }) as unknown as FeedApp['store'];
+    const early: FeedApp = { ...answering(app, vi.fn()), store: empty(false), tried: false };
     const { rerender } = await render(ActivityList, { app: early });
     await expect.element(page.getByText('Loading')).toBeInTheDocument();
     // Long enough for the phone's own copy to be read, which is empty.
     await new Promise((done) => setTimeout(done, 200));
     expect(document.body.innerText).not.toContain('Nothing has happened yet');
-    await rerender({ app: { ...early, answered: true } });
+    expect(document.body.innerText).not.toContain("couldn't be loaded");
+    // The first round is over, and nobody could be asked.
+    await rerender({ app: { ...early, tried: true } });
+    await expect
+      .element(page.getByRole('heading', { name: "Your groups couldn't be loaded yet." }))
+      .toBeVisible();
+    expect(document.body.innerText).not.toContain('Nothing has happened yet');
+    await expectNoAxe(document.body);
+    await rerender({ app: { ...early, store: empty(true) } });
     await expect
       .element(page.getByRole('heading', { name: 'Nothing has happened yet' }))
       .toBeVisible();

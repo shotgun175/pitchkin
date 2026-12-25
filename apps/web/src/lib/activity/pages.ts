@@ -13,6 +13,8 @@ export type FeedPage = {
   ask: string[];
   /** Whether there is more, on the phone or on the server. */
   hasMore: boolean;
+  /** Says that the server has said which groups there are, so that no line means that nothing happened. */
+  isListed: boolean;
 };
 
 /** The newest rows of a group, one by one without a hole, as many as so many lines can need. */
@@ -39,7 +41,7 @@ export async function readFeed(
   count: number,
   left: readonly string[],
 ): Promise<FeedPage> {
-  const [{ identity }, groups] = await Promise.all([store.meta(), store.groups()]);
+  const [{ identity, listed }, groups] = await Promise.all([store.meta(), store.groups()]);
   const titles = new Map(groups.map(({ id, group, member }) => [id, group?.name ?? member.name]));
   const parts = await Promise.all(
     groups.map(async (group) => {
@@ -69,5 +71,6 @@ export async function readFeed(
     titles,
     ask: open.map(({ id }) => id),
     hasMore: all.length > count || parts.some(({ end }) => end > -Infinity),
+    isListed: listed,
   };
 }

@@ -15,15 +15,12 @@
   import Screen from './Screen.svelte';
   import Tile from './Tile.svelte';
 
-  const { app }: { app: Pick<App, 'store' | 'history' | 'answered' | 'last' | 'time'> } = $props();
+  const { app }: { app: Pick<App, 'store' | 'history' | 'tried' | 'time'> } = $props();
 
   const activity = $derived(new Activity(app));
   $effect(() => activity.watch());
   const page = $derived(activity.page);
-  /** Nobody can say yet that there is nothing: the first answer of the server is on its way. */
-  const isEarly = $derived(
-    page === null || (page.lines.length === 0 && !app.answered && app.last === null),
-  );
+  const isEmpty = $derived(page !== null && page.lines.length === 0 && !page.hasMore);
 
   // Every notice about the account leads here. A link that was open is given up with its screen, or it would
   // keep new versions away for good.
@@ -31,10 +28,13 @@
 </script>
 
 <Screen title={t('tab.activity')} tabs>
-  {#if page === null || isEarly}
+  {#if page === null || (isEmpty && !page.isListed && !app.tried)}
     <Busy label={t('ui.loading')} />
-  {:else if page.lines.length === 0 && !page.hasMore}
-    <Empty icon="activity" title={t('feed.empty_title')}><p><Msg key="feed.empty" /></p></Empty>
+  {:else if isEmpty && !page.isListed}
+    <!-- Only the server can say that nothing has happened, and it could not be asked. -->
+    <Empty icon="activity" title={t('groups.not_loaded')}><Msg key="groups.keeps_trying" /></Empty>
+  {:else if isEmpty}
+    <Empty icon="activity" title={t('feed.empty_title')}><Msg key="feed.empty" /></Empty>
   {:else}
     {#if page.lines.length > 0}
       <Card rows>
