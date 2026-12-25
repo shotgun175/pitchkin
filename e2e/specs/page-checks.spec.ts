@@ -99,6 +99,11 @@ const pages: Record<ListCheck, { good: Record<string, string>; bad: [string, str
           -webkit-box-orient: vertical; -webkit-line-clamp: 2; width: 90px">${'some words '.repeat(6)}</p>`,
           'higher',
         ],
+        [
+          'a line that something further out cuts',
+          '<div style="width: 90px; overflow: hidden"><p style="width: 300px">Hello out there</p></div>',
+          'wider than its place, div',
+        ],
         ['half of a line', '<p style="height: 12px; overflow: hidden">Hello</p>', 'higher'],
       ],
     },
@@ -190,11 +195,23 @@ test('covered finds what the phone or a bar hides for good', async ({ page }) =>
   expect(
     await covered(page100('59px 0 34px', '<button class="control" style="margin-top: -30px">Up')),
   ).toContain('button "Up" is under the upper edge');
+  // A heading that sticks to the upper edge may start anywhere, also where the home bar is.
+  const sticky = (top: number): string =>
+    `<div style="height: 640px"></div><h2 style="position: sticky; top: ${top}px; margin: 0">May</h2>`;
+  expect(await covered(page100('59px 0 34px', sticky(59) + long))).toBe('');
+  expect(await covered(page100('59px 0 34px', sticky(0) + long))).toBe(
+    '"May" is under the upper edge',
+  );
   expect(await openSheet(34)).toBe('');
   expect(await openSheet(0)).toContain('button "Done" is under the lower edge');
 });
 
-test('tabProblems finds what Tab misses, leads astray or does not show', async ({ page }) => {
+test('tabProblems finds what Tab misses, leads astray or does not show', async ({
+  browserName,
+  page,
+}) => {
+  // The sweep walks in Chromium only. WebKit scrolls to what has the focus a moment too late for this.
+  test.skip(browserName !== 'chromium', 'only desktop-keyboard sweeps with Tab');
   const walk = async (body: string): Promise<string> => {
     await show(page, body);
     return (await tabProblems(page, await checksIn(page))).join('\n');
@@ -230,6 +247,10 @@ test('tabProblems finds what Tab misses, leads astray or does not show', async (
       `<style>html { scroll-padding-bottom: 80px }</style>${tall}${button('Last')}<br><br><br><br><br>${bar}`,
     ),
   ).toBe('');
+
+  await show(page, `${bar}<dialog style="margin: auto 0 0; border: 0">${button('Done')}</dialog>`);
+  await page.evaluate(() => document.querySelector('dialog')?.showModal());
+  expect(await tabProblems(page, await checksIn(page))).toEqual([]);
 });
 
 test('movement finds what moves by itself and what a tap sets going', async ({ page }) => {
@@ -243,15 +264,23 @@ test('movement finds what moves by itself and what a tap sets going', async ({ p
     '<style>@keyframes a { to { opacity: 0 } }</style><i style="animation: a 9s">Busy</i>';
   expect(await (await checks(beat)).evaluate((all) => all.movement())).toEqual(['i "Busy" moves']);
 
-  const tapped = await checks('<nav><a href="#a">Tab</a></nav><button class="control">Go</button>');
+  const tapped = await checks(
+    `<style>.short { animation: a 1ms } @keyframes a { to { opacity: 0 } }</style>
+      <nav><a href="#a">Tab</a></nav><button class="control">Go</button><p>One</p><p>Two</p>`,
+  );
   await page.evaluate(() =>
-    document.querySelector('button')?.addEventListener('click', ({ currentTarget }) => {
-      (currentTarget as Element).animate({ opacity: 0 }, 1);
-      (currentTarget as Element).animate({ opacity: 0 }, 9_000);
+    document.querySelector('button')?.addEventListener('click', () => {
+      const [one, two] = document.querySelectorAll('p');
+      // The first is over before anybody can look at what runs.
+      one?.classList.add('short');
+      requestAnimationFrame(() => two?.animate({ opacity: 0 }, 9_000));
     }),
   );
   await (await tapped.evaluateHandle((all) => all.toTap())).asElement()?.tap();
-  expect(await tapped.evaluate((all) => all.movement())).toEqual(['button "Go" moves']);
+  expect(await tapped.evaluate((all) => all.movement())).toEqual([
+    'p "One" moves',
+    'p "Two" moves',
+  ]);
 });
 
 test('axe finds little contrast and a button without a name, but not what is allowed', async ({
