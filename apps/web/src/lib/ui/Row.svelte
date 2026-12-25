@@ -5,7 +5,7 @@
   import { takeFocus } from './press.ts';
 
   type Props = {
-    href?: string;
+    href?: string | undefined;
     onclick?: () => void;
     /** While what it does is under way: it ignores taps. */
     busy?: boolean;

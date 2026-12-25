@@ -220,6 +220,26 @@ describe('the welcome screen', () => {
     await expect.element(button("Open the group's link again")).toBeVisible();
     expect(text()).not.toContain('Paste a group link');
   });
+
+  it('asks an account whose changes are still here to sign in, before anything else', async () => {
+    app.unsent = { ...app.unsent, kept: 2, keptGuest: 0 };
+    await show();
+    await expect.element(button('Paste a group link')).toBeVisible();
+    expect(text()).not.toContain("Open the group's link again");
+  });
+
+  it('forgets the text of last time when the link is asked for again', async () => {
+    copied('');
+    await show();
+    await button('Paste a group link').click();
+    const field = page.getByRole('textbox', { name: 'Link' });
+    await field.fill('https://example.com/g/1');
+    await wait(450);
+    await button('Close').click();
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    await button('Paste a group link').click();
+    await expect.element(field).toHaveValue('');
+  });
 });
 
 describe('the screen after a sign-out', () => {
@@ -248,10 +268,23 @@ describe('the screen after a sign-out', () => {
     ['unfinished', false, 'This phone could not finish signing out.'],
     ['emptied', false, 'This browser removed everything Pitchkin kept here.'],
   ] as const)('says of %s (pending: %s): %s', async (reason, pending, words) => {
-    Object.assign(app, { reason, pending });
+    Object.assign(app, { reason, pending, online: false });
     await show();
     await vi.waitFor(() => expect(text()).toContain(words));
+    const titles = { unfinished: 'Not signed out yet', emptied: "Pitchkin's storage was emptied" };
+    const title = reason in titles ? titles[reason as keyof typeof titles] : "You're signed out";
+    await expect.element(heading(title)).toBeVisible();
     expect(text()).not.toContain('removed too');
+    // This screen says all that there is to say.
+    expect(document.querySelector('.banner')).toBeNull();
+  });
+
+  it('says also of a single change that it is lost', async () => {
+    Object.assign(app, { reason: 'revoked', lost: 1 });
+    await show();
+    await vi.waitFor(() =>
+      expect(text()).toContain("1 change that hadn't been sent was removed too."),
+    );
   });
 
   it('goes on only with a network', async () => {
@@ -284,17 +317,20 @@ describe('the screen of an app that cannot start', () => {
 });
 
 describe('the error screen', () => {
-  it('leads home, or loads a page that is too old again', async () => {
+  it('leads home, or loads a page again of which a part did not come', async () => {
     const reload = vi.fn(() => Promise.resolve());
     const { container, rerender } = await render(Failed, { why: 'nowhere', reload });
     await expect.element(heading("There's nothing here")).toBeVisible();
     expect(find(container, 'a').getAttribute('href')).toBe('/');
+    expect(find(container, 'a').textContent.trim()).toBe('Back to Pitchkin');
+    expect(text()).toContain('The link may be old or incomplete.');
     await rerender({ why: undefined });
     await expect.element(heading('Something went wrong')).toBeVisible();
+    expect(text()).not.toContain('The link may be old');
     expect(find(container, 'a').getAttribute('href')).toBe('/');
     await rerender({ why: 'old' });
-    await expect.element(heading('Pitchkin was updated')).toBeVisible();
-    await button('Load it again').click();
+    await expect.element(heading("This part couldn't be loaded.")).toBeVisible();
+    await button('Try again').click();
     expect(reload).toHaveBeenCalledOnce();
     await expectNoAxe(container);
   });

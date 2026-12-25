@@ -119,6 +119,11 @@ export type SyncMeta = {
    * ended. It is stored before the request goes, so it outlasts a lost answer and an app that is stopped.
    */
   asked: boolean;
+  /**
+   * Says that the server has said which groups the one who is here is in, so that a store without a group
+   * means that there is none. A sign-in and every wipe take it back.
+   */
+  listed: boolean;
 };
 
 /** The settings of a phone that has not synced yet, and of one that was wiped. */
@@ -134,6 +139,7 @@ export const EMPTY_META: Readonly<SyncMeta> = Object.freeze({
   discarded: 0,
   wiped: false,
   asked: false,
+  listed: false,
 });
 
 /**

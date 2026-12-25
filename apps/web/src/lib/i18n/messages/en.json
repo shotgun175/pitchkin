@@ -191,6 +191,14 @@
     "message": "Your account may be ready. Sign in with the passkey you just made.",
     "note": "Shown when the answer to a sign-up with a passkey was lost, beside a button that signs in with a passkey."
   },
+  "banner.again_later": {
+    "message": "Pitchkin will try again later.",
+    "note": "The same as banner.again_soon when it takes longer, up to a day."
+  },
+  "banner.again_soon": {
+    "message": "Pitchkin will try again in a few minutes.",
+    "note": "Follows banner.only_here or banner.only_here_apple in the place of the button banner.send_now, while the app has to wait."
+  },
   "banner.discarded": {
     "message": "{n, plural, one {# change made under another name or account wasn't sent.} other {# changes made under another name or account weren't sent.}}",
     "note": "A banner that stays until it is put away: somebody else signed in, so what the person before had not sent was given up."
@@ -220,28 +228,48 @@
     "note": "A banner: the phone had no room for what the app wanted to keep."
   },
   "banner.install": {
-    "message": "Add Pitchkin to your Home Screen to get notices and open it faster.",
+    "message": "Add Pitchkin to your Home Screen to open it faster.",
     "note": "A banner in the browser of a phone."
+  },
+  "banner.install_chrome": {
+    "message": "To add Pitchkin to your Home screen, open this page in Chrome first.",
+    "note": "The same as banner.install_safari on Android."
   },
   "banner.install_go": {
     "message": "Show me how",
     "note": "The button on banner.install: opens the steps."
   },
+  "banner.install_safari": {
+    "message": "To add Pitchkin to your Home Screen, open this page in Safari first.",
+    "note": "Takes the place of banner.install in the browser inside another app on an iPhone, such as Instagram, which has no way to the Home Screen."
+  },
   "banner.later": {
     "message": "Your changes are saved on this phone and will be sent within a day.",
     "note": "A banner: the server has used up what it may do today."
   },
+  "banner.later_long": {
+    "message": "Changes haven't been sent for over a day. Pitchkin keeps trying.",
+    "note": "Takes the place of banner.later once a change has waited for more than a day."
+  },
   "banner.maintenance": {
-    "message": "Pitchkin is being worked on. You can keep adding things; they'll be sent later.",
+    "message": "Pitchkin is being worked on.",
     "note": "A banner while the server is closed."
+  },
+  "banner.maintenance_kept": {
+    "message": "You can keep adding things; they'll be sent later.",
+    "note": "Follows banner.maintenance on the same banner, but not where nothing can be saved, such as on a full phone."
   },
   "banner.nobodys": {
     "message": "{n, plural, one {# change from {day} is still on this phone, but Pitchkin can't tell who made it, so it can't be sent.} other {# changes from {day} are still on this phone, but Pitchkin can't tell who made them, so they can't be sent.}}",
     "note": "A banner. The day is that of the oldest change, such as December 24, 2026."
   },
   "banner.offline": {
-    "message": "You're offline. Changes are saved on this phone and sent later.",
+    "message": "You're offline.",
     "note": "A banner while the phone has no network."
+  },
+  "banner.offline_kept": {
+    "message": "Changes are saved on this phone and sent later.",
+    "note": "Follows banner.offline on the same banner, but not where nothing can be saved, such as on a full phone."
   },
   "banner.only_here": {
     "message": "{n, plural, one {# change is saved only in this browser. Keep this page open until it is sent.} other {# changes are saved only in this browser. Keep this page open until they are sent.}}",
@@ -256,7 +284,7 @@
     "note": "A banner: the server refused what the person added."
   },
   "banner.refused_go": {
-    "message": "See them",
+    "message": "Take a look",
     "note": "The button on banner.refused: opens the group that has the first of them."
   },
   "banner.remove": {
@@ -266,6 +294,10 @@
   "banner.remove_body": {
     "message": "Nobody can bring them back.",
     "note": "Below banner.remove_title. It is about one change or several."
+  },
+  "banner.remove_failed": {
+    "message": "That didn't work. Try again.",
+    "note": "In the sheet of banner.remove_title when the changes could not be removed."
   },
   "banner.remove_keep": {
     "message": "Keep them",
@@ -337,7 +369,7 @@
   },
   "broken.go": {
     "message": "Load it again",
-    "note": "A button on the screens of broken.title and error.old."
+    "note": "A button on the screen of broken.title."
   },
   "broken.locks": {
     "message": "This browser lacks something Pitchkin needs. Update it, then open Pitchkin again.",
@@ -401,19 +433,31 @@
   },
   "ended.unfinished": {
     "message": "This phone could not finish signing out. Open Pitchkin again when you are online, and sign out once more.",
-    "note": "Below ended.title when the phone was emptied, the server does not know of it, and the phone cannot remember that."
+    "note": "Below ended.unfinished_title when the phone was emptied, the server does not know of it, and the phone cannot remember that."
+  },
+  "ended.unfinished_title": {
+    "message": "Not signed out yet",
+    "note": "The heading above ended.unfinished: the server does not know of the sign-out, so it still counts the phone as signed in."
+  },
+  "error.again": {
+    "message": "Try again",
+    "note": "The button on the screen of error.old: loads the page again."
   },
   "error.home": {
-    "message": "Go to the start",
+    "message": "Back to Pitchkin",
     "note": "A link on the screens of error.title and error.nothing."
+  },
+  "error.link": {
+    "message": "The link may be old or incomplete.",
+    "note": "Below error.nothing."
   },
   "error.nothing": {
     "message": "There's nothing here",
     "note": "The heading of the screen for an address that the app does not have."
   },
   "error.old": {
-    "message": "Pitchkin was updated",
-    "note": "The heading of the screen when this page is too old to load the next one. Below it is the button broken.go."
+    "message": "This part couldn't be loaded.",
+    "note": "The heading of the screen when a part of the app did not come: there was no network, or the app has a newer version by now. Below it is the button error.again."
   },
   "error.title": {
     "message": "Something went wrong",
@@ -623,6 +667,10 @@
     "message": "This group isn't on this phone.",
     "note": "On the screen of a group that the phone does not have, when nobody knows why."
   },
+  "groups.keeps_trying": {
+    "message": "Pitchkin keeps trying.",
+    "note": "Below groups.not_loaded, in smaller letters: nobody has to do anything."
+  },
   "groups.kind": {
     "message": "What is it for?",
     "note": "Above the four kinds of a group when somebody makes one: home, trip, couple, other."
@@ -642,6 +690,10 @@
   "groups.kind.trip": {
     "message": "Trip",
     "note": "A kind of group: people who travel together."
+  },
+  "groups.left_unsent": {
+    "message": "{n, plural, one {# change not sent. Open the group's link to send it.} other {# changes not sent. Open the group's link to send them.}}",
+    "note": "Below the name of a group that is not on the phone any more: the person made changes in it that the server never got. A tap on the row leads to where the link is asked for."
   },
   "groups.loading.later": {
     "message": "This group couldn't be loaded yet. Pitchkin keeps trying.",
@@ -674,6 +726,10 @@
   "groups.new": {
     "message": "New group",
     "note": "A button in the list of groups, for a person with an account."
+  },
+  "groups.not_loaded": {
+    "message": "Your groups couldn't be loaded yet.",
+    "note": "Stands in the place of the list of groups while the server has not said yet which there are. groups.keeps_trying follows below."
   },
   "groups.off.loading": {
     "message": "This group is still loading. Try again in a moment.",
@@ -790,6 +846,10 @@
   "groups.waiting": {
     "message": "Not sent yet",
     "note": "Beside a group in the list, with a small cloud: something in it is only on this phone so far."
+  },
+  "groups.what_for": {
+    "message": "Make one for a trip, a home or a dinner.",
+    "note": "Below groups.empty and above the button groups.new: what a group is good for."
   },
   "groups.you": {
     "message": "You",

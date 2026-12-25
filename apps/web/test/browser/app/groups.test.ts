@@ -4,11 +4,15 @@ import { render } from 'vitest-browser-svelte';
 import type { App } from '../../../src/lib/app/app.svelte';
 import { i18n } from '../../../src/lib/i18n/index.svelte';
 import GroupList from '../../../src/lib/ui/GroupList.svelte';
+import { SYNC_LOCK } from '../../../src/lib/sync';
 import { addBill, createGroup, G, G2, seat } from '../../node/sync/helpers/make';
+import { addShared, ANA } from '../../node/sync/helpers/phone';
+import { closeFrames, openFrame } from '../frame';
 import { expectNoAxe } from '../ui/axe';
 import { expectNoOverflow } from '../ui/look';
-import { GUEST, World } from './tab';
+import { asks, GUEST, MOM, problem, syncsGet, World } from './tab';
 
+const SECOND = 1_000;
 let world: World;
 beforeEach(async () => {
   world = new World();
@@ -17,6 +21,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await world.end();
+  closeFrames();
   vi.restoreAllMocks();
 });
 
@@ -26,6 +31,14 @@ const show = (app: App): ReturnType<typeof render<typeof GroupList>> =>
 const rows = (): string[] =>
   [...document.querySelectorAll('li')].map((each) => each.innerText.replace(/\s+/g, ' ').trim());
 const text = (): string => document.body.textContent ?? '';
+
+/** Holds every answer to a sync back, until the function that this gives is called. */
+function holdSyncs(): () => void {
+  let letGo: () => void = () => undefined;
+  const over = new Promise<null>((done) => (letGo = () => done(null)));
+  world.before = ({ path }) => (path === '/api/sync' ? over : null);
+  return letGo;
+}
 
 describe('the list of groups', () => {
   it('shows a group with its people, and leads to it', async () => {
@@ -116,6 +129,12 @@ describe('the list of groups', () => {
     expect(text()).not.toContain('New group');
   });
 
+  it('has a way in for the link of another group', async () => {
+    // A link that is tapped in a message opens the browser and not the app on the Home Screen.
+    await show(await world.started());
+    await expect.element(page.getByRole('button', { name: 'Paste a group link' })).toBeVisible();
+  });
+
   it('offers a guest who has a group no other one', async () => {
     world.session = GUEST;
     world.server.addName(G, seat(3), 'Bo');
@@ -123,16 +142,206 @@ describe('the list of groups', () => {
     await show(await world.started());
     await vi.waitFor(() => expect(rows()).toEqual(['B Book club 3 people']));
     expect(text()).not.toContain('New group');
+    expect(text()).toContain('Paste a group link');
   });
 
-  it('does not say that there are none before the server has answered', async () => {
-    world.server.groups.clear();
-    const app = await world.started();
-    vi.spyOn(app, 'answered', 'get').mockReturnValue(false);
-    vi.spyOn(app, 'last', 'get').mockReturnValue(null);
-    await show(app);
-    await expect.element(page.getByText('Loading')).toBeVisible();
-    await new Promise((done) => setTimeout(done, 200));
-    expect(text()).not.toContain('No groups yet');
+  describe('that is empty', () => {
+    const NOT_YET = "Your groups couldn't be loaded yet.";
+    const NONE = 'No groups yet';
+    const failSyncs = (): void => {
+      world.before = syncsGet(problem(500, 'internal'));
+    };
+    beforeEach(() => world.server.groups.clear());
+
+    it.each([
+      ['an account', ANA, NONE, 'New group'],
+      ['a guest', GUEST, "Open a group's link to join it again.", 'Paste a group link'],
+    ])('says so without a network to %s that has heard it before', async (_, me, none, way) => {
+      world.session = me;
+      await world.stop(await world.started());
+      world.isOnline = false;
+      const app = await world.started();
+      await show(app);
+      await vi.waitFor(() => expect(text()).toContain(none));
+      expect(text()).not.toContain('Loading');
+      expect(text()).toContain(way);
+      expect(app.canSave).toBe(true);
+    });
+
+    it.each([
+      ['an account', ANA, 'New group'],
+      ['a guest', GUEST, 'Paste a group link'],
+    ])('waits for the first answer after %s came, and offers what works', async (_, me, way) => {
+      world.session = null;
+      const app = await world.started();
+      const letGo = holdSyncs();
+      await app.enter(asks(world, me));
+      await show(app);
+      // The word alone also stands there for the moment in which the phone reads what it has.
+      await vi.waitFor(() => expect(text()).toContain(way));
+      expect(text()).toContain('Loading');
+      expect(text()).not.toMatch(/No groups yet|join it again|couldn't be loaded/);
+      letGo();
+      await vi.waitFor(() => expect(text()).toMatch(/No groups yet|join it again/));
+      expect(text()).not.toContain('Loading');
+    });
+
+    it('never says it to somebody whose groups come a moment later', async () => {
+      addShared(world.server, G);
+      world.session = null;
+      const app = await world.started();
+      const letGo = holdSyncs();
+      await app.enter(asks(world, ANA));
+      const said: string[] = [];
+      const watch = new MutationObserver(() => said.push(text()));
+      watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+      await show(app);
+      await expect.element(page.getByText('Loading')).toBeVisible();
+      letGo();
+      await world.quiet();
+      await vi.waitFor(() => expect(rows()).toEqual(['B Book club 2 people']));
+      watch.disconnect();
+      expect(said.filter((each) => each.includes(NONE) || each.includes(NOT_YET))).toEqual([]);
+    });
+
+    /** Lets Ana in while another tab waits for its turn to sync, which it then has until this is called. */
+    async function enterBeside(app: App): Promise<() => void> {
+      let letGo: () => void = () => undefined;
+      const over = new Promise<void>((done) => (letGo = done));
+      // The locks of a frame are those of the page, but "quiet" does not wait for them.
+      const { locks } = (await openFrame()).navigator;
+      await app.enter(() => {
+        void locks.request(SYNC_LOCK, () => over);
+        return asks(world, ANA)();
+      });
+      await world.quiet();
+      expect(app.last?.status).toBe('busy');
+      return letGo;
+    }
+
+    it('waits while another tab loads them, but not without an end', async () => {
+      world.session = null;
+      const app = await world.started();
+      const letGo = await enterBeside(app);
+      await show(app);
+      await vi.waitFor(() => expect(text()).toContain('New group'));
+      await world.pass(10 * SECOND);
+      expect(text()).toContain('Loading');
+      expect(text()).not.toContain(NOT_YET);
+      // The browser may have put that tab to sleep.
+      await world.pass(25 * SECOND);
+      await vi.waitFor(() => expect(text()).toContain(NOT_YET));
+      letGo();
+      await world.pass(35 * SECOND);
+      await vi.waitFor(() => expect(text()).toContain(NONE));
+    });
+
+    it('finds out by itself when the other tab got nowhere', async () => {
+      world.session = null;
+      const app = await world.started();
+      const letGo = await enterBeside(app);
+      failSyncs();
+      await show(app);
+      letGo();
+      await world.pass(5 * SECOND);
+      await vi.waitFor(() => expect(text()).toContain(NOT_YET));
+    });
+
+    it('says that they could not be loaded when the first answer fails, until one comes', async () => {
+      world.session = null;
+      const app = await world.started();
+      failSyncs();
+      await app.enter(asks(world, ANA));
+      await world.quiet();
+      const { container } = await show(app);
+      await expect.element(page.getByText(NOT_YET)).toBeVisible();
+      await expect.element(page.getByText('Pitchkin keeps trying.')).toBeVisible();
+      await expect.element(page.getByRole('link', { name: 'New group' })).toBeVisible();
+      await world.pass(35 * SECOND);
+      expect(text()).toContain(NOT_YET);
+      expect(text()).not.toContain(NONE);
+      await expectNoAxe(container);
+      world.before = () => null;
+      await world.pass(60 * SECOND);
+      await vi.waitFor(() => expect(text()).toContain(NONE));
+    });
+
+    it('does not wait where no answer can come', async () => {
+      world.session = null;
+      const app = await world.started();
+      failSyncs();
+      await app.enter(asks(world, ANA));
+      await world.quiet();
+      await world.stop(app);
+      world.isOnline = false;
+      await show(await world.started());
+      await expect.element(page.getByText(NOT_YET)).toBeVisible();
+      expect(text()).not.toContain('Loading');
+    });
+
+    it('forgets what the server said when the same person comes back', async () => {
+      const app = await world.started();
+      world.session = null;
+      await world.pass(31 * SECOND);
+      expect(app.phase).toBe('signed_out');
+      failSyncs();
+      await app.enter(asks(world, ANA));
+      await world.quiet();
+      await show(app);
+      await expect.element(page.getByText(NOT_YET)).toBeVisible();
+    });
+  });
+
+  describe('with a group that left', () => {
+    it.each([
+      ['a guest', GUEST, `d:${GUEST.tag}`],
+      ['an account', ANA, `a:${ANA.account}`],
+    ])('says how much of %s was not sent, and leads to its link', async (_, me, key) => {
+      addShared(world.server, G2);
+      if (me.account === null)
+        for (const g of [G, G2]) {
+          world.server.addName(g, seat(3), 'Bo');
+          world.server.enter(g, key, seat(3));
+        }
+      world.session = me;
+      const app = await world.started();
+      await world.network(false);
+      await app.create(addBill(1, undefined, { g: G2 }));
+      world.server.leave(G2, key, 'removed');
+      await world.network(true);
+      await world.pass(5 * SECOND);
+      const { container } = await show(app);
+      const row = (): HTMLAnchorElement | null => container.querySelector(`a[href="/g/${G2}"]`);
+      await vi.waitFor(() =>
+        expect(row()?.innerText.replace(/\s+/g, ' ')).toBe(
+          "B Book club 1 change not sent. Open the group's link to send it. Needs a look",
+        ),
+      );
+      expectNoOverflow(container);
+      await expectNoAxe(container);
+    });
+
+    it('tells whoever comes next nothing of it', async () => {
+      world.session = GUEST;
+      world.server.addName(G, seat(3), 'Bo');
+      world.server.enter(G, `d:${GUEST.tag}`, seat(3));
+      const app = await world.started();
+      await world.network(false);
+      await app.create(addBill(1));
+      await world.network(true);
+      world.session = null;
+      await world.pass(5 * SECOND);
+      expect((await app.settings.all()).goneGroups).toMatchObject([{ id: G, name: null }]);
+      const letGo = holdSyncs();
+      await app.enter(asks(world, MOM));
+      await show(app);
+      // Not before the round that gives the change up, and not after it.
+      await vi.waitFor(async () => expect((await app.settings.all()).goneOf).toEqual(MOM));
+      expect(rows()).toEqual([]);
+      letGo();
+      await world.pass(60 * SECOND);
+      expect((await app.settings.all()).goneGroups).toEqual([]);
+      expect(rows()).toEqual([]);
+    });
   });
 });

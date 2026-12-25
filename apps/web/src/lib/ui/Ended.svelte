@@ -13,10 +13,16 @@
   };
   const { app, home = goHome }: Props = $props();
 
-  const isEmptied = $derived(app.reason === 'emptied');
+  const title = $derived(
+    app.reason === 'emptied'
+      ? t('ended.emptied_title')
+      : app.reason === 'unfinished'
+        ? t('ended.unfinished_title')
+        : t('ended.title'),
+  );
 </script>
 
-<Message icon="info" title={t(isEmptied ? 'ended.emptied_title' : 'ended.title')}>
+<Message icon="info" {title}>
   <p>
     {#if app.reason === 'revoked'}<Msg key="ended.revoked" />
     {:else if app.reason === 'emptied'}<Msg key="ended.emptied" />

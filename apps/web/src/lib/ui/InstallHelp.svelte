@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { canPromptInstall, promptInstall, type InstallHint } from '../app/install.ts';
+  import { canPromptInstall, promptInstall, type InstallHint } from '../app/install.svelte.ts';
   import { t } from '../i18n/index.svelte.ts';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
