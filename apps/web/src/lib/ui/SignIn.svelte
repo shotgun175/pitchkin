@@ -68,11 +68,14 @@
   }
 
   $effect(() => () => entrance.leave());
+  // Each of them is told once when it turns true, whatever else changes in the app meanwhile.
+  const canOffer = $derived(entrance.canOffer);
+  const isDone = $derived(entrance.done);
   $effect(() => {
-    if (entrance.canOffer) untrack(() => void entrance.offer());
+    if (canOffer) untrack(() => void entrance.offer());
   });
   $effect(() => {
-    if (entrance.done) untrack(goOn);
+    if (isDone) untrack(goOn);
   });
   let shown = untrack(() => entrance.step);
   $effect(() => {
