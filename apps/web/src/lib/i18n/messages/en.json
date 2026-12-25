@@ -419,6 +419,174 @@
     "message": "Something went wrong",
     "note": "The heading of the screen when a part of the app failed."
   },
+  "feed.account.blocked": {
+    "message": "You blocked someone.",
+    "note": "A line on the screen Activity, about the account of the person who reads it."
+  },
+  "feed.account.code.used": {
+    "message": "{known, select, yes {A recovery code was used on {device}.} other {A recovery code was used.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it. Somebody signed in with one of the ten recovery codes."
+  },
+  "feed.account.codes.regenerated": {
+    "message": "{known, select, yes {New recovery codes were made on {device}.} other {New recovery codes were made.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it. The old recovery codes of the account no longer work."
+  },
+  "feed.account.deactivated": {
+    "message": "{known, select, yes {Your account was turned off on {device}.} other {Your account was turned off.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it. Nobody could sign in to it."
+  },
+  "feed.account.delete.started": {
+    "message": "{known, select, yes {Deleting your account was started on {device}.} other {Deleting your account was started.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it. The account goes after some days, and until then the person can stop it."
+  },
+  "feed.account.device.signin": {
+    "message": "{known, select, yes {New sign-in to your account on {device}.} other {New sign-in to your account.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it. It may have been somebody else."
+  },
+  "feed.account.device.signout": {
+    "message": "{known, select, yes {Your account was signed out on {device}.} other {Your account was signed out.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it."
+  },
+  "feed.account.devices.signout_all": {
+    "message": "{known, select, yes {Your other phones were signed out on {device}.} other {Your other phones were signed out.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it."
+  },
+  "feed.account.email.changed": {
+    "message": "{known, select, yes {Your email was changed on {device}.} other {Your email was changed.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it."
+  },
+  "feed.account.email.removed": {
+    "message": "{known, select, yes {Your email was removed on {device}.} other {Your email was removed.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it."
+  },
+  "feed.account.email.revealed": {
+    "message": "The person who runs Pitchkin looked at your email address.",
+    "note": "A line on the screen Activity, about the account of the person who reads it. The owner of this Pitchkin sees addresses only in part, until they ask for a whole one."
+  },
+  "feed.account.group.left": {
+    "message": "{known, select, yes {You left {group}.} other {You left a group you're no longer in.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. group is the name of the group; known says whether the phone still knows it."
+  },
+  "feed.account.group.purged": {
+    "message": "{known, select, yes {The group {group} was erased for good.} other {A group you're no longer in was erased for good.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. group is the name of the group; known says whether the phone still knows it. The group was deleted 90 days before."
+  },
+  "feed.account.group.removed": {
+    "message": "{known, select, yes {You were removed from {group}.} other {You were removed from a group you're no longer in.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. group is the name of the group; known says whether the phone still knows it."
+  },
+  "feed.account.invite.made": {
+    "message": "You made an invite to Pitchkin.",
+    "note": "A line on the screen Activity, about the account of the person who reads it. An invite is a link with which one person can sign up."
+  },
+  "feed.account.invite.used": {
+    "message": "Someone signed up with your invite.",
+    "note": "A line on the screen Activity, about the account of the person who reads it. An invite is a link with which one person can sign up."
+  },
+  "feed.account.merge": {
+    "message": "{known, select, yes {Another account was merged into yours on {device}.} other {Another account was merged into yours.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it. Two accounts of one person became one."
+  },
+  "feed.account.other": {
+    "message": "Something changed in your account.",
+    "note": "A line on the screen Activity, about the account of the person who reads it. It stands for a change that has no words of its own."
+  },
+  "feed.account.passkey.added": {
+    "message": "{known, select, yes {A passkey was added on {device}.} other {A passkey was added.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it. One more passkey opens the account."
+  },
+  "feed.account.passkey.refused": {
+    "message": "{known, select, yes {A passkey was refused on {device}. It may have been copied.} other {A passkey was refused. It may have been copied.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it. Somebody tried to sign in with a passkey that looked like a copy, so it did not open the account."
+  },
+  "feed.account.passkey.removed": {
+    "message": "{known, select, yes {A passkey was removed on {device}.} other {A passkey was removed.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it. One passkey no longer opens the account."
+  },
+  "feed.account.password.changed": {
+    "message": "{known, select, yes {Your password was changed on {device}.} other {Your password was changed.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it."
+  },
+  "feed.account.profile.changed": {
+    "message": "{known, select, yes {Your profile was changed on {device}.} other {Your profile was changed.}}",
+    "note": "A line on the screen Activity, about the account of the person who reads it. device is a browser and a system, such as Safari on iPhone; known says whether the app knows it. The profile is the name and the picture of the account, among others."
+  },
+  "feed.account.reactivated": {
+    "message": "Your account was turned on again.",
+    "note": "A line on the screen Activity, about the account of the person who reads it."
+  },
+  "feed.account.unblocked": {
+    "message": "You unblocked someone.",
+    "note": "A line on the screen Activity, about the account of the person who reads it."
+  },
+  "feed.device.join": {
+    "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} joined {group}.",
+    "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. group is the name of a group. A phone opened the link of the group."
+  },
+  "feed.device.signout_claim": {
+    "message": "{named, select, yes {{name}} other {Someone}} has an account now, so the guest phones with that name left {group}.",
+    "note": "A line on the screen Activity. name is the name that an account took in the group; named says whether it is known. group is the name of a group."
+  },
+  "feed.device.signout_member": {
+    "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} signed {named, select, yes {{name}} other {someone}} out of {group}.",
+    "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. name is the person whose phones are no longer in the group; named says whether the name is known. group is the name of a group."
+  },
+  "feed.device.signout_owner": {
+    "message": "The person who runs Pitchkin signed {named, select, yes {{name}} other {someone}} out of {group}.",
+    "note": "A line on the screen Activity. name is the person whose phones are no longer in the group; named says whether the name is known. group is the name of a group."
+  },
+  "feed.device.signout_self": {
+    "message": "{named, select, yes {{name}} other {Someone}} left {group} on a guest phone.",
+    "note": "A line on the screen Activity. name is the person who left; named says whether the name is known. group is the name of a group."
+  },
+  "feed.group.create": {
+    "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} started the group {group}.",
+    "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. group is the name of a group."
+  },
+  "feed.group.delete": {
+    "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} deleted the group {group}.",
+    "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. group is the name of a group. Anybody in it can still bring it back for 90 days."
+  },
+  "feed.group.dormant": {
+    "message": "Pitchkin put {group} away because nobody used it.",
+    "note": "A line on the screen Activity. group is the name of a group. Nobody changed anything in it for a year."
+  },
+  "feed.group.restore": {
+    "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} brought the group {group} back.",
+    "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. group is the name of a group. It had been deleted or put away."
+  },
+  "feed.group.set": {
+    "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} changed the name of a group to {name}.",
+    "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. name is the new name of the group."
+  },
+  "feed.link.off": {
+    "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} turned off the link of {group}.",
+    "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. group is the name of a group. Nobody new can join until there is a new link."
+  },
+  "feed.link.on": {
+    "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} made a new link for {group}.",
+    "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. group is the name of a group. People join the group with its link."
+  },
+  "feed.link.reset": {
+    "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} reset the link of {group}. {ended, plural, =0 {No guest phone was signed out.} one {# guest phone was signed out.} other {# guest phones were signed out.}}",
+    "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. group is the name of a group. ended is how many phones without an account lost their place in the group."
+  },
+  "feed.other": {
+    "message": "Something changed in {group}.",
+    "note": "A line on the screen Activity, for a change that has no words of its own. group is the name of a group."
+  },
+  "feed.seat.add": {
+    "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} added {named, select, yes {{name}} other {someone}} to {group}.",
+    "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. name is the name that was added; named says whether it is known. group is the name of a group."
+  },
+  "feed.seat.claim": {
+    "message": "{named, select, yes {{name}} other {Someone}} is in {group} with an account now.",
+    "note": "A line on the screen Activity. name is a person who took their name in the group with an account; named says whether the name is known. group is the name of a group."
+  },
+  "feed.seat.set": {
+    "message": "{by, select, guest {{who}, on a guest phone,} nobody {Someone} system {Pitchkin} other {{who}}} changed a name in {group} to {name}.",
+    "note": "A line on the screen Activity. who is the name of the person who did it. by says how to name them: guest is somebody without an account, nobody is a person whose name is not known, system is the app itself. name is the new name of a person. group is the name of a group."
+  },
   "floor.blocked.body": {
     "message": "This phone or browser blocks the storage Pitchkin needs. If Lockdown Mode is on, turn it off for this website, then open Pitchkin again.",
     "note": "The text of the page that a phone shows when it blocks the app's storage. Below floor.blocked.title. Lockdown Mode is a setting of the iPhone: use Apple's name for it in your language."
