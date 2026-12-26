@@ -21,6 +21,8 @@ import { packageName } from './lockfile-lint.mjs';
 
 /** The files of a package that have to be passed on with it, by a word anywhere in the name. */
 const TERMS_FILE = /licen[cs]e|copying|notice|third[-_. ]?party/i;
+/** Code and data, which may have such a word in the name, as check-licenses.js does. */
+const CODE_FILE = /\.(?:[cm]?[jt]s|json|map)$/i;
 /** Those that say nothing of what others may do with the package itself. */
 const NOT_ITS_LICENSE = /notice|third[-_. ]?party/i;
 /** The license that only fonts may have; check:licenses sees to that. */
@@ -89,7 +91,7 @@ function sectionsOf(root, keys) {
         `${name} is ${version} in package-lock.json and ${installed} in node_modules; run npm ci`,
       );
     const files = readdirSync(join(root, key), { withFileTypes: true })
-      .filter((file) => file.isFile() && TERMS_FILE.test(file.name))
+      .filter((file) => file.isFile() && TERMS_FILE.test(file.name) && !CODE_FILE.test(file.name))
       .map((file) => ({
         name: file.name,
         text: readFileSync(join(root, key, file.name), 'utf8')

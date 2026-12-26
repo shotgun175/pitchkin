@@ -224,6 +224,17 @@ describe('licenses.txt', () => {
     );
   });
 
+  it.each(['js', 'cjs', 'mjs', 'ts', 'cts', 'mts', 'json', 'map', 'JS'])(
+    'takes no file of code for a license text: .%s',
+    (ending) => {
+      writeRepository();
+      write(`node_modules/bare/check-licenses.${ending}`, 'Some code.');
+      expect(() => licensesText(root, ['node_modules/bare'])).toThrow(
+        'bare 1.0.0 ships without a license text',
+      );
+    },
+  );
+
   it('shows a text once that a package has under two names', () => {
     writeRepository();
     write('node_modules/svelte/COPYING', 'The same.\r\nEnd.\n');
