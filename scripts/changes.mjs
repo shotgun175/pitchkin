@@ -17,11 +17,13 @@ export const RUNTIME_PACKAGES = [
 /** Files whose change can affect the Worker that the compat job runs. */
 const COMPAT_FILES = ['wrangler.jsonc', 'package.json', 'package-lock.json'];
 
-/** The parts, colors and words that every screen is made of, and the end-to-end tests themselves. */
+/** The page, the parts, colors, words and fonts of every screen, and the end-to-end tests themselves. */
 const EVERY_SCREEN = [
   'apps/web/src/lib/ui/',
   'apps/web/src/lib/i18n/messages/',
   'apps/web/src/app.css',
+  'apps/web/src/app.html',
+  'apps/web/static/',
   'e2e/',
 ];
 

@@ -46,6 +46,10 @@ test('every exception names a screen, a reason and a day', () => {
   }
 });
 
+test('a screen whose first control loads a new page says why', () => {
+  for (const { id, loadsAnew } of SCREENS) expect(loadsAnew?.trim(), id).not.toBe('');
+});
+
 test.describe('what a run sweeps', () => {
   const screen = (id: string, route: string, core?: true): Screen => ({
     ...{ id, route },

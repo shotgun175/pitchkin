@@ -45,6 +45,37 @@ describe('summarize (spec 12.8, T1)', () => {
     }
   });
 
+  it('passes the skip of the browser suites for texts alone, and only when the changes job said so', () => {
+    type Needs = Parameters<typeof summarize>[0];
+    const needs = (changes: Needs[string], parts = 'skipped'): Needs => ({
+      changes,
+      'e2e-parts': { result: parts },
+    });
+    const texts = { result: 'success', outputs: { docs_only: 'true' } };
+    for (const event of ['', 'push', 'pull_request']) {
+      expect(summarize(needs(texts), event).ok, event).toBe(true);
+      // The jobs of this kind are named, so no other one can rest on the same reason.
+      expect(summarize({ changes: texts, 'app-browser': { result: 'skipped' } }, event).ok).toBe(
+        false,
+      );
+    }
+    const others: Needs[string][] = [
+      { result: 'success', outputs: { docs_only: 'false' } },
+      { result: 'success', outputs: { docs_only: '' } },
+      { result: 'success', outputs: {} },
+      { result: 'success' },
+      // Without its answer everything after it is skipped too.
+      { result: 'failure', outputs: { docs_only: 'true' } },
+      { result: 'cancelled', outputs: { docs_only: 'true' } },
+      { result: 'skipped', outputs: { docs_only: 'true' } },
+    ];
+    for (const changes of others)
+      expect(summarize(needs(changes), 'push').ok, JSON.stringify(changes)).toBe(false);
+    expect(summarize({ 'e2e-parts': { result: 'skipped' } }, 'push').ok).toBe(false);
+    for (const parts of ['failure', 'cancelled', ''])
+      expect(summarize(needs(texts, parts), 'push').ok, parts).toBe(false);
+  });
+
   it('fails closed when the event is missing', () => {
     const run = (event?: string): number | null => {
       const env = { ...process.env, NEEDS: JSON.stringify({ dco: { result: 'skipped' } }) };

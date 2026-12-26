@@ -4,7 +4,8 @@ This page will become the deploy runbook once there is something to deploy. For 
 
 ## Required checks
 
-- `ci-ok` from GitHub Actions is the one required status check on `main`, with branches kept up to date. It needs every job in `.github/workflows/ci.yml`.
+- `ci-ok` from GitHub Actions is the one required status check on `main`, with branches kept up to date. It needs every job in `.github/workflows/ci.yml`, the [parts of a suite](../testing.md#the-parts-on-github) too, so the ruleset stays as it is when a suite gets another part.
+- A pull request can change the checks that judge it. Before you merge one of somebody you don't know, read what it changes in `.github/` and `scripts/`, in `package.json` and in the test configurations, whatever `ci-ok` says.
 - CodeQL default setup analyzes `main` and every pull request. An alert rated high or higher blocks the merge.
 
 ## Break glass for a stuck required check
