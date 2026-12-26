@@ -983,6 +983,11 @@ describe('a passkey', () => {
       expect(smallTargets(container)).toEqual([]);
     });
 
+    it('is for a phone of the own only, which it says', async () => {
+      const words = /Do this only on your own phone: whoever can unlock it can then sign in as you/;
+      await expect.element(page.getByText(words)).toBeVisible();
+    });
+
     it('is added, and gets the name of the device', async () => {
       await button('Add a passkey').click();
       await hasGone();
@@ -1405,15 +1410,32 @@ describe('a guest who is still in a group', () => {
 });
 
 describe('somebody who is in already', () => {
-  it('goes to the start when another tab was faster', async () => {
-    await show('/');
-    says = [{ status: 409, json: { code: 'already_signed_in' } }];
-    const { length } = world.syncs;
-    await signIn();
-    await hasGone('/');
-    await world.quiet();
-    expect(world.syncs.length).toBeGreaterThan(length);
-  });
+  // The server says so only of another account: a second sign-in to the same one gets a new session.
+  it.each(['password', 'passkey', 'code'])(
+    'is told that it is another account when they come with a %s',
+    async (way) => {
+      const prompts = new FakePrompts();
+      prompts.answers = [() => PASSKEY];
+      await show();
+      says = [{ status: 409, json: { code: 'already_signed_in' } }];
+      // The phone has the cookie of Ana, and the app hears of her now.
+      world.session = ANA;
+      if (way === 'password') await signIn();
+      else if (way === 'passkey') await button('Use a passkey').click();
+      else {
+        await button('Use a recovery code').click();
+        await field('Recovery code').fill('ABCD-EFGH-JKLM-NPQR');
+        await button('Sign in').click();
+      }
+      await expect.element(heading('This phone is signed in to another account')).toHaveFocus();
+      await soon(() => expect(app.identity?.account).toBe(ANA.account));
+      await pause();
+      expect(go).not.toHaveBeenCalled();
+      expect(document.querySelector('input')).toBeNull();
+      await button('Go to that account').click();
+      await hasGone('/you');
+    },
+  );
 
   it('sees no screen to sign in', async () => {
     world.session = ANA;

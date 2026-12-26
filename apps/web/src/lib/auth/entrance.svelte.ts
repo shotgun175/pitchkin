@@ -13,8 +13,11 @@ import type { FirebaseClient } from './firebase';
 import { endPasskeys, passkeySignIn, type PasskeyAnswer } from './passkey';
 import { PasswordSignIn, recoverySignIn, type SigninAnswer } from './signin';
 
-/** What the screen shows. `unfinished` is for a login without an account, `in` for after a sign-in. */
-export type Step = 'ways' | 'forgot' | 'mailed' | 'code' | 'unfinished' | 'in';
+/**
+ * What the screen shows. `unfinished` is for a login without an account, `in` for after a sign-in, and `taken`
+ * for a phone that turned out to be signed in to another account.
+ */
+export type Step = 'ways' | 'forgot' | 'mailed' | 'code' | 'unfinished' | 'in' | 'taken';
 /** What the person tried; `login` is the removal of one that has no account. */
 export type Tried = 'passkey' | 'password' | 'code' | 'login';
 /** What went wrong with it, and what the button beside it does. `isField` says that something is typed anew. */
@@ -160,7 +163,8 @@ export class Entrance {
   get done(): boolean {
     const { phase, identity } = this.p.app;
     const isIn = phase === 'ready' && identity !== null && identity.account !== null;
-    return this.isOver || (isIn && this.tried === null && this.shownStep !== 'in');
+    const isTold = this.shownStep === 'in' || this.shownStep === 'taken';
+    return this.isOver || (isIn && this.tried === null && !isTold);
   }
   /** Says whether the browser should offer passkeys below the field for the email now. */
   get canOffer(): boolean {
@@ -458,10 +462,12 @@ export class Entrance {
     }
     const { code } = answer;
     if (code === 'already_signed_in') {
+      // The server says so of another account only. Whoever goes on without a word would take it for theirs.
+      this.close();
+      this.shownStep = 'taken';
       // The app does not know of it yet, or it would not be here.
       void this.p.app.syncNow('open');
-      this.isOver = true;
-      return true;
+      return false;
     }
     if (code === 'no_account' && at === 'password') {
       this.shownStep = 'unfinished';

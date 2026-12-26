@@ -1231,6 +1231,18 @@
     "message": "Show",
     "note": "A button in the field of a password: shows what was typed. Keep it short."
   },
+  "signin.taken": {
+    "message": "You are not signed in. To use your own account, go to the other one, sign out there, and sign in again here.",
+    "note": "Below signin.taken_title."
+  },
+  "signin.taken_go": {
+    "message": "Go to that account",
+    "note": "The button below signin.taken: opens the screen You of the account that this phone is signed in to, with the button signout.account."
+  },
+  "signin.taken_title": {
+    "message": "This phone is signed in to another account",
+    "note": "The title of a screen after somebody tried to sign in: the server says that this phone is signed in already, to an account that is not theirs. They are not signed in."
+  },
   "signin.title": {
     "message": "Sign in",
     "note": "The heading of the screen for signing in."
