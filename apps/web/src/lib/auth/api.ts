@@ -25,8 +25,11 @@ export type Way = {
  */
 export const isFree = (way: Pick<Way, 'finishSignOut'>): Promise<boolean> =>
   way.finishSignOut().catch(() => false);
-/** Why a request to our own API did not work; `signing_out` is the app's own word for a sign-out that waits. */
-export type Trouble = ErrorCode | 'offline' | 'blocked' | 'signing_out';
+/**
+ * Why a request to our own API did not work. Two are the app's own words: `ended` for one whose session was over
+ * before the answer came, and `signing_out` for a sign-out that waits.
+ */
+export type Trouble = ErrorCode | 'offline' | 'blocked' | 'ended' | 'signing_out';
 /** A request that did not work; `retryAfter` is in seconds, and `reason` belongs to `rejected`. */
 export type Refusal = {
   ok: false;
@@ -72,7 +75,7 @@ export async function call<T>(
  * when it decides whether it is still open who is here, and a test holds the two together.
  */
 export const isLost = (code: Trouble): boolean =>
-  ['offline', 'blocked', 'internal', 'quota_exhausted'].includes(code);
+  ['offline', 'blocked', 'ended', 'internal', 'quota_exhausted'].includes(code);
 
 /**
  * Sends the one request that can change who is here through the app's one way in. It gives the answer of

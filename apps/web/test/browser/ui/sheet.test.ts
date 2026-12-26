@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import SheetHost from '../fixtures/SheetHost.svelte';
@@ -107,6 +107,61 @@ describe('Sheet', () => {
     await expect.poll(() => dialog.open).toBe(false);
     expect(onclose).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(opener);
+  });
+
+  describe('whose opener is gone', () => {
+    let screen: HTMLElement;
+    beforeEach(() => {
+      screen = document.createElement('main');
+      const heading = document.createElement('h1');
+      heading.tabIndex = -1;
+      screen.append(heading);
+      document.body.append(screen);
+    });
+    afterEach(() => screen.remove());
+
+    it('gives the focus to the heading', async () => {
+      const heading = find(screen, 'h1');
+      const { opener, dialog } = await openSheet();
+      opener.remove();
+      await userEvent.click(cross(dialog));
+      await expect.poll(() => document.activeElement).toBe(heading);
+    });
+
+    it('gives it there when the opener goes a moment later', async () => {
+      const { opener, dialog } = await openSheet();
+      await userEvent.click(cross(dialog));
+      await expect.poll(() => dialog.open).toBe(false);
+      expect(document.activeElement).toBe(opener);
+      await pause(20);
+      opener.remove();
+      await expect.poll(() => document.activeElement).toBe(find(screen, 'h1'));
+    });
+
+    it('leaves the focus where the person took it since', async () => {
+      const other = document.createElement('button');
+      screen.append(other);
+      const { opener, dialog } = await openSheet();
+      await userEvent.click(cross(dialog));
+      await expect.poll(() => dialog.open).toBe(false);
+      other.focus();
+      opener.remove();
+      await pause(20);
+      expect(document.activeElement).toBe(other);
+      other.remove();
+      await pause(20);
+      expect(document.activeElement).not.toBe(find(screen, 'h1'));
+    });
+
+    it('gives it there when the sheet is taken off the page as well', async () => {
+      const { container } = await render(SheetHost, { onclose: vi.fn(), drops: true });
+      const opener = find(container, 'button');
+      await userEvent.click(opener);
+      await pause(DEAF + 50);
+      opener.remove();
+      await userEvent.click(cross(find(container, 'dialog')));
+      await expect.poll(() => document.activeElement).toBe(find(screen, 'h1'));
+    });
   });
 
   it('has a title whose name cannot turn the words after it round', async () => {

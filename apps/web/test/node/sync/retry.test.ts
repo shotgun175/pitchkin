@@ -83,6 +83,27 @@ describe('sending a refused change again', () => {
     expect([...server.landed.keys()]).toEqual([uuid('op', 1), uuid('op', 2)]);
   });
 
+  it('gets a bill in once the name on it is back, which a restore of the ledger took away', async () => {
+    const { server, phone } = world();
+    const past = server.copy();
+    server.addName(G, seat(3), 'Cleo');
+    await phone.client.sync();
+    server.restore(past);
+    await type(phone, addBill(1, [seat(1), seat(3)]));
+    await phone.client.sync();
+    await phone.client.sync();
+    expect((await phone.memory.outbox()).map(({ reason }) => reason)).toEqual(['seat_unknown']);
+
+    server.addName(G, seat(3), 'Cleo');
+    await phone.client.sync();
+    // It does not go out by itself, or it could go round for ever.
+    expect(server.landed.size).toBe(0);
+    expect(await retry(phone.memory, uuid('op', 1))).toBe(true);
+    await phone.client.sync();
+    expect(await phone.memory.outbox()).toEqual([]);
+    expect(server.head(G, uuid('thing', 1))?.op_id).toBe(uuid('op', 1));
+  });
+
   it('changes nothing about it but the refusal', async () => {
     const { phone, item } = await refused('balance_cap');
     expect(await retry(phone.memory, item.id)).toBe(true);
@@ -95,11 +116,12 @@ describe('sending a refused change again', () => {
   const reasons: Record<NonNullable<OutboxItem['reason']>, boolean> = {
     ...{ group_deleted: true, seat_cap: true, currency_cap: true, balance_cap: true },
     ...{ bulk_running: true, file_not_ready: true, target_missing: true },
-    ...{ kind_not_supported: false, seat_unknown: false, seat_inactive: false, seat_taken: false },
+    ...{ seat_unknown: true, daily_cap: true },
+    ...{ kind_not_supported: false, seat_inactive: false, seat_taken: false },
     ...{ id_taken: false, group_not_deleted: false, not_undoable: false, invalid: false },
     ...{ purged: false, signed_out: false, link_reset: false, claimed: false, removed: false },
     ...{ unknown: false, forbidden: false, not_found: false, name_invalid: false },
-    ...{ daily_cap: false, conflict: false, identity: false },
+    ...{ conflict: false, identity: false },
   };
   it.each(Object.entries(reasons))('after %s: %s', async (reason, isAgain) => {
     const { phone, item } = await refused(reason as OutboxItem['reason']);

@@ -125,6 +125,13 @@ describe('the notices of a phone', () => {
       expect(settings).toEqual({ notices: 'on', pushFor: ME });
     });
 
+    it('say nothing of a network when somebody else came before the answer', async () => {
+      push.isDue = false;
+      answer = { kind: 'ended' };
+      expect(await push.turnOn(KEY)).toBe('dismissed');
+      expect(push.isDue).toBe(false);
+    });
+
     it('wait for the key when the server has not said it yet', async () => {
       push.isDue = false;
       expect(await push.turnOn(null)).toBe('offline');

@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
 import { App } from '../../../src/lib/app/app.svelte';
+import { leftovers } from '../../../src/lib/app/wipe';
 import { PitchkinDb } from '../../../src/lib/db/schema';
 import { DexieStore } from '../../../src/lib/db/store';
+import { i18n } from '../../../src/lib/i18n/index.svelte';
 import type { Reply } from '../../../src/lib/sync';
 import { addBill, G, uuid } from '../../node/sync/helpers/make';
-import { ANA } from '../../node/sync/helpers/phone';
+import { addShared, ANA } from '../../node/sync/helpers/phone';
 import { until } from '../db/names';
-import { edit, problem, World, syncsGet } from './tab';
+import GroupsHost from '../fixtures/GroupsHost.svelte';
+import { asks, edit, MOM, problem, World, syncsGet } from './tab';
 
 const SECOND = 1_000;
 
@@ -123,6 +127,109 @@ describe('the start', () => {
     expect(world.requests).toHaveLength(length);
     await expect(app.create(addBill(1))).rejects.toThrow('not_ready');
     expect((await indexedDB.databases()).map(({ name }) => name)).not.toContain(world.name);
+  });
+});
+
+describe('a phone with a cookie and an empty store', () => {
+  const isLoad = (path: string): boolean => path.endsWith('/bootstrap');
+  /** Holds the first load of a group back, which every other one waits for, until it is let go. */
+  function holdLoad(): { letGo: (reply: Reply | null) => void; isHeld: () => boolean } {
+    let letGo: (reply: Reply | null) => void = () => undefined;
+    let isHeld = false;
+    const answer = new Promise<Reply | null>((done) => (letGo = done));
+    world.before = ({ path }) => {
+      if (!isLoad(path) || isHeld) return null;
+      isHeld = true;
+      return answer;
+    };
+    return { letGo: (reply) => letGo(reply), isHeld: () => isHeld };
+  }
+  /** Waits a moment, in which nothing should happen. */
+  const moment = (): Promise<void> => new Promise((done) => setTimeout(done, 200));
+
+  it('shows the groups by the first answer, though the rest of the round hangs', async () => {
+    await i18n.use('en');
+    for (let n = 2; n <= 6; n += 1) addShared(world.server, uuid('group', n));
+    const { letGo, isHeld } = holdLoad();
+    const app = world.tab();
+    await render(GroupsHost, { app });
+    void app.start();
+    await until(isHeld);
+    await expect.poll(() => document.querySelectorAll('main li a').length).toBe(6);
+    expect(document.querySelector('main li a')?.textContent).toContain('Book club');
+    expect(document.querySelectorAll('nav a').length).toBeGreaterThan(0);
+    // The round has not ended, so nobody says yet that something was tried.
+    expect(app).toMatchObject({ phase: 'ready', identity: ANA, tried: false, heard: 0 });
+    letGo(null);
+    await world.quiet();
+    expect(app).toMatchObject({ phase: 'ready', tried: true, heard: 1 });
+    expect((await app.store.groups()).filter(({ loading }) => loading)).toEqual([]);
+  });
+
+  it('shows them also when it was opened without a network', async () => {
+    world.isOnline = false;
+    const app = await world.started();
+    expect(app).toMatchObject({ phase: 'signed_out', reason: 'offline' });
+    const { letGo, isHeld } = holdLoad();
+    world.isOnline = true;
+    window.dispatchEvent(new Event('online'));
+    await until(isHeld);
+    await expect.poll(() => app.phase).toBe('ready');
+    expect(app).toMatchObject({ reason: null, identity: ANA });
+    letGo(null);
+    await world.quiet();
+    expect(app.phase).toBe('ready');
+  });
+
+  it('is emptied when the next answer says that it was signed out from elsewhere', async () => {
+    const { letGo, isHeld } = holdLoad();
+    const app = world.tab();
+    void app.start();
+    await until(isHeld);
+    await expect.poll(() => app.phase).toBe('ready');
+    letGo(problem(401, 'device_revoked'));
+    await until(() => app.phase === 'ended');
+    expect(app.reason).toBe('revoked');
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
+  it('says that the session ran out when the next answer says that', async () => {
+    const { letGo, isHeld } = holdLoad();
+    const app = world.tab();
+    void app.start();
+    await until(isHeld);
+    await expect.poll(() => app.phase).toBe('ready');
+    world.session = null;
+    letGo(problem(401, 'signed_out'));
+    await world.quiet();
+    expect(app).toMatchObject({ phase: 'signed_out', reason: 'expired', identity: null });
+  });
+
+  it('shows nothing of the cookie while somebody else is coming in', async () => {
+    const { letGo, isHeld } = holdLoad();
+    let answer: () => void = () => undefined;
+    const isFirst = world.before;
+    world.before = (r) =>
+      r.path === '/api/sync' && r === world.requests[0]
+        ? new Promise((done) => (answer = () => done(null)))
+        : isFirst(r);
+    const app = world.tab();
+    void app.start();
+    await until(() => world.requests.length === 1);
+    const phases: string[] = [];
+    const entering = app.enter(() => {
+      phases.push(app.phase);
+      return asks(world, MOM)();
+    });
+    answer();
+    await until(isHeld);
+    await moment();
+    phases.push(app.phase);
+    letGo(null);
+    await entering;
+    await world.quiet();
+    expect(phases).toEqual(['booting', 'booting']);
+    expect(app).toMatchObject({ phase: 'ready', identity: MOM });
   });
 });
 
@@ -244,12 +351,14 @@ describe('a round', () => {
 
 describe('a request of the running app', () => {
   it('ends after half a minute, when a network takes it and never answers', async () => {
-    const asked: number[] = [];
-    const over = new AbortController();
-    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
-      asked.push(ms);
-      return over.signal;
-    });
+    const HALF_A_MINUTE = 30_000;
+    const ends: (() => void)[] = [];
+    const { setTimeout: later } = window;
+    vi.spyOn(window, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms !== HALF_A_MINUTE) return later(fn, ms);
+      ends.push(fn);
+      return 0;
+    }) as typeof setTimeout);
     const fetched = vi.spyOn(window, 'fetch').mockImplementation(
       (_url, init) =>
         new Promise((_done, fail) => {
@@ -261,9 +370,9 @@ describe('a request of the running app', () => {
     const app = world.tab({ transport });
     await app.start();
     await until(() => fetched.mock.calls.length === 1);
-    expect(asked).toEqual([30_000]);
+    expect(ends).toHaveLength(1);
     expect(app.phase).toBe('booting');
-    over.abort(new DOMException('late', 'TimeoutError'));
+    ends[0]?.();
     await until(() => app.phase === 'signed_out');
     expect(app).toMatchObject({ reason: 'offline', last: { status: 'offline' } });
   });

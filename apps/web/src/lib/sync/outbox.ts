@@ -224,6 +224,17 @@ export type Dropped = {
   mayHaveLanded: string[];
 };
 
+/** Finds everything in the queue that cannot land without an item, however many steps away; not the item itself. */
+export function dependentsOf(items: readonly OutboxItem[], id: string): OutboxItem[] {
+  const found = new Set(items.filter((item) => item.id === id));
+  for (let before = -1; before !== found.size;) {
+    before = found.size;
+    for (const item of items)
+      if (needsOf(item, items).some((other) => found.has(other))) found.add(item);
+  }
+  return items.filter((item) => item.id !== id && found.has(item));
+}
+
 /**
  * Takes an item out of the queue with everything that cannot land without it. One that was sent before,
  * or is on its way, may have landed: then taking it out of the queue does not undo it, and it comes back
@@ -232,18 +243,16 @@ export type Dropped = {
  */
 export async function dropQueued(store: LocalStore, id: string): Promise<Dropped> {
   const items = await store.outbox();
-  const gone = new Set(items.filter((item) => item.id === id));
-  for (let before = -1; before !== gone.size;) {
-    before = gone.size;
-    for (const item of items)
-      if (needsOf(item, items).some((other) => gone.has(other))) gone.add(item);
-  }
-  if (gone.size > 0) await store.commit({ outboxDel: [...gone].map((item) => item.id) });
-  const sent = [...gone].filter(({ tries }) => tries > 0);
-  return { dropped: gone.size, mayHaveLanded: sent.map((item) => item.id) };
+  const gone = [...items.filter((item) => item.id === id), ...dependentsOf(items, id)];
+  if (gone.length > 0) await store.commit({ outboxDel: gone.map((item) => item.id) });
+  const sent = gone.filter(({ tries }) => tries > 0);
+  return { dropped: gone.length, mayHaveLanded: sent.map((item) => item.id) };
 }
 
-/** The refusals that can pass, as others bring something back, take something away or finish something. */
+/**
+ * The refusals that can pass, as others bring something back, take something away or finish something. A name
+ * can be unknown for a while after the ledger was restored, until it is there again.
+ */
 const CAN_PASS: ReadonlySet<OutboxReason> = new Set<OutboxReason>([
   'group_deleted',
   'seat_cap',
@@ -252,7 +261,12 @@ const CAN_PASS: ReadonlySet<OutboxReason> = new Set<OutboxReason>([
   'bulk_running',
   'file_not_ready',
   'target_missing',
+  'seat_unknown',
+  'daily_cap',
 ]);
+
+/** Says whether a refusal can pass, so that sending the same change again makes sense. */
+export const canPass = (reason: OutboxReason): boolean => CAN_PASS.has(reason);
 
 /**
  * Lets a refused item wait again, for a person who wants to try once more: it goes out with the next round
@@ -267,7 +281,7 @@ export async function retry(store: LocalStore, id: string): Promise<boolean> {
   const item = seen.items.find((each) => each.id === id);
   if (item === undefined || !isShown(item, seen)) return false;
   if (item.reason === null) return true;
-  if (!CAN_PASS.has(item.reason)) return false;
+  if (!canPass(item.reason)) return false;
   const next: OutboxItem = { ...item, reason: null };
   delete next.issues;
   await store.commit({ outboxPut: [next] });

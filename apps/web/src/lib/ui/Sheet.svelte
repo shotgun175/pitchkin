@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getContext, setContext, tick, untrack, type Snippet } from 'svelte';
+  import { keepFocus } from '../app/page.ts';
   import { withPairs } from '../i18n/format.ts';
   import { t } from '../i18n/index.svelte.ts';
   import Icon from './Icon.svelte';
@@ -8,13 +9,15 @@
     /** The only thing that opens and closes the sheet. */
     open: boolean;
     title: string;
+    /** Says that the title is a name that a person typed. */
+    raw?: boolean;
     /** Called when a person wants it closed. The caller sets open to false, or keeps it open while it saves. */
     onclose: () => void;
     /** May hold another Sheet, for a question about what this one does. */
     children: Snippet;
     actions?: Snippet;
   };
-  const { open, title, onclose, children, actions }: Props = $props();
+  const { open, title, raw = false, onclose, children, actions }: Props = $props();
   const id = $props.id();
 
   /** Two taps in a row are meant for what opened the sheet, not for what then lies under the finger. */
@@ -51,7 +54,8 @@
       untrack(() => {
         if (open) onclose();
       });
-      return;
+      // What was done here may take the button away that opened it, now or when the page hears of it.
+      return keepFocus();
     }
     const shown = dialog;
     const opener = document.activeElement;
@@ -65,8 +69,9 @@
       clearTimeout(timer);
       up = false;
       // A caller may take the sheet off the page while it is open, and then the browser gives nothing back.
-      if (!shown?.isConnected && opener instanceof HTMLElement)
-        opener.focus({ preventScroll: true });
+      if (shown?.isConnected) return;
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+      keepFocus();
     };
   });
 
@@ -125,7 +130,7 @@
   <div class="inside">
     <!-- The focus starts here, so that a screen reader reads what this is before what can be done. -->
     <!-- svelte-ignore a11y_autofocus -->
-    <h2 {id} tabindex="-1" autofocus><bdi>{withPairs(title)}</bdi></h2>
+    <h2 {id} tabindex="-1" autofocus><bdi data-raw={raw || undefined}>{withPairs(title)}</bdi></h2>
     <button type="button" aria-label={t('ui.close')} onclick={() => onclose()}
       ><Icon name="close" /></button
     >

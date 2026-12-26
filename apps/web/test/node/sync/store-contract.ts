@@ -214,6 +214,20 @@ export function storeContract(makeStore: MakeStore): void {
       expect(await store.seats(G2)).toHaveLength(2);
     });
 
+    it('keeps, changes, adds and drops names in one commit', async () => {
+      const { store, reopen } = await filled();
+      const rows = [seat(1), seat(2), seat(4)].map((id) => seatView(id));
+      await store.commit({ seats: [{ g: G, rows }] });
+      const next = [seatView(seat(1)), seatView(seat(2), { name: 'Dario' }), seatView(seat(3))];
+      await store.commit({ seats: [{ g: G, rows: next }] });
+      for (const each of [store, await reopen()]) {
+        expect(await each.seats(G)).toEqual(next);
+        expect(await each.seats(G2)).toHaveLength(2);
+      }
+      await store.commit({ seats: [{ g: G, rows: [] }] });
+      expect(await store.seats(G)).toEqual([]);
+    });
+
     it('answers copies, and keeps none of what it was given', async () => {
       const { store } = await makeStore();
       const group = local(G);

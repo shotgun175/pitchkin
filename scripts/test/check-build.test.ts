@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   ANNOUNCER_HASH,
@@ -29,6 +30,7 @@ import {
   startScript,
   workerStamp,
 } from '../check-build.mjs';
+import { licensesText } from '../licenses-txt.mjs';
 
 const GOOGLE = 'https://identitytoolkit.googleapis.com https://securetoken.googleapis.com';
 /** The policy written out, apart from the code that makes it, in another order. */
@@ -143,7 +145,13 @@ const MESSAGES = join('apps', 'web', 'src', 'lib', 'i18n', 'messages');
 function withSources(check: (root: string) => void): void {
   const root = mkdtempSync(join(tmpdir(), 'pitchkin source '));
   try {
-    for (const path of ['wrangler.jsonc', 'apps/web/src/app.html', MESSAGES, STATIC])
+    for (const path of [
+      'wrangler.jsonc',
+      'size-budgets.json',
+      'apps/web/src/app.html',
+      MESSAGES,
+      STATIC,
+    ])
       cpSync(path, join(root, path), { recursive: true });
     check(root);
   } finally {
@@ -807,6 +815,24 @@ describe('check-build', () => {
     });
   });
 
+  it('takes the limit of the service worker from size-budgets.json, and fails without one', () => {
+    withSources((root) => {
+      writeBuild(flavor('production'), { worker: true });
+      const size = gzipSync(readFileSync(join(folder, 'service-worker.js')), { level: 9 }).length;
+      const found = (budgets: object): string[] => {
+        writeFileSync(join(root, 'size-budgets.json'), JSON.stringify(budgets));
+        return buildProblems(folder, 'production', { root });
+      };
+      expect(found({ serviceWorkerGzip: size })).toEqual([]);
+      expect(found({ serviceWorkerGzip: size - 1 })).toEqual([
+        `service-worker.js: has ${size} bytes after gzip; size-budgets.json allows ${size - 1}`,
+      ]);
+      expect(found({})).toEqual([
+        `service-worker.js: has ${size} bytes after gzip; size-budgets.json allows undefined`,
+      ]);
+    });
+  });
+
   it('says so when there is no build', () => {
     expect(buildProblems(join(folder, 'none'), 'production')).toEqual([
       'there is no build here; run npm run build first',
@@ -816,12 +842,28 @@ describe('check-build', () => {
   it('takes the folder and the environment, and fails the command on a problem', () => {
     const run = (...args: string[]) =>
       spawnSync(process.execPath, ['scripts/check-build.mjs', ...args], { encoding: 'utf8' });
-    const good = run(folder, '--env', 'production');
-    expect([good.status, good.stdout.trim()]).toEqual([0, 'check-build: ok']);
-    write('x.txt', 'a');
-    const bad = run(folder, '--env', 'production');
-    expect(bad.status).toBe(1);
-    expect(bad.stderr).toContain('check-build: x.txt: is not a file that a build may hold');
+    // The list of what ships is beside the build, so this one gets a folder of its own around it.
+    const around = mkdtempSync(join(tmpdir(), 'pitchkin shipped '));
+    try {
+      const own = join(around, 'build');
+      cpSync(folder, own, { recursive: true });
+      const bare = run(own, '--env', 'production');
+      expect(bare.status).toBe(1);
+      expect(bare.stderr).toContain('check-build: licenses.txt: is missing; build again');
+      const keys = ['svelte', 'dexie', 'valibot', '@fontsource-variable/bricolage-grotesque'];
+      const places = keys.map((name) => `node_modules/${name}`);
+      mkdirSync(join(around, '.svelte-kit', 'shipped'), { recursive: true });
+      writeFileSync(join(around, '.svelte-kit', 'shipped', 'build.json'), JSON.stringify(places));
+      writeFileSync(join(own, 'licenses.txt'), licensesText('.', places));
+      const good = run(own, '--env', 'production');
+      expect([good.status, good.stdout.trim()]).toEqual([0, 'check-build: ok']);
+      writeFileSync(join(own, 'x.txt'), 'a');
+      const bad = run(own, '--env', 'production');
+      expect(bad.status).toBe(1);
+      expect(bad.stderr).toContain('check-build: x.txt: is not a file that a build may hold');
+    } finally {
+      rmSync(around, { recursive: true, force: true });
+    }
     for (const args of [
       [folder],
       [folder, '--env', 'live'],

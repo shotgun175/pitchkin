@@ -61,6 +61,34 @@ export function focusWrong(since: Element | null): void {
   document.querySelector<HTMLElement>('main [aria-invalid="true"]')?.focus();
 }
 
+/**
+ * Moves the focus to the heading when what has it now goes off the page, or when nothing has it. Browsers do
+ * neither, and then a screen reader starts from the top without a word. It looks until the focus has moved, or
+ * until the function that it gives is called.
+ */
+export function keepFocus(): () => void {
+  const holder = document.activeElement;
+  const isNowhere = (one: Element | null): boolean => one === null || one === document.body;
+  // A button in a sheet that has closed may have the focus for a moment more, though nobody sees it.
+  const isLost = (one: Element | null): boolean =>
+    isNowhere(one) || one?.isConnected === false || one?.getClientRects().length === 0;
+  let isOver = false;
+  const stop = (): void => {
+    isOver = true;
+    watch.disconnect();
+  };
+  const look = (): void => {
+    const now = document.activeElement;
+    if (isOver || (now === holder && !isLost(now))) return;
+    stop();
+    if ((now === holder || isNowhere(now)) && isLost(holder)) focusHeading();
+  };
+  const watch = new MutationObserver(look);
+  watch.observe(document.body, { childList: true, subtree: true });
+  queueMicrotask(look);
+  return stop;
+}
+
 /** Says whether somebody can see the page now. */
 export const isPageSeen = (): boolean => document.visibilityState === 'visible';
 

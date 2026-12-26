@@ -1,14 +1,15 @@
-import type { Clock } from '@pitchkin/engine';
-import { dueAt, type SyncMeta, type Trigger } from '../sync';
+import type { Clock, Rng } from '@pitchkin/engine';
+import { dueAt, waitAfter, type SyncMeta, type Trigger } from '../sync';
 
-/** How a round ended for the triggers: `busy` when another tab was at it. */
-export type Ended = 'done' | 'busy';
+/** How a round ended for the triggers: `busy` when another tab was at it, `failed` when no answer came. */
+export type Ended = 'done' | 'busy' | 'failed';
 /** Who is here: somebody, nobody, or nobody can say before the server is asked. */
 export type Who = 'here' | 'nobody' | 'unknown';
 
 /** What the triggers need of the page around them. */
 export type TriggerPorts = {
   clock: Clock;
+  rng: Rng;
   /** Calls a function after a time, and gives what takes that back. */
   after: (ms: number, fn: () => void) => () => void;
   meta: () => Promise<SyncMeta>;
@@ -44,6 +45,9 @@ export class Triggers {
   /** When the last round ended, and until when none may start. */
   private endedAt: number | null = null;
   private restUntil = 0;
+  /** How many rounds in a row for a change brought no answer, and until when the next one waits by itself. */
+  private failures = 0;
+  private retryAt = 0;
 
   /** Creates them; nothing happens before `start`. */
   constructor(p: TriggerPorts) {
@@ -73,7 +77,11 @@ export class Triggers {
   /** Asks for a round. It resolves when the round has ended, or at once when it has to wait. */
   async fire(trigger: Trigger): Promise<void> {
     if (!this.isOn || !this.mayAsk(trigger)) return;
-    if (!this.isAnswered(trigger) && (this.wanted ?? 'tick') === 'tick') this.wanted = trigger;
+    if (!this.isAnswered(trigger)) {
+      if ((this.wanted ?? 'tick') === 'tick') this.wanted = trigger;
+      // Something new may find a server that answers again.
+      this.retryAt = 0;
+    }
     // The page may have been hidden since the last round, and then no timer runs.
     this.wanted ??= 'tick';
     await (this.running ?? this.plan());
@@ -135,9 +143,12 @@ export class Triggers {
     else if (this.p.isVisible()) this.cancel = this.p.after(wait, () => void this.plan());
   }
 
-  /** The end of a rest, unless the clock was set back since. */
+  /** The end of a rest, or of the wait after a failure, unless the clock was set back since. */
   private rest(now: number): number {
-    return this.restUntil > now + REST ? now : this.restUntil;
+    return Math.max(
+      this.restUntil > now + REST ? now : this.restUntil,
+      this.wasSetBack() ? now : this.retryAt,
+    );
   }
 
   /** Makes a round, and plans the next one. */
@@ -147,6 +158,12 @@ export class Triggers {
       let rest = 0;
       try {
         const ended = await this.p.round();
+        this.failures = ended === 'failed' && trigger === 'change' ? this.failures + 1 : 0;
+        if (this.failures > 0) {
+          // It was not sent, and the clock alone would ask only after half a minute.
+          this.wanted = trigger;
+          this.retryAt = this.p.clock.now() + waitAfter(this.failures - 1, this.p.rng);
+        }
         if (ended === 'busy' && (trigger === 'change' || this.p.who() === 'unknown')) {
           // The other tab may have looked at the queue before this change was in it, or be stopped.
           this.wanted = trigger;
