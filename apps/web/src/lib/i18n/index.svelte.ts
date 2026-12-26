@@ -5,7 +5,7 @@ import { pickLocale, type Locale, type MessageKey } from './locale.ts';
 
 export type { Locale, MessageKey };
 
-/** English is part of the app. The others load when somebody wants them. */
+/** English is part of the app, in two parts; see rest.ts. The others load whole when somebody wants them. */
 const LOADERS: Partial<Record<Locale, () => Promise<{ default: Record<string, Compiled> }>>> =
   __PK_PSEUDO__ ? { 'en-XA': () => import('virtual:catalog/en-XA') } : {};
 
@@ -62,6 +62,11 @@ async function use(wanted: 'auto' | Locale): Promise<void> {
   catalog = texts;
   document.documentElement.lang = next;
   document.documentElement.dir = RIGHT_TO_LEFT.test(next) ? 'rtl' : 'ltr';
+}
+
+/** Adds the English texts that the first page does without. Only rest.ts calls it, before a screen needs one. */
+export function addTexts(texts: Record<string, Compiled>): void {
+  for (const [key, text] of Object.entries(texts)) ENGLISH[key] = text;
 }
 
 /** The language that is shown, the region whose numbers and dates go with it, and how to change them. */

@@ -5,6 +5,7 @@ import push from 'virtual:catalog/push';
 import time from 'virtual:catalog/time';
 import {
   buildCatalogs,
+  catalogPlugin,
   compileMessage,
   floorTextsOf,
   readMessages,
@@ -240,5 +241,31 @@ describe('the made-up language', () => {
     const [plain, long] = both('The quick brown fox jumps over the lazy dog, THE QUICK BROWN FOX');
     expect(long.length).toBeGreaterThanOrEqual(1.3 * plain.length);
     expect(long).not.toMatch(/[A-Za-z]/);
+  });
+});
+
+describe('the texts of the app itself', () => {
+  /** Gives the texts of a module as the plugin writes them. */
+  function load(name: string, isSplit: boolean): Record<string, Compiled> {
+    const { load } = catalogPlugin({ pseudo: false, isSplit });
+    if (typeof load !== 'function') throw new Error('the plugin loads nothing');
+    const made = load.call({ addWatchFile: () => undefined } as never, `\0virtual:catalog/${name}`);
+    if (typeof made !== 'string') throw new Error('it is no module');
+    return JSON.parse(made.slice('export default '.length, -1)) as Record<string, Compiled>;
+  }
+
+  it('come in two parts, which have every text once', () => {
+    const [first, rest] = [load('en', true), load('rest', true)];
+    expect(Object.keys(first).filter((key) => key in rest)).toEqual([]);
+    expect({ ...first, ...rest }).toEqual(english);
+    // The list of the groups is the first page; what is about one group is not.
+    expect(first).toHaveProperty(['groups.empty']);
+    expect(first).toHaveProperty(['banner.offline']);
+    expect(rest).toHaveProperty(['groups.name']);
+    expect(rest).toHaveProperty(['privacy.title']);
+  });
+
+  it('come in one for a test, which mounts a part of a screen without its route', () => {
+    expect(load('en', false)).toEqual(english);
   });
 });

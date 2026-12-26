@@ -2,6 +2,8 @@
   import { copyText } from '../app/clipboard.ts';
   import { diagnosticLines, type DiagnosticApp } from '../app/diagnostics.ts';
   import { t } from '../i18n/index.svelte.ts';
+  // About loads this file by itself, so it brings its texts.
+  import '../i18n/rest.ts';
   import Button from './Button.svelte';
   import Card from './Card.svelte';
   import Live from './Live.svelte';

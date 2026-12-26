@@ -215,6 +215,31 @@ describe('check-build', () => {
     expect(problems()).toEqual([]);
   });
 
+  it('wants every script that loads by itself to bring the texts that it names', () => {
+    const [node, part, rest] = [
+      '_app/immutable/nodes/5.AAAAAAA1.js',
+      '_app/immutable/chunks/AAAAAAA2.js',
+      '_app/immutable/chunks/AAAAAAA3.js',
+    ];
+    const without = (path: string, key: string): string =>
+      `${path}: names ${key}, but nothing that loads with it has the text; add the key to FIRST in catalog-plugin.ts, or import lib/i18n/rest`;
+    add(APP, ";import('../nodes/5.AAAAAAA1.js');")();
+    write(node, "import '../chunks/AAAAAAA2.js';");
+    write(part, "export const a = t('you.unsaved');");
+    // The part is no file that loads by itself, so the route answers for it.
+    expect(problems()).toEqual([without(node, 'you.unsaved')]);
+    write(rest, "add({ 'you.unsaved': 'You' });");
+    add(node, "import{b as c}from'../chunks/AAAAAAA3.js';")();
+    expect(problems()).toEqual([]);
+    // What the first page has is there for everything that loads later, but not the other way round.
+    write(node, "import '../chunks/AAAAAAA2.js';import('../chunks/AAAAAAA3.js');");
+    expect(problems()).toEqual([without(node, 'you.unsaved')]);
+    add(NODE, "add({ 'you.unsaved': 'You' });")();
+    expect(problems()).toEqual([]);
+    add(NODE, "t('privacy.title');")();
+    expect(problems()).toEqual([without('index.html', 'privacy.title')]);
+  });
+
   const CUT = 'app.html: must begin as APP_START in scripts/check-build.mjs does, or the policy';
   it.each<[string, string, string, string]>([
     ['a tag that ends the head', '<meta name="robots"', '<p hidden></p><meta name="robots"', CUT],

@@ -28,7 +28,7 @@ export default defineConfig({
     proxy: { '/api': 'http://localhost:8787' },
   },
   plugins: [
-    catalogPlugin({ pseudo: flavor.pseudo }),
+    catalogPlugin({ pseudo: flavor.pseudo, isSplit: true }),
     tokensPlugin(),
     modulesPlugin(),
     sveltekit({

@@ -122,6 +122,15 @@ What a banner says has to be true at that moment, so three rules hold in the lis
 
 The list of groups (`lib/ui/GroupList.svelte`) says "No groups yet" only once the server has listed the groups of whoever is here. The phone keeps that as `listed` in the settings of the sync (`SyncMeta`): an answer to a sync sets it, a sign-in and a wipe take it back. On a phone with a cookie and an empty store the first answer also brings who is here and the names, and the app is `ready` from then on, while the round still loads one group after the other. The app itself starts only once the first screen is drawn (`+layout.svelte`), because Firefox can hold the page for a second and more at the first look into its storage.
 
+### The texts of a screen
+
+The English texts come in two parts, so that a phone does not load the words of every screen before it shows the first one. `FIRST` in `apps/web/src/lib/i18n/catalog-plugin.ts` says which come at once: those of the frame, its banners, the welcome screen and the list of the groups. All the others come with `apps/web/src/lib/i18n/rest.ts`.
+
+- **A new route** imports `lib/i18n/rest` in its `+page.svelte`. So does a file that something loads with `import()` and that shows a text of its own.
+- **A new text on the first page** has its key, or its whole group, in `FIRST`.
+- `npm run check:build` refuses a build in which a script names a text that does not load with it, and says which of the two is missing. In a test that mounts a component every text is there, so only the built app shows the mistake.
+- **Offline** both parts are there: the service worker keeps every script. On a phone with an old page and no worker, a part that the server no longer has leads to the error screen, whose button loads the page again.
+
 ## Signing in
 
 `/signin` shows `lib/ui/SignIn.svelte`, and `lib/auth/entrance.svelte.ts` decides what happens on it: a passkey, an email and a password, a recovery code, or a reset email. Every way in ends in `App.enter`, the one place that can change who is on this phone.

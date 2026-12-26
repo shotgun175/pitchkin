@@ -1,6 +1,7 @@
 // Reads the texts of the app, messages/<language>.json, when the app is built, and stops the build at a
 // text that a phone could not show. The app gets them as modules:
-//   virtual:catalog/<language>    every text of a language
+//   virtual:catalog/<language>    every text of a language; in the built app, English has only those of FIRST
+//   virtual:catalog/rest          the other English texts, which come with every route but the first page
 //   virtual:catalog/<group>       the texts of every language whose keys start with that group
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,6 +22,20 @@ const PSEUDO = 'en-XA';
 /** Groups that a module holds in every language: the service worker and a time take one of any language. */
 const GROUPS = ['push', 'time'];
 const KEY = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]+)+$/;
+/**
+ * The English texts that every phone loads before it shows anything: whole groups, and single keys. They are
+ * what the frame, its banners, the welcome screen and the list of the groups say. check:build refuses a build
+ * in which another text is named there.
+ */
+const FIRST = {
+  groups: 'app banner broken ended error frame install paste tab time ui welcome'.split(' '),
+  keys: [
+    ...['groups.away', 'groups.empty', 'groups.empty_guest', 'groups.gone', 'groups.keeps_trying'],
+    ...['groups.left_unsent', 'groups.nameless', 'groups.new', 'groups.not_loaded'],
+    ...['groups.people', 'groups.refused', 'groups.waiting', 'groups.what_for'],
+  ],
+};
+const REST = 'rest';
 const NOTE_LENGTH = 10;
 const REFUSED = new Map<TYPE, string>([
   [TYPE.number, 'a number argument; pass it as text from intl.ts'],
@@ -253,13 +268,27 @@ export function floorTextsOf(catalogs: Record<string, Catalog>): Record<string, 
   );
 }
 
+/** Takes the texts of the first page out of a catalog, or all the others. */
+function partOf(catalog: Catalog, isFirst: boolean): Catalog {
+  const isThere = (key: string): boolean =>
+    FIRST.groups.includes(key.slice(0, key.indexOf('.'))) || FIRST.keys.includes(key);
+  return Object.fromEntries(Object.entries(catalog).filter(([key]) => isThere(key) === isFirst));
+}
+
 /**
  * Gives the app its texts.
  *
- * @param options Whether the build has the made-up language.
+ * @param options Whether the build has the made-up language, and whether English comes in two parts. A test
+ *   mounts parts of a screen without the route that brings the second one, so it takes English whole.
  * @returns The plugin.
  */
-export function catalogPlugin({ pseudo: withPseudo }: { pseudo: boolean }): Plugin {
+export function catalogPlugin({
+  pseudo: withPseudo,
+  isSplit = false,
+}: {
+  pseudo: boolean;
+  isSplit?: boolean;
+}): Plugin {
   const prefix = 'virtual:catalog/';
   const own = `\0${prefix}`;
   return {
@@ -272,6 +301,8 @@ export function catalogPlugin({ pseudo: withPseudo }: { pseudo: boolean }): Plug
       for (const name of readdirSync(FOLDER)) this.addWatchFile(join(FOLDER, name));
       const name = id.slice(own.length);
       let content: unknown = catalogs[name];
+      if (name === REST || (name === ENGLISH && isSplit))
+        content = partOf(catalogs[ENGLISH] ?? {}, name === ENGLISH);
       if (GROUPS.includes(name))
         content = Object.fromEntries(
           Object.entries(catalogs).map(([locale, catalog]) => [
