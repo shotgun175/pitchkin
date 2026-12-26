@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '../../src/lib/app/app.svelte';
-import { isApplePhone } from '../../src/lib/app/device';
+import { isApplePhone, sharesSignIn } from '../../src/lib/app/device';
 import { leftovers } from '../../src/lib/app/wipe';
 import { DEFAULTS, type Settings } from '../../src/lib/db/settings';
 import { keyFingerprint, PushNotices } from '../../src/lib/push/browser';
@@ -932,4 +932,36 @@ it.each([
   ['an Android phone', 'Mozilla/5.0 (Linux; Android 16; Pixel 9)', 5, false],
 ])('knows %s', (_what, userAgent, maxTouchPoints, expected) => {
   expect(isApplePhone({ userAgent, maxTouchPoints })).toBe(expected);
+});
+
+it.each([
+  [
+    'Safari on an iPhone',
+    'iPhone; CPU iPhone OS 18_0',
+    'Version/18.0 Mobile/15E148 Safari/604.1',
+    true,
+  ],
+  ['the app on the Home Screen', 'iPhone; CPU iPhone OS 18_0', 'Mobile/15E148', true],
+  [
+    'Chrome on an iPhone',
+    'iPhone; CPU iPhone OS 18_0',
+    'CriOS/140.0 Mobile/15E148 Safari/604.1',
+    false,
+  ],
+  ['Firefox on an iPhone', 'iPhone; CPU iPhone OS 18_0', 'FxiOS/140.0 Mobile/15E148', false],
+  [
+    'Edge on an iPhone',
+    'iPhone; CPU iPhone OS 18_0',
+    'Version/18.0 EdgiOS/140.0 Mobile/15E148',
+    false,
+  ],
+  [
+    'Chrome on an Android phone',
+    'Linux; Android 16; Pixel 9',
+    'Chrome/140.0 Mobile Safari/537.36',
+    false,
+  ],
+])('knows whether %s is signed in together with another copy', (_what, system, rest, expected) => {
+  const userAgent = `Mozilla/5.0 (${system}) AppleWebKit/605.1.15 (KHTML, like Gecko) ${rest}`;
+  expect(sharesSignIn({ userAgent, maxTouchPoints: 5 })).toBe(expected);
 });

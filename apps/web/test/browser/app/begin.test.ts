@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../../src/lib/app/app.svelte';
 import { begin } from '../../../src/lib/app/begin';
+import { DB_NAME, openDb } from '../../../src/lib/db/schema';
+import { SettingsStore } from '../../../src/lib/db/settings';
 import { opened } from '../../../src/lib/app/links';
 import { update } from '../../../src/lib/app/update.svelte';
 import { deleteDatabase, newName, until } from '../db/names';
@@ -33,6 +35,27 @@ const refuse = (): never => {
 };
 
 describe('the first moment of a page', () => {
+  it('has the look that was chosen before anything is drawn', async () => {
+    const db = openDb();
+    await new SettingsStore(db).set({ theme: 'dark' });
+    db.close();
+    names.push(DB_NAME);
+    let look: string | undefined;
+    await begin(
+      () => undefined,
+      () => {
+        const app = open();
+        vi.spyOn(app, 'start').mockImplementation(() => {
+          look = document.documentElement.dataset['theme'];
+          return Promise.resolve();
+        });
+        return app;
+      },
+    );
+    expect(look).toBe('dark');
+    delete document.documentElement.dataset['theme'];
+  });
+
   it('starts the app', async () => {
     const app = open();
     await begin(

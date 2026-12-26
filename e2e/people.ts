@@ -23,6 +23,10 @@ export type People = {
   account(name: string): Promise<Phone & { id: string; email: string; password: string }>;
   /** A person without an account who joins a group on a new phone: as this name of it, or as a new one. */
   guest(groupPath: string, name: string): Promise<Phone>;
+  /** Joins one more group by its link on a phone that is there, whoever is signed in on it. */
+  join(context: BrowserContext, groupPath: string, name: string): Promise<void>;
+  /** Signs a person in on a phone. */
+  signIn(context: BrowserContext, who: { email: string; password: string }): Promise<void>;
   /** A group that an account makes. The seats are the names of the others; its own is in the group too. */
   group(
     owner: Pick<Phone, 'context'>,
@@ -57,7 +61,8 @@ const FIRST_SYNC: SyncRequest = {
   diag: null,
 };
 
-const randomText = (bytes: number): string =>
+/** Random letters and digits, as a secret of a link is made of. */
+export const randomText = (bytes: number): string =>
   Buffer.from(rng.fill(new Uint8Array(bytes))).toString('base64url');
 
 /** Asks the API. The Worker takes a change only from its own origin, which the browser would say. */
@@ -97,7 +102,6 @@ async function askEmulator<T>(path: string, body?: object): Promise<T> {
 /** Makes a login with a verified address and no account of Pitchkin, and gives a token of it. */
 export async function makeLogin(email: string, password: string): Promise<string> {
   const accounts = '/identitytoolkit.googleapis.com/v1';
-  const login = { email, password, returnSecureToken: true };
   const { localId } = await askEmulator<{ localId: string }>(
     `${accounts}/projects/demo-pitchkin/accounts`,
     { email, password },
@@ -106,8 +110,28 @@ export async function makeLogin(email: string, password: string): Promise<string
     localId,
     emailVerified: true,
   });
-  const path = `${accounts}/accounts:signInWithPassword?key=local`;
+  return tokenOf({ email, password });
+}
+
+/** Signs in to the emulator, and gives the token that the API wants to see. */
+async function tokenOf({ email, password }: { email: string; password: string }): Promise<string> {
+  const path = '/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=local';
+  const login = { email, password, returnSecureToken: true };
   return (await askEmulator<{ idToken: string }>(path, login)).idToken;
+}
+
+/** Joins a group as this name of it, or as a new one. */
+async function join(context: BrowserContext, groupPath: string, name: string): Promise<void> {
+  const [, group, secret] = GROUP_PATH.exec(groupPath) ?? [];
+  if (group === undefined) throw new Error('not the path of a link to a group');
+  const link = { group, secret };
+  const { seats } = await ask<JoinPeekReply>(context, '/api/join/peek', link);
+  const seat = seats.find((each) => each.name === name)?.id;
+  await ask(context, '/api/join', {
+    ...link,
+    ...(seat === undefined ? { newSeat: { id: newShortId(rng), name } } : { seat }),
+    locale: 'en',
+  });
 }
 
 /** Finds the link of the newest email. The emulator keeps them all, in the order they were sent. */
@@ -201,18 +225,13 @@ export function makePeople(open: () => Promise<Phone>, nextInvite: () => Link): 
       return { ...phone, id: account.id, email, password };
     },
     guest: async (groupPath, name) => {
-      const [, group, secret] = GROUP_PATH.exec(groupPath) ?? [];
-      if (group === undefined) throw new Error('not the path of a link to a group');
       const phone = await open();
-      const link = { group, secret };
-      const { seats } = await ask<JoinPeekReply>(phone.context, '/api/join/peek', link);
-      const seat = seats.find((each) => each.name === name)?.id;
-      await ask(phone.context, '/api/join', {
-        ...link,
-        ...(seat === undefined ? { newSeat: { id: newShortId(rng), name } } : { seat }),
-        locale: 'en',
-      });
+      await join(phone.context, groupPath, name);
       return phone;
+    },
+    join,
+    signIn: async (context, who) => {
+      await ask(context, '/api/auth/signin', { idToken: await tokenOf(who), locale: 'en' });
     },
   };
 }

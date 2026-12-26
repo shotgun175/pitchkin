@@ -134,6 +134,12 @@ The list of groups (`lib/ui/GroupList.svelte`) says "No groups yet" only once th
 
 A new way in belongs into `Entrance` as one more call of `attempt`, with what it sends going through `wayIn()`: that asks once more, right before the request leaves, whether something would be lost that nobody was asked about. `PasskeyOffer.svelte` and `KeptQuestion.svelte` need nothing of this screen, so another one that lets people in can use them.
 
+## What the fixed pages say
+
+`/privacy` and `/help/safety` (`lib/ui/Privacy.svelte`, `Safety.svelte`) say only what the app does today. Whoever changes what is stored, who gets something, or what somebody can do about another person changes the sentence in the same step, together with `inventory.json`. The two keys of `localStorage` are named there, so a third one is a new sentence too, and a line in `OURS` of `lib/app/diagnostics.ts`. The page also says for how many days things are kept: 28 for a backup on GitHub (`retention-days` in `.github/workflows/backup.yml`), 35 for one on the owner's computer (`KEEP` in `scripts/backup-prune.mjs`), and 400 for the history of an account (`HISTORY_MS` in `apps/worker/src/jobs/sweep-simple.ts`). A test holds these numbers to `inventory.json`; whoever changes one there changes the sentence too.
+
+The diagnostics on the screen About exist in test builds only. `__PK_DIAG__` takes them out of a build for people, and `npm run check:build` fails when one holds the class `pk-diagnostics`. Somebody may paste their lines into a public issue, so they never hold a name, an address or an id: what is stored under a name that is not in `OURS` shows as `hidden`.
+
 ## Joining by a link
 
 `POST /api/join/peek` shows what is behind a link, and `POST /api/join` takes a place there (`src/handlers/join.ts`). Both may be asked without a session, so the only limits on a stranger who has a link are the pre-filter, 30 requests a minute for an address, and what a request costs. That is why neither reads more than it must:
@@ -192,7 +198,8 @@ The owner is told when a count of the day passes its limit (`src/jobs/thresholds
 2. If phones may send it, add it to `PHONE_KINDS` and `PhoneOp` in `src/api/sync.ts`, with its schema and its weight. A kind that only the Worker writes stays out, and a phone that sends it gets 422 `kind_not_supported`.
 3. In the Worker, add its case to `planOne` in `src/write/plan.ts`, and say in `limitOf` which limit it counts against. The compiler names the first when it is missing.
 4. Old phones and old rows live on. Never change what a stored op means: a new shape gets a new version and an upcaster (see [testing](testing.md)).
-5. Test the plan on plain objects as `apps/worker/test/routes/plan-edits.test.ts` does, the whole way as `sync.test.ts` does, and what the kind does to money by golden cases. Add its row to the matrix.
+5. Say in `told` of `apps/web/src/lib/activity/feed.ts` what the screen Activity shows for it, with a text in `en.json`, and add it to `feed.test.ts`. Nothing reminds you: until then the screen says only that something changed in the group.
+6. Test the plan on plain objects as `apps/worker/test/routes/plan-edits.test.ts` does, the whole way as `sync.test.ts` does, and what the kind does to money by golden cases. Add its row to the matrix.
 
 ## How to add a job
 

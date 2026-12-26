@@ -1,4 +1,4 @@
-import type { OpRecord, SeatView } from '@pitchkin/engine';
+import type { AccountEvent, OpRecord, SeatView } from '@pitchkin/engine';
 import Dexie, { type Table } from 'dexie';
 import type { Commit, LocalEntity, LocalGroup, LocalStore, OutboxItem } from '../sync';
 import { EMPTY_META, type SyncMeta } from '../sync/types';
@@ -70,6 +70,10 @@ export class DexieStore implements LocalStore {
 
   outbox(): Promise<OutboxItem[]> {
     return this.ask(() => this.db.outbox.orderBy('n').toArray());
+  }
+
+  events({ limit }: { limit: number }): Promise<AccountEvent[]> {
+    return this.ask(() => this.db.events.orderBy('seq').reverse().limit(limit).toArray());
   }
 
   /**

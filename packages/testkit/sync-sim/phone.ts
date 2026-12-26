@@ -121,6 +121,7 @@ export class SimPhone {
     ops: (g, o) => this.memory.ops(g, o),
     opsOf: (g, id) => this.memory.opsOf(g, id),
     outbox: () => this.memory.outbox(),
+    events: (o) => this.memory.events(o),
     commit: (c) => this.commit(c),
   };
 
