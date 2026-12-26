@@ -293,15 +293,9 @@ test('what a guest left goes only with a yes, and only when there is an account'
   await save(page);
 });
 
-test('the way back from the codes asks first', async ({ invite, mailLink, open }) => {
-  const email = newEmail();
-  const { page, context } = await open();
-  // A link that is pasted opens inside the page, so there is a way back.
-  await page.goto('/');
-  await button(page, 'Paste a group link').tap();
-  await page
-    .getByRole('textbox', { name: 'Link' })
-    .fill(`Hi! ${ORIGIN}${(await invite()).path} See you.`);
+/** Puts the message with an invite into the open sheet, until its screen is there. */
+async function paste(page: Page, { path }: Link): Promise<void> {
+  await page.getByRole('textbox', { name: 'Link' }).fill(`Hi! ${ORIGIN}${path} See you.`);
   await expect
     .poll(async () => {
       const open = page.locator('dialog[open]').getByRole('button', { name: 'Open' });
@@ -309,6 +303,24 @@ test('the way back from the codes asks first', async ({ invite, mailLink, open }
       return heading(page, TITLE).isVisible();
     })
     .toBe(true);
+}
+
+test('an invite that was cut off gives way to the whole one', async ({ invite, open }) => {
+  const { page } = await open();
+  await page.goto((await invite()).path.slice(0, -4));
+  await expect(heading(page, "This invite link isn't valid")).toBeVisible({ timeout: 15_000 });
+  await button(page, 'Paste the invite link').tap();
+  await paste(page, await invite());
+  await expect(page.getByLabel('Your name')).toBeEditable();
+});
+
+test('the way back from the codes asks first', async ({ invite, mailLink, open }) => {
+  const email = newEmail();
+  const { page, context } = await open();
+  // A link that is pasted opens inside the page, so there is a way back.
+  await page.goto('/');
+  await button(page, 'Paste a group link').tap();
+  await paste(page, await invite());
   await type(page, email);
   await expect(heading(page, 'Check your email')).toBeVisible();
   await confirm(context, await mailLink(email, 'VERIFY_EMAIL'));
