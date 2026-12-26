@@ -22,6 +22,7 @@ import { expectNoAxe } from './ui/axe';
 import { expectNoOverflow, find, resetPage, smallTargets, THEMES, useTheme } from './ui/look';
 
 const ID = 'AAAAAAAAAAAAAAAAAAAAAA';
+const OTHER = 'B'.repeat(22);
 const SECRET = 's'.repeat(43);
 const EMAIL = 'lee@example.com';
 const PASSWORD = 'four words nobody knows';
@@ -112,6 +113,8 @@ const button = (name: string) => page.getByRole('button', { name, exact: true })
 const heading = (name: string) => page.getByRole('heading', { level: 1, name });
 const field = (name: string) => page.getByRole('textbox', { name });
 const says_ = (text: string | RegExp) => page.getByText(text);
+const inputOf = (one: ReturnType<typeof field>): HTMLInputElement =>
+  one.element() as HTMLInputElement;
 const newPassword = (): HTMLInputElement =>
   find<HTMLInputElement>(document.body, 'input[autocomplete="new-password"]');
 const oldPassword = (): HTMLInputElement =>
@@ -782,6 +785,32 @@ describe('a sign-up with an email and a password', () => {
       expect(find<HTMLInputElement>(document.body, 'input[autocomplete="username"]').value).toBe(
         'Recovery codes (Lee)',
       );
+    },
+  );
+
+  it.each(['without its secret', 'whole'])(
+    'is shown to nobody who comes with another invite (%s)',
+    async (how) => {
+      app = await world.started();
+      const shown = await screen();
+      await button('Use an email and password instead').click();
+      await sends();
+      await expect.element(heading('Check your email')).toBeVisible();
+      await shown.unmount();
+      opened.clear();
+      // Somebody else opens their own invite on this phone.
+      await screen(how === 'whole' ? linkOf(OTHER) : null, OTHER);
+      if (how === 'whole') {
+        await form();
+        await button('Use an email and password instead').click();
+        expect([field('Your name'), field('Email')].map((one) => inputOf(one).value)).toEqual([
+          '',
+          '',
+        ]);
+      } else await expect.element(heading('Open the invite link again')).toBeVisible();
+      expect(document.body.innerHTML).not.toContain(EMAIL);
+      // The first person may still come back for theirs.
+      expect(await stored()).toMatchObject({ email: EMAIL, invite: { id: ID } });
     },
   );
 

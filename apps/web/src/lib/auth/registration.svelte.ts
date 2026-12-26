@@ -386,7 +386,8 @@ export class Registration {
     const { app, clock } = this.p;
     const state = await quietly(() => app.signup.get(clock.now()));
     if (turn !== this.turn) return;
-    if (state !== null && (link === null || state.invite.id === link.id)) {
+    // Only at its own address: who opens another invite may be somebody else, and must not see whose this is.
+    if (state?.invite.id === this.inviteId) {
       ({ invite: this.invite, name: this.name, email: this.email } = state);
       const step = await this.signup.resume();
       if (turn !== this.turn) return;
