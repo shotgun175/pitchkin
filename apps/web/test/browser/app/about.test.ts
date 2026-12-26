@@ -227,6 +227,9 @@ describe('the pages with fixed texts', () => {
     // The words of the two buttons, as they stand there.
     for (const words of ['Finish signing up', 'Cancel the sign-up', 'after 14 days'])
       expect(container.innerText).toContain(words);
+    // The login at Google can be deleted only by the page that made it.
+    expect(container.innerText).toContain("a sign-up you haven't finished from this phone");
+    expect(container.innerText).toContain('Google may keep the email');
   });
 
   it('name the two marks that the app keeps in the browser', async () => {

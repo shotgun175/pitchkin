@@ -1912,8 +1912,8 @@
     "note": "A paragraph of the page about privacy. \"You\" is tab.you, \"Sign out\" is signout.account and \"Remove from this phone\" is signout.guest: use the same words."
   },
   "privacy.out_signup": {
-    "message": "To remove a sign-up you haven't finished, tap \"Finish signing up\", then \"Cancel the sign-up\". It also goes when you open Pitchkin after 14 days.",
-    "note": "A paragraph of the page about privacy, below privacy.out. The words in quotes are banner.signup_go and verify.cancel: use the same words. The invite to sign up lasts 14 days."
+    "message": "To remove a sign-up you haven't finished from this phone, tap \"Finish signing up\", then \"Cancel the sign-up\". It also goes when you open Pitchkin after 14 days. Google may keep the email and a scrambled form of the password.",
+    "note": "A paragraph of the page about privacy, below privacy.out. The words in quotes are banner.signup_go and verify.cancel: use the same words. The invite to sign up lasts 14 days. The login at Google can be deleted only by the page that made it, so the text must not promise that it goes."
   },
   "privacy.out_title": {
     "message": "How to remove it",
