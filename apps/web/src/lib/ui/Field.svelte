@@ -7,6 +7,8 @@
     hint?: string;
     error?: string | undefined;
     autocomplete?: string;
+    /** What the last key of the phone's keyboard says. */
+    enter?: 'next' | 'go';
   };
   // maxlength counts in another way than the engine, so a field for a name cannot have one.
   type Props = Shared &
@@ -32,6 +34,7 @@
     hint,
     error,
     autocomplete,
+    enter,
     maxlength,
     showLabel,
     hideLabel,
@@ -78,6 +81,7 @@
       {maxlength}
       autocomplete={(autocomplete ?? FILL[kind]) as 'off'}
       autocapitalize={kind === 'text' ? undefined : kind === 'code' ? 'characters' : 'none'}
+      enterkeyhint={enter}
       inputmode={kind === 'link' ? 'url' : undefined}
       autocorrect={kind === 'text' ? undefined : 'off'}
       spellcheck={kind === 'text' ? undefined : false}

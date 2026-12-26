@@ -85,7 +85,7 @@ type Wish = (typeof WISHES)[number];
 type Way = 'worker' | 'page' | 'gone';
 
 /** Asks for the version of a build: the server's, or that of the worker, if one serves this page. */
-async function askVersion(whose: '?server' | ''): Promise<string | null> {
+export async function askVersion(whose: '?server' | ''): Promise<string | null> {
   try {
     const signal = AbortSignal.timeout(LOOK);
     const answer = await fetch(`/_app/version.json${whose}`, { cache: 'no-store', signal });

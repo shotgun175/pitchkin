@@ -50,6 +50,7 @@ const names = (app: Partial<AppFacts>, more: Partial<Omit<Facts, 'app'>> = {}): 
     isKept: false,
     isInstalled: true,
     hint: 'none',
+    isHome: true,
     settings: { installHiddenAt: null, hiddenNotices: [] },
     ...more,
   }).map((each) => (each.kind === 'notice' ? each.notice.id : each.kind));
@@ -212,6 +213,10 @@ describe('the hint about the Home Screen', () => {
     expect(names({}, { ...phone, hint: 'none' })).toEqual([]);
     expect(names(OUT, phone)).toEqual([]);
     expect(names(waits(MINUTE), phone)).toEqual(['only_here']);
+  });
+
+  it('comes only above the list of groups', () => {
+    expect(names({}, { ...phone, isHome: false })).toEqual([]);
   });
 
   it('comes only when there is nothing else to say', () => {

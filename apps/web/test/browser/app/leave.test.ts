@@ -107,6 +107,23 @@ describe('the link of a group', () => {
   });
 });
 
+it.each<[string, Link, string, boolean]>([
+  ['an invite has done its work', LINK, '/', false],
+  ['a link of another group too', { ...LINK, kind: 'group', id: 'two' }, '/g/one', false],
+  [
+    'that of the group it leads to is still needed',
+    { ...LINK, kind: 'group', id: 'one' },
+    '/g/one',
+    true,
+  ],
+])('is done, and %s', (_what, link, path, isKept) => {
+  leave.arrived();
+  leave.open(link);
+  leave.done(path);
+  expect(opened.link).toEqual(isKept ? link : null);
+  expect(go).toHaveBeenLastCalledWith(path, true);
+});
+
 describe('a tap on a notice while the app is open', () => {
   it('goes where the notice leads', () => {
     tapNotice();

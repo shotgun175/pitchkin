@@ -1,4 +1,4 @@
-import type { OpRecord } from '@pitchkin/engine';
+import type { AccountEvent, OpRecord } from '@pitchkin/engine';
 import { GroupScript, TEST_EPOCH } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
 import { retry } from '../../../src/lib/sync/outbox';
@@ -102,6 +102,17 @@ export function storeContract(makeStore: MakeStore): void {
       expect(await store.ops(G, { limit: 10 })).toEqual([]);
       expect(await store.opsOf(G, uuid('thing', 1))).toEqual([]);
       expect(await store.outbox()).toEqual([]);
+      expect(await store.events({ limit: 10 })).toEqual([]);
+    });
+
+    it('gives the newest events of the account first, and not all of them', async () => {
+      const { store } = await filled();
+      const event = (seq: number): AccountEvent => ({
+        ...{ seq, kind: 'device.signin', payload: { l: 'Safari on iPhone' }, at: TEST_EPOCH },
+      });
+      await store.commit({ events: [event(10), event(2), event(9)] });
+      expect(await store.events({ limit: 3 })).toEqual([event(10), event(9), event(2)]);
+      expect(await store.events({ limit: 9 })).toHaveLength(4);
     });
 
     it('gives back what was put, also after a restart', async () => {

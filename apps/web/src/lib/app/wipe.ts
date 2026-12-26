@@ -1,5 +1,6 @@
 import { DB_NAME } from '../db/peek';
 import { log } from '../ports/logger';
+import { systemRng } from '../ports/rng';
 import { RECEIPTS } from '../sw/cache';
 import { CHANNEL, type Told, type WhyWiped } from './channel';
 import { realLimit, type Limit } from './lock';
@@ -20,23 +21,43 @@ const PATIENCE = 3_000;
 /** The message of an error when something took too long. */
 export const TOO_SLOW = 'too_slow';
 
+/** Who began a sign-out: a person here, or somebody elsewhere, of whom the server told. */
+type From = 'here' | 'elsewhere';
+
+/** The marker of the sign-out that was begun; null when there is none. */
+export const marker = (): string | null => localStorage.getItem(PENDING);
 /** Says that a sign-out was begun on this phone. */
-export const hasMarker = (): boolean => localStorage.getItem(PENDING) !== null;
+export const hasMarker = (): boolean => marker() !== null;
 /**
- * Takes note that a sign-out has begun.
+ * Takes note that a sign-out has begun, unless there is a note already. Each one has a value of its own. By
+ * that a page that stood still in the middle sees that another one has finished meanwhile, and that what is
+ * here now may be somebody else's. Any other value, as of an older version, is as good a marker.
  *
  * @returns Whether the phone took it; one that has no room is emptied all the same, and asked again then.
  */
-export function setMarker(): boolean {
+export function setMarker(from: From = 'here'): boolean {
   try {
-    localStorage.setItem(PENDING, '1');
+    const own = systemRng.fill(new Uint8Array(12)).join('-');
+    if (!hasMarker()) localStorage.setItem(PENDING, `${from}:${own}`);
     return true;
   } catch {
-    return hasMarker();
+    return false;
   }
 }
 /** Takes note that the sign-out is finished. */
 export const clearMarker = (): void => localStorage.removeItem(PENDING);
+/**
+ * Takes the marker back of a phone that was signed out from elsewhere, because somebody has just come in:
+ * the tab that is about to empty it leaves it to them. What a person asked for here stays.
+ */
+export function yieldMarker(): void {
+  if (marker()?.startsWith('elsewhere:') === true) clearMarker();
+}
+/**
+ * Says that the marker by which a sign-out was begun is gone. A phone that had no room for one had none, and
+ * then one that is there now is of another sign-out.
+ */
+export const isGone = (mark: string | null): boolean => marker() !== mark;
 
 /** Waits for something, but not for longer than a time; it rejects when that is over. */
 export function within<T>(ms: number, work: Promise<T>, limit: Limit = realLimit): Promise<T> {
@@ -69,10 +90,14 @@ const stepsFor = (
   name: string,
   own: BroadcastChannel | null,
   why: WhyWiped,
+  isOver: () => boolean,
 ): Record<WipeStep, () => Promise<unknown>> => ({
   push: async () => {
-    for (const { pushManager } of await workers())
-      await (await (pushManager as PushManager | undefined)?.getSubscription())?.unsubscribe();
+    for (const { pushManager } of await workers()) {
+      const subscription = await (pushManager as PushManager | undefined)?.getSubscription();
+      // The page may have stood still meanwhile, and then this may be somebody else's.
+      if (!isOver()) await subscription?.unsubscribe();
+    }
   },
   notices: closeNotices,
   badge: async () => {
@@ -107,23 +132,35 @@ const stepsFor = (
  * @param o.own The channel of this tab, which does not hear what it says itself.
  * @param o.why What the other tabs are told.
  * @param o.limit Ends a step that takes too long.
+ * @param o.mark The marker by which it was begun. Once that is gone nothing more is done.
+ * @param o.turn Waits until this tab may go on, before the others are told and what the person made goes.
+ *   After false nothing more is done.
  * @returns The steps that failed and whose data may still be there; none when the phone is clean.
  */
 export async function wipePhone(
   name: string = DB_NAME,
-  o: { own?: BroadcastChannel | null; why?: WhyWiped; limit?: Limit } = {},
+  o: {
+    own?: BroadcastChannel | null;
+    why?: WhyWiped;
+    limit?: Limit;
+    mark?: string | null;
+    turn?: () => Promise<boolean>;
+  } = {},
 ): Promise<WipeStep[]> {
   const failed: WipeStep[] = [];
-  for (const [step, run] of Object.entries(stepsFor(name, o.own ?? null, o.why ?? 'other_tab')) as [
-    WipeStep,
-    () => Promise<unknown>,
-  ][])
+  const isOver = (): boolean => o.mark !== undefined && isGone(o.mark);
+  const steps = stepsFor(name, o.own ?? null, o.why ?? 'other_tab', isOver);
+  for (const [step, run] of Object.entries(steps) as [WipeStep, () => Promise<unknown>][]) {
+    if (step === 'tabs' && (await o.turn?.()) === false) return [];
+    // Nothing may be waited for between this look and the step, or another tab could finish in between.
+    if (isOver()) return [];
     try {
       await within(PATIENCE, run(), o.limit);
     } catch {
       log(`wipe_failed_${step}`);
       failed.push(step);
     }
+  }
   const left: WipeStep[] = [];
   for (const step of failed) if (await isLeft(step, name, o.limit)) left.push(step);
   return left;

@@ -16,7 +16,12 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const CODES: Trouble[] = [...(Object.keys(ERROR_STATUS) as ErrorCode[]), 'offline', 'blocked'];
+const CODES: Trouble[] = [
+  ...(Object.keys(ERROR_STATUS) as ErrorCode[]),
+  'offline',
+  'blocked',
+  'ended',
+];
 
 describe('an answer that was lost', () => {
   // Which codes these are does not hang on the browser, and WebKit takes half a second for each of them.
@@ -38,6 +43,6 @@ describe('an answer that was lost', () => {
       expect(app.asking).toBe(false);
     }
     expect(different).toEqual([]);
-    expect(CODES.filter(isLost)).toHaveLength(4);
+    expect(CODES.filter(isLost)).toHaveLength(5);
   });
 });

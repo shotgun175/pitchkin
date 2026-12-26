@@ -1,3 +1,4 @@
+import { seededRng } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
 import { Triggers, type Ended, type Who } from '../../../src/lib/app/triggers';
 import { EMPTY_META, type SyncMeta } from '../../../src/lib/sync/types';
@@ -21,6 +22,7 @@ class Page {
   readonly triggers = new Triggers({
     clock: this.timers.clock,
     after: this.timers.after,
+    rng: seededRng(1),
     meta: () => (this.isStoreAway ? Promise.reject(new Error('no')) : Promise.resolve(this.meta)),
     isOnline: () => this.isOnline,
     isVisible: () => this.isVisible,
@@ -39,6 +41,14 @@ class Page {
   }
   get now(): number {
     return this.timers.clock.now();
+  }
+  /** Lets some rounds bring no answer. The wait that they store is the least one, unless the server named one. */
+  fail(times: number, wait = 2 * SECOND): void {
+    for (let n = 0; n < times; n += 1)
+      this.script.push(() => {
+        this.meta = { ...this.meta, nextAt: this.now + wait };
+        return 'failed';
+      });
   }
   /** Lets time pass, and everything that hangs on it. */
   pass(ms: number): Promise<void> {
@@ -224,6 +234,91 @@ describe('the triggers of a sync', () => {
     expect(page.rounds).toHaveLength(3);
     await page.pass(20 * SECOND);
     expect(page.rounds).toHaveLength(3);
+  });
+
+  it('send a change again after the first wait when its round failed, and not with the next tick', async () => {
+    const page = new Page();
+    page.fail(1);
+    void page.triggers.fire('change');
+    await page.pass(2_499);
+    expect(page.rounds).toHaveLength(1);
+    await page.pass(5_001);
+    expect(page.rounds).toHaveLength(2);
+    // The server has answered, so the change is not wanted any more, whatever became of it.
+    await page.pass(20 * SECOND);
+    expect(page.rounds).toHaveLength(2);
+  });
+
+  it('ask a server that never answers less often each time', async () => {
+    const page = new Page();
+    page.fail(100);
+    void page.triggers.fire('change');
+    await page.pass(HOUR);
+    const waits = page.rounds.slice(1).map((at, n) => at - (page.rounds[n] ?? 0));
+    expect(waits.length).toBeGreaterThan(10);
+    for (const [n, wait] of waits.entries()) {
+      const step = [5, 10, 20, 40, 80, 160][n] ?? 300;
+      expect(wait).toBeGreaterThanOrEqual(step * 500);
+      expect(wait).toBeLessThan(step * 1_500);
+    }
+  });
+
+  it('begin with the first wait again once the server has answered', async () => {
+    const page = new Page();
+    page.fail(5);
+    void page.triggers.fire('change');
+    while (page.rounds.length < 6) await page.pass(SECOND);
+    await page.pass(3 * SECOND);
+    page.fail(1);
+    await page.triggers.fire('change');
+    expect(page.rounds).toHaveLength(7);
+    await page.pass(7_500);
+    expect(page.rounds).toHaveLength(8);
+  });
+
+  it.each(['online', 'change'] as const)(
+    'do not wait so long when there is news: %s',
+    async (trigger) => {
+      const page = new Page();
+      page.fail(6);
+      void page.triggers.fire('change');
+      while (page.rounds.length < 5) await page.pass(SECOND);
+      // By itself the next one would come after 40 seconds at the least.
+      await page.pass(SECOND);
+      await page.triggers.fire(trigger);
+      await page.pass(SECOND);
+      expect(page.rounds).toHaveLength(6);
+    },
+  );
+
+  it('wait for as long as the server says', async () => {
+    const page = new Page();
+    page.fail(1, 600 * SECOND);
+    void page.triggers.fire('change');
+    await page.pass(599 * SECOND);
+    expect(page.rounds).toHaveLength(1);
+    await page.pass(SECOND);
+    expect(page.rounds).toHaveLength(2);
+  });
+
+  it('do not wait for an hour more when the clock is set back meanwhile', async () => {
+    const page = new Page();
+    page.fail(5);
+    void page.triggers.fire('change');
+    while (page.rounds.length < 5) await page.pass(SECOND);
+    page.timers.setBack(HOUR);
+    await page.pass(120 * SECOND);
+    expect(page.rounds.length).toBeGreaterThan(5);
+  });
+
+  it('go on with the clock when a round that nobody made a change for failed', async () => {
+    const page = new Page();
+    page.fail(1);
+    void page.triggers.fire('open');
+    await page.pass(29 * SECOND);
+    expect(page.rounds).toHaveLength(1);
+    await page.pass(SECOND);
+    expect(page.rounds).toHaveLength(2);
   });
 
   it('do nothing once they are stopped, and forget what waited', async () => {

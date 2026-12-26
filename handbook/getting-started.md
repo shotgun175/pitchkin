@@ -54,6 +54,7 @@ npx --no-install playwright install chromium firefox webkit
 | `npm run check:migrations`     | The migration lint, the schema snapshot, and against the last `v*` tag and `main` the expand-only and frozen-migration checks                            |
 | `npm run check:append-only`    | Golden and upcaster fixtures against their index files, and these and the authorization rows against the last `v*` tag                                   |
 | `npm run check:owner-sql`      | The statements that the owner's routes can run, against the closed list of what the owner may see                                                        |
+| `npm run check:size`           | After `npm run build`: what the app weighs on a phone, against `size-budgets.json`                                                                       |
 | `npm run check:bundle`         | After `npm run build`: the Worker built as for a deploy, and sent nowhere. Its size against `size-budgets.json`, no code of tests or of the emulator     |
 | `npm run test:compat -- <tag>` | The Worker tests of a release on the migrations of today, in a folder of their own (5 to 10 minutes)                                                     |
 | `npm run test:engine`          | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                                                          |
@@ -236,7 +237,8 @@ For this to hold, import `test` from `e2e/fixtures.ts`, never from `@playwright/
 - `check:migrations` or `check:append-only` says the clone is shallow: run `git fetch --unshallow --tags`, then run it again.
 - `check:migrations` or `check:append-only` says the clone has no `v*` tag: run `git fetch --tags`, then run it again. In a fork, fetch them from this repository: `git fetch https://github.com/shotgun175/pitchkin.git --tags`.
 - `check:migrations` says the clone has no `origin/main`: run `git fetch origin main:refs/remotes/origin/main`, then run it again.
-- `check:bundle` says a size is above its budget: read "The size of the Worker" in [testing.md](testing.md).
+- The build or `check:build` says something about `licenses.txt`, or that a package ships without a license text: read "The texts of the licenses" in [testing.md](testing.md).
+- `check:bundle` says a size is above its budget: read "The size of the Worker" in [testing.md](testing.md). For `check:size` read "The size of the app" there.
 - `apps/worker/test/inventory` says that a column has no entry: read "What is stored, and why" in [testing.md](testing.md).
 - `check:append-only` names a golden case: read "Adding a golden case" in CONTRIBUTING.md. When it names a file under `apps/worker/test/authz/rows`, read "The authorization matrix" in `handbook/testing.md`.
 - `npm run dev` says that a port is taken: another `npm run dev` or a run of the end-to-end tests may still go on, or another program uses 5173, 8787 or 9099. Stop it first.

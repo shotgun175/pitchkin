@@ -9,6 +9,10 @@ export type PhoneCode =
   | 'long'
   | 'breached'
   | 'bad_email'
+  // A field that somebody left empty.
+  | 'no_email'
+  | 'no_password'
+  | 'no_code'
   // The steps of a sign-up with a password.
   | 'unconfirmed'
   | 'may_exist'
@@ -19,6 +23,7 @@ export type PhoneCode =
   | 'already'
   | 'unsupported'
   | 'signed_out_now'
+  | 'sent_now'
   // A request that may have done its work, though its answer was lost.
   | 'signin_unsure'
   | 'recovery_unsure'
@@ -71,8 +76,10 @@ const TEXTS: Record<AuthCode, MessageKey> = {
 
   offline: 'auth.error.offline',
   blocked: 'auth.error.closed',
+  ended: 'auth.error.signed_out',
   signing_out: 'auth.error.signing_out',
   signed_out_now: 'auth.signin.signed_out_now',
+  sent_now: 'auth.signin.sent_now',
 
   email_exists: 'auth.signup.email_exists',
   wrong_login: 'auth.error.wrong_login',
@@ -89,6 +96,9 @@ const TEXTS: Record<AuthCode, MessageKey> = {
   long: 'auth.password.long',
   breached: 'auth.password.breached',
   bad_email: 'auth.signup.bad_email',
+  no_email: 'auth.error.no_email',
+  no_password: 'auth.error.no_password',
+  no_code: 'auth.error.no_code',
   unconfirmed: 'auth.signup.unconfirmed',
   may_exist: 'auth.signup.may_exist',
   passkey_only: 'auth.signup.passkey_only',

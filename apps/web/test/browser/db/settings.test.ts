@@ -1,6 +1,6 @@
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { peekSetting } from '../../../src/lib/db/peek';
+import { peekSetting, peekTag } from '../../../src/lib/db/peek';
 import { DB_NAME, openDb, type PitchkinDb } from '../../../src/lib/db/schema';
 import {
   DEFAULTS,
@@ -8,6 +8,7 @@ import {
   SignupStore,
   type SignupState,
 } from '../../../src/lib/db/settings';
+import { DexieStore } from '../../../src/lib/db/store';
 import { databases, deleteDatabase } from './names';
 
 const DAY = 86_400_000;
@@ -124,6 +125,44 @@ describe('a look at one setting without Dexie', () => {
     } finally {
       indexedDB.open = real;
     }
+  });
+});
+
+describe('a look at who is here without Dexie', () => {
+  const me = { tag: 'tag-of-phone-one', account: null };
+
+  it('gives the tag of the device, and nothing where nobody is', async () => {
+    const store = new DexieStore(connect());
+    expect(await peekTag(DB_NAME)).toBeNull();
+    await store.commit({ meta: { discarded: 1 } });
+    expect(await peekTag(DB_NAME)).toBeNull();
+    await store.commit({ meta: { identity: me } });
+    expect(await peekTag(DB_NAME)).toBe(me.tag);
+    await store.commit({ meta: { identity: null } });
+    expect(await peekTag(DB_NAME)).toBeNull();
+  });
+
+  it('gives nothing where there is no database, and makes none', async () => {
+    expect(await peekTag(DB_NAME)).toBeNull();
+    expect(await databases()).not.toContain(DB_NAME);
+  });
+
+  it('waits for a phone that is slow, because on this depends what is deleted', async () => {
+    await new DexieStore(connect()).commit({ meta: { identity: me } });
+    const real = indexedDB.open.bind(indexedDB);
+    vi.spyOn(indexedDB, 'open').mockImplementation((name) => {
+      const late = {} as IDBOpenDBRequest;
+      setTimeout(() => {
+        const request = real(name);
+        request.onsuccess = () => {
+          Object.assign(late, { result: request.result });
+          late.onsuccess?.(new Event('success'));
+        };
+      }, 1_500);
+      return late;
+    });
+    expect(await peekTag(DB_NAME)).toBe(me.tag);
+    vi.restoreAllMocks();
   });
 });
 

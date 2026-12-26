@@ -1,15 +1,22 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import Busy from './Busy.svelte';
 
-  type Props = { label: string; checked: boolean; hint?: string };
-  let { label, checked = $bindable(), hint }: Props = $props();
+  type Props = {
+    label: string;
+    checked: boolean;
+    hint?: string;
+    /** While what it does is under way: it ignores taps. */
+    busy?: boolean;
+  };
+  let { label, checked = $bindable(), hint, busy = false }: Props = $props();
   const id = $props.id();
   const name = `${id}-label`;
   const more = `${id}-hint`;
 
   /** Asks for the change, then shows what is so: the caller may have said no. */
   async function change(box: HTMLInputElement): Promise<void> {
-    checked = box.checked;
+    if (!busy) checked = box.checked;
     await tick();
     box.checked = checked;
   }
@@ -24,11 +31,14 @@
       <small id={more}>{hint}</small>
     {/if}
   </span>
+  {#if busy}<span class="busy"><Busy /></span>{/if}
   <input
     type="checkbox"
     role="switch"
     aria-labelledby={name}
     aria-describedby={hint === undefined ? undefined : more}
+    aria-busy={busy || undefined}
+    aria-disabled={busy || undefined}
     {checked}
     onchange={(event) => change(event.currentTarget)}
   />
@@ -47,12 +57,18 @@
   }
 
   .words {
+    flex: 1 1 0;
     min-width: 0;
     overflow-wrap: anywhere;
   }
 
   small {
     display: block;
+    color: var(--text2);
+  }
+
+  .busy {
+    flex: none;
     color: var(--text2);
   }
 

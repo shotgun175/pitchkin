@@ -37,7 +37,15 @@ import { CHANNEL, type Told, type WhyWiped } from './channel';
 import { cspDiag } from './diag';
 import { AppError } from './error';
 import { GaveUp } from './gave-up';
-import { beginLeaving, isCertain, isLeaving, leavePhone, type ExitPorts, type Loss } from './exits';
+import {
+  beginLeaving,
+  emptyPhone,
+  isCertain,
+  isLeaving,
+  leavePhone,
+  type ExitPorts,
+  type Loss,
+} from './exits';
 import { leave } from './leave.svelte';
 import { opened } from './links';
 import { hasLocks, realLimit, webLock, type Limit } from './lock';
@@ -50,7 +58,7 @@ import { Triggers, type Ended } from './triggers';
 import { dropItem, dropNobodys, unsentOf, type Taken, type Unsent } from './unsent';
 import { forceUpdate, hold, update } from './update.svelte';
 
-import { dropReceipts, hasMarker, setMarker, wipePhone } from './wipe';
+import { dropReceipts, hasMarker, yieldMarker } from './wipe';
 
 export { AppError, type ChangeAnswer };
 
@@ -89,6 +97,8 @@ export type AppPorts = {
   rng: Rng;
   version: string;
   transport: Transport;
+  /** Ends the requests of this page that were sent for a session that is over. */
+  drop: () => void;
   diag: () => { csp: number; dirs: Record<string, number> } | null;
   isOnline: () => boolean;
   isVisible: () => boolean;
@@ -109,6 +119,12 @@ export type AppPorts = {
 const MINUTE = 60_000;
 /** How long another tab may be at the first round before this one stops waiting for it. */
 const OTHERS = 30_000;
+/** The ends of a round that can mean that the server took nothing. Whether it answered says the count. */
+const UNANSWERED: ReadonlySet<SyncOutcome['status']> = new Set([
+  'offline',
+  'waiting',
+  'maintenance',
+]);
 const isSame = (a: Identity | null, b: Identity | null): boolean =>
   a?.tag === b?.tag && a?.account === b?.account;
 
@@ -126,6 +142,7 @@ function realPorts(): AppPorts {
     rng: systemRng,
     version: __PK_CONFIG__.version,
     transport: server,
+    drop: () => server.drop(),
     diag: cspDiag((window.__pkCsp as Record<string, number> | undefined) ?? {}),
     isOnline: () => navigator.onLine,
     isVisible: isPageSeen,
@@ -192,8 +209,12 @@ export class App {
   /** Says that the server signed this phone out for good. */
   private isRevoked = false;
   private isRevoking = false;
+  /** The tag of the device of which that was said; null when nobody can say. */
+  private revokedTag: string | null = null;
   /** Says that this tab has begun to use the database, so that a wipe is for it too. */
   private isUsing = false;
+  /** Says that this tab has heard why the phone was emptied. A later word is about somebody else. */
+  private isTold = false;
   private isClosed = false;
   private readonly counted = $derived.by((): Unsent => {
     const { seen } = this;
@@ -208,11 +229,12 @@ export class App {
   /** Creates the app; it does nothing before `start`. */
   constructor(ports: Partial<AppPorts> = {}) {
     this.p = { ...realPorts(), ...ports };
-    const { clock, after, isVisible } = this.p;
+    const { clock, rng, after, isVisible } = this.p;
     this.isOnline = this.p.isOnline();
     this.opened = this.connect();
     this.triggers = new Triggers({
       clock,
+      rng,
       after,
       isVisible,
       isOnline: () => this.p.isOnline(),
@@ -230,7 +252,7 @@ export class App {
       goOn: (isNews) => this.goOn(isNews),
       gives: async (ids) => this.gaveUp.ask(ids, (await this.store.meta()).identity),
       came: () => {
-        this.signIns += 1;
+        this.voidAll();
         // Before it is stored who is here: from then on another tab could send them.
         this.gaveUp.settle();
       },
@@ -657,6 +679,7 @@ export class App {
       version,
       diag,
       signIns: () => this.signIns,
+      welcomed: yieldMarker,
       pause,
       givenUp: { ids: () => this.gaveUp.all, decide: (me) => this.hearGivenUp(me) },
     });
@@ -666,19 +689,28 @@ export class App {
   /** Sends a request, and takes note of what matters beyond the round that asked. */
   private async send(r: Parameters<Transport['send']>[0]): Promise<Reply> {
     const { signIns } = this;
+    const tag = this.identity?.tag ?? null;
     const reply = await this.p.transport.send(r);
     if (signIns === this.signIns && reply.kind === 'ok' && r.path === '/api/sync')
       this.answers += 1;
-    this.heed(reply, signIns);
+    this.heed(reply, signIns, tag);
     return reply;
   }
 
-  /** Takes note when an answer says that the phone was signed out from elsewhere. */
-  private heed(reply: Reply, signIns: number): void {
+  /**
+   * Takes note when an answer says that the phone was signed out from elsewhere.
+   *
+   * @param signIns The count of sign-ins when the request left.
+   * @param tag The device that was here then, as far as this page knew.
+   */
+  private heed(reply: Reply, signIns: number, tag: string | null): void {
     // An answer to a question from before the last sign-in is void, and says nothing of who is here now.
     if (signIns !== this.signIns) return;
-    if (reply.kind === 'problem' && reply.status === 401 && reply.code === 'device_revoked')
+    if (reply.kind === 'problem' && reply.status === 401 && reply.code === 'device_revoked') {
       this.isRevoked = true;
+      this.revokedTag = tag;
+      this.p.drop();
+    }
   }
 
   /**
@@ -761,22 +793,36 @@ export class App {
       watchPage((what) => this.hear(what)),
       watchScreens(() => {
         const { signIns } = this;
+        const tag = this.identity?.tag ?? null;
         return (reply) => {
-          this.heed(reply, signIns);
+          this.heed(reply, signIns, tag);
           this.endIfRevoked();
         };
       }),
     );
     this.channel = new BroadcastChannel(CHANNEL);
     this.channel.onmessage = ({ data }: MessageEvent<Told>) => {
+      // A tab that has ended needs this too: it would empty the phone of whoever has come since.
+      this.voidAll();
       if (data.t === 'who') void this.hearWho();
       else if (this.isUsing) this.hearWipe(data.why);
     };
   }
 
-  /** Ends the page, or says better why it has ended: the database may be gone before the word comes. */
+  /**
+   * Takes note that another session begins, or that this one is over: an answer to what was asked before that
+   * is void. What is under way is ended as well, because the browser obeys the headers of a void answer too.
+   */
+  private voidAll(): void {
+    this.signIns += 1;
+    this.p.drop();
+  }
+
+  /** Ends the page, or says better why it has ended: it may have seen before the word that all is going. */
   private hearWipe(why: WhyWiped): void {
-    if (this.shownPhase === 'ended' && this.shownReason === 'emptied') this.show('ended', why);
+    const isBetter = !this.isTold && ['emptied', 'other_tab'].includes(this.shownReason ?? '');
+    this.isTold = true;
+    if (this.shownPhase === 'ended' && isBetter) this.show('ended', why);
     this.gone(why);
   }
 
@@ -785,9 +831,10 @@ export class App {
     return {
       name: this.p.name,
       transport: this.p.transport,
+      drop: this.p.drop,
       channel: this.channel,
       close: () => this.now.db.close(),
-      ended: () => (this.signIns += 1),
+      ended: () => this.voidAll(),
       limit: this.p.limit,
     };
   }
@@ -814,8 +861,6 @@ export class App {
     }
     // The tab with the sign-in may be closed before it has looked at the notices of the phone.
     this.push.isDue = true;
-    // An answer to what was asked before that is void.
-    this.signIns += 1;
     this.isSignedOut = false;
     this.isSettled = false;
     this.hasTried = false;
@@ -863,13 +908,16 @@ export class App {
     return look;
   }
 
-  /** Follows what another tab found out about who is here. */
+  /** Follows what this tab or another one has stored about who is here. */
   private follow(): void {
     // Whichever tab got a good answer stored that nothing is asked any more.
     if (this.seen?.meta.asked === false) this.question.endByOther();
-    if (this.working > 0 || this.asking || this.isOver()) return;
-    if (this.identity !== null && this.shownPhase !== 'ready') this.show('ready');
-    else if (this.identity === null && this.shownPhase === 'ready')
+    if (this.asking || this.isOver()) return;
+    if (this.identity !== null) {
+      // Also before the round has ended that found it out. Its first answer brings the names of all groups, and
+      // then it loads one after the other, each for as long as the network takes.
+      if (this.shownPhase !== 'ready') this.show('ready');
+    } else if (this.working === 0 && this.shownPhase === 'ready')
       this.show('signed_out', 'expired');
   }
 
@@ -996,7 +1044,8 @@ export class App {
         if (!isBusy) this.hasTried = true;
       }
       if (outcome === null) throw new AppError('busy');
-      return isBusy ? 'busy' : 'done';
+      if (isBusy) return 'busy';
+      return this.answers === answers && UNANSWERED.has(outcome.status) ? 'failed' : 'done';
     });
   }
 
@@ -1129,19 +1178,13 @@ export class App {
     this.now.db.close();
   }
 
-  /** Empties a phone that was signed out from elsewhere. The session is over, so nobody is told. */
+  /** Ends this page, and empties the phone, because it was signed out from elsewhere. */
   private async revoke(lost: number): Promise<void> {
     if (this.isRevoking || this.isClosed) return;
     this.isRevoking = true;
     this.stopFor('ending');
     this.now.db.close();
-    const left = await wipePhone(this.p.name, {
-      own: this.channel,
-      why: 'revoked',
-      limit: this.p.limit,
-    });
-    // The next start tries again to delete what is left.
-    if (left.length > 0) setMarker();
+    await emptyPhone(this.exits(), this.revokedTag);
     this.lostCount = lost;
     this.show('ended', 'revoked');
   }

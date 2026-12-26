@@ -182,6 +182,8 @@ export interface LocalStore {
   opsOf(g: string, entityId: string): Promise<OpRecord[]>;
   /** The queue, by `n`. */
   outbox(): Promise<OutboxItem[]>;
+  /** The events of the account, newest first. */
+  events(o: { limit: number }): Promise<AccountEvent[]>;
   /** Applies a change whole or not at all; once it resolves, the change survives a restart. */
   commit(c: Commit): Promise<void>;
 }

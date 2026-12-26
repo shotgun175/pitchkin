@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '../../src/lib/app/app.svelte';
-import { isApplePhone } from '../../src/lib/app/device';
+import { isApplePhone, sharesSignIn } from '../../src/lib/app/device';
 import { leftovers } from '../../src/lib/app/wipe';
 import { DEFAULTS, type Settings } from '../../src/lib/db/settings';
 import { keyFingerprint, PushNotices } from '../../src/lib/push/browser';
@@ -123,6 +123,13 @@ describe('the notices of a phone', () => {
       fake.failure = new DOMException('', 'AbortError');
       expect(await push.turnOn(KEY)).toBe('offline');
       expect(settings).toEqual({ notices: 'on', pushFor: ME });
+    });
+
+    it('say nothing of a network when somebody else came before the answer', async () => {
+      push.isDue = false;
+      answer = { kind: 'ended' };
+      expect(await push.turnOn(KEY)).toBe('dismissed');
+      expect(push.isDue).toBe(false);
     });
 
     it('wait for the key when the server has not said it yet', async () => {
@@ -642,6 +649,27 @@ describe('the running app', () => {
     },
   );
 
+  it('lets another tab take no bill while it empties the phone, and that tab says why too', async () => {
+    const app = await withNotices();
+    const other = await start();
+    await settled();
+    world.before = ({ path }) => problem(401, path === PATH ? 'device_revoked' : 'signed_out');
+    // The first steps of the wipe hang, before any tab is told of it.
+    const hangs = vi
+      .spyOn(navigator.serviceWorker, 'getRegistrations')
+      .mockReturnValue(new Promise(() => undefined));
+    world.takes = (ms) => (ms === 3_000 ? 1_500 : ms);
+    void app.turnOffNotices().catch(() => undefined);
+    await until(() => app.phase === 'ending');
+    await expect(other.create(addBill(1))).rejects.toThrow('signing_out');
+    await world.pass(31_000);
+    expect(other.phase).toBe('ended');
+    hangs.mockRestore();
+    await until(() => app.phase === 'ended' && other.reason === 'revoked', 10_000);
+    expect([app.reason, app.lost, other.lost]).toEqual(['revoked', 0, 0]);
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
   it('does nothing before the server has said what it knows of this session', async () => {
     await world.stop(await withNotices());
     const { before } = world;
@@ -911,4 +939,36 @@ it.each([
   ['an Android phone', 'Mozilla/5.0 (Linux; Android 16; Pixel 9)', 5, false],
 ])('knows %s', (_what, userAgent, maxTouchPoints, expected) => {
   expect(isApplePhone({ userAgent, maxTouchPoints })).toBe(expected);
+});
+
+it.each([
+  [
+    'Safari on an iPhone',
+    'iPhone; CPU iPhone OS 18_0',
+    'Version/18.0 Mobile/15E148 Safari/604.1',
+    true,
+  ],
+  ['the app on the Home Screen', 'iPhone; CPU iPhone OS 18_0', 'Mobile/15E148', true],
+  [
+    'Chrome on an iPhone',
+    'iPhone; CPU iPhone OS 18_0',
+    'CriOS/140.0 Mobile/15E148 Safari/604.1',
+    false,
+  ],
+  ['Firefox on an iPhone', 'iPhone; CPU iPhone OS 18_0', 'FxiOS/140.0 Mobile/15E148', false],
+  [
+    'Edge on an iPhone',
+    'iPhone; CPU iPhone OS 18_0',
+    'Version/18.0 EdgiOS/140.0 Mobile/15E148',
+    false,
+  ],
+  [
+    'Chrome on an Android phone',
+    'Linux; Android 16; Pixel 9',
+    'Chrome/140.0 Mobile Safari/537.36',
+    false,
+  ],
+])('knows whether %s is signed in together with another copy', (_what, system, rest, expected) => {
+  const userAgent = `Mozilla/5.0 (${system}) AppleWebKit/605.1.15 (KHTML, like Gecko) ${rest}`;
+  expect(sharesSignIn({ userAgent, maxTouchPoints: 5 })).toBe(expected);
 });

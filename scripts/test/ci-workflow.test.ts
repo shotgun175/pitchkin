@@ -109,18 +109,24 @@ describe('ci.yml (spec 12.8)', () => {
     ).scripts;
     const checks = Object.keys(scripts).filter((name) => name.startsWith('check:'));
     expect(checks).toEqual(expect.arrayContaining(['check:migrations', 'check:append-only']));
-    // Two need the built app, the Worker's bundle because it is uploaded with it. The others are in static.
-    const elsewhere: Record<string, string> = { 'check:bundle': 'app', 'check:build': 'app' };
+    // Three need the built app, the Worker's bundle because it is uploaded with it. The others are in static.
+    const elsewhere: Record<string, string> = {
+      'check:bundle': 'app',
+      'check:build': 'app',
+      'check:size': 'app',
+    };
     for (const name of checks)
       expect(jobs.get(elsewhere[name] ?? 'static'), name).toContain(`      - run: npm run ${name}`);
   });
 
-  it('builds the app before it checks the build', () => {
+  it('builds the app before it checks the build, its sizes and the Worker, each once', () => {
     const block = jobs.get('app') ?? [];
     const build = block.indexOf('      - run: npm run build');
     expect(build).toBeGreaterThanOrEqual(0);
-    expect(block.indexOf('      - run: npm run check:build')).toBeGreaterThan(build);
-    expect(block.indexOf('      - run: npm run check:bundle')).toBeGreaterThan(build);
+    for (const name of ['check:build', 'check:size', 'check:bundle']) {
+      expect(block.indexOf(`      - run: npm run ${name}`), name).toBeGreaterThan(build);
+      expect(text.split(`npm run ${name}\n`), name).toHaveLength(2);
+    }
   });
 
   it('gives the browser suites the emulator, the build and the changed routes, and skips all of it for texts', () => {
@@ -158,14 +164,49 @@ describe('ci.yml (spec 12.8)', () => {
   it('installs WebKit for engine-webkit before the engine tests, cached by Playwright version', () => {
     const block = jobs.get('engine') ?? [];
     const install = block.findIndex(
-      (line) => line.trim() === 'run: npx --no-install playwright install --with-deps webkit',
+      (line) => line.trim() === 'run: npx --no-install playwright install webkit',
     );
     expect(install).toBeGreaterThanOrEqual(0);
-    expect(
-      block.some((line) => line.trim() === 'run: npx --no-install playwright install-deps webkit'),
-    ).toBe(true);
     expect(block.some((line) => /^ {10}key: playwright-.*-webkit$/.test(line))).toBe(true);
     expect(install).toBeLessThan(block.indexOf('      - run: npm run test:engine'));
+  });
+
+  it('gives the system packages of a browser 3 minutes and one more try, as root, wherever it asks for them', () => {
+    const asks = text.split('\n').filter((line) => line.includes('install-deps'));
+    // apt runs as root, so only root can end it; one that lives on keeps its lock from the second try.
+    const line = (browser: string): string =>
+      `          deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps ${browser}; }`;
+    expect(asks).toEqual([line('webkit'), line('"$BROWSER"')]);
+    // With this option the install of a browser would start apt itself, without a limit.
+    expect(text).not.toContain('--with-deps');
+    // A cached browser needs the packages as well, so no step asks for the cache but the install of the browser.
+    const own = { engine: ['run: |'], e2e: ["if: env.RUN_E2E == 'true'", 'env:'] };
+    const tests = { engine: 'run: npm run test:engine', e2e: 'run: npm run test:e2e' };
+    for (const id of ['engine', 'e2e'] as const) {
+      const steps = (jobs.get(id) ?? [])
+        .join('\n')
+        .split(/^ {6}- /m)
+        .slice(1);
+      const at = steps.findIndex((step) => step.includes('install-deps'));
+      const lines = (steps[at] ?? '')
+        .trimEnd()
+        .split('\n')
+        .map((found) => found.trim());
+      expect(lines.slice(0, own[id].length), id).toEqual(own[id]);
+      expect(lines.at(-3), id).toBe('run: |');
+      // What the limit ended may have been in the middle of a package, which dpkg has to finish first.
+      expect(lines.at(-1), id).toBe(
+        'deps || { sudo timeout -k 10 60 dpkg --configure -a || true; deps; }',
+      );
+      expect(at, id).toBeGreaterThan(
+        steps.findIndex((step) => step.includes('playwright install ')),
+      );
+      expect(at, id).toBeLessThan(steps.findIndex((step) => step.includes(tests[id])));
+    }
+  });
+
+  it('lets no step fail without a word', () => {
+    expect(text).not.toContain('continue-on-error');
   });
 
   it('runs the last release on the migrations of today in compat, with its packages in place', () => {

@@ -371,6 +371,66 @@ describe('the lock around a change of who is here', () => {
   });
 });
 
+describe('the word that somebody has come in', () => {
+  /** Ana's phone, and whoever its store had each time that this was said, and what a round heard then. */
+  async function anas(): Promise<{ phone: Phone; said: [string, Promise<string>][] }> {
+    const said: [string, Promise<string>][] = [];
+    const { server } = world();
+    const phone: Phone = new Phone(server, ANA, {
+      welcomed: () => {
+        const has = [ANA, NEXT].find(({ tag }) => phone.memory.dump().includes(`"tag":"${tag}"`));
+        said.push([has?.tag ?? '', phone.client.sync().then(({ status }) => status)]);
+      },
+    });
+    server.addName(G, mom, 'Mom');
+    server.enter(G, `d:${NEXT.tag}`, mom);
+    server.enter(G, `a:${MOM.account}`, mom);
+    await phone.client.sync();
+    await phone.client.sync();
+    // Nobody was here before the first round.
+    expect(await said.pop()?.[1]).toBe('busy');
+    expect(said).toEqual([]);
+    return { phone, said };
+  }
+
+  it.each<[string, (phone: Phone) => Promise<unknown>]>([
+    ['a join', (phone) => join(phone, NEXT)],
+    ['a sign-in', (phone) => signIn(phone, MOM)],
+    ['a sign-up', (phone) => signIn(phone, MOM, { codes: ['one'] })],
+    [
+      'a round, after an answer that was lost',
+      async (phone) => {
+        await phone.client.changeWho(() => {
+          phone.session = MOM;
+          return Promise.resolve(undefined);
+        });
+        await phone.client.sync();
+      },
+    ],
+  ])('comes once after %s, when it is stored and nobody else can come in', async (_way, come) => {
+    const { phone, said } = await anas();
+    await come(phone);
+    expect(said.map(([tag]) => tag)).toEqual([NEXT.tag]);
+    expect(await said[0]?.[1]).toBe('busy');
+  });
+
+  it.each<[string, (phone: Phone) => Promise<unknown>]>([
+    ['is refused', (phone) => phone.client.changeWho(() => Promise.resolve('refused'))],
+    ['has no answer', (phone) => phone.client.changeWho(() => Promise.resolve(undefined))],
+    [
+      'cannot be stored',
+      async (phone) => {
+        phone.commitsLeft = 1;
+        await expect(signIn(phone, MOM)).rejects.toThrow(Killed);
+      },
+    ],
+  ])('does not come when a sign-in %s', async (_how, ask) => {
+    const { phone, said } = await anas();
+    await ask(phone);
+    expect(said).toEqual([]);
+  });
+});
+
 describe('what somebody gave up for a sign-in without an answer', () => {
   /** Who the app was told is here, and how things stood on the phone then. */
   type Said = { me: Identity | null; stored: Identity | null; sent: number; waiting: number };

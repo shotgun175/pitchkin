@@ -50,6 +50,19 @@ describe('Banner', () => {
     expect(run).toHaveBeenCalledOnce();
   });
 
+  it('has a link that is as high as its words when they need two lines', async () => {
+    const { container } = await render(Banner, {
+      tone: 'info',
+      children: words('A hint'),
+      action: { label: 'Show me how', run: () => undefined, isLink: true },
+    });
+    container.style.width = '200px';
+    document.documentElement.style.fontSize = '200%';
+    const link = find(container, 'button');
+    expect(link.scrollHeight).toBeGreaterThan(44);
+    expect(link.clientHeight).toBe(link.scrollHeight);
+  });
+
   it('can be put away only when there is a way to', async () => {
     const ondismiss = vi.fn();
     const props = { tone: 'info', children: words('A notice') } as const;

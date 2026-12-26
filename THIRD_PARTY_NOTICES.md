@@ -12,7 +12,7 @@ Bricolage Grotesque, Copyright 2022 The Bricolage Grotesque Project Authors (htt
 
 ## Packages that ship
 
-The app's About screen will link `/licenses.txt`, which the build will generate with `scripts/third-party-notices.mjs` from the license and NOTICE texts of every package that ships to phones or the Worker, including Tesseract.js and its language data.
+Every build of the app holds `/licenses.txt`, which `scripts/licenses-txt.mjs` writes from the license and NOTICE texts of every package whose code ships to phones or in the Worker. A package without a license text stops the build. The app's About screen will link the file, and it will name Tesseract.js and its language data once they ship.
 
 ## Texts
 

@@ -8,9 +8,10 @@ import { PasswordSignIn } from '../../../src/lib/auth/signin';
 import { PasswordSignup } from '../../../src/lib/auth/signup';
 import { CONFIG, FakeGoogle } from '../../node/auth/google';
 import { FakeWeb, type Answer } from '../../node/auth/web';
+import { addBill } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
-import { asks, MOM, signedIn, World } from '../app/tab';
-import { until } from '../db/names';
+import { asks, MOM, problem, signedIn, World } from '../app/tab';
+import { deleteDatabase, until } from '../db/names';
 
 // The sign-up and the sign-in on the real app: its stores, its sign-out and the locks of the browser.
 
@@ -137,6 +138,88 @@ describe('a request of a screen that is told of a sign-out from elsewhere', () =
     expect(app).toMatchObject({ phase: 'ready', identity: MOM });
   });
 
+  describe('and hears it late, in a tab that has ended', () => {
+    /** Two tabs of Ana. The second has asked something, and ends before it has the answer. */
+    async function ended(how: string): Promise<() => Promise<void>> {
+      world.session = ANA;
+      const [one, two] = [await world.started(), await world.started()];
+      let answer: (a: Answer) => void = () => undefined;
+      web.answer = () => new Promise((done) => (answer = done));
+      const asked = ask();
+      await until(() => web.sent.length === 1);
+      world.before = ({ path }) => {
+        if (path !== '/api/auth/signout') return null;
+        world.session = null;
+        return { kind: 'ok', body: {} };
+      };
+      if (how === 'the other tab has signed out') await one.signOut(null);
+      else {
+        world.session = null;
+        await deleteDatabase(world.name);
+      }
+      await until(() => two.phase === 'ended');
+      await world.stop(one);
+      return async () => {
+        answer(revoked);
+        await asked;
+        // A wipe would say so to every tab before it deletes anything, and the database is gone soon after.
+        await new Promise((done) => setTimeout(done, 300));
+      };
+    }
+
+    it.each(['the other tab has signed out', 'the browser has emptied its storage'])(
+      'it leaves the next person and their bills alone, when %s',
+      async (how) => {
+        const answer = await ended(how);
+        const next = await world.started();
+        await next.enter(asks(world, MOM));
+        await world.quiet();
+        await world.network(false);
+        await next.create(addBill(1));
+        await answer();
+        expect([next.phase, next.identity, next.unsent.waiting]).toEqual(['ready', MOM, 1]);
+        expect(await next.store.outbox()).toHaveLength(1);
+      },
+    );
+
+    it('it leaves alone what somebody has begun before they are signed in', async () => {
+      const answer = await ended('the other tab has signed out');
+      const next = await world.started();
+      await next.settings.update(() => ({ language: 'en' }));
+      await answer();
+      expect(next.phase).toBe('signed_out');
+      expect(await next.settings.all()).toMatchObject({ language: 'en' });
+    });
+  });
+
+  it('is remembered when the app is closed at once, and the next start empties the phone', async () => {
+    world.session = ANA;
+    const app = await world.started();
+    await world.network(false);
+    await app.create(addBill(1));
+    // The first step of the wipe never ends, so that this page does no more than one that is gone.
+    const hangs = vi
+      .spyOn(navigator.serviceWorker, 'getRegistrations')
+      .mockReturnValue(new Promise(() => undefined));
+    world.takes = () => 2 ** 30;
+    web.answer = () => revoked;
+    world.before = () => problem(401, 'signed_out');
+    await ask();
+    expect(app.phase).toBe('ending');
+    await world.stop(app);
+    hangs.mockRestore();
+    world.takes = (ms) => ms;
+    world.before = () => ({ kind: 'offline' });
+    const next = await world.started();
+    expect([next.phase, next.identity, next.pending]).toEqual(['signed_out', null, true]);
+    expect(await leftovers(world.name)).toEqual([`storage:${PENDING}`]);
+    world.before = () => problem(401, 'signed_out');
+    await world.network(true);
+    await until(() => !next.pending);
+    expect(next.phase).toBe('signed_out');
+    expect(hasMarker()).toBe(false);
+  });
+
   it('tells no app that is closed', async () => {
     world.session = ANA;
     const app = await world.started();
@@ -202,4 +285,38 @@ describe('two tabs', () => {
     expect(await step).toMatchObject({ at: 'stopped', problem: { key: errorKey('over') } });
     expect(sentTo('/api/auth/signup')).toBe(0);
   });
+
+  it.each(['while the server answers', 'before it is sent'])(
+    'never lose recovery codes to the other one that empties the phone, begun %s',
+    async (when) => {
+      const [one, two] = [await world.started(), await world.started()];
+      const going = new PasswordSignup(portsOf(two));
+      await going.start(INPUT);
+      google.confirm(EMAIL);
+      // One tab hears late that the session before was ended from elsewhere.
+      const empties = (): void => {
+        one['heed'](problem(401, 'device_revoked'), one['signIns'], one.identity?.tag ?? null);
+        one['endIfRevoked']();
+      };
+      let goOn = (): void => undefined;
+      if (when === 'before it is sent') {
+        const held = new Promise<never[]>((done) => (goOn = () => done([])));
+        vi.spyOn(navigator.serviceWorker, 'getRegistrations').mockReturnValueOnce(held);
+        empties();
+      }
+      const letGo = hold('/api/auth/signup');
+      const step = going.tapped();
+      await until(() => sentTo('/api/auth/signup') === 1);
+      if (when === 'while the server answers') empties();
+      goOn();
+      await new Promise((done) => setTimeout(done, 500));
+      letGo();
+      expect(await step).toEqual({ at: 'done', codes: CODES });
+      await until(() => one.phase === 'ended');
+      await world.quiet();
+      // The page still shows its screens, and knows of the codes that nobody has seen.
+      expect([two.phase, two.identity, hasMarker()]).toEqual(['ready', ANA, false]);
+      expect((await two.settings.all()).codesUnseen).toHaveLength(1);
+    },
+  );
 });

@@ -212,9 +212,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-webkit
       - if: steps.browsers.outputs.cache-hit != 'true'
-        run: npx --no-install playwright install --with-deps webkit
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: npx --no-install playwright install-deps webkit
+        run: npx --no-install playwright install webkit
+      - run: |
+          deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps webkit; }
+          deps || { sudo timeout -k 10 60 dpkg --configure -a || true; deps; }
       - run: npm run test:engine
 
   worker:
@@ -290,6 +291,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm run check:build
+      - run: npm run check:size
       - run: npm run check:bundle
       - run: npm run test:app
 
@@ -352,11 +354,13 @@ jobs:
       - if: env.RUN_E2E == 'true' && steps.browsers.outputs.cache-hit != 'true'
         env:
           BROWSER: ${{ matrix.browser }}
-        run: npx --no-install playwright install --with-deps "$BROWSER"
-      - if: env.RUN_E2E == 'true' && steps.browsers.outputs.cache-hit == 'true'
+        run: npx --no-install playwright install "$BROWSER"
+      - if: env.RUN_E2E == 'true'
         env:
           BROWSER: ${{ matrix.browser }}
-        run: npx --no-install playwright install-deps "$BROWSER"
+        run: |
+          deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps "$BROWSER"; }
+          deps || { sudo timeout -k 10 60 dpkg --configure -a || true; deps; }
       - if: env.RUN_E2E == 'true'
         run: npm run build:e2e
       - if: env.RUN_E2E == 'true'
