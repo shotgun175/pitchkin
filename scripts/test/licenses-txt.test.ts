@@ -106,9 +106,22 @@ describe('the packages of a build', () => {
     ]);
   });
 
-  it('leaves out our own code and what a bundler makes up', () => {
-    const ids = ['packages/engine/src/a.ts', join(root, 'apps/web/src/a.ts'), '\0vite/preload.js'];
+  it('leaves out our own code and what our own plugins make up', () => {
+    const ids = [
+      'packages/engine/src/a.ts',
+      join(root, 'apps/web/src/a.ts'),
+      '\0virtual:catalog/en',
+    ];
     expect(packagesOf(ids, root)).toEqual([]);
+  });
+
+  it('counts the code that a tool of the build adds by itself, under the name of the tool', () => {
+    const ids = ['\0vite/preload-helper.js', '\0rolldown/runtime.js', '\0@scope/tool/a.js'];
+    expect(packagesOf(ids, root)).toEqual([
+      'node_modules/@scope/tool',
+      'node_modules/rolldown',
+      'node_modules/vite',
+    ]);
   });
 
   it('gets them from Vite, those of files such as fonts too, and never from the server build', async () => {
@@ -126,10 +139,18 @@ describe('the packages of a build', () => {
         plugins: [modulesPlugin()],
         build: how,
       });
-    await run({ assetsInlineLimit: 0 });
+    // Without this Vite adds a script of its own for old browsers.
+    const modulePreload = { polyfill: false };
+    await run({ assetsInlineLimit: 0, modulePreload });
     const list = join(root, 'dist', '.vite', 'modules-client.json');
     const ids = JSON.parse(readFileSync(list, 'utf8')) as string[];
     expect(packagesOf(ids, root)).toEqual(['node_modules/one', 'node_modules/two']);
+    // Vite adds a helper for a script that is loaded later, and only then ships code of its own.
+    write('b.js', 'export const b = Math.random();');
+    write('a.js', `import './a.css'; import('./b.js').then(({ b }) => console.log(b));`);
+    await run({ assetsInlineLimit: 0, modulePreload });
+    const more = JSON.parse(readFileSync(list, 'utf8')) as string[];
+    expect(packagesOf(more, root)).toContain('node_modules/vite');
     await run({ ssr: 'a.js', outDir: 'server' });
     expect(existsSync(join(root, 'server', '.vite'))).toBe(false);
   });
@@ -275,7 +296,7 @@ describe('the check of licenses.txt', () => {
     expect(check(keys.filter((key) => key !== FONT))).toEqual([
       'licenses.txt: does not name a font, which every build holds',
     ]);
-    for (const name of ['vite', 'lightningcss']) {
+    for (const name of ['lightningcss']) {
       const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')) as {
         packages: Record<string, object>;
       };

@@ -25,9 +25,9 @@ const LICENSE_FILE = /^(?:licen[cs]e|copying)(?:[.-].*)?$/i;
 const NOTICE_FILE = /^(?:copyright)?notice(?:\..*)?$/i;
 /** The license that only fonts may have; check:licenses sees to that. */
 const FONT_LICENSE = 'OFL-1.1';
-/** Packages that are in every build, and tools that are in none: a list without the first, or with one of the second, is wrong. */
+/** Packages that are in every build, and a tool that is in none: a list without the first, or with the second, is wrong. */
 const IN_EVERY_BUILD = ['svelte', 'dexie', 'valibot'];
-const ONLY_BUILD = ['vite', 'lightningcss'];
+const ONLY_BUILDS = 'lightningcss';
 
 const LINE = '='.repeat(80);
 const PACKAGES_ARE = `The app and its server hold code of the packages below, each under its own license.`;
@@ -52,7 +52,11 @@ export function packagesOf(ids, root) {
       ? path.slice(base.length)
       : // The folder of the packages can be a link to that of another copy of the repository.
         path.slice(isAbsolute ? Math.max(path.indexOf('node_modules/'), 0) : 0);
-    return /^(?:.*\/)?node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(own)?.[0] ?? [];
+    const key = /^(?:.*\/)?node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(own)?.[0];
+    if (key !== undefined) return key;
+    // Code that a tool adds by itself, such as Vite's helper, has the name of the tool: NUL vite/a.js.
+    const tool = /^\0((?:@[\w.-]+\/)?[\w-][\w.-]*)\//.exec(id)?.[1];
+    return tool === undefined ? [] : `node_modules/${tool}`;
   });
   return [...new Set(keys)].sort();
 }
@@ -209,7 +213,6 @@ export function licensesProblems(folder, root) {
     if (!names.has(name)) problems.push(`does not name ${name}, which every build holds`);
   if (!sections.some(({ isFont }) => isFont))
     problems.push('does not name a font, which every build holds');
-  for (const name of ONLY_BUILD)
-    if (names.has(name)) problems.push(`names ${name}, which only builds the app`);
+  if (names.has(ONLY_BUILDS)) problems.push(`names ${ONLY_BUILDS}, which only builds the app`);
   return problems.map((problem) => `licenses.txt: ${problem}`);
 }
