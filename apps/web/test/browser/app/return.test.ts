@@ -149,6 +149,19 @@ describe('a page that comes back out of the memory of the browser', () => {
       expect(document.activeElement).toBe(sheets[1]?.querySelector('h2'));
     });
 
+    it('wherever it has gone since, when the look ends after the page was shown without it', async () => {
+      const field = find(main, 'input');
+      field.focus();
+      stop = watchReturn(() => pause(3_300));
+      turn('pagehide');
+      turn('pageshow');
+      await expect.poll(isSeen, { timeout: 3_250 }).toBe(true);
+      expect(document.activeElement).toBe(field);
+      find(main, 'h1').focus();
+      await pause(500);
+      expect(document.activeElement).toBe(find(main, 'h1'));
+    });
+
     it('nowhere when nothing had it and the screen is the same', async () => {
       await goAndCome();
       expect(document.activeElement).toBe(document.body);
