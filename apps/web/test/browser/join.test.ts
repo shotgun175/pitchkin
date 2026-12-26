@@ -923,6 +923,24 @@ describe('whoever is in the group already', () => {
     expect(door.asked).toEqual([]);
   });
 
+  it('keeps the link when the group has left the phone by the end of that round', async () => {
+    world.server.enter(G, `d:${GUEST.tag}`, seat(3));
+    world.session = GUEST;
+    const app = await world.started();
+    let letGo = (): void => undefined;
+    const waits = new Promise<null>((done) => (letGo = () => done(null)));
+    world.before = () => waits;
+    const { last } = app;
+    await open(app);
+    await later(() => expect(rows()).toContain('Kim You'));
+    // The screen hears of it a moment later than the store.
+    vi.spyOn(app.store, 'group').mockResolvedValue(null);
+    letGo();
+    await later(() => expect(app.last).not.toBe(last));
+    await world.quiet();
+    expect(opened.link?.secret).toBe(SECRET);
+  });
+
   it('keeps the new link until a round has said whether they are in', async () => {
     world.server.enter(G, `d:${GUEST.tag}`, seat(3));
     world.session = GUEST;

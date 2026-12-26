@@ -160,6 +160,17 @@ describe('a tap on a notice while the app is open', () => {
     expect(opened.link).toBeNull();
   });
 
+  it('asks first when something is typed on the screen of the link of a group', () => {
+    opened.put(GROUP);
+    const letGo = hold('typing');
+    tapNotice();
+    expect(leave.asks).toBe(true);
+    expect(go).not.toHaveBeenCalled();
+    leave.stay();
+    expect(opened.link).toEqual(GROUP);
+    letGo();
+  });
+
   it('asks first while an invite is open, which nothing leads back to', () => {
     opened.put(LINK);
     tapNotice();
