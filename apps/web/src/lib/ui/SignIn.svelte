@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { App } from '../app/app.svelte.ts';
+  import { outTo } from '../app/frame.ts';
   import type { Leave } from '../app/leave.svelte.ts';
   import { focused, focusHeading, focusWrong, goesNext } from '../app/page.ts';
   import { submits } from '../app/typing.ts';
@@ -80,7 +81,7 @@
   });
   const goOn = (): void => {
     entrance.heard();
-    leave.done(from);
+    leave.done(outTo(from));
   };
   function open(next: Exclude<Placed, 'unfinished'>): void {
     entrance.open(next);
@@ -162,7 +163,7 @@
 {/snippet}
 
 {#if step === 'ways'}
-  <Screen title={t('signin.title')} back="/">
+  <Screen title={t('signin.title')} back={outTo('/')}>
     {#if entrance.removed}<Banner tone="info"><Msg key="signin.removed" /></Banner>{/if}
     <Button
       busy={running === 'passkey'}

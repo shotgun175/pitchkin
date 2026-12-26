@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { FailKind } from '../app/failed.ts';
+  import { outTo } from '../app/frame.ts';
   import { t } from '../i18n/index.svelte.ts';
   import Button from './Button.svelte';
   import Message from './Message.svelte';
@@ -30,7 +31,8 @@
     {#if why === 'old'}
       <Button busy={isBusy} onclick={() => void again()}><Msg key="error.again" /></Button>
     {:else}
-      <Button href="/"><Msg key="error.home" /></Button>
+      <!-- ui-lint href: the start, or a path made of a group id -->
+      <Button href={outTo('/')}><Msg key="error.home" /></Button>
     {/if}
   {/snippet}
 </Message>

@@ -346,6 +346,16 @@ describe('the focus after a refusal', () => {
 });
 
 describe('an email and a password', () => {
+  it('lead to the group whose link is open, also from a page beside it', async () => {
+    const link = { kind: 'group', id: 'one', secret: 'L'.repeat(22) } as const;
+    opened.put(link);
+    await show('/privacy');
+    await signIn();
+    await hasGone('/g/one');
+    expect(opened.link).toEqual(link);
+    opened.clear();
+  });
+
   it.each([
     ['too many tries', 'TOO_MANY_ATTEMPTS_TRY_LATER'],
     ['a login service without passwords', 'OPERATION_NOT_ALLOWED'],

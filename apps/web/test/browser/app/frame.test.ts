@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import type { Link } from '../../../src/lib/app/links';
+import { opened, type Link } from '../../../src/lib/app/links';
 import { watchForms } from '../../../src/lib/app/typing';
 import { update as realUpdate } from '../../../src/lib/app/update.svelte';
 import { PitchkinDb } from '../../../src/lib/db/schema';
@@ -378,6 +378,10 @@ describe('the error screen', () => {
     await expect.element(heading('Something went wrong')).toBeVisible();
     expect(text()).not.toContain('The link may be old');
     expect(find(container, 'a').getAttribute('href')).toBe('/');
+    // A page beside the screen for joining may fail too, and the start would forget the link.
+    opened.put(GROUP);
+    await expect.poll(() => find(container, 'a').getAttribute('href')).toBe(`/g/${GROUP.id}`);
+    opened.clear();
     await rerender({ why: 'old' });
     await expect.element(heading("This part couldn't be loaded.")).toBeVisible();
     await button('Try again').click();

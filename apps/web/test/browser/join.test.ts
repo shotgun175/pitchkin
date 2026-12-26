@@ -12,6 +12,9 @@ import { Joining, type JoiningPorts } from '../../src/lib/groups/join.svelte';
 import { i18n } from '../../src/lib/i18n/index.svelte';
 import { systemRng } from '../../src/lib/ports/rng';
 import OpenedGroup from '../../src/lib/ui/OpenedGroup.svelte';
+import Privacy from '../../src/lib/ui/Privacy.svelte';
+import Safety from '../../src/lib/ui/Safety.svelte';
+import SignIn from '../../src/lib/ui/SignIn.svelte';
 import { addBill, addSeat, G, G2, seat } from '../node/sync/helpers/make';
 import { addShared, ANA } from '../node/sync/helpers/phone';
 import type { Answer } from '../node/auth/web';
@@ -73,6 +76,8 @@ const sheet = (): HTMLElement | null => document.querySelector('dialog[open]');
 const sheetText = (): string => wordsOf(sheet());
 const asks = (words: string): Promise<void> => soon(() => expect(sheetText()).toContain(words));
 const heading = (): string => document.querySelector('main h1')?.textContent.trim() ?? '';
+const arrow = (): string | null | undefined =>
+  document.querySelector('main header a')?.getAttribute('href');
 const rows = (): string[] =>
   [...document.querySelectorAll<HTMLElement>('main li')].map((each) =>
     each.innerText.replace(/\s+/g, ' ').trim(),
@@ -267,6 +272,28 @@ describe('somebody who opens a link for the first time', () => {
     await soon(() => expect(rows()).toHaveLength(2));
     const paths = [...container.querySelectorAll('nav a')].map((each) => each.getAttribute('href'));
     expect(paths).toEqual(['/signin', '/privacy']);
+  });
+
+  it.each([
+    ['their privacy', Privacy],
+    ['what helps against harassment', Safety],
+    ['the way to sign in', SignIn],
+  ])('come back to the names by the arrow of the page about %s', async (_what, Page) => {
+    const app = await world.started();
+    const { container, unmount } = await open(app);
+    await soon(() => expect(rows()).toHaveLength(2));
+    await unmount();
+    // The secret is in no address any more, so the arrow has to lead there while the link is open.
+    const other = await render(Page as typeof SignIn, {
+      app,
+      leave: leave as never,
+      from: '/privacy',
+    });
+    expect(arrow()).toBe(`/g/${G}`);
+    opened.clear();
+    await soon(() => expect(arrow()).toBe('/'));
+    await other.unmount();
+    expect(container.innerHTML).not.toContain(SECRET);
   });
 });
 
