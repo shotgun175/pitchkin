@@ -1,5 +1,7 @@
 export { SyncClient, type SyncPorts } from './client';
 export {
+  canPass,
+  dependentsOf,
   dropQueued,
   type Dropped,
   enqueue,

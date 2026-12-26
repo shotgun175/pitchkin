@@ -195,6 +195,7 @@ export class App {
   private working = 0;
   /** How many sign-ins have ended on this phone, in any tab. */
   private signIns = 0;
+  private heardCount = $state(0);
   /** Says that the server has said that nobody is signed in. */
   private isSignedOut = false;
   /** Counts the syncs that got an answer. */
@@ -359,6 +360,10 @@ export class App {
   get answered(): boolean {
     return this.isSettled;
   }
+  /** How many rounds of this tab have brought an answer. One more says that the phone has news of its groups. */
+  get heard(): number {
+    return this.heardCount;
+  }
   /** Says whether that first round has ended, or could not even begin: nobody has to wait for it now. */
   get tried(): boolean {
     return this.hasTried;
@@ -497,6 +502,24 @@ export class App {
     await this.look();
     if (isWaiting) void this.triggers.fire('change');
     return isWaiting;
+  }
+
+  /**
+   * Takes a group that is not on the phone any more from the list, with the changes in it that the person
+   * was told of. Nothing happens when the group is back.
+   */
+  async forgetGroup(g: string, ids: readonly string[]): Promise<void> {
+    const { store } = this;
+    const isDone = await this.withBoth(async () => {
+      if ((await store.group(g)) !== null) return false;
+      const theirs = (await store.outbox()).filter((item) => item.g === g).map(({ id }) => id);
+      for (const id of ids) if (theirs.includes(id)) await dropItem(store, id);
+      return true;
+    });
+    if (!isDone) return;
+    await this.settings.update(({ goneGroups }) => ({
+      goneGroups: goneGroups.filter(({ id }) => id !== g),
+    }));
   }
 
   /** Takes note that the person knows of the changes that were given up. */
@@ -998,7 +1021,11 @@ export class App {
       if (outcome !== null && !this.isOver()) this.lastOutcome = outcome;
       await this.settle(before, outcome?.status ?? null, outcome ?? undefined);
       // Only an answer from after the last sign-in says what the server knows of this session.
-      if (this.answers > answers) void this.settlePush();
+      if (this.answers > answers) {
+        void this.settlePush();
+        // What the round brought is stored and shown by now.
+        this.heardCount += 1;
+      }
       const isBusy = outcome?.status === 'busy';
       // Of whoever came since, it says nothing.
       if (signIns === this.signIns) {

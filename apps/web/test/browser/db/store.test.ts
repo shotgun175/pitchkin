@@ -47,6 +47,33 @@ storeContract(() => {
   });
 });
 
+describe('the names of a group', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('are written only where they changed', async () => {
+    const store = new DexieStore(connect());
+    const rows = Array.from({ length: 150 }, (_, n) => seatView(seat(n)));
+    await store.commit({ seats: [{ g: G, rows }] });
+    const writes = (['put', 'add', 'delete'] as const).map((what) =>
+      vi.spyOn(IDBObjectStore.prototype, what),
+    );
+    const count = (): number[] => writes.map(({ mock }) => mock.calls.length);
+    await store.commit({ seats: [{ g: G, rows }] });
+    expect(count()).toEqual([0, 0, 0]);
+    // One is new, one has another name, and one is gone.
+    const next = [
+      seatView(seat(0), { name: 'Dario' }),
+      ...rows.slice(2),
+      seatView(seat(150), { name: 'Cleo' }),
+    ];
+    await store.commit({ seats: [{ g: G, rows: next }] });
+    expect(count()).toEqual([2, 0, 1]);
+    expect(await store.seats(G)).toEqual(next);
+  });
+});
+
 type Begin = IDBDatabase['transaction'];
 /** Stands in the way of every transaction that begins; null lets them through. */
 let between: ((begin: Begin, ...given: Parameters<Begin>) => IDBTransaction) | null = null;
