@@ -308,7 +308,7 @@ async function paste(page: Page, { path }: Link): Promise<void> {
 test('an invite that was cut off gives way to the whole one', async ({ invite, open }) => {
   const { page } = await open();
   await page.goto((await invite()).path.slice(0, -4));
-  await expect(heading(page, "This invite link isn't valid")).toBeVisible({ timeout: 15_000 });
+  await expect(heading(page, 'Open the invite link again')).toBeVisible();
   await button(page, 'Paste the invite link').tap();
   await paste(page, await invite());
   await expect(page.getByLabel('Your name')).toBeEditable();
