@@ -171,7 +171,7 @@
 
 {#snippet answer(of: 'name' | 'life')}
   <Live role="status">
-    {#if said?.of === of}
+    {#if said?.of === of && (said.key !== SAYS.saved || !isChanged)}
       <!-- i18n-lint key: none of them has an argument -->
       <p class:wrong={said.key !== SAYS.saved}><Msg key={said.key} /></p>
       {#if said.now !== undefined}

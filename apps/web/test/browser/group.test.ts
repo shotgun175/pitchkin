@@ -627,6 +627,16 @@ describe('the settings of a group', () => {
     expect(nameThere()).toBe('Mountain trip 2027');
   });
 
+  it('say "Saved." only of the name that is saved', async () => {
+    await openSettings();
+    await field().fill('Film club');
+    await button('Save').click();
+    await says('Saved.');
+    await field().fill('Film club 2');
+    await expect.element(button('Save')).toBeEnabled();
+    expect(text()).not.toContain('Saved.');
+  });
+
   it('never go over a newer name without saying so', async () => {
     await openSettings();
     await field().fill('Film club');
