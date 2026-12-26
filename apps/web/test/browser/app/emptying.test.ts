@@ -160,6 +160,36 @@ describe('a page that stands still while it empties the phone', () => {
     expect(hasMarker()).toBe(false);
   });
 
+  it('gives way also to somebody of whom only a round finds out', async () => {
+    const two = await world.started();
+    // A round soon after the last one would wait.
+    await world.pass(5_000);
+    // The answer to the next one waits, and by then somebody has come in elsewhere under the same cookie.
+    let answer = (): void => undefined;
+    const waits = new Promise<null>((done) => (answer = () => done(null)));
+    world.before = ({ path }) => (path === '/api/sync' ? waits : null);
+    const { length } = world.syncs;
+    void two.syncNow('change');
+    await until(() => world.syncs.length > length);
+    // The page itself has no round of its own then.
+    const one = world.tab(FROZEN);
+    const letGo = holdNext();
+    const opened = one.start();
+    await until(() => one.phase === 'ready');
+    hears(one);
+    await until(() => isStanding);
+    world.session = MOM;
+    answer();
+    await until(() => two.identity?.tag === MOM.tag);
+    await world.network(false);
+    await two.create(addBill(1));
+    letGo();
+    await until(() => one.phase === 'ended');
+    await opened;
+    await moment();
+    expect(await whatIsHere(two)).toEqual(['ready', MOM, 1]);
+  });
+
   it('ends no notices that belong to the next person', async () => {
     const unsubscribe = vi.fn(() => Promise.resolve(true));
     const pushManager = { getSubscription: () => Promise.resolve({ unsubscribe }) };
