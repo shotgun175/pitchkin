@@ -132,7 +132,8 @@ test('a guest who leaves has nothing on the phone any more', async ({ account, g
 /** Opens the sheet that asks about signing out, once the phone has so many groups, and gives its words. */
 async function askedOn(page: Page, count: number, name: string): Promise<string> {
   await page.goto('/');
-  await expect(page.locator('main li a')).toHaveCount(count);
+  // WebKit on Windows takes up to 4 seconds for three groups, and the server of the tests may stand still for 1.
+  await expect(page.locator('main li a')).toHaveCount(count, { timeout: 15_000 });
   await page.goto('/you');
   await page.getByRole('button', { name, exact: true }).tap();
   const sheet = page.locator('dialog[open]');
