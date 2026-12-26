@@ -132,6 +132,15 @@ describe('the frame', () => {
     await expect.element(page.getByText(/^You may not have your/)).not.toBeInTheDocument();
   });
 
+  it('says nothing else beside the codes', async () => {
+    app.online = false;
+    app.phase = 'ready';
+    await show('/');
+    await vi.waitFor(() => expect(document.querySelector('.banner')).not.toBeNull());
+    update.hasCodes = true;
+    await vi.waitFor(() => expect(document.querySelector('.banner')).toBeNull());
+  });
+
   it('says it also to somebody whose sign-up is found later', async () => {
     app.phase = 'ready';
     await show('/');

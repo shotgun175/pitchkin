@@ -78,7 +78,10 @@
     if (email.trim() === '') return entrance.lacks('email');
     return password === '' ? entrance.lacks('password') : entrance.password(take);
   });
-  const goOn = (): void => leave.done(from);
+  const goOn = (): void => {
+    entrance.heard();
+    leave.done(from);
+  };
   function open(next: Exclude<Placed, 'unfinished'>): void {
     entrance.open(next);
     if (at !== next) steps?.open(next);

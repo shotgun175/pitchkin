@@ -16,7 +16,7 @@ import { hold } from '../app/update.svelte';
 import { within } from '../app/wipe';
 import type { OutboxItem } from '../sync';
 import { call, isLost, refusal, type Enter, type Trouble, type Way } from './api';
-import { CODES_LOCK, codesSeen, earlierBy } from './codes';
+import { CODES_LOCK, codesSeen, earlierBy, mayBeIn } from './codes';
 import { problemIn, problemOf, type AuthCode, type Problem } from './errors';
 import type { FirebaseClient } from './firebase';
 import { isName } from './names';
@@ -29,6 +29,8 @@ export type Dead = Exclude<InviteCheckReply['state'], 'valid'> | 'invalid';
 /** What the screen shows. */
 export type View =
   | { at: 'checking' | 'none' | 'form' | 'reset' | 'mailed' | 'over' }
+  /** This phone turned out to be signed in to another account. */
+  | { at: 'taken' }
   /** Nobody could say whether the invite is good. */
   | { at: 'unchecked'; problem: Problem }
   | { at: 'dead'; why: Dead }
@@ -92,6 +94,10 @@ const FIELDS: readonly (readonly [keyof Wrong, string[]])[] = [
   ['email', keysOf('bad_email')],
   ['password', keysOf('short', 'long', 'breached', 'wrong_login', 'login_gone')],
 ];
+/** The sign-up of an account: how it was made, and with which invite. */
+type Made = { by: 'passkey' | 'password'; invite: string };
+/** What nothing takes away: whatever comes, the person ends it. */
+const ENDS: readonly View['at'][] = ['codes', 'over', 'taken'];
 /** The problems after which the same can be tried again at once. */
 const PASSING = keysOf('busy', 'offline', 'blocked', 'challenge_invalid');
 const isPassing = ({ key }: Problem): boolean => PASSING.includes(key);
@@ -130,8 +136,8 @@ export class Registration {
   private closed = 0;
   /** What the last look before a request found that the person was not asked about. */
   private found: Kept | null = null;
-  /** How the account came about whose codes are shown. */
-  private by: 'passkey' | 'password' = 'passkey';
+  /** The sign-up whose codes are shown. */
+  private made: Made = { by: 'passkey', invite: '' };
   /** Lets this page load again, and another tab speak of the codes. */
   private letGo: (() => void) | null = null;
   private isLeft = false;
@@ -179,7 +185,7 @@ export class Registration {
   get isHere(): boolean {
     const { phase, identity } = this.p.app;
     const isIn = phase === 'ready' && identity !== null && identity.account !== null;
-    return isIn && this.tried === null && !['codes', 'over'].includes(this.shown.at);
+    return isIn && this.tried === null && !ENDS.includes(this.shown.at);
   }
   /** Says that a login is in memory, which is gone when the page loads again. */
   get hasLogin(): boolean {
@@ -192,7 +198,7 @@ export class Registration {
 
   /** Takes the link that is open now, or none. While something is under way, and beside the codes, it does nothing. */
   look(link: Link | null): void {
-    if (this.isHere || this.tried !== null || ['codes', 'over'].includes(this.shown.at)) return;
+    if (this.isHere || this.tried !== null || ENDS.includes(this.shown.at)) return;
     if (link !== null && link.kind === 'invite' && link.id === this.inviteId) {
       if (link !== this.link) void this.begin(link);
     } else if (!this.hasLooked) void this.begin(null);
@@ -230,6 +236,7 @@ export class Registration {
       const answer = await ask();
       if (answer.ok || answer.code !== 'challenge_invalid') return this.heedPasskey(answer);
       // The prompt was open for longer than the server waits. That is nobody's mistake, so it starts over.
+      if (this.isLeft) return false;
       const second = await ask();
       // A browser may open no prompt that nobody tapped for; then there is a button.
       const isRefused = !second.ok && second.code === 'cancelled';
@@ -272,7 +279,8 @@ export class Registration {
   /** Looks by itself whether the email is confirmed, when the person comes back to the page. */
   async glance(): Promise<void> {
     // It asks nothing and says nothing: nobody has tapped.
-    if (!this.hasLogin || !this.p.app.online || this.asked !== null || this.mayLose) return;
+    if (this.isHere || !this.hasLogin || !this.p.app.online || this.asked !== null || this.mayLose)
+      return;
     await this.attempt('look', async () => this.heed(await this.signup.tapped()));
   }
 
@@ -321,9 +329,8 @@ export class Registration {
   async finish(): Promise<void> {
     if (this.shown.at !== 'codes' || this.tried !== null) return;
     this.tried = 'finish';
-    const seen = { by: this.by, invite: this.invite?.id ?? '' };
     // With a note that stays the person reads one sentence too many, which harms nobody.
-    await quietly(() => within(PATIENCE, codesSeen(this.p.app.settings, seen)));
+    await quietly(() => within(PATIENCE, codesSeen(this.p.app.settings, this.made)));
     this.shown = { at: 'over' };
     this.tried = null;
     this.release();
@@ -451,7 +458,9 @@ export class Registration {
     if (this.tried !== null || this.isLeft) return false;
     this.tried = at;
     if (at !== 'look') this.clear();
-    const again = (): Promise<boolean> => this.attempt(at, send, faults);
+    // A look by itself says nothing, and whoever taps wants to hear something.
+    const again = (): Promise<boolean> =>
+      at === 'look' ? this.tapped(() => undefined) : this.attempt(at, send, faults);
     try {
       if (!this.isGood(faults())) return false;
       if (!this.p.app.online && at !== 'cancel') return this.tell(problemOf('offline'), again);
@@ -548,7 +557,10 @@ export class Registration {
 
   /** Does what the answer to a passkey asks for. It says whether there is an account. */
   private async heedPasskey(answer: PasskeyAnswer<SignupReply>): Promise<boolean> {
-    if (answer.ok) return this.came(answer.body.codes, 'passkey');
+    if (answer.ok) {
+      const { codes, account } = answer.body;
+      return this.came(codes, account.name, { by: 'passkey', invite: this.invite?.id ?? '' });
+    }
     if (this.asksNow() || this.isLeft) return false;
     const { code, unsure, problem } = answer;
     if (code === 'already_signed_in') return this.isIn();
@@ -570,8 +582,9 @@ export class Registration {
   }
 
   /** Does what a step of the sign-up with a password asks for. It says whether there is an account. */
-  private heed(step: SignupStep): boolean {
-    if (step.at === 'done') return this.came(step.codes, 'password');
+  private async heed(step: SignupStep): Promise<boolean> {
+    if (step.at === 'done')
+      return this.came(step.codes, step.name, { by: 'password', invite: step.invite });
     if (this.asksNow() || this.isLeft) return false;
     if (step.at === 'verify') return this.waits(step);
     const { problem } = step;
@@ -622,23 +635,26 @@ export class Registration {
     return false;
   }
 
-  /** The person has an account and is in, which the app does not know yet, or it would not be here. */
-  private isIn(): true {
+  /** Somebody is in, which the app does not know yet, or it would not be here. It says whether that is this person. */
+  private async isIn(): Promise<boolean> {
+    const invite = this.invite?.id ?? '';
+    // Their own sign-up, whose answer was lost. Anybody else must hear that this account is not theirs.
+    const isTheirs = await quietly(() => mayBeIn(this.p.app.settings, invite));
     void this.p.app.syncNow('open');
     forgetInvite();
-    this.shown = { at: 'over' };
-    return true;
+    this.shown = { at: isTheirs === true ? 'over' : 'taken' };
+    return isTheirs === true;
   }
 
   /** Shows the codes. */
-  private came(codes: readonly string[], by: 'passkey' | 'password'): true {
+  private came(codes: readonly string[], name: string, made: Made): true {
     this.asked = null;
-    this.by = by;
-    this.shown = { at: 'codes', name: this.name.trim(), codes, made: this.p.clock.now() };
+    this.made = made;
+    this.shown = { at: 'codes', name, codes, made: this.p.clock.now() };
     if (!this.isLeft) forgetInvite();
     // A sign-up that waits on this phone holds a name, an email and an invite, and nobody needs it now. It
     // takes its login along, which nobody has confirmed.
-    if (by === 'passkey') void quietly(() => this.signup.cancel());
+    if (made.by === 'passkey') void quietly(() => this.signup.cancel());
     return true;
   }
 }

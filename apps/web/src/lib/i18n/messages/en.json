@@ -472,8 +472,8 @@
     "note": "The label of a field that nobody sees; a password manager may show it when it saves the recovery codes."
   },
   "codes.picture": {
-    "message": "A screenshot goes to your photo library and maybe the cloud.",
-    "note": "A warning below the recovery codes: a picture of the screen is no good place for them."
+    "message": "A screenshot goes to your photo library and maybe the cloud. As long as the codes are on the screen, the list of open apps shows them too.",
+    "note": "A warning below the recovery codes: a picture of the screen is no good place for them. The list of open apps is what the phone shows when somebody switches between apps."
   },
   "codes.saved": {
     "message": "I saved them",
@@ -702,6 +702,10 @@
   "invite.here": {
     "message": "You're signed in as {name}. To make another account, sign out first.",
     "note": "Below invite.here_title. {name} is the person's own name."
+  },
+  "invite.here_nameless": {
+    "message": "To make another account, sign out first.",
+    "note": "In the place of invite.here as long as the phone does not know the name."
   },
   "invite.here_title": {
     "message": "You're already signed in",
@@ -1027,6 +1031,18 @@
     "message": "Show",
     "note": "A button in the field of a password: shows what was typed. Keep it short."
   },
+  "signin.taken": {
+    "message": "You are not signed in. To use your own account, go to the other one, sign out there, and sign in again here.",
+    "note": "Below signin.taken_title."
+  },
+  "signin.taken_go": {
+    "message": "Go to that account",
+    "note": "The button below signin.taken: opens the screen You of the account that this phone is signed in to, with the button signout.account."
+  },
+  "signin.taken_title": {
+    "message": "This phone is signed in to another account",
+    "note": "The title of a screen after somebody tried to sign in: the server says that this phone is signed in already, to an account that is not theirs. They are not signed in."
+  },
   "signin.title": {
     "message": "Sign in",
     "note": "The heading of the screen for signing in."
@@ -1152,8 +1168,8 @@
     "note": "Below verify.sent and verify.look. {sender} is a part of an email address."
   },
   "verify.look": {
-    "message": "Look for our email to {email}. Tap the link in it, then come back here.",
-    "note": "Below verify.title when the page was opened again and does not know when the email was sent."
+    "message": "Look for an email from us to {email}. If it is there, tap the link in it, then come back here.",
+    "note": "Below verify.title when the page was opened again. It does not know then whether the email was sent, so the sentence has to be true both ways."
   },
   "verify.other": {
     "message": "Use another email",

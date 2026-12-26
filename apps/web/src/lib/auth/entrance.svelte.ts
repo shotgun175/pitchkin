@@ -7,7 +7,7 @@ import type { App } from '../app/app.svelte';
 import { within } from '../app/wipe';
 import { reviewList, type OutboxItem } from '../sync';
 import { isLost, refusal, type Enter, type Trouble, type Way } from './api';
-import { unseenCodes } from './codes';
+import { unseenCodes, unseenHeard } from './codes';
 import { problemOf, type AuthCode, type Problem } from './errors';
 import type { FirebaseClient } from './firebase';
 import { endPasskeys, passkeySignIn, type PasskeyAnswer } from './passkey';
@@ -487,6 +487,13 @@ export class Entrance {
   private tell(at: Told['at'], problem: Problem, again: Told['again'], isField = false): false {
     this.said = { at, problem, isField, again };
     return false;
+  }
+
+  /** The person has read what the last screen says, and goes on. */
+  heard(): void {
+    const { app } = this.p;
+    const account = app.identity?.account ?? null;
+    if (this.news?.codes && account !== null) void unseenHeard(app.settings, account);
   }
 
   /** Sees to what comes after a sign-in: a word about the recovery codes, and the offer of a passkey. */

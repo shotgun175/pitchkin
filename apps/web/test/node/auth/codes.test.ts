@@ -8,6 +8,7 @@ import {
   foundOwner,
   otherAsks,
   unseenCodes,
+  unseenHeard,
   whileUnseen,
 } from '../../../src/lib/auth/codes';
 import type { UnseenCodes } from '../../../src/lib/db/settings';
@@ -131,16 +132,20 @@ describe('a sign-up that is on its way', () => {
 });
 
 describe('codes that nobody saw', () => {
-  it('are told of once, and only to the person they belong to', async () => {
+  it('are told of until the person has heard it, and only to the person they belong to', async () => {
     const settings = new FakeSettings({ codesUnseen: [OWNED, { ...BENS, account: 'b' }] });
     expect(await unseenCodes(settings, 'c', TEST_EPOCH)).toBeNull();
     expect((await unseenCodes(settings, 'a', TEST_EPOCH))?.key).toBe(
       errorKey('codes_unseen_password'),
     );
+    // A page that loads again in the first seconds takes nothing along.
+    expect(await unseenCodes(settings, 'a', TEST_EPOCH)).not.toBeNull();
+    await unseenHeard(settings, 'a');
     expect(await unseenCodes(settings, 'a', TEST_EPOCH)).toBeNull();
     expect((await unseenCodes(settings, 'b', TEST_EPOCH))?.key).toBe(
       errorKey('codes_unseen_passkey'),
     );
+    await unseenHeard(settings, 'b');
     expect(settings.now.codesUnseen).toEqual([]);
   });
 
@@ -154,6 +159,7 @@ describe('codes that nobody saw', () => {
     expect((await unseenCodes(settings, 'a', TEST_EPOCH))?.key).toBe(
       errorKey('codes_unseen_password'),
     );
+    await unseenHeard(settings, 'a');
     expect(settings.now.codesUnseen).toEqual([BENS]);
   });
 

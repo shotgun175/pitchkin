@@ -167,6 +167,12 @@ export async function claimCodes(
   return isTheirs;
 }
 
+/** Says whether whoever is signed in here may have come by a sign-up with this invite, whose answer was lost. */
+export async function mayBeIn(settings: CodesSettings, invite: string): Promise<boolean> {
+  const { codesUnseen, codesAsked } = await settings.all();
+  return codesUnseen.some((one) => one.key === codesAsked && one.invite === invite);
+}
+
 /** Forgets a sign-up whose codes the person has seen, with whatever was tried before with its invite. */
 export const codesSeen = (
   settings: CodesSettings,
@@ -177,8 +183,8 @@ export const codesSeen = (
   }));
 
 /**
- * Gives the sentence for a person whose recovery codes were never shown, once. As long as nobody can tell
- * whose sign-up it was, it says nothing and keeps the note.
+ * Gives the sentence for a person whose recovery codes were never shown. The note stays until they put the
+ * sentence away. As long as nobody can tell whose sign-up it was, it says nothing.
  *
  * @param settings The settings of the app.
  * @param account Who is signed in.
@@ -190,12 +196,18 @@ export async function unseenCodes(
   account: string,
   now: number,
 ): Promise<Problem | null> {
-  let found: UnseenCodes | undefined;
-  // In one step, so that two tabs do not both say it.
-  await settings.update(({ codesUnseen }) => {
-    const all = alive(codesUnseen, now);
-    found = all.findLast((one) => one.account === account);
-    return { codesUnseen: all.filter((one) => one.account !== account) };
-  });
+  const { codesUnseen } = await settings.all();
+  const all = alive(codesUnseen, now);
+  if (all.length < codesUnseen.length)
+    await settings.update((is) => ({ codesUnseen: alive(is.codesUnseen, now) }));
+  const found = all.findLast((one) => one.account === account);
   return found === undefined ? null : problemOf(`codes_unseen_${found.by}`);
 }
+
+/** Forgets the notes of a person who has read that sentence. With one that stays they read it again. */
+export const unseenHeard = (settings: CodesSettings, account: string): Promise<void> =>
+  settings
+    .update(({ codesUnseen }) => ({
+      codesUnseen: codesUnseen.filter((one) => one.account !== account),
+    }))
+    .catch(() => undefined);

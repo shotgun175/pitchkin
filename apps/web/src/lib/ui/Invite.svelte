@@ -136,7 +136,10 @@
 
 {#if screen === 'here'}
   <Screen title={t('invite.here_title')}>
-    <p><Msg key="invite.here" args={{ name: { raw: app.profile?.name ?? '' } }} /></p>
+    <p>
+      {#if app.profile?.name}<Msg key="invite.here" args={{ name: { raw: app.profile.name } }} />
+      {:else}<Msg key="invite.here_nameless" />{/if}
+    </p>
     <Button onclick={() => leave.done('/')}><Msg key="invite.home" /></Button>
   </Screen>
 {:else if view.at === 'checking' || view.at === 'over'}
@@ -199,6 +202,11 @@
     at={view.made}
     ondone={() => void registration.finish()}
   />
+{:else if view.at === 'taken'}
+  <Screen title={t('signin.taken_title')}>
+    <p><Msg key="signin.taken" /></p>
+    <Button onclick={() => leave.done('/you')}><Msg key="signin.taken_go" /></Button>
+  </Screen>
 {:else if view.at === 'reset'}
   <Screen title={t('signup.reset')}>
     <p><Msg key="reset.hint" /></p>

@@ -3,7 +3,7 @@
 import type { App } from '../app/app.svelte';
 import { webLock } from '../app/lock';
 import type { Lock } from '../sync';
-import { CODES_LOCK, unseenCodes } from './codes';
+import { CODES_LOCK, unseenCodes, unseenHeard } from './codes';
 import type { Problem } from './errors';
 
 /** What it needs of the app. */
@@ -54,9 +54,11 @@ export class Unseen {
     }
   }
 
-  /** Puts the word away. */
+  /** Puts the word away for good. */
   dismiss(): void {
+    const { found } = this;
     this.found = null;
+    if (found !== null) void unseenHeard(this.p.app.settings, found.account);
   }
 
   private account(): string | null {

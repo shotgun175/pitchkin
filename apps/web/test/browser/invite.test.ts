@@ -38,6 +38,8 @@ const problem = (status: number, code: string, more: object = {}): Answer => ({
   json: { code, ...more },
 });
 const BUSY = problem(409, 'busy');
+/** The account that the server makes. */
+const MINE = { id: ANA.account ?? '', name: 'Lee' };
 
 let world: World;
 let web: FakeWeb;
@@ -83,10 +85,22 @@ function ours(url: string): Answer {
   const next = says.shift();
   if (next !== undefined) return next;
   world.session = ANA;
-  return { json: { ...signedIn(ANA), codes: CODES } satisfies SignupReply };
+  return { json: { ...signedIn(ANA), account: MINE, codes: CODES } satisfies SignupReply };
 }
 const sentTo = (end: string): string[] =>
   web.sent.filter(({ url }) => (url.split('?')[0] ?? '').endsWith(end)).map(({ body }) => body);
+/** Holds back the answers to the requests that a test picks, until it lets them go. */
+function holds(isIt: (url: string) => boolean): () => void {
+  let letGo: () => void = () => undefined;
+  const held = new Promise<void>((done) => (letGo = done));
+  const { answer } = web;
+  web.answer = async (r) => {
+    const given = await answer(r);
+    if (isIt(r.url)) await held;
+    return given;
+  };
+  return letGo;
+}
 /** The requests that could make an account. */
 const entries = (): string[] => [...sentTo('/api/auth/signup'), ...sentTo('/passkey/verify')];
 
@@ -261,6 +275,16 @@ describe('the invite', () => {
     expect(web.sent).toEqual([]);
     await button('Go to your groups').click();
     await hasGone();
+  });
+
+  it('says that without a name as long as the phone does not know it', async () => {
+    world.session = ANA;
+    app = await world.started();
+    vi.spyOn(app, 'profile', 'get').mockReturnValue(null);
+    await screen();
+    await expect.element(heading("You're already signed in")).toBeVisible();
+    await expect.element(says_('To make another account, sign out first.')).toBeVisible();
+    expect(document.body.textContent).not.toContain('signed in as');
   });
 
   it('tells a guest who is here that the groups stay, and nobody else', async () => {
@@ -525,35 +549,82 @@ describe('a sign-up with a passkey', () => {
     expect(entries()).toHaveLength(1);
   });
 
-  it('is over when somebody came in by another tab', async () => {
+  it('says so when the phone is signed in to another account by now', async () => {
     await show();
     await field('Your name').fill('Lee');
     says = [problem(409, 'already_signed_in')];
+    const syncs = vi.spyOn(app, 'syncNow');
+    // Another tab did that, and this one has not heard of it.
+    world.session = ANA;
     await button('Create a passkey').click();
-    await hasGone();
+    await expect.element(heading('This phone is signed in to another account')).toHaveFocus();
+    await expect.element(says_(/^You are not signed in\./)).toBeVisible();
+    // The app looks who that is, and the words stay all the same.
+    expect(syncs).toHaveBeenCalledWith('open');
+    await soon(() => expect(app.identity).toEqual(ANA));
+    await pause();
+    await expect.element(heading('This phone is signed in to another account')).toBeVisible();
+    expect(await unseen()).toEqual([]);
+    await button('Go to that account').click();
+    await hasGone('/you');
   });
 
-  it.each(['codes', 'here'])(
-    'goes on to the group whose link came during the request (%s)',
-    async (end) => {
-      const group: Link = { kind: 'group', id: G, secret: 'k'.repeat(22) };
-      let picks: (key: unknown) => void = () => undefined;
-      prompts.answers = [() => new Promise((done) => (picks = done))];
-      if (end === 'here') says = [problem(409, 'already_signed_in')];
-      await show();
-      await field('Your name').fill('Lee');
-      await button('Create a passkey').click();
-      await soon(() => expect(prompts.count).toBe(1));
-      opened.put(group);
-      picks(PASSKEY);
-      if (end === 'codes') {
-        await codesShow();
-        await save();
-      }
-      await hasGone(`/g/${G}`);
-      expect(opened.link).toEqual(group);
-    },
-  );
+  it('opens no second prompt once the person has left', async () => {
+    says = [problem(401, 'challenge_invalid')];
+    const { unmount } = await show();
+    await field('Your name').fill('Lee');
+    const letGo = holds((url) => url.endsWith('/passkey/verify'));
+    await button('Create a passkey').click();
+    await soon(() => expect(entries()).toHaveLength(1));
+    await unmount();
+    letGo();
+    await pause(300);
+    expect(prompts.count).toBe(1);
+  });
+
+  it('closes the prompt when the person leaves', async () => {
+    const signals: AbortSignal[] = [];
+    prompts.answers = [
+      (signal) => {
+        signals.push(signal);
+        return new Promise(() => undefined);
+      },
+    ];
+    const { unmount } = await show();
+    await field('Your name').fill('Lee');
+    await button('Create a passkey').click();
+    await soon(() => expect(signals).toHaveLength(1));
+    expect(signals[0]?.aborted).toBe(false);
+    await unmount();
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('has the app ask who is here when the person leaves after an answer that was lost', async () => {
+    says = [LOST];
+    const { unmount } = await show();
+    await field('Your name').fill('Lee');
+    await button('Create a passkey').click();
+    await expect.element(heading('Sign in to go on')).toBeVisible();
+    expect(app.asking).toBe(true);
+    await unmount();
+    expect(app.asking).toBe(false);
+  });
+
+  it('goes on to the group whose link came during the request', async () => {
+    const group: Link = { kind: 'group', id: G, secret: 'k'.repeat(22) };
+    let picks: (key: unknown) => void = () => undefined;
+    prompts.answers = [() => new Promise((done) => (picks = done))];
+    await show();
+    await field('Your name').fill('Lee');
+    await button('Create a passkey').click();
+    await soon(() => expect(prompts.count).toBe(1));
+    opened.put(group);
+    picks(PASSKEY);
+    await codesShow();
+    await save();
+    await hasGone(`/g/${G}`);
+    expect(opened.link).toEqual(group);
+  });
 });
 
 describe('a sign-up with an email and a password', () => {
@@ -693,6 +764,9 @@ describe('a sign-up with an email and a password', () => {
     await button('Send it again').click();
     await expect.element(says_('We sent it again.')).toBeVisible();
     expect(google.mails).toHaveLength(2);
+    await button('I tapped the link').click();
+    await expect.element(says_(/^Not confirmed yet/)).toBeVisible();
+    await expect.element(says_('We sent it again.')).not.toBeInTheDocument();
   });
 
   it('looks by itself when the person comes back, and says nothing as long as nothing changed', async () => {
@@ -729,6 +803,61 @@ describe('a sign-up with an email and a password', () => {
     await codesShow();
   });
 
+  it('answers a tap that comes while it looks by itself, and every tap after that', async () => {
+    await mailed();
+    let letGo = holds((url) => url.includes('/token'));
+    const look = async (): Promise<void> => {
+      const before = web.sent.length;
+      document.dispatchEvent(new Event('visibilitychange'));
+      await soon(() => expect(web.sent.length).toBeGreaterThan(before));
+      await button('I tapped the link').click();
+      letGo();
+    };
+    await look();
+    await expect.element(says_(/^Not confirmed yet/)).toBeVisible();
+    google.confirm(EMAIL);
+    letGo = holds((url) => url.includes('/token'));
+    says = [BUSY, problem(429, 'rate_limited', { retryAfter: 600 })];
+    await look();
+    await expect.element(says_(AGAIN)).toBeVisible();
+    await button('Try again').click();
+    await soon(() => expect(entries()).toHaveLength(2));
+    await expect.element(says_(AGAIN)).not.toBeInTheDocument();
+    expect(document.querySelector('.banner')).not.toBeNull();
+  });
+
+  it('does not look by itself once somebody is in', async () => {
+    await mailed();
+    world.session = ANA;
+    void app.syncNow('open');
+    await expect.element(heading("You're already signed in")).toBeVisible();
+    web.sent.length = 0;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await pause(300);
+    expect(web.sent.filter(({ url }) => url.includes('/token'))).toEqual([]);
+  });
+
+  it('gives the codes the name and the invite of the sign-up that another tab began', async () => {
+    await mailed();
+    const mine = await stored();
+    if (mine === null) throw new Error('there is nothing');
+    await app.signup.put({ ...mine, name: 'Kim', invite: { id: OTHER, secret: SECRET } });
+    google.confirm(EMAIL);
+    const { answer } = web;
+    web.answer = async (r) => {
+      const given = await answer(r);
+      if (!r.url.endsWith('/api/auth/signup')) return given;
+      return { json: { ...signedIn(ANA), account: { ...MINE, name: 'Kim' }, codes: CODES } };
+    };
+    await button('I tapped the link').click();
+    await codesShow();
+    expect(document.body.textContent).toContain('(Kim)');
+    expect(document.body.textContent).not.toContain('(Lee)');
+    await save();
+    await hasGone();
+    expect(await unseen()).toEqual([]);
+  });
+
   it('goes back to the form with what was typed when the email was wrong', async () => {
     await mailed();
     await button('Use another email').click();
@@ -760,8 +889,12 @@ describe('a sign-up with an email and a password', () => {
         await shown.unmount();
         await screen();
       }
-      await expect.element(says_(/^Look for our email to/)).toHaveTextContent(EMAIL);
+      await expect.element(says_(/^Look for an email from us to/)).toHaveTextContent(EMAIL);
       await expect.element(button('Send it again')).not.toBeInTheDocument();
+      // The password manager fills in the one for this email.
+      expect(find<HTMLInputElement>(document.body, 'input[autocomplete="username"]').value).toBe(
+        EMAIL,
+      );
       // Nothing is lost when this page loads again.
       expect(isHeld('signup')).toBe(false);
       expect(web.sent).toEqual([]);
@@ -819,6 +952,47 @@ describe('a sign-up with an email and a password', () => {
     }
     await soon(() => expect(app.lostCodes).toBe(1));
     expect(await unseen()).toMatchObject([{ by, invite: ID, account: ANA.account }]);
+  });
+
+  it('leaves the codes where they are when the same link is opened once more', async () => {
+    await show();
+    await field('Your name').fill('Lee');
+    await button('Create a passkey').click();
+    await codesShow();
+    opened.put(linkOf());
+    await pause(300);
+    expect(document.querySelectorAll('ol li')).toHaveLength(10);
+    // The phone forgets the note first, so that no other tab says that nobody saw them.
+    const update = app.settings.update.bind(app.settings);
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((done) => (letGo = done));
+    vi.spyOn(app.settings, 'update').mockImplementation(async (make) => {
+      await held;
+      return update(make);
+    });
+    await save();
+    await pause();
+    expect(go).not.toHaveBeenCalled();
+    letGo();
+    await soon(() => expect(go).toHaveBeenCalled());
+    expect(await unseen()).toEqual([]);
+  });
+
+  it('is judged by the last look at it, however late an earlier one has its answer', async () => {
+    checks = [{ json: { state: 'used' } }];
+    let isFirst = true;
+    const letGo = holds((url) => {
+      const was = isFirst && url === '/api/invites/check';
+      if (was) isFirst = false;
+      return was;
+    });
+    await show();
+    await soon(() => expect(sentTo('/api/invites/check')).toHaveLength(1));
+    opened.put(linkOf());
+    await form();
+    letGo();
+    await pause(300);
+    await form();
   });
 
   it.each(['without its secret', 'whole'])(
@@ -946,6 +1120,44 @@ describe('what a guest left whose session has ended', () => {
     await codesShow();
     expect(await queue()).toEqual([]);
     expect(app.discarded).toBe(0);
+  });
+
+  it('is asked about once more when more came after the tap on the email', async () => {
+    await screen();
+    await button('Use an email and password instead').click();
+    await sends();
+    await asked();
+    await button('Sign up and remove them').click();
+    await expect.element(heading('Check your email')).toBeVisible();
+    google.confirm(EMAIL);
+    const last = (await app.store.outbox()).at(-1);
+    if (last === undefined) throw new Error('there is nothing');
+    const op = addSeat(9, seat(7), { name: KIM });
+    const { answer } = web;
+    web.answer = async (r) => {
+      // Another tab puts it there while this one asks for its token.
+      if (r.url.includes('/token'))
+        await app.store.commit({ outboxPut: [{ ...last, id: uuid('op', 9), n: last.n + 1, op }] });
+      return answer(r);
+    };
+    await button('I tapped the link').click();
+    await asked('3 changes were made as a guest');
+    expect(entries()).toEqual([]);
+  });
+
+  it('is not asked about any more when the page went away before the question', async () => {
+    await screen();
+    await field('Your name').fill('Lee');
+    let letGo: () => void = () => undefined;
+    const held = new Promise<boolean>((done) => (letGo = () => done(true)));
+    const waits = vi.spyOn(app, 'finishSignOut').mockReturnValueOnce(held);
+    await button('Create a passkey').click();
+    await soon(() => expect(waits).toHaveBeenCalled());
+    dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    letGo();
+    await pause(300);
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    expect(prompts.count).toBe(0);
   });
 
   it('stays when the person closes the question', async () => {

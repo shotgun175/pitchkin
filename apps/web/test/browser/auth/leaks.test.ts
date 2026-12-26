@@ -99,7 +99,7 @@ it('a sign-up in the running app leaves no password, token or code in the browse
   // From now on the server knows the phone.
   world.session = ANA;
   ours = { json: { ...signedIn(ANA), codes: CODES } };
-  expect(await signup.tapped(PASSWORD)).toEqual({ at: 'done', codes: CODES });
+  expect(await signup.tapped(PASSWORD)).toMatchObject({ at: 'done', codes: CODES });
   await world.quiet();
   expect([app.phase, app.asking]).toEqual(['ready', false]);
   const after = await everything();

@@ -228,7 +228,7 @@ describe('a sign-up that waits for the email', () => {
     expect(await again.tapped('not the words of this one')).toMatchObject(
       verify({ needsPassword: true, ...problem('wrong_login') }),
     );
-    expect(await again.tapped(PASSWORD)).toEqual({ at: 'done', codes: CODES });
+    expect(await again.tapped(PASSWORD)).toMatchObject({ at: 'done', codes: CODES });
   });
 
   it('says so when the link was not tapped', async () => {
@@ -237,7 +237,7 @@ describe('a sign-up that waits for the email', () => {
     expect(await signup.tapped()).toMatchObject(verify(problem('unconfirmed')));
     expect(to('/signup')).toEqual([]);
     google.confirm(EMAIL);
-    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+    expect(await signup.tapped()).toMatchObject({ at: 'done', codes: CODES });
   });
 
   it('asks for the password when the login has run out', async () => {
@@ -246,13 +246,13 @@ describe('a sign-up that waits for the email', () => {
     expect(await signup.tapped()).toMatchObject(
       verify({ needsPassword: true, ...problem('login_gone') }),
     );
-    expect(await signup.tapped(PASSWORD)).toEqual({ at: 'done', codes: CODES });
+    expect(await signup.tapped(PASSWORD)).toMatchObject({ at: 'done', codes: CODES });
   });
 
   it('uses a password that came along when the login has run out', async () => {
     const signup = await confirmed();
     google.instead = { token: refuse('TOKEN_EXPIRED') };
-    expect(await signup.tapped(PASSWORD)).toEqual({ at: 'done', codes: CODES });
+    expect(await signup.tapped(PASSWORD)).toMatchObject({ at: 'done', codes: CODES });
   });
 
   it('keeps the login while the service is away', async () => {
@@ -260,7 +260,7 @@ describe('a sign-up that waits for the email', () => {
     google.instead = { token: LOST };
     expect(await signup.tapped()).toMatchObject(verify(problem('firebase_offline')));
     google.instead = {};
-    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+    expect(await signup.tapped()).toMatchObject({ at: 'done', codes: CODES });
   });
 
   it('no longer counts a login as its own when the email got a new one', async () => {
@@ -340,7 +340,7 @@ describe('the email', () => {
 describe('the end of a sign-up', () => {
   it('gives the codes once, and forgets all else', async () => {
     const signup = await confirmed();
-    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+    expect(await signup.tapped()).toMatchObject({ at: 'done', codes: CODES });
     const [body = ''] = to('/api/auth/signup');
     const sent = JSON.parse(body) as { idToken: string };
     expect(sent).toEqual({
@@ -358,13 +358,13 @@ describe('the end of a sign-up', () => {
     const again = open();
     const [first, second] = await Promise.all([again.tapped(), again.tapped(PASSWORD)]);
     expect(first).toEqual(verify({ needsPassword: true }));
-    expect(second).toEqual({ at: 'done', codes: CODES });
+    expect(second).toMatchObject({ at: 'done', codes: CODES });
   });
 
   it('gives the codes also to a password that is not needed any more', async () => {
     const signup = await confirmed();
     const both = await Promise.all([signup.tapped(), signup.tapped(PASSWORD)]);
-    expect(both).toEqual([
+    expect(both).toMatchObject([
       { at: 'done', codes: CODES },
       { at: 'done', codes: CODES },
     ]);
@@ -374,7 +374,7 @@ describe('the end of a sign-up', () => {
   it('is the same for two taps at once', async () => {
     const signup = await confirmed();
     const both = await Promise.all([signup.tapped(), signup.tapped()]);
-    expect(both).toEqual([
+    expect(both).toMatchObject([
       { at: 'done', codes: CODES },
       { at: 'done', codes: CODES },
     ]);
@@ -424,13 +424,13 @@ describe('the end of a sign-up', () => {
       await ask();
       throw new Error('no room');
     };
-    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+    expect(await signup.tapped()).toMatchObject({ at: 'done', codes: CODES });
   });
 
   it('tries a new token once when the first was refused', async () => {
     const signup = await confirmed();
     says = [no('token_invalid'), { json: DONE }];
-    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+    expect(await signup.tapped()).toMatchObject({ at: 'done', codes: CODES });
     const tokens = to('/api/auth/signup').map(
       (body) => (JSON.parse(body) as { idToken: string }).idToken,
     );
@@ -464,7 +464,7 @@ describe('the end of a sign-up', () => {
     expect(await signup.tapped()).toMatchObject(verify(problem(code)));
     expect(signups.kept).toMatchObject({ sent: isSent, made: true });
     says = [{ json: DONE }];
-    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+    expect(await signup.tapped()).toMatchObject({ at: 'done', codes: CODES });
     expect(google.deleted).toEqual([]);
   });
 
@@ -683,7 +683,7 @@ describe('while a sign-out waits', () => {
     expect(await open().tapped(PASSWORD)).toMatchObject(stopped('signing_out'));
     expect(web.sent).toHaveLength(length);
     isFree = true;
-    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+    expect(await signup.tapped()).toMatchObject({ at: 'done', codes: CODES });
   });
 
   it('it is finished before the stores are asked for, which are others then', async () => {
@@ -740,7 +740,7 @@ describe('in an app that is broken', () => {
     expect(await signup.tapped()).toMatchObject(verify(problem('busy')));
     state = () => signups;
     google.confirm(EMAIL);
-    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+    expect(await signup.tapped()).toMatchObject({ at: 'done', codes: CODES });
   });
 
   it('that lets nobody in says so, and nothing is sent', async () => {

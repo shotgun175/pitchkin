@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lockWithin } from '../../../src/lib/app/lock';
 import { CODES_LOCK } from '../../../src/lib/auth/codes';
 import { Unseen } from '../../../src/lib/auth/unseen.svelte';
@@ -40,12 +40,16 @@ describe('the word at the start for who may not have their codes', () => {
   it('is said once, to whom it is about, until it is put away', async () => {
     await word.look();
     expect(word.codes).toMatchObject(TEXT);
-    expect(await unseen()).toBe(0);
+    // A page that loads again before anybody has read it says it again.
+    const again = new Unseen({ app: app.asApp });
+    await again.look();
+    expect(again.codes).toMatchObject(TEXT);
     app.identity = { tag: 'tag', account: 'someone else' };
     expect(word.codes).toBeNull();
     app.identity = { tag: 'tag', account: 'someone' };
     word.dismiss();
     expect(word.codes).toBeNull();
+    await vi.waitFor(async () => expect(await unseen()).toBe(0));
     const next = new Unseen({ app: app.asApp });
     await next.look();
     expect(next.codes).toBeNull();

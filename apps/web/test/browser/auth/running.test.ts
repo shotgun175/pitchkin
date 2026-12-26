@@ -89,7 +89,7 @@ describe('while a sign-out waits', () => {
     expect(hasMarker()).toBe(false);
     expect(google.deleted).toEqual([]);
     google.confirm(EMAIL);
-    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+    expect(await signup.tapped()).toMatchObject({ at: 'done', codes: CODES });
     await world.quiet();
     expect(app.phase).toBe('ready');
   });

@@ -38,7 +38,8 @@ export type SignupInput = {
  */
 export type SignupStep =
   | { at: 'verify'; email: string; needsPassword: boolean; problem?: Problem; wait?: number }
-  | { at: 'done'; codes: string[] }
+  /** The name and the invite are those of the account, which another tab may have begun. */
+  | { at: 'done'; codes: string[]; name: string; invite: string }
   | { at: 'stopped'; problem: Problem; go: 'signin' | 'home' | null }
   | { at: 'stopped'; problem: Problem; go: 'reset'; email: string };
 
@@ -301,7 +302,8 @@ export class PasswordSignup {
         .state()
         .clear()
         .catch(() => undefined);
-      return { at: 'done', codes: answer.body.codes };
+      const { codes, account } = answer.body;
+      return { at: 'done', codes, name: account.name, invite: invite.id };
     }
     switch (answer.code) {
       case 'token_invalid':
