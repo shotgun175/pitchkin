@@ -7,15 +7,24 @@ import { clock } from '../ports/clock';
 import { rng } from '../ports/rng';
 import { hasWorker } from '../queue';
 
-/** Each kind of address, and the heading that its finished screen has on a phone that nobody uses yet. */
-const ADDRESSES = [
+type Address = {
+  name: string;
+  path: string;
+  /** What its finished screen says on a phone that nobody uses yet. */
+  heading: string;
+  /** What it says when it starts again, without the secret that is in no address any more. */
+  later?: string;
+};
+/** Each kind of address. */
+const ADDRESSES: readonly Address[] = [
   { name: 'the start', path: '/', heading: 'Pitchkin' },
-  // The app does nothing with a link yet. What these two say of one that nobody made comes with those screens.
   {
     name: 'the link of a group',
     path: `/g/${newEntityId(clock, rng)}#${randomText(16)}`,
-    heading: 'Not on this phone',
+    heading: "This link doesn't work anymore",
+    later: 'Not on this phone',
   },
+  // The app does nothing with an invite yet. What it says of one that nobody made comes with that screen.
   {
     name: 'an invite',
     path: `/i/${randomText(16)}#${randomText(32)}`,
@@ -40,7 +49,8 @@ async function start(
   heading: string,
 ): Promise<Response | null> {
   const [asked, answer] = await Promise.all([
-    page.waitForResponse((each) => each.url().startsWith(`${ORIGIN}/api/`)),
+    // With the link of a group the app also asks what group that is.
+    page.waitForResponse(`${ORIGIN}/api/sync`),
     load(),
   ]);
   expect.soft(asked.status()).toBe(401);
@@ -48,7 +58,7 @@ async function start(
   return answer;
 }
 
-for (const { name, path, heading } of ADDRESSES)
+for (const { name, path, heading, later = heading } of ADDRESSES)
   test(`the policy refuses nothing when the app starts at ${name}`, async ({ page, context }) => {
     const faults: string[] = [];
     listen(context, faults, false, true);
@@ -63,7 +73,7 @@ for (const { name, path, heading } of ADDRESSES)
     expect(await page.title()).toBe('Pitchkin');
 
     // Every later start gets the page from the worker, with the headers that it kept.
-    const kept = await start(page, () => page.reload(), heading);
+    const kept = await start(page, () => page.reload(), later);
     expect(kept?.fromServiceWorker()).toBe(true);
     expect(kept?.headers()).toMatchObject({
       'content-security-policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",

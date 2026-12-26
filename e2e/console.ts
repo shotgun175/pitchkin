@@ -16,8 +16,9 @@ const PRELOADED =
  *
  * @param message The message.
  * @param isOffline Whether the phone has no network on purpose, so that the browser says so of the API too.
- * @param isStrict Whether nothing but that start is expected. Then every other refusal is a fault, and a
- *   warning too: that is all that Firefox has for a directive and Chromium for a feature that it does not know.
+ * @param isStrict Whether nothing but that start is expected, or one with the link of a group that nobody
+ *   made. Then every other refusal is a fault, and a warning too: that is all that Firefox has for a directive
+ *   and Chromium for a feature that it does not know.
  */
 export function isFault(
   message: Pick<ConsoleMessage, 'type' | 'text' | 'location'>,
@@ -26,8 +27,12 @@ export function isFault(
 ): boolean {
   if (message.type() === 'warning') return isStrict && !PRELOADED.test(message.text());
   if (message.type() !== 'error') return false;
-  if (!message.location().url.startsWith(`${ORIGIN}/api/`)) return true;
-  const isRefusal = (isStrict ? /\bstatus of 401\b/ : /\bstatus of 4\d\d\b/).test(message.text());
+  const { url } = message.location();
+  if (!url.startsWith(`${ORIGIN}/api/`)) return true;
+  let expected = /\bstatus of 4\d\d\b/;
+  if (isStrict)
+    expected = url === `${ORIGIN}/api/join/peek` ? /\bstatus of 404\b/ : /\bstatus of 401\b/;
+  const isRefusal = expected.test(message.text());
   return !isRefusal && !(isOffline && UNSENT.includes(message.text()));
 }
 

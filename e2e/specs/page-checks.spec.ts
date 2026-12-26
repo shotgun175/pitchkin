@@ -591,6 +591,11 @@ test('only the refusals of the API are no fault in the console', () => {
   expect(message('error', refused, `${ORIGIN}/api/sync`, true)).toBe(false);
   for (const status of ['403', '404', '500'])
     expect(message('error', refused.replace('401', status), `${ORIGIN}/api/sync`, true)).toBe(true);
+  const unknown = refused.replace('401', '404');
+  expect(message('error', unknown, `${ORIGIN}/api/join/peek`, true)).toBe(false);
+  expect(message('error', unknown, `${ORIGIN}/api/join`, true)).toBe(true);
+  expect(message('error', unknown, `${ORIGIN}/api/join/peek/more`, true)).toBe(true);
+  expect(message('error', refused, `${ORIGIN}/api/join/peek`, true)).toBe(true);
   expect(message('warning', 'Something', `${ORIGIN}/`, true)).toBe(true);
   const slow = `The resource ${ORIGIN}/_app/immutable/chunks/BdXlJiTi.js was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it wasn't preloaded for nothing.`;
   expect(message('warning', slow, `${ORIGIN}/`, true)).toBe(false);
