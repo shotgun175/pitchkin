@@ -237,6 +237,7 @@ For this to hold, import `test` from `e2e/fixtures.ts`, never from `@playwright/
 - `check:migrations` or `check:append-only` says the clone is shallow: run `git fetch --unshallow --tags`, then run it again.
 - `check:migrations` or `check:append-only` says the clone has no `v*` tag: run `git fetch --tags`, then run it again. In a fork, fetch them from this repository: `git fetch https://github.com/shotgun175/pitchkin.git --tags`.
 - `check:migrations` says the clone has no `origin/main`: run `git fetch origin main:refs/remotes/origin/main`, then run it again.
+- The build or `check:build` says something about `licenses.txt`, or that a package ships without a license text: read "The texts of the licenses" in [testing.md](testing.md).
 - `check:bundle` says a size is above its budget: read "The size of the Worker" in [testing.md](testing.md). For `check:size` read "The size of the app" there.
 - `apps/worker/test/inventory` says that a column has no entry: read "What is stored, and why" in [testing.md](testing.md).
 - `check:append-only` names a golden case: read "Adding a golden case" in CONTRIBUTING.md. When it names a file under `apps/worker/test/authz/rows`, read "The authorization matrix" in `handbook/testing.md`.

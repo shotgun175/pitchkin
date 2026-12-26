@@ -18,6 +18,7 @@ import {
 import { isPageOf, precacheList } from '../apps/web/src/lib/sw/cache.ts';
 import { isMain, report } from './lib/cli.mjs';
 import { ownRoot } from './lib/git.mjs';
+import { licensesProblems } from './licenses-txt.mjs';
 
 /** @typedef {import('../apps/web/config/flavor.ts').Flavor} Flavor */
 /** @typedef {import('../apps/web/config/flavor.ts').FlavorName} FlavorName */
@@ -28,13 +29,14 @@ const FLAVORS = ['production', 'staging', 'e2e'];
 /** The sources that a policy writes in quotes. */
 const QUOTED = /^(?:none|self|script|unsafe-hashes|sha256-.+)$/;
 
-/** Files that the build makes: hashed ones, the version that SvelteKit polls, and the service worker. */
+/** Files that the build makes: hashed ones, the version that SvelteKit polls, the service worker and the licenses. */
 const MADE = [
   /^index\.html$/,
   /^_app\/version\.json$/,
   /^_app\/immutable\/(?:chunks|entry|nodes)\/(?:[\w.-]+\.)?[\w-]{8}\.js$/,
   /^_app\/immutable\/assets\/[\w.-]+\.[\w-]{8}\.(?:css|woff2)$/,
   /^service-worker\.js$/,
+  /^licenses\.txt$/,
 ];
 /** Files that come from apps/web/static as they are. */
 const COPIED = [
@@ -763,7 +765,9 @@ export function announcerProblems(source, { hash = ANNOUNCER_HASH } = {}) {
  * @returns {string[]} Problems.
  */
 export function checkBuild(folder, name) {
-  return [...buildProblems(folder, name), ...announcerProblems(announcerSource())];
+  const problems = buildProblems(folder, name);
+  if (existsSync(folder)) problems.push(...licensesProblems(folder, ownRoot()));
+  return [...problems, ...announcerProblems(announcerSource())];
 }
 
 /**

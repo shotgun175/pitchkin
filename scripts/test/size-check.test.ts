@@ -69,7 +69,11 @@ function writeApp(routes = ROUTES): void {
   );
   write(join(BUILD, 'tt.js'), noise(100));
   write(join(BUILD, 'service-worker.js'), noise(500));
-  write(join(BUILD, 'base.css'), noise(50));
+  // Text that the levels of gzip make differently small.
+  write(
+    join(BUILD, 'base.css'),
+    Array.from({ length: 900 }, (_, at) => `.a${(at * 7919) % 997}{top:${at % 13}px}`).join(''),
+  );
   write(join(BUILD, `${IMMUTABLE}/assets/a.css`), noise(60));
   write(join(BUILD, `${IMMUTABLE}/assets/a.woff2`), noise(200));
   write(join(BUILD, 'fonts/b.woff2'), noise(400));

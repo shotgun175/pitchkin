@@ -226,6 +226,12 @@ When a size is above its budget, first look at what made it grow: `npx wrangler 
 
 The names that end in `Gzip` are bytes after gzip at its highest level, each file by itself. When a figure is above its budget, look in `apps/web/.svelte-kit/output/client/.vite/manifest.json` which script a page imports, and load what the first page does not need with `import()`. A budget rises only in a pull request that says why.
 
+## The texts of the licenses
+
+Every build of the app writes `licenses.txt` (`scripts/licenses-txt.mjs`): our own license, the license and notice texts of each package whose code ships, the font, and the note that the name and the icon are not covered. Nobody keeps that list by hand. Vite writes down which files the app is made of (`apps/web/config/modules-plugin.ts`), and wrangler's dry run does so for the Worker. The versions come from `package-lock.json`.
+
+The build stops when a package that ships has no license text, is not in the lockfile, or is there as a tool of development. In the first case ask its author for the text or use another package; in the last one move it from `devDependencies` to `dependencies`. `npm run check:build` compares the file with the packages of the build once more. Which ones these are is in `apps/web/.svelte-kit/shipped/`, so check a build in the clone that made it.
+
 ## Vectors across runtimes
 
 `packages/engine/test/vectors/vectors.test.ts` runs the same text normalization, grapheme counts, hashes, amounts, splits and weights in Node, workerd and WebKit. If one runtime answers differently, do not edit the vector: it means the phone and the Worker would disagree. Record the vector, the runtime and both answers in your pull request and ask the maintainer.

@@ -29,6 +29,7 @@ import {
   startScript,
   workerStamp,
 } from '../check-build.mjs';
+import { licensesText } from '../licenses-txt.mjs';
 
 const GOOGLE = 'https://identitytoolkit.googleapis.com https://securetoken.googleapis.com';
 /** The policy written out, apart from the code that makes it, in another order. */
@@ -809,12 +810,28 @@ describe('check-build', () => {
   it('takes the folder and the environment, and fails the command on a problem', () => {
     const run = (...args: string[]) =>
       spawnSync(process.execPath, ['scripts/check-build.mjs', ...args], { encoding: 'utf8' });
-    const good = run(folder, '--env', 'production');
-    expect([good.status, good.stdout.trim()]).toEqual([0, 'check-build: ok']);
-    write('x.txt', 'a');
-    const bad = run(folder, '--env', 'production');
-    expect(bad.status).toBe(1);
-    expect(bad.stderr).toContain('check-build: x.txt: is not a file that a build may hold');
+    // The list of what ships is beside the build, so this one gets a folder of its own around it.
+    const around = mkdtempSync(join(tmpdir(), 'pitchkin shipped '));
+    try {
+      const own = join(around, 'build');
+      cpSync(folder, own, { recursive: true });
+      const bare = run(own, '--env', 'production');
+      expect(bare.status).toBe(1);
+      expect(bare.stderr).toContain('check-build: licenses.txt: is missing; build again');
+      const keys = ['svelte', 'dexie', 'valibot', '@fontsource-variable/bricolage-grotesque'];
+      const places = keys.map((name) => `node_modules/${name}`);
+      mkdirSync(join(around, '.svelte-kit', 'shipped'), { recursive: true });
+      writeFileSync(join(around, '.svelte-kit', 'shipped', 'build.json'), JSON.stringify(places));
+      writeFileSync(join(own, 'licenses.txt'), licensesText('.', places));
+      const good = run(own, '--env', 'production');
+      expect([good.status, good.stdout.trim()]).toEqual([0, 'check-build: ok']);
+      writeFileSync(join(own, 'x.txt'), 'a');
+      const bad = run(own, '--env', 'production');
+      expect(bad.status).toBe(1);
+      expect(bad.stderr).toContain('check-build: x.txt: is not a file that a build may hold');
+    } finally {
+      rmSync(around, { recursive: true, force: true });
+    }
     for (const args of [
       [folder],
       [folder, '--env', 'live'],

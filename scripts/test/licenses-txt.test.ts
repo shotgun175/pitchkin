@@ -1,0 +1,289 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { build, type BuildOptions } from 'vite';
+import { modulesPlugin } from '../../apps/web/config/modules-plugin.ts';
+import { ownRoot } from '../lib/git.mjs';
+import {
+  licensesProblems,
+  licensesText,
+  packagesOf,
+  workerModules,
+  writeLicenses,
+} from '../licenses-txt.mjs';
+
+let root = '';
+beforeEach(() => void (root = realpathSync(mkdtempSync(join(tmpdir(), 'pitchkin licenses ')))));
+afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+
+/** Writes a file of the repository. */
+function write(path: string, text: string): void {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+}
+const FONT = 'node_modules/@fontsource-variable/a-font';
+/** The packages of the sample, by their place: version, license and files. */
+const PACKAGES: Record<string, { version: string; license: string; dev?: true; files: string[] }> =
+  {
+    'node_modules/svelte': { version: '5.0.0', license: 'MIT', files: ['LICENSE.md'] },
+    'node_modules/dexie': { version: '4.0.0', license: 'Apache-2.0', files: ['LICENSE', 'NOTICE'] },
+    'node_modules/valibot': { version: '1.0.0', license: 'MIT', files: ['license'] },
+    'node_modules/tslib': { version: '2.0.0', license: '0BSD', files: ['LICENSE.txt'] },
+    'node_modules/tsyringe/node_modules/tslib': {
+      version: '1.0.0',
+      license: '0BSD',
+      files: ['CopyrightNotice.txt', 'LICENSE.txt'],
+    },
+    [FONT]: { version: '3.0.0', license: 'OFL-1.1', files: ['LICENSE'] },
+    'node_modules/bare': { version: '1.0.0', license: 'MIT', files: ['README.md'] },
+    'node_modules/vite': { version: '8.0.0', license: 'MIT', dev: true, files: ['LICENSE'] },
+  };
+const SHIPPED = Object.keys(PACKAGES).slice(0, 6);
+
+/** Writes a repository with these packages. */
+function writeRepository(): void {
+  write('LICENSE', 'Our own terms.\r\n');
+  const packages = Object.entries(PACKAGES).map(([key, { files, ...entry }]) => {
+    for (const file of files) write(`${key}/${file}`, `${file} of ${key} ${entry.version}\r\n`);
+    return [key, entry];
+  });
+  write('package-lock.json', JSON.stringify({ packages: Object.fromEntries(packages) }));
+}
+/** The modules of the app, as its two builds write them down, and those of the Worker. */
+function writeModules(): void {
+  const list = (name: string, keys: string[]): void =>
+    write(
+      `apps/web/.svelte-kit/output/client/.vite/modules-${name}.json`,
+      JSON.stringify(keys.map((key) => join(root, key, 'index.js'))),
+    );
+  list('client', ['node_modules/svelte', 'node_modules/dexie', FONT]);
+  list('serviceWorker', ['node_modules/tslib']);
+}
+const WORKER = ['node_modules/valibot/a.js', 'node_modules/tsyringe/node_modules/tslib/tslib.js'];
+/** Writes licenses.txt of a build. */
+async function writeAll(): Promise<string> {
+  writeRepository();
+  writeModules();
+  const folder = join(root, 'apps', 'web', 'build');
+  mkdirSync(folder, { recursive: true });
+  await writeLicenses(root, 'production', folder, () => Promise.resolve(WORKER));
+  return folder;
+}
+
+describe('the packages of a build', () => {
+  it('reads them from the paths of its modules, each once, also one inside another', () => {
+    expect(
+      packagesOf(
+        [
+          join(root, 'node_modules', 'svelte', 'src', 'a.js'),
+          `${root.replaceAll('\\', '/')}/node_modules/svelte/src/b.js?raw`,
+          'node_modules/@scope/name/dist/index.mjs',
+          'node_modules/tsyringe/node_modules/tslib/tslib.js',
+          'apps/web/node_modules/one/index.js',
+          `\0${join(root, 'node_modules', 'wrapped', 'a.js')}?commonjs`,
+          // A work folder can share the packages of another one.
+          '/elsewhere/node_modules/two/index.js',
+        ],
+        root,
+      ),
+    ).toEqual([
+      'apps/web/node_modules/one',
+      'node_modules/@scope/name',
+      'node_modules/svelte',
+      'node_modules/tsyringe/node_modules/tslib',
+      'node_modules/two',
+      'node_modules/wrapped',
+    ]);
+  });
+
+  it('leaves out our own code and what a bundler makes up', () => {
+    const ids = ['packages/engine/src/a.ts', join(root, 'apps/web/src/a.ts'), '\0vite/preload.js'];
+    expect(packagesOf(ids, root)).toEqual([]);
+  });
+
+  it('gets them from Vite, those of files such as fonts too, and never from the server build', async () => {
+    write('index.html', '<script type="module" src="/a.js"></script>');
+    write('a.js', `import { a } from 'one'; import './a.css'; console.log(a);`);
+    write('a.css', '@font-face { font-family: a; src: url(./node_modules/two/a.woff2); }');
+    write('node_modules/one/package.json', '{ "name": "one", "type": "module", "main": "i.js" }');
+    write('node_modules/one/i.js', 'export const a = Math.random();');
+    write('node_modules/two/a.woff2', 'a font');
+    const run = (how: BuildOptions): Promise<unknown> =>
+      build({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [modulesPlugin()],
+        build: how,
+      });
+    await run({ assetsInlineLimit: 0 });
+    const list = join(root, 'dist', '.vite', 'modules-client.json');
+    const ids = JSON.parse(readFileSync(list, 'utf8')) as string[];
+    expect(packagesOf(ids, root)).toEqual(['node_modules/one', 'node_modules/two']);
+    await run({ ssr: 'a.js', outDir: 'server' });
+    expect(existsSync(join(root, 'server', '.vite'))).toBe(false);
+  });
+
+  it('gets them from wrangler for the Worker, and finds a text for each', async () => {
+    const keys = packagesOf(await workerModules('test'), ownRoot());
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        'node_modules/hono',
+        'node_modules/jose',
+        'node_modules/tsyringe/node_modules/tslib',
+        'node_modules/valibot',
+      ]),
+    );
+    expect(keys).not.toContain('node_modules/wrangler');
+    expect(licensesText(ownRoot(), keys)).toMatch(/^hono \d+\.\d+\.\d+ \(MIT\)$/m);
+  });
+});
+
+describe('licenses.txt', () => {
+  it('has our own text first, then the packages, the font and the note on the name', () => {
+    writeRepository();
+    const text = licensesText(root, SHIPPED);
+    const order = [
+      'Our own terms.',
+      'dexie 4.0.0 (Apache-2.0)',
+      'svelte 5.0.0 (MIT)',
+      'tslib 1.0.0 (0BSD)',
+      'tslib 2.0.0 (0BSD)',
+      'valibot 1.0.0 (MIT)',
+      '@fontsource-variable/a-font 3.0.0 (OFL-1.1)',
+      'The name Pitchkin and its icon are not covered',
+    ].map((part) => text.indexOf(part));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    expect(text).not.toContain('\r');
+  });
+
+  it('shows the license and the notice of a package, each in full', () => {
+    writeRepository();
+    const text = licensesText(root, SHIPPED);
+    expect(text).toContain('LICENSE of node_modules/dexie 4.0.0');
+    expect(text).toContain('NOTICE of node_modules/dexie 4.0.0');
+    expect(text).toContain('CopyrightNotice.txt of node_modules/tsyringe/node_modules/tslib 1.0.0');
+    expect(text).not.toContain('README');
+  });
+
+  it('fails for a package without a license text, or with an empty one, and names every one', () => {
+    writeRepository();
+    const keys = [...SHIPPED, 'node_modules/bare'];
+    expect(() => licensesText(root, keys)).toThrow('bare 1.0.0 ships without a license text');
+    write('node_modules/valibot/license', ' \n');
+    expect(() => licensesText(root, keys)).toThrow(/valibot 1\.0\.0 .*\nbare 1\.0\.0 /);
+    // A notice alone does not say what others may do.
+    rmSync(join(root, 'node_modules/dexie/LICENSE'));
+    expect(() => licensesText(root, SHIPPED)).toThrow('dexie 4.0.0 ships without a license text');
+  });
+
+  it('fails for a package that is a tool of development, or that the lockfile does not know', () => {
+    writeRepository();
+    expect(() => licensesText(root, ['node_modules/vite'])).toThrow(
+      'vite 8.0.0 ships, but the lockfile has it as a tool of development',
+    );
+    expect(() => licensesText(root, ['node_modules/new'])).toThrow(
+      'node_modules/new ships, but it is not in package-lock.json',
+    );
+  });
+});
+
+describe('the check of licenses.txt', () => {
+  it('passes what the build wrote, from the page, the service worker and the Worker', async () => {
+    const folder = await writeAll();
+    expect(licensesProblems(folder, root)).toEqual([]);
+    const text = readFileSync(join(folder, 'licenses.txt'), 'utf8');
+    for (const name of ['svelte 5', 'tslib 2', 'valibot 1', 'tslib 1', '@fontsource-variable/a'])
+      expect(text).toContain(`\n${name}`);
+  });
+
+  it('asks for the Worker of the environment that the build is for', async () => {
+    const folder = await writeAll();
+    const asked: string[] = [];
+    const ofWorker = (environment: string): Promise<string[]> => {
+      asked.push(environment);
+      return Promise.resolve([]);
+    };
+    for (const flavor of ['production', 'staging', 'e2e'] as const)
+      await writeLicenses(root, flavor, folder, ofWorker);
+    expect(asked).toEqual(['', 'staging', 'e2e']);
+  });
+
+  it('finds a package that is gone, one without its text, and any other change', async () => {
+    const folder = await writeAll();
+    const file = join(folder, 'licenses.txt');
+    const text = readFileSync(file, 'utf8');
+    const start = text.indexOf('valibot 1.0.0');
+    writeFileSync(file, text.slice(0, start) + text.slice(text.indexOf('@fontsource', start)));
+    expect(licensesProblems(folder, root)).toEqual([
+      'licenses.txt: lacks valibot 1.0.0 or a part of its texts',
+    ]);
+    writeFileSync(file, text.replace('NOTICE of node_modules/dexie 4.0.0', ''));
+    expect(licensesProblems(folder, root)).toEqual([
+      'licenses.txt: lacks dexie 4.0.0 or a part of its texts',
+    ]);
+    writeFileSync(file, text.replace('Our own terms.', 'No terms.'));
+    expect(licensesProblems(folder, root)).toEqual([
+      'licenses.txt: is not what the build wrote; build again',
+    ]);
+  });
+
+  it('says which package has lost its license since the build', async () => {
+    const folder = await writeAll();
+    rmSync(join(root, 'node_modules/svelte/LICENSE.md'));
+    expect(licensesProblems(folder, root)).toEqual([
+      'licenses.txt: svelte 5.0.0 ships without a license text',
+    ]);
+  });
+
+  it('fails without the file or without the list of what ships', async () => {
+    const folder = await writeAll();
+    rmSync(join(folder, 'licenses.txt'));
+    expect(licensesProblems(folder, root)).toEqual(['licenses.txt: is missing; build again']);
+    writeFileSync(join(folder, 'licenses.txt'), '');
+    rmSync(join(root, 'apps/web/.svelte-kit/shipped'), { recursive: true });
+    expect(licensesProblems(folder, root)).toEqual([
+      'licenses.txt: nothing says which packages are in this build; build again',
+    ]);
+  });
+
+  it('fails when a package is not found that every build holds, or a tool of the build is', async () => {
+    const folder = await writeAll();
+    const list = join(root, 'apps/web/.svelte-kit/shipped/build.json');
+    const keys = JSON.parse(readFileSync(list, 'utf8')) as string[];
+    expect(keys).toEqual(SHIPPED.toSorted());
+    const check = (changed: string[]): string[] => {
+      writeFileSync(list, JSON.stringify(changed));
+      writeFileSync(join(folder, 'licenses.txt'), licensesText(root, changed));
+      return licensesProblems(folder, root);
+    };
+    for (const name of ['svelte', 'dexie', 'valibot'])
+      expect(check(keys.filter((key) => key !== `node_modules/${name}`))).toEqual([
+        `licenses.txt: does not name ${name}, which every build holds`,
+      ]);
+    expect(check(keys.filter((key) => key !== FONT))).toEqual([
+      'licenses.txt: does not name a font, which every build holds',
+    ]);
+    for (const name of ['vite', 'lightningcss']) {
+      const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')) as {
+        packages: Record<string, object>;
+      };
+      lock.packages[`node_modules/${name}`] = { version: '1.0.0', license: 'MPL-2.0' };
+      write('package-lock.json', JSON.stringify(lock));
+      write(`node_modules/${name}/LICENSE`, 'its terms');
+      expect(check([...keys, `node_modules/${name}`])).toEqual([
+        `licenses.txt: names ${name}, which only builds the app`,
+      ]);
+    }
+  });
+});
