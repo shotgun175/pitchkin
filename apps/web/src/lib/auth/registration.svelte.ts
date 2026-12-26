@@ -428,7 +428,7 @@ export class Registration {
       return;
     }
     // There is nothing more to do with it.
-    opened.clear();
+    forgetInvite();
     this.shown =
       earlier === null
         ? { at: 'dead', why }
@@ -598,7 +598,7 @@ export class Registration {
     const now = isMail && isSent ? 'sent' : this.tried === 'password' ? 'unsent' : before;
     this.shown = { at: 'verify', email, needsPassword, mail: mail ?? now };
     // The phone keeps the invite with the sign-up now.
-    opened.clear();
+    forgetInvite();
     if (this.tried === 'resend' && isSent) this.news = 'resent';
     if (wait !== undefined) this.news = { wait };
     // Nobody asked, and what the person has to do has not changed.
@@ -624,7 +624,7 @@ export class Registration {
   /** The person has an account and is in, which the app does not know yet, or it would not be here. */
   private isIn(): true {
     void this.p.app.syncNow('open');
-    opened.clear();
+    forgetInvite();
     this.shown = { at: 'over' };
     return true;
   }
@@ -634,12 +634,17 @@ export class Registration {
     this.asked = null;
     this.by = by;
     this.shown = { at: 'codes', name: this.name.trim(), codes, made: this.p.clock.now() };
-    if (!this.isLeft) opened.clear();
+    if (!this.isLeft) forgetInvite();
     // A sign-up that waits on this phone holds a name, an email and an invite, and nobody needs it now. It
     // takes its login along, which nobody has confirmed.
     if (by === 'passkey') void quietly(() => this.signup.cancel());
     return true;
   }
+}
+
+/** Forgets an invite that is open. A group's link stays: somebody opened it meanwhile and wants to go there. */
+function forgetInvite(): void {
+  if (opened.link?.kind === 'invite') opened.clear();
 }
 
 /** Says what is wrong with a new password. */

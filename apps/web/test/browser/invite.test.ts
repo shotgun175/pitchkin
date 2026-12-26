@@ -526,6 +526,28 @@ describe('a sign-up with a passkey', () => {
     await button('Create a passkey').click();
     await hasGone();
   });
+
+  it.each(['codes', 'here'])(
+    'goes on to the group whose link came during the request (%s)',
+    async (end) => {
+      const group: Link = { kind: 'group', id: G, secret: 'k'.repeat(22) };
+      let picks: (key: unknown) => void = () => undefined;
+      prompts.answers = [() => new Promise((done) => (picks = done))];
+      if (end === 'here') says = [problem(409, 'already_signed_in')];
+      await show();
+      await field('Your name').fill('Lee');
+      await button('Create a passkey').click();
+      await soon(() => expect(prompts.count).toBe(1));
+      opened.put(group);
+      picks(PASSKEY);
+      if (end === 'codes') {
+        await codesShow();
+        await save();
+      }
+      await hasGone(`/g/${G}`);
+      expect(opened.link).toEqual(group);
+    },
+  );
 });
 
 describe('a sign-up with an email and a password', () => {
@@ -699,6 +721,9 @@ describe('a sign-up with an email and a password', () => {
       await userEvent.fill(oldPassword(), 'not this one at all');
       await button('I tapped the link').click();
       await expect.element(says_("That email and password don't match.")).toBeVisible();
+      // It stands at the field, where it can be mended.
+      await soon(() => expect(document.activeElement).toBe(oldPassword()));
+      expect(oldPassword()).toHaveAccessibleDescription(/don't match\.$/);
       await userEvent.fill(oldPassword(), PASSWORD);
       says = [BUSY];
       await button('I tapped the link').click();
