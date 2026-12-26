@@ -57,5 +57,13 @@ describe('partOf, which splits a suite for the jobs on GitHub', () => {
     };
     expect(await part(1)).toEqual([all[1]]);
     expect(new Set(await part(2))).toEqual(new Set([all[0], all[2]]));
+    // The same file in two browsers is two, in whatever order each job finds them.
+    const twice = ['webkit', 'chromium'].map((name) => ({
+      ...(spec('parts') as object),
+      project: { name },
+    }));
+    const context = { config: { root, shard: { index: 1, count: 2 } } };
+    for (const specs of [twice, twice.toReversed()])
+      expect(await new Sequencer(context as never).shard(specs as never)).toEqual([twice[1]]);
   });
 });

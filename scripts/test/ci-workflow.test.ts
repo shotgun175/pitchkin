@@ -53,7 +53,7 @@ const TIMEOUTS: Record<string, number> = {
   'ci-ok': 1,
 };
 
-/** Returns each job's lines, keyed by its id (two-space keys under jobs:). */
+/** Returns each job's lines, keyed by its id (two-space keys under jobs:), without the comment over the next. */
 function jobBlocks(text: string): Map<string, string[]> {
   const blocks = new Map<string, string[]>();
   let current = '';
@@ -68,7 +68,7 @@ function jobBlocks(text: string): Map<string, string[]> {
     if (key) {
       current = key[1] ?? '';
       blocks.set(current, []);
-    } else if (current !== '') {
+    } else if (current !== '' && !line.startsWith('  # ')) {
       blocks.get(current)?.push(line);
     }
   }
@@ -83,6 +83,43 @@ function stepsOf(block: readonly string[]): string[] {
     .split(/^ {6}- /m)
     .slice(1);
 }
+
+/**
+ * The steps that say whether the code is good, word for word: with a condition, another shell or "|| true" one
+ * of them could be green and prove nothing.
+ */
+const SUITES: Record<string, string[]> = {
+  static: ['run: npm run typecheck', 'run: npm run lint', 'run: npm run test:scripts'],
+  engine: ['run: npm run test:engine'],
+  worker: ['run: npm run test:worker', 'run: npm run test:db'],
+  'app-build': [
+    'run: npm run build',
+    'run: npx --no-install vitest run --project app-node',
+    'run: npm run test:policy',
+    'run: npm run build:e2e',
+  ],
+  'app-browser': [
+    'run: npx --no-install vitest run --project "app-browser ($BROWSER)" --shard="$SHARD"',
+  ],
+  'e2e-parts': [
+    'run: npm run build:e2e',
+    `env:
+          PROJECTS: \${{ join(matrix.projects, ' ') }}
+          TESTS: \${{ matrix.tests }}
+          SHARD: \${{ matrix.shard }}
+          E2E_ROUTES: \${{ needs.changes.outputs.routes }}
+        run: |
+          read -ra projects <<< "$PROJECTS"
+          npm run test:e2e -- "\${projects[@]/#/--project=}" "$TESTS" --shard="$SHARD"`,
+  ],
+  windows: [
+    'run: npm run typecheck',
+    'run: npm run lint',
+    'run: npm run test:windows',
+    'run: npm run build',
+    'run: npm run check:build',
+  ],
+};
 
 /** Returns the parts under matrix.include of a job, each with its values as they are written. */
 function partsOf(block: readonly string[]): Record<string, string>[] {
@@ -136,10 +173,81 @@ describe('ci.yml (spec 12.8)', () => {
     expect(needs).toEqual(JOBS.slice(0, -1));
   });
 
-  it('hands ci-ok the results and the event, without which no skip passes', () => {
+  it('hands ci-ok the results and the event, without which no skip passes, and heeds its answer', () => {
     const block = jobs.get('ci-ok') ?? [];
-    expect(block).toContain('          NEEDS: ${{ toJSON(needs) }}');
-    expect(block).toContain('          EVENT: ${{ github.event_name }}');
+    const steps = stepsOf(block);
+    expect(steps).toHaveLength(3);
+    expect(steps[0]).toMatch(
+      /^uses: actions\/checkout@\S+ # \S+\n {8}with:\n {10}persist-credentials: false\n$/,
+    );
+    expect(steps[1]).toMatch(
+      /^uses: actions\/setup-node@\S+ # \S+\n {8}with:\n {10}node-version-file: \.nvmrc\n$/,
+    );
+    expect(steps[2]?.trimEnd()).toBe(
+      `name: Sum up every job
+        env:
+          NEEDS: \${{ toJSON(needs) }}
+          EVENT: \${{ github.event_name }}
+        run: node scripts/ci-ok.mjs`,
+    );
+    expect(block.join('\n').match(/\bif:/g)).toHaveLength(1);
+  });
+
+  it.each(Object.entries(SUITES))(
+    'runs the suites of %s as they are written here',
+    (id, suites) => {
+      const steps = stepsOf(jobs.get(id) ?? []).map((step) => step.trimEnd());
+      for (const suite of suites)
+        expect(
+          steps.filter((step) => step === suite),
+          suite,
+        ).toHaveLength(1);
+    },
+  );
+
+  it('has a condition only at the steps named here, and lets only the mending of apt fail', () => {
+    const conditions = [...jobs].flatMap(([id, block]) =>
+      stepsOf(block).flatMap((step) => {
+        const found = /^(?: {8})?if: (.+)$/m.exec(step)?.[1];
+        return found === undefined ? [] : [`${id}: ${found}`];
+      }),
+    );
+    const install = "steps.browsers.outputs.cache-hit != 'true'";
+    expect(conditions).toEqual([
+      `engine: ${install}`,
+      "compat: steps.base.outputs.tag == '' || needs.changes.outputs.compat != 'true'",
+      "compat: steps.base.outputs.tag != '' && needs.changes.outputs.compat == 'true'",
+      `app-build: ${install}`,
+      'app-build: failure()',
+      `app-browser: ${install}`,
+      `e2e-parts: ${install}`,
+      'e2e-parts: failure()',
+      "e2e-parts: always() && matrix.part == 'phone-sweep'",
+      'e2e-parts: always()',
+    ]);
+    const forgiven = text.split('\n').filter((line) => /\|\| *(?:true|:)|set \+e/.test(line));
+    expect(new Set(forgiven.map((line) => line.trim()))).toEqual(
+      new Set(['deps || { sudo timeout -k 10 60 dpkg --configure -a || true; deps; }']),
+    );
+  });
+
+  it('asks what changed only for a pull request to main, and takes everything for changed otherwise', () => {
+    // A check belongs to the commit, whatever the pull request compares it with. One to another branch may
+    // change texts alone and still hold all the code of that branch.
+    const step = stepsOf(jobs.get('changes') ?? []).find((one) => one.startsWith('id: classify\n'));
+    expect(step?.trimEnd()).toBe(`id: classify
+        name: Classify the change
+        env:
+          EVENT: \${{ github.event_name }}
+          BASE_REF: \${{ github.event.pull_request.base.ref }}
+          BASE_SHA: \${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: \${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ] && [ "$BASE_REF" = "main" ]; then
+            node scripts/changes.mjs --base "$BASE_SHA" --head "$HEAD_SHA"
+          else
+            node scripts/changes.mjs --all
+          fi`);
   });
 
   it('checks out the whole history in static, so the release checks see every v* tag (Review Focus 4)', () => {
@@ -215,14 +323,6 @@ describe('ci.yml (spec 12.8)', () => {
     expect(emulator).toBeGreaterThan(packages);
     expect(build).toBeGreaterThan(packages);
     expect(suite).toBeGreaterThan(Math.max(emulator, build));
-    for (const line of [
-      "PROJECTS: ${{ join(matrix.projects, ' ') }}",
-      'TESTS: ${{ matrix.tests }}',
-      'SHARD: ${{ matrix.shard }}',
-      'E2E_ROUTES: ${{ needs.changes.outputs.routes }}',
-      'read -ra projects <<< "$PROJECTS"',
-    ])
-      expect(steps[suite]).toContain(`          ${line}\n`);
   });
 
   it('runs every end-to-end test of every project in one part, with the engines it needs', () => {
@@ -290,20 +390,21 @@ describe('ci.yml (spec 12.8)', () => {
       const parts = partsOf(block).length;
       expect(block.includes('    strategy:'), id).toBe(parts > 0);
       if (parts > 0) expect(block, id).toContain('      fail-fast: false');
-      // The short jobs are over before the browser suites begin.
+      // The short jobs are over before the browser suites begin. The jobs of CodeQL, which GitHub starts for
+      // every pull request too, are in no file here: they take of the four that stay free.
       if ((TIMEOUTS[id] ?? 0) > 5) places += Math.max(1, parts);
     }
     expect(places).toBeLessThanOrEqual(16);
   });
 
-  describe('the job that keeps the name of a suite in parts', () => {
-    /** Runs a gate as GitHub would, with these results of the jobs that it needs. */
-    const run = (id: string, needs: object): number | null => {
+  describe('the jobs that sum up others', () => {
+    /** Runs one of them as GitHub would, with these results of the jobs that it needs. */
+    const run = (id: string, needs: object, event = ''): number | null => {
       const command = /^ {8}run: (.+)$/m.exec(stepsOf(jobs.get(id) ?? []).at(-1) ?? '')?.[1] ?? '';
       const [program, ...args] = command.split(' ');
       expect(program).toBe('node');
       return spawnSync(process.execPath, args, {
-        env: { ...process.env, EVENT: '', GITHUB_JOB: id, NEEDS: JSON.stringify(needs) },
+        env: { ...process.env, EVENT: event, GITHUB_JOB: id, NEEDS: JSON.stringify(needs) },
       }).status;
     };
     const texts = { result: 'success', outputs: { docs_only: 'true' } };
@@ -343,6 +444,25 @@ describe('ci.yml (spec 12.8)', () => {
       },
       60_000,
     );
+
+    it('ci-ok is as red as any job, and excuses only those that are meant to be skipped', () => {
+      for (const [changes, excused] of [
+        [code, []],
+        [texts, ['e2e-parts']],
+      ] as const) {
+        const all = Object.fromEntries(
+          JOBS.slice(0, -1).map((id) => [id, id === 'changes' ? changes : { result: 'success' }]),
+        );
+        expect(run('ci-ok', all, 'pull_request')).toBe(0);
+        for (const id of Object.keys(all))
+          for (const result of ['failure', 'cancelled', 'skipped', '']) {
+            const isExcused = result === 'skipped' && (excused as readonly string[]).includes(id);
+            const needs = { ...all, [id]: { ...all[id], result } };
+            expect(run('ci-ok', needs, 'pull_request'), `${id} ${result}`).toBe(isExcused ? 0 : 1);
+          }
+      }
+      expect(run('ci-ok', {}, 'pull_request')).toBe(1);
+    }, 120_000);
 
     it('lets the browser suites be skipped for texts alone, and nothing else of them', () => {
       expect(run('e2e', { changes: texts, 'e2e-parts': { result: 'skipped' } })).toBe(0);
