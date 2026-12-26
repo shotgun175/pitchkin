@@ -65,6 +65,22 @@ test('the first start without the server shows the welcome screen, and that it i
   await expect(page.getByText("You're offline.")).toBeVisible();
 });
 
+test('a screen that nobody has opened yet has its texts without a network', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await settled(page);
+  // The page that brought the worker is not in its care yet; the next one is.
+  await page.reload();
+  await context.setOffline(true);
+  await page.getByRole('link', { name: 'Your privacy' }).tap();
+  await expect(heading(page, 'Your privacy')).toBeVisible();
+  // Its texts come apart from those of the first page, and one that is missing would leave a hole.
+  expect(await page.locator('main :is(h1, h2, p, li):empty').count()).toBe(0);
+  await expect(page.locator('main')).toContainText('There are no ads and no trackers.');
+});
+
 test('an address that the app does not have says so, and leads home', async ({ page }) => {
   await page.goto('/nowhere/at/all');
   await expect(heading(page, "There's nothing here")).toBeVisible();
@@ -92,6 +108,27 @@ test('a part of the app that cannot be loaded any more is asked for with a new p
   isGone = false;
   await page.getByRole('button', { name: 'Try again' }).tap();
   await expect(heading(page, 'Groups')).toBeVisible();
+  await context.close();
+});
+
+test('a phone with an old page, whose parts the server no longer has, is told so', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ serviceWorkers: 'block', baseURL: ORIGIN });
+  const page = await context.newPage();
+  await page.goto('/');
+  await expect(heading(page, 'Pitchkin')).toBeVisible();
+  let isOld = true;
+  // The server answers with the page of the app, and a success, for every file that it does not have.
+  const html = { contentType: 'text/html', body: '<!doctype html><title>Pitchkin</title>' };
+  await page.route('**/_app/immutable/**', (route) =>
+    isOld ? route.fulfill(html) : route.fallback(),
+  );
+  await page.getByRole('link', { name: 'Your privacy' }).tap();
+  await expect(heading(page, "This part couldn't be loaded.")).toBeVisible();
+  isOld = false;
+  await page.getByRole('button', { name: 'Try again' }).tap();
+  await expect(heading(page, 'Your privacy')).toBeVisible();
   await context.close();
 });
 
