@@ -91,9 +91,7 @@
     if (view?.reason !== undefined) return refusalKey(view.reason, app.identity?.account != null);
     if (view?.item !== undefined) return 'groups.off.unsent';
     if (!app.online) return 'groups.off.offline';
-    return group.isWhole && view !== null && view.epoch !== null && groupBase(view) !== null
-      ? null
-      : 'groups.off.loading';
+    return group.isWhole && view !== null && groupBase(view) !== null ? null : 'groups.off.loading';
   });
 
   let looked = $state.raw<{ name: string; why: 'empty' | 'long' } | null>(null);
