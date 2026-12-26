@@ -167,11 +167,22 @@ describe('ci.yml (spec 12.8)', () => {
       (line) => line.trim() === 'run: npx --no-install playwright install --with-deps webkit',
     );
     expect(install).toBeGreaterThanOrEqual(0);
-    expect(
-      block.some((line) => line.trim() === 'run: npx --no-install playwright install-deps webkit'),
-    ).toBe(true);
     expect(block.some((line) => /^ {10}key: playwright-.*-webkit$/.test(line))).toBe(true);
     expect(install).toBeLessThan(block.indexOf('      - run: npm run test:engine'));
+  });
+
+  it('gives the system packages of a browser 3 minutes and one more try, as root, wherever it asks for them', () => {
+    const asks = text.split('\n').filter((line) => line.includes('install-deps'));
+    // apt runs as root, so only root can end it; one that lives on keeps its lock from the second try.
+    const line = (browser: string): string =>
+      `          deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps ${browser}; }`;
+    expect(asks).toEqual([line('webkit'), line('"$BROWSER"')]);
+    for (const id of ['engine', 'e2e']) {
+      const block = jobs.get(id) ?? [];
+      const at = block.findIndex((found) => found.includes('install-deps'));
+      expect(block[at - 1], id).toBe('        run: |');
+      expect(block[at + 1], id).toBe('          deps || deps');
+    }
   });
 
   it('runs the last release on the migrations of today in compat, with its packages in place', () => {
