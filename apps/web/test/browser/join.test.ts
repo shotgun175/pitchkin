@@ -355,6 +355,8 @@ describe('a refusal', () => {
     expect(text()).not.toContain('Book club');
     expect(opened.link).toBeNull();
     expect(sheet()).toBeNull();
+    // The screen is another one, and its heading says what became of it.
+    await soon(() => expect(document.activeElement).toBe(document.querySelector('main h1')));
     // The refusal has said it, so nobody asks once more.
     expect(door.asked.map(({ path }) => path)).toEqual(['/api/join/peek', '/api/join']);
     // The new one, pasted here, goes on.
@@ -391,6 +393,14 @@ describe('a link', () => {
     door.before = () => null;
     await button('Try again').click();
     await soon(() => expect(rows()).toEqual(['Bo', 'Kim']));
+  });
+
+  it('of another group opens nothing here', async () => {
+    const app = await world.started();
+    opened.put({ kind: 'group', id: G2, secret: SECRET });
+    await render(OpenedGroup, { app, leave, g: G, hint: 'none' });
+    await says("This group isn't on this phone.");
+    expect(door.asked).toEqual([]);
   });
 
   it('of which only a part arrived says that the rest is missing', async () => {
@@ -475,6 +485,15 @@ describe('a group that was put away', () => {
     await later(() => expect(rows()).toContain('Noor You'));
   });
 
+  it('is asked about too after "Yes, that\'s me"', async () => {
+    door.until = JANUARY;
+    await open(await world.started());
+    await typeName('kim');
+    await press("Yes, that's me");
+    await asks('Bring back Book club and join as Kim?');
+    expect(door.joins).toEqual([]);
+  });
+
   it('is asked about anew when that happened while they looked', async () => {
     await open(await world.started());
     await pick('Kim');
@@ -515,6 +534,8 @@ describe('changes that a guest left on the phone', () => {
     );
     expect(door.joins).toEqual([]);
     expect(await queue(app)).toHaveLength(2);
+    const kinds = [...(sheet()?.querySelectorAll<HTMLElement>('button[data-kind]') ?? [])];
+    expect(kinds.map((each) => each.dataset['kind'])).toEqual(['main', 'quiet', 'danger']);
     await press('Join as Bo and remove them');
     await later(() => expect(rows()).toContain('Bo You'));
     expect(await queue(app)).toEqual([]);
@@ -543,6 +564,26 @@ describe('changes that a guest left on the phone', () => {
     await press('Join as Noor and remove it');
     await later(() => expect(rows()).toContain('Noor You'));
     expect(await queue(app)).toEqual([]);
+  });
+
+  it('are asked about too after "Yes, that\'s me" and after "No"', async () => {
+    const app = await kept(CLEO);
+    await open(app);
+    await typeName('bo');
+    await asks("There's already a Bo on the list. Is that you?");
+    const first = sheet();
+    await press("Yes, that's me");
+    await asks('1 change was made as Kim and never sent.');
+    expect(sheetText()).toContain('Join as Bo?');
+    // A sheet of its own, which does not hear a second tap that was meant for the last one.
+    expect(sheet()).not.toBe(first);
+    await userEvent.keyboard('{Escape}');
+    await soon(() => expect(sheet()).toBeNull());
+    await typeName('bo');
+    await press('No, add another bo');
+    await asks('1 change was made as Kim and never sent.');
+    expect(door.joins).toEqual([]);
+    expect(await queue(app)).toEqual([CLEO.id]);
   });
 
   it('can be copied, by the names in them', async () => {
@@ -642,7 +683,9 @@ describe('whoever is in the group already', () => {
     const app = await world.started();
     world.server.need(G).link = OTHER;
     await open(app, { secret: OTHER });
-    await later(() => expect(opened.link).toBeNull());
+    // By the first round that may go, and not by the next one of the clock.
+    await world.pass(5_000);
+    await soon(() => expect(opened.link).toBeNull());
     expect(rows()).toContain('Ana You');
     expect(door.asked).toEqual([]);
   });
@@ -659,6 +702,22 @@ describe('whoever is in the group already', () => {
     await press('Join as Bo');
     await later(() => expect(rows()).toContain('Bo You'));
     expect(app.identity?.tag).toBe(GUEST.tag);
+  });
+
+  it('keeps the new link until a round has said whether they are in', async () => {
+    world.server.enter(G, `d:${GUEST.tag}`, seat(3));
+    world.session = GUEST;
+    const app = await world.started();
+    world.server.leave(G, `d:${GUEST.tag}`, 'link_reset');
+    world.server.need(G).link = OTHER;
+    const { length } = world.requests;
+    world.before = () => ({ kind: 'offline' });
+    await open(app, { secret: OTHER });
+    await world.pass(60_000);
+    expect(world.requests.length).toBeGreaterThan(length);
+    expect(opened.link?.secret).toBe(OTHER);
+    world.before = () => null;
+    await later(() => expect(rows()).toEqual(['Bo', 'Kim']));
   });
 
   it('is told of the name that their account has there', async () => {
@@ -754,6 +813,16 @@ describe('a phone', () => {
     await asks('paste the group link there');
   });
 
+  it('of Apple hears nothing of that while somebody is in a group here', async () => {
+    addShared(world.server, G2);
+    world.session = ANA;
+    world.server.leave(G, `a:${ANA.account}`, 'removed');
+    const app = await world.started();
+    await open(app, { hint: 'ios' });
+    await soon(() => expect(rows()).toContain('Kim'));
+    expect(text()).not.toContain('Home Screen');
+  });
+
   it('that has the app hears nothing of that', async () => {
     await open(await world.started());
     await soon(() => expect(rows()).toHaveLength(2));
@@ -837,6 +906,16 @@ describe('what stands behind the screen', () => {
     const joining = await joiningWith({}, app);
     await joining.look();
     expect(joining.kept.map((each) => each.seat)).toEqual([seat(4), seat(3)]);
+  });
+
+  it('says so when the group was busy and nothing else has changed', async () => {
+    const joining = await joiningWith();
+    await joining.look();
+    door.before = ({ path }) => (path === '/api/join' ? refusal(409, 'conflict') : null);
+    await joining.pick({ id: seat(4), name: 'Bo' });
+    await joining.join();
+    expect(joining.question?.choice.seat.name).toBe('Bo');
+    expect(joining.told).toEqual({ why: 'busy' });
   });
 
   it('sends nothing before the last sign-out is over', async () => {
