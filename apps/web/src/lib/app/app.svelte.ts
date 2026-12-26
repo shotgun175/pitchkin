@@ -218,6 +218,8 @@ export class App {
   private isUsing = false;
   /** Says that this tab has heard why the phone was emptied. A later word is about somebody else. */
   private isTold = false;
+  /** The marker of the sign-out for which another tab has emptied the phone; null when none has said so. */
+  private toldMark: string | null = null;
   private isClosed = false;
   private readonly counted = $derived.by((): Unsent => {
     const { seen } = this;
@@ -820,7 +822,7 @@ export class App {
       // A tab that has ended needs this too: it would empty the phone of whoever has come since.
       this.voidAll();
       if (data.t === 'who') void this.hearWho();
-      else if (this.isUsing) this.hearWipe(data.why);
+      else if (this.isUsing) this.hearWipe(data);
     };
   }
 
@@ -834,7 +836,8 @@ export class App {
   }
 
   /** Ends the page, or says better why it has ended: it may have seen before the word that all is going. */
-  private hearWipe(why: WhyWiped): void {
+  private hearWipe({ why, mark }: Extract<Told, { t: 'wipe' }>): void {
+    this.toldMark = mark;
     const isBetter = !this.isTold && ['emptied', 'other_tab'].includes(this.shownReason ?? '');
     this.isTold = true;
     if (this.shownPhase === 'ended' && isBetter) this.show('ended', why);
@@ -1209,7 +1212,7 @@ export class App {
     this.isRevoking = true;
     this.stopFor('ending');
     this.now.db.close();
-    await emptyPhone(this.exits(), this.revokedTag);
+    await emptyPhone({ ...this.exits(), told: () => this.toldMark }, this.revokedTag);
     this.lostCount = lost;
     this.show('ended', 'revoked');
   }
