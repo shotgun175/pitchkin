@@ -824,7 +824,7 @@ describe('a sign-up with an email and a password', () => {
     await button('Try again').click();
     await soon(() => expect(entries()).toHaveLength(2));
     await expect.element(says_(AGAIN)).not.toBeInTheDocument();
-    expect(document.querySelector('.banner')).not.toBeNull();
+    await soon(() => expect(document.querySelector('.banner')).not.toBeNull());
   });
 
   it('does not look by itself once somebody is in', async () => {
