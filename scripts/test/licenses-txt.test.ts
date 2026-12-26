@@ -53,6 +53,7 @@ const SHIPPED = Object.keys(PACKAGES).slice(0, 6);
 function writeRepository(): void {
   write('LICENSE', 'Our own terms.\r\nTheir end.\r\n');
   const packages = Object.entries(PACKAGES).map(([key, { files, ...entry }]) => {
+    write(`${key}/package.json`, JSON.stringify({ version: entry.version }));
     for (const file of files)
       write(`${key}/${file}`, `${file} of ${key} ${entry.version}\r\nIts end.\r\n`);
     return [key, entry];
@@ -198,6 +199,67 @@ describe('licenses.txt', () => {
     expect(text).not.toContain('README');
   });
 
+  it.each([
+    'THIRD-PARTY-LICENSE',
+    'ThirdPartyNoticeText.txt',
+    'third_party.md',
+    'LICENCE-MIT',
+    'NOTICES',
+    'a-license.html',
+    'Copying.lesser',
+  ])('shows %s of a package too', (file) => {
+    writeRepository();
+    write(`node_modules/svelte/${file}`, 'Terms of what it holds.');
+    const text = licensesText(root, SHIPPED);
+    expect(text).toContain('LICENSE.md of node_modules/svelte');
+    expect(text).toContain('Terms of what it holds.');
+  });
+
+  it('shows the license of a package before its notices', () => {
+    writeRepository();
+    const text = licensesText(root, SHIPPED);
+    const place = 'of node_modules/tsyringe/node_modules/tslib 1.0.0';
+    expect(text.indexOf(`LICENSE.txt ${place}`)).toBeLessThan(
+      text.indexOf(`CopyrightNotice.txt ${place}`),
+    );
+  });
+
+  it('shows a text once that a package has under two names', () => {
+    writeRepository();
+    write('node_modules/svelte/COPYING', 'The same.\r\nEnd.\n');
+    write('node_modules/svelte/LICENSE.md', 'The same.\nEnd.');
+    expect(licensesText(root, SHIPPED).split('The same.')).toHaveLength(2);
+  });
+
+  it('takes COPYING for a license, but not the terms of what a package holds of others', () => {
+    writeRepository();
+    write('node_modules/bare/THIRD-PARTY-LICENSE', 'Terms of others.');
+    expect(() => licensesText(root, ['node_modules/bare'])).toThrow(
+      'bare 1.0.0 ships without a license text',
+    );
+    write('node_modules/bare/COPYING', 'Its terms.');
+    expect(licensesText(root, ['node_modules/bare'])).toContain('Its terms.');
+  });
+
+  it('names a package that is installed under another name by its own', () => {
+    writeRepository();
+    const packages = { 'node_modules/alias': { name: 'real', version: '1.0.0', license: 'MIT' } };
+    write('package-lock.json', JSON.stringify({ packages }));
+    write('node_modules/alias/package.json', '{ "version": "1.0.0" }');
+    write('node_modules/alias/LICENSE', 'Its terms.');
+    const text = licensesText(root, ['node_modules/alias']);
+    expect(text).toContain('real 1.0.0 (MIT)');
+    expect(text).not.toContain('alias');
+  });
+
+  it('fails when another version is installed than the lockfile has', () => {
+    writeRepository();
+    write('node_modules/svelte/package.json', '{ "version": "4.9.0" }');
+    expect(() => licensesText(root, SHIPPED)).toThrow(
+      'svelte is 5.0.0 in package-lock.json and 4.9.0 in node_modules; run npm ci',
+    );
+  });
+
   it('fails for a package without a license text, or with an empty one, and names every one', () => {
     writeRepository();
     const keys = [...SHIPPED, 'node_modules/bare'];
@@ -303,6 +365,7 @@ describe('the check of licenses.txt', () => {
       lock.packages[`node_modules/${name}`] = { version: '1.0.0', license: 'MPL-2.0' };
       write('package-lock.json', JSON.stringify(lock));
       write(`node_modules/${name}/LICENSE`, 'its terms');
+      write(`node_modules/${name}/package.json`, '{ "version": "1.0.0" }');
       expect(check([...keys, `node_modules/${name}`])).toEqual([
         `licenses.txt: names ${name}, which only builds the app`,
       ]);

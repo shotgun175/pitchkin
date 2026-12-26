@@ -19,10 +19,10 @@ import { packageName } from './lockfile-lint.mjs';
 /** @typedef {import('../apps/web/config/flavor.ts').FlavorName} FlavorName */
 /** @typedef {{ name: string, version: string, isFont: boolean, text: string }} Section What the file says of a package. */
 
-/** The files of a package that say what others may do with it. */
-const LICENSE_FILE = /^(?:licen[cs]e|copying)(?:[.-].*)?$/i;
-/** The files that have to be passed on with it. */
-const NOTICE_FILE = /^(?:copyright)?notice(?:\..*)?$/i;
+/** The files of a package that have to be passed on with it, by a word anywhere in the name. */
+const TERMS_FILE = /licen[cs]e|copying|notice|third[-_. ]?party/i;
+/** Those that say nothing of what others may do with the package itself. */
+const NOT_ITS_LICENSE = /notice|third[-_. ]?party/i;
 /** The license that only fonts may have; check:licenses sees to that. */
 const FONT_LICENSE = 'OFL-1.1';
 /** Packages that are in every build, and a tool that is in none: a list without the first, or with the second, is wrong. */
@@ -83,8 +83,13 @@ function sectionsOf(root, keys) {
     const { version } = entry;
     if (entry.dev === true)
       problems.push(`${name} ${version} ships, but the lockfile has it as a tool of development`);
+    const installed = JSON.parse(readFileSync(join(root, key, 'package.json'), 'utf8')).version;
+    if (installed !== version)
+      problems.push(
+        `${name} is ${version} in package-lock.json and ${installed} in node_modules; run npm ci`,
+      );
     const files = readdirSync(join(root, key), { withFileTypes: true })
-      .filter((file) => file.isFile())
+      .filter((file) => file.isFile() && TERMS_FILE.test(file.name))
       .map((file) => ({
         name: file.name,
         text: readFileSync(join(root, key, file.name), 'utf8')
@@ -92,13 +97,13 @@ function sectionsOf(root, keys) {
           .trim(),
       }))
       .filter(({ text }) => text !== '');
-    const licenses = files.filter((file) => LICENSE_FILE.test(file.name));
-    const notices = files.filter((file) => NOTICE_FILE.test(file.name));
+    const licenses = files.filter((file) => !NOT_ITS_LICENSE.test(file.name));
+    const others = files.filter((file) => NOT_ITS_LICENSE.test(file.name));
     if (licenses.length === 0) problems.push(`${name} ${version} ships without a license text`);
     const license = licenseText(entry.license);
     const text = [
       `${name} ${version} (${license})`,
-      ...[...licenses, ...notices].map((file) => file.text),
+      ...new Set([...licenses, ...others].map((file) => file.text)),
     ].join('\n\n');
     return [{ name, version, isFont: license === FONT_LICENSE, text }];
   });
