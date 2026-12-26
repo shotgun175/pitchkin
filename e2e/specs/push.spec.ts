@@ -151,7 +151,8 @@ test('an open window asks the server once after a message', async ({ account }) 
   // Right after a round, so that the clock asks for none in the time that the test looks.
   const answered = page.waitForResponse(`${ORIGIN}/api/sync`);
   await page.evaluate(() => void dispatchEvent(new Event('online')));
-  await answered;
+  // After an answer that is none the next round waits longer than this test does.
+  expect((await answered).status()).toBe(200);
   await page.waitForTimeout(500);
   expect(rounds).toBe(1);
   await push('');
@@ -222,7 +223,11 @@ test.describe('the address of the phone', () => {
     await page.getByRole('link', { name: 'You', exact: true }).tap();
     await expect(toggle(page)).not.toBeChecked();
     expect(told).toEqual([]);
+    // The switch shows at once what the person wants. A page that loads again before the server has answered
+    // sends the address once more, as it should.
+    const heard = page.waitForResponse(`${ORIGIN}${PATH}`);
     await toggle(page).tap();
+    await heard;
     const address = (n: number): string => `https://fcm.googleapis.com/fcm/send/${prefix}-${n}`;
     await expect.poll(() => told).toEqual([{ method: 'PUT', endpoint: address(1) }]);
     await expect(toggle(page)).toBeChecked();
