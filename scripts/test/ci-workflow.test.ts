@@ -164,7 +164,7 @@ describe('ci.yml (spec 12.8)', () => {
   it('installs WebKit for engine-webkit before the engine tests, cached by Playwright version', () => {
     const block = jobs.get('engine') ?? [];
     const install = block.findIndex(
-      (line) => line.trim() === 'run: npx --no-install playwright install --with-deps webkit',
+      (line) => line.trim() === 'run: npx --no-install playwright install webkit',
     );
     expect(install).toBeGreaterThanOrEqual(0);
     expect(block.some((line) => /^ {10}key: playwright-.*-webkit$/.test(line))).toBe(true);
@@ -177,10 +177,15 @@ describe('ci.yml (spec 12.8)', () => {
     const line = (browser: string): string =>
       `          deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps ${browser}; }`;
     expect(asks).toEqual([line('webkit'), line('"$BROWSER"')]);
-    for (const id of ['engine', 'e2e']) {
+    // With this option the install of a browser would start apt itself, without a limit.
+    expect(text).not.toContain('--with-deps');
+    // A cached browser needs the packages as well, so the step does not ask for the cache.
+    const head = { engine: '      - run: |', e2e: '        run: |' };
+    expect(text).not.toContain("cache-hit == 'true'");
+    for (const id of ['engine', 'e2e'] as const) {
       const block = jobs.get(id) ?? [];
       const at = block.findIndex((found) => found.includes('install-deps'));
-      expect(block[at - 1], id).toBe('        run: |');
+      expect(block[at - 1], id).toBe(head[id]);
       expect(block[at + 1], id).toBe('          deps || deps');
     }
   });

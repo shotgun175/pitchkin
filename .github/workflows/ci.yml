@@ -212,9 +212,8 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-webkit
       - if: steps.browsers.outputs.cache-hit != 'true'
-        run: npx --no-install playwright install --with-deps webkit
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: |
+        run: npx --no-install playwright install webkit
+      - run: |
           deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps webkit; }
           deps || deps
       - run: npm run test:engine
@@ -355,8 +354,8 @@ jobs:
       - if: env.RUN_E2E == 'true' && steps.browsers.outputs.cache-hit != 'true'
         env:
           BROWSER: ${{ matrix.browser }}
-        run: npx --no-install playwright install --with-deps "$BROWSER"
-      - if: env.RUN_E2E == 'true' && steps.browsers.outputs.cache-hit == 'true'
+        run: npx --no-install playwright install "$BROWSER"
+      - if: env.RUN_E2E == 'true'
         env:
           BROWSER: ${{ matrix.browser }}
         run: |
