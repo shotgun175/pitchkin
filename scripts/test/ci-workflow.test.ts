@@ -109,18 +109,24 @@ describe('ci.yml (spec 12.8)', () => {
     ).scripts;
     const checks = Object.keys(scripts).filter((name) => name.startsWith('check:'));
     expect(checks).toEqual(expect.arrayContaining(['check:migrations', 'check:append-only']));
-    // Two need the built app, the Worker's bundle because it is uploaded with it. The others are in static.
-    const elsewhere: Record<string, string> = { 'check:bundle': 'app', 'check:build': 'app' };
+    // Three need the built app, the Worker's bundle because it is uploaded with it. The others are in static.
+    const elsewhere: Record<string, string> = {
+      'check:bundle': 'app',
+      'check:build': 'app',
+      'check:size': 'app',
+    };
     for (const name of checks)
       expect(jobs.get(elsewhere[name] ?? 'static'), name).toContain(`      - run: npm run ${name}`);
   });
 
-  it('builds the app before it checks the build', () => {
+  it('builds the app before it checks the build, its sizes and the Worker, each once', () => {
     const block = jobs.get('app') ?? [];
     const build = block.indexOf('      - run: npm run build');
     expect(build).toBeGreaterThanOrEqual(0);
-    expect(block.indexOf('      - run: npm run check:build')).toBeGreaterThan(build);
-    expect(block.indexOf('      - run: npm run check:bundle')).toBeGreaterThan(build);
+    for (const name of ['check:build', 'check:size', 'check:bundle']) {
+      expect(block.indexOf(`      - run: npm run ${name}`), name).toBeGreaterThan(build);
+      expect(text.split(`npm run ${name}\n`), name).toHaveLength(2);
+    }
   });
 
   it('gives the browser suites the emulator, the build and the changed routes, and skips all of it for texts', () => {

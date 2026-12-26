@@ -53,6 +53,7 @@
     "check:bundle": "node scripts/bundle-check.mjs",
     "check:ui": "node scripts/ui-lint.mjs",
     "check:i18n": "node scripts/i18n-lint.mjs",
+    "check:size": "node scripts/size-check.mjs",
     "check:build": "node scripts/check-build.mjs apps/web/build --env production",
     "test:compat": "node scripts/compat.mjs"
   },

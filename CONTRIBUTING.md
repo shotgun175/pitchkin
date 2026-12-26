@@ -68,15 +68,15 @@ Signed-off-by: Your Name <your email>
 
 Every pull request runs one workflow, `.github/workflows/ci.yml`. Its jobs run in parallel and the `ci-ok` job sums them up; `ci-ok` and CodeQL must be green before a merge. Pull request CI holds no secrets. A flaky test gets one retry on a pull request, and every retried test is listed in the job summary. Run the same checks locally:
 
-| Job                                                      | Locally                                                                                                                                     |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `static`                                                 | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run test:scripts` and every `npm run check:*` script but the two of `app` |
-| `engine`                                                 | `npm run test:engine` (install WebKit once first: `npx --no-install playwright install webkit`)                                             |
-| `worker`                                                 | `npm run test:worker`, then `npm run test:db`                                                                                               |
-| `app`                                                    | `npm run build`, `npm run check:build`, `npm run check:bundle`, then `npm run test:app`                                                     |
-| `e2e`                                                    | `npm run build:e2e`, then `npm run test:e2e` ([what to install first](handbook/getting-started.md#end-to-end-tests))                        |
-| `windows`                                                | `npm run test:windows`                                                                                                                      |
-| `dco`, `commit-lint`, `pr-metadata`, `dependency-review` | run on GitHub against your pull request's commits and text                                                                                  |
+| Job                                                      | Locally                                                                                                                                       |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `static`                                                 | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run test:scripts` and every `npm run check:*` script but the three of `app` |
+| `engine`                                                 | `npm run test:engine` (install WebKit once first: `npx --no-install playwright install webkit`)                                               |
+| `worker`                                                 | `npm run test:worker`, then `npm run test:db`                                                                                                 |
+| `app`                                                    | `npm run build`, `npm run check:build`, `npm run check:size`, `npm run check:bundle`, then `npm run test:app`                                 |
+| `e2e`                                                    | `npm run build:e2e`, then `npm run test:e2e` ([what to install first](handbook/getting-started.md#end-to-end-tests))                          |
+| `windows`                                                | `npm run test:windows`                                                                                                                        |
+| `dco`, `commit-lint`, `pr-metadata`, `dependency-review` | run on GitHub against your pull request's commits and text                                                                                    |
 
 ## Adding a golden case
 

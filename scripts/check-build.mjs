@@ -580,7 +580,7 @@ function workerProblems(source, hashed, stamp, isKill) {
  * @param {string} folder The folder.
  * @returns {string[]} Their paths in it, with slashes.
  */
-function filesOf(folder) {
+export function filesOf(folder) {
   return readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => !entry.isDirectory())
     .map((entry) => join(entry.parentPath, entry.name).slice(join(folder, '/').length))

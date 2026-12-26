@@ -213,6 +213,19 @@ A longer `MAY_SHOW` changes what the privacy notice promises, and a longer `MAY_
 
 When a size is above its budget, first look at what made it grow: `npx wrangler deploy --dry-run --env="" --outdir=<a folder> --metafile=<a file>` in `apps/worker` writes the size of every module. A budget rises only in a pull request that says why. Cloudflare's free plan takes at most 3 MiB after gzip.
 
+## The size of the app
+
+`npm run check:size` measures the app that `npm run build` made and compares it with `size-budgets.json`. It prints one line for each figure:
+
+- `shellJsGzip`: the scripts that a phone loads before it shows the first page. These are the ones that `index.html` names, the root layout, the error page and the page `/`, and every script that one of them imports. A script that they load later, with `import()`, does not count.
+- `routeChunkGzip`: what a route adds to that. The line shows the route that adds most.
+- `cssGzip`: every style sheet of the build together.
+- `serviceWorkerGzip`: the service worker.
+- `precache`: every file that the service worker keeps on the phone, not compressed.
+- `fontFiles` and `fontFile`: how many font files there are, and the bytes of the largest.
+
+The names that end in `Gzip` are bytes after gzip at its highest level, each file by itself. When a figure is above its budget, look in `apps/web/.svelte-kit/output/client/.vite/manifest.json` which script a page imports, and load what the first page does not need with `import()`. A budget rises only in a pull request that says why.
+
 ## Vectors across runtimes
 
 `packages/engine/test/vectors/vectors.test.ts` runs the same text normalization, grapheme counts, hashes, amounts, splits and weights in Node, workerd and WebKit. If one runtime answers differently, do not edit the vector: it means the phone and the Worker would disagree. Record the vector, the runtime and both answers in your pull request and ask the maintainer.
