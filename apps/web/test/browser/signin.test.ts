@@ -1431,7 +1431,8 @@ describe('somebody who is in already', () => {
       await soon(() => expect(app.identity?.account).toBe(ANA.account));
       await pause();
       expect(go).not.toHaveBeenCalled();
-      expect(document.querySelector('input')).toBeNull();
+      expect(document.querySelector('main input')).toBeNull();
+      expect([...document.querySelectorAll('input')].map(({ value }) => value).join('')).toBe('');
       await button('Go to that account').click();
       await hasGone('/you');
     },

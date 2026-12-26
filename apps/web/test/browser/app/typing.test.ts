@@ -88,7 +88,17 @@ describe('a form', () => {
   });
 
   it('keeps no copy of a password or a code, and knows all the same when one is typed', async () => {
-    const kept = vi.spyOn(Map.prototype, 'set');
+    const texts: unknown[] = [];
+    // The tools of the test read the fields too, and keep what they read.
+    const set: (this: Map<unknown, unknown>, ...what: [unknown, unknown]) => unknown =
+      Map.prototype.set;
+    const spy = vi.spyOn(Map.prototype, 'set').mockImplementation(function (
+      this: Map<unknown, unknown>,
+      ...what
+    ) {
+      if (/lib\/app\/typing/.test(new Error().stack ?? '')) texts.push(what[1]);
+      return set.apply(this, what) as Map<unknown, unknown>;
+    });
     try {
       let save = later();
       const screen = await render(SecretForm, { save: () => save.save() });
@@ -113,11 +123,12 @@ describe('a form', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Send' }));
       save.end();
       await until(() => !isTyping());
-      const texts = kept.mock.calls.flat().filter((one) => typeof one === 'string');
-      expect(texts.filter((one) => /^filled|ABCD/.test(one))).toEqual([]);
+      expect(texts.filter((one) => /filled|AB?C?D?/.test(String(one)) && one !== 'Ana')).toEqual(
+        [],
+      );
       expect(texts).toContain('Ana');
     } finally {
-      kept.mockRestore();
+      spy.mockRestore();
     }
   });
 

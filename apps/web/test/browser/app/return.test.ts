@@ -91,7 +91,9 @@ describe('the app in such a page', () => {
     const { length } = world.syncs;
     turn('pagehide');
     turn('pageshow');
-    await expect.poll(() => world.syncs.length).toBeGreaterThan(length);
+    // Far less than the time after which a page asks by itself.
+    await world.pass(5_000);
+    expect(world.syncs.length).toBeGreaterThan(length);
     await expect.poll(() => app.phase).toBe('signed_out');
     await expect.poll(isSeen).toBe(true);
   });
