@@ -104,7 +104,10 @@ export class PushNotices {
   private readonly lock: Lock = webLock;
   /** Says that `settle` has something to do, once the server has said what it knows of this session. */
   isDue = true;
-  /** Counts what was chosen in this tab: what the server said before the last choice says nothing of it. */
+  /**
+   * Counts the beginnings and the ends of choices in this tab: what the server said before the last of them says
+   * nothing of it.
+   */
   choices = 0;
 
   /** Creates it; nothing is asked before a tap. */
@@ -139,10 +142,7 @@ export class PushNotices {
     if (browser.permission() === null) return 'unsupported';
     const permission = await browser.ask();
     if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'dismissed';
-    return (await this.lock.run(PUSH_LOCK, () => {
-      this.choices += 1;
-      return this.begin(key);
-    })) as NoticesAnswer;
+    return this.choose(() => this.begin(key));
   }
 
   /**
@@ -152,8 +152,7 @@ export class PushNotices {
    * @returns Whether all is done; if not, `settle` does the rest.
    */
   async turnOff(): Promise<boolean> {
-    return (await this.lock.run(PUSH_LOCK, async () => {
-      this.choices += 1;
+    return this.choose(async () => {
       const me = this.p.who();
       if (me === null) return true;
       const settings = this.p.settings();
@@ -170,7 +169,22 @@ export class PushNotices {
       const manager = await this.p.browser.manager();
       await (await manager?.getSubscription())?.unsubscribe();
       return !isUnheard(sent);
-    })) as boolean;
+    });
+  }
+
+  /** Does what the person chose, while no other tab is at the notices. */
+  private async choose<T>(work: () => Promise<T>): Promise<T> {
+    const counted = async (): Promise<T> => {
+      this.choices += 1;
+      try {
+        return await work();
+      } finally {
+        // A round that began meanwhile may still be answered from before.
+        this.choices += 1;
+      }
+    };
+    // Whoever waits for a lock gets it, so this is never 'taken'.
+    return (await this.lock.run(PUSH_LOCK, counted)) as T;
   }
 
   /**

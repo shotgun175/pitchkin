@@ -357,6 +357,20 @@ describe('the notices of a phone', () => {
     });
   });
 
+  it('send nothing twice after what the server said while it was being told', async () => {
+    let go = (): void => undefined;
+    slow = new Promise<void>((done) => (go = done));
+    const turning = push.turnOn(KEY);
+    await until(() => fake.log.includes(put(1)));
+    // A round that begins now can still be answered from before.
+    const { choices } = push;
+    const looking = push.settle(await fake.config(null), choices);
+    go();
+    await turning;
+    expect(await looking).toBe(false);
+    expect(fake.log).toEqual(['ask', 'subscribe key', put(1)]);
+  });
+
   describe('in two tabs', () => {
     /** Has the server answer only when it is told to, and writes that down. */
     const late = (): (() => void) => {
@@ -620,6 +634,33 @@ describe('the running app', () => {
     await settled();
     await world.pass(95_000);
     expect(fake.log).toEqual([put(1)]);
+  });
+
+  it('sends nothing twice when the switch is used while the first round is under way', async () => {
+    const app = await start();
+    await settled();
+    const { before } = world;
+    // The page starts again, and its first answer is from before the tap but comes after it.
+    await world.stop(app);
+    let go = (): void => undefined;
+    const held = new Promise<void>((done) => (go = done));
+    let isAnswered = false;
+    world.before = async (r) => {
+      if (r.path !== '/api/sync' || isAnswered) return before(r);
+      isAnswered = true;
+      const reply = world.server.handle(world.session, r, world.timers.clock.now());
+      await held;
+      return reply;
+    };
+    const next = world.tab({ push: fake.browser });
+    await next.start();
+    await until(() => isAnswered);
+    fake.log.length = 0;
+    expect(await next.turnOnNotices()).toBe('on');
+    go();
+    await world.quiet();
+    await navigator.locks.request('pitchkin-push', () => undefined);
+    expect(fake.log).toEqual(['ask', 'subscribe key', put(1)]);
   });
 
   it('tells the server at the first round with a network what was chosen without one', async () => {
