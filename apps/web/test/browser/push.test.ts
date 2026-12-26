@@ -340,6 +340,23 @@ describe('the notices of a phone', () => {
     });
   });
 
+  describe('after what the server said before a choice', () => {
+    it('send nothing twice, and look again after its next word', async () => {
+      const { choices } = push;
+      const before = await fake.config(null);
+      await push.turnOn(KEY);
+      expect(await push.settle(before, choices)).toBe(false);
+      expect(fake.log).toEqual(['ask', 'subscribe key', put(1)]);
+      const after = push.choices;
+      const now = await fake.config(fake.endpoint);
+      await push.turnOff();
+      expect(await push.settle(now, after)).toBe(false);
+      expect(fake.log.slice(3)).toEqual(['DELETE', 'unsubscribe']);
+      expect(await push.settle(await fake.config(null), push.choices)).toBe(true);
+      expect(fake.log).toHaveLength(5);
+    });
+  });
+
   describe('in two tabs', () => {
     /** Has the server answer only when it is told to, and writes that down. */
     const late = (): (() => void) => {

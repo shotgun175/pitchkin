@@ -104,6 +104,8 @@ export class PushNotices {
   private readonly lock: Lock = webLock;
   /** Says that `settle` has something to do, once the server has said what it knows of this session. */
   isDue = true;
+  /** Counts what was chosen in this tab: what the server said before the last choice says nothing of it. */
+  choices = 0;
 
   /** Creates it; nothing is asked before a tap. */
   constructor(p: PushPorts) {
@@ -137,7 +139,10 @@ export class PushNotices {
     if (browser.permission() === null) return 'unsupported';
     const permission = await browser.ask();
     if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'dismissed';
-    return (await this.lock.run(PUSH_LOCK, () => this.begin(key))) as NoticesAnswer;
+    return (await this.lock.run(PUSH_LOCK, () => {
+      this.choices += 1;
+      return this.begin(key);
+    })) as NoticesAnswer;
   }
 
   /**
@@ -148,6 +153,7 @@ export class PushNotices {
    */
   async turnOff(): Promise<boolean> {
     return (await this.lock.run(PUSH_LOCK, async () => {
+      this.choices += 1;
       const me = this.p.who();
       if (me === null) return true;
       const settings = this.p.settings();
@@ -172,15 +178,18 @@ export class PushNotices {
    * person nothing, and leaves a phone alone on which nobody chose anything.
    *
    * @param cfg What a sync has just said of the session that is here now.
+   * @param since The number of choices when that sync began.
    * @returns False when it has to be done again: there was no network or no service worker yet, the server
-   *   was down, or the address of the last person could not be ended.
+   *   was down, the address of the last person could not be ended, or the person chose something meanwhile.
    */
-  async settle(cfg: SyncConfig): Promise<boolean> {
+  async settle(cfg: SyncConfig, since = this.choices): Promise<boolean> {
     const { browser } = this.p;
     // On an iPhone Safari has the session of the installed app, but not its settings: what it sends would
     // turn the notices of the app off.
     if (browser.isAppleTab() || browser.permission() === null) return true;
-    return (await this.lock.run(PUSH_LOCK, () => this.mend(cfg))) as boolean;
+    return (await this.lock.run(PUSH_LOCK, async () =>
+      since === this.choices ? this.mend(cfg) : false,
+    )) as boolean;
   }
 
   /** Subscribes for the first time, or anew, and has the server know. */
