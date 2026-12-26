@@ -792,7 +792,11 @@ export class App {
   private listen(): void {
     this.letGoOf.push(
       watchPage((what) => this.hear(what)),
-      watchReturn(() => this.hearWho(), hasMarker),
+      // While a sign-out of its own waits for the server, the page shows nothing that would need a longer cover.
+      watchReturn(
+        () => this.hearWho(),
+        () => hasMarker() && !this.pending,
+      ),
       watchScreens(() => {
         const { signIns } = this;
         const tag = this.identity?.tag ?? null;
