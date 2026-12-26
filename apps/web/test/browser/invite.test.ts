@@ -831,6 +831,7 @@ describe('a sign-up with an email and a password', () => {
     google.confirm(EMAIL);
     seen();
     await codesShow();
+    await expect.element(says_(/too late to cancel/)).not.toBeInTheDocument();
   });
 
   it('does not look beside a try, whose codes a second answer would take from the screen', async () => {
@@ -876,6 +877,52 @@ describe('a sign-up with an email and a password', () => {
     await expect.element(says_(AGAIN)).not.toBeInTheDocument();
     await soon(() => expect(document.querySelector('.banner')).not.toBeNull());
   });
+
+  describe.each(['Cancel the sign-up', 'Use another email'])(
+    'heeds a tap on "%s" that comes while it looks by itself',
+    (name) => {
+      /** Comes back to the page, taps while the look has no answer yet, and lets the answer come. */
+      const tapsMeanwhile = async (): Promise<void> => {
+        const letGo = holds((url) => url.includes('/token'));
+        const before = web.sent.length;
+        const seen = (): boolean => document.dispatchEvent(new Event('visibilitychange'));
+        try {
+          seen();
+          await soon(() => expect(web.sent.length).toBeGreaterThan(before));
+          // A second look, which has nothing to do, must not pass for the end of the first.
+          seen();
+          await button(name).click();
+          // The tap shows.
+          await expect.element(button(name)).toBeDisabled();
+          expect(await stored()).not.toBeNull();
+        } finally {
+          // A look that never ends keeps the lock of the sign-up from every test after this one.
+          letGo();
+        }
+      };
+
+      it('once the look is over', async () => {
+        await mailed();
+        await tapsMeanwhile();
+        if (name === 'Use another email') await form();
+        else await hasGone();
+        expect(await stored()).toBeNull();
+        expect(entries()).toEqual([]);
+        expect(google.deleted).toEqual(['uid-1']);
+      });
+
+      it('and says so when the look has made the account', async () => {
+        await mailed();
+        google.confirm(EMAIL);
+        await tapsMeanwhile();
+        await codesShow();
+        await expect.element(says_(/^It was too late to cancel/)).toBeVisible();
+        expect(go).not.toHaveBeenCalled();
+        await save();
+        await hasGone();
+      });
+    },
+  );
 
   it('does not look by itself once somebody is in', async () => {
     await mailed();

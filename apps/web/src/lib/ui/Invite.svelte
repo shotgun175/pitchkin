@@ -225,6 +225,7 @@
     name={view.name}
     codes={view.codes}
     at={view.made}
+    isLate={view.isLate}
     ondone={() => void registration.finish()}
   />
 {:else if view.at === 'taken'}

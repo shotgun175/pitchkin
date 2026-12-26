@@ -487,6 +487,10 @@
     "message": "Look for {file} in your downloads.",
     "note": "After a tap on codes.download. {file} is the name of the file."
   },
+  "codes.late": {
+    "message": "It was too late to cancel: your email was confirmed, so you have an account now. Pitchkin can't erase an account yet.",
+    "note": "A warning at the top of the screen with the recovery codes, for somebody who tapped verify.cancel or verify.other in the moment in which the account was made."
+  },
   "codes.manager": {
     "message": "Save to your password manager",
     "note": "The first button below the recovery codes. The phone then asks whether to save them."
