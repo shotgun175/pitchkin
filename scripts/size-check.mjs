@@ -72,11 +72,16 @@ export async function figuresOf(root) {
       0,
     );
   const chunks = Object.values(manifest);
-  /** @type {(chunk: Chunk | undefined, found: Set<string>) => Set<string>} */
+  /** @type {(chunk: Chunk, found: Set<string>) => Set<string>} */
   const withImports = (chunk, found) => {
-    if (chunk === undefined || found.has(chunk.file)) return found;
+    if (found.has(chunk.file)) return found;
     found.add(chunk.file);
-    for (const key of chunk.imports ?? []) withImports(manifest[key], found);
+    for (const key of chunk.imports ?? []) {
+      const imported = manifest[key];
+      if (imported === undefined)
+        throw new Error(`the manifest has no ${key}, which ${chunk.file} imports`);
+      withImports(imported, found);
+    }
     return found;
   };
 
@@ -88,12 +93,15 @@ export async function figuresOf(root) {
     if (path === 'service-worker.js') continue;
     if (!existsSync(join(folder, path)))
       throw new Error(`index.html names ${path}, which is not there`);
-    withImports(
-      chunks.find(({ file }) => file === path),
-      shell,
-    );
-    shell.add(path);
+    const chunk = chunks.find(({ file }) => file === path);
+    // tt.js and floor.js are copied as they are, so the manifest does not know them.
+    if (chunk === undefined) shell.add(path);
+    else withImports(chunk, shell);
   }
+  // Without these two the page is written in a way that is not read here, and the shell would seem small.
+  for (const name of ['entry/start', 'entry/app'])
+    if (!chunks.some((chunk) => chunk.name === name && shell.has(chunk.file)))
+      throw new Error(`index.html does not name the script ${name}`);
   /** @type {{ manifest: { routes: Route[] } }} */
   const { manifest: server } = await import(
     pathToFileURL(join(output, 'server', 'manifest-full.js')).href

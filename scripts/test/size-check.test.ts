@@ -54,10 +54,10 @@ const ROUTES = `[
 ]`;
 
 /** Writes that app as a build leaves it. */
-function writeApp(routes = ROUTES): void {
-  const manifest = Object.entries(CHUNKS).map(([key, chunk]) => {
+function writeApp(routes = ROUTES, lost: string[] = []): void {
+  const manifest = Object.entries(CHUNKS).flatMap(([key, chunk]) => {
     write(join(BUILD, IMMUTABLE, chunk.file), noise(300));
-    return [key, { ...chunk, file: `${IMMUTABLE}/${chunk.file}` }];
+    return lost.includes(key) ? [] : [[key, { ...chunk, file: `${IMMUTABLE}/${chunk.file}` }]];
   });
   write(join(KIT, 'client/.vite/manifest.json'), JSON.stringify(Object.fromEntries(manifest)));
   write(join(KIT, 'server/manifest-full.js'), `export const manifest = { routes: ${routes} };`);
@@ -142,6 +142,38 @@ describe('size-check', () => {
     root = mkdtempSync(join(tmpdir(), 'pitchkin sizes '));
     writeApp("[{ id: '/a', page: { layouts: [0,], errors: [1,], leaf: 3 } }]");
     await expect(figuresOf(root)).rejects.toThrow('there is no route /');
+  });
+
+  it('refuses a manifest that lacks an imported script or the node of a route', async () => {
+    writeApp(ROUTES, ['_both']);
+    await expect(figuresOf(root)).rejects.toThrow(
+      `the manifest has no _both, which ${IMMUTABLE}/nodes/3.js imports`,
+    );
+    writeApp(ROUTES, ['n4']);
+    await expect(figuresOf(root)).rejects.toThrow('the manifest has no node 4 of /b');
+  });
+
+  it('refuses a page that names no script, or not the two that start the app', async () => {
+    writeApp();
+    const page = readFileSync(join(root, BUILD, 'index.html'), 'utf8');
+    for (const [text, name] of [
+      ['<p>a</p>', 'entry/start'],
+      [page.replaceAll('"/_app', '"./_app'), 'entry/start'],
+      [page.replace(`"/${IMMUTABLE}/entry/app.js"`, 'a'), 'entry/app'],
+    ] as const) {
+      write(join(BUILD, 'index.html'), text);
+      await expect(figuresOf(root), text).rejects.toThrow(
+        `index.html does not name the script ${name}`,
+      );
+    }
+  });
+
+  it('reads the scripts of a page in single quotes as well', async () => {
+    writeApp();
+    const before = (await measured())['shellJsGzip'];
+    const page = readFileSync(join(root, BUILD, 'index.html'), 'utf8');
+    write(join(BUILD, 'index.html'), page.replaceAll('"', "'"));
+    expect((await measured())['shellJsGzip']).toBe(before);
   });
 
   it('passes a figure at its budget, and names one that is a byte above', () => {
