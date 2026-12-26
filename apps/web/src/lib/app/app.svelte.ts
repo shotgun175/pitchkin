@@ -243,6 +243,7 @@ export class App {
       after,
       isVisible,
       isOnline: () => this.p.isOnline(),
+      hasUnsent: () => this.unsent.waiting > 0,
       meta: () => this.store.meta(),
       round: () => this.round(),
       who: () => (this.identity !== null ? 'here' : this.isSignedOut ? 'nobody' : 'unknown'),
@@ -1060,13 +1061,14 @@ export class App {
     }
     return this.work(async (before) => {
       const { answers } = this;
+      const { choices } = this.push;
       const outcome = await this.tryTo(() => this.now.client.sync());
       if (this.answers > answers) this.isSettled = true;
       if (outcome !== null && !this.isOver()) this.lastOutcome = outcome;
       await this.settle(before, outcome?.status ?? null, outcome ?? undefined);
       // Only an answer from after the last sign-in says what the server knows of this session.
       if (this.answers > answers) {
-        void this.settlePush();
+        void this.settlePush(choices);
         // What the round brought is stored and shown by now.
         this.heardCount += 1;
       }
@@ -1142,13 +1144,15 @@ export class App {
   /**
    * Keeps the push subscription right, once after a start and once after everybody who came. What could not
    * be done is done again after the next round that is answered.
+   *
+   * @param choices How often the person had chosen when the round began.
    */
-  private async settlePush(): Promise<void> {
+  private async settlePush(choices: number): Promise<void> {
     const { config } = this;
     if (!this.push.isDue || this.shownPhase !== 'ready' || config === null) return;
     this.push.isDue = false;
     try {
-      if (!(await this.push.settle(config))) this.push.isDue = true;
+      if (!(await this.push.settle(config, choices))) this.push.isDue = true;
     } catch {
       // The next start tries again.
       if (!this.isOver()) log('push_failed');

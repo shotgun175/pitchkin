@@ -559,7 +559,9 @@ describe('a sign-up with a passkey', () => {
     world.timers.clock.advance(MINUTE);
     await button('Create a passkey').click();
     await expect.element(heading('This phone is signed in to another account')).toHaveFocus();
-    await expect.element(says_(/^You are not signed in\./)).toBeVisible();
+    await expect
+      .element(says_(/^You are not signed in\. .* sign out there, and open your invite again\.$/))
+      .toBeVisible();
     // The app looks who that is, and the words stay all the same.
     expect(syncs).toHaveBeenCalledWith('open');
     await soon(() => expect(app.identity).toEqual(ANA));
@@ -965,6 +967,32 @@ describe('a sign-up with an email and a password', () => {
     }
     await soon(() => expect(app.lostCodes).toBe(1));
     expect(await unseen()).toMatchObject([{ by, invite: ID, account: ANA.account }]);
+    // The next person on this phone must not see whose sign-up that was.
+    await soon(async () => expect(await stored()).toBeNull());
+  });
+
+  it('has a note with a name also when another invite was refused before', async () => {
+    // Every prompt makes a passkey of its own.
+    prompts.answers = [() => PASSKEY, () => ({ ...PASSKEY, id: 'b3RoZXI' })];
+    await show();
+    await field('Your name').fill('Lee');
+    says = [problem(403, 'invite_invalid')];
+    await button('Create a passkey').click();
+    await soon(async () => expect(await unseen()).toHaveLength(1));
+    await soon(() => expect(document.body.textContent).not.toContain('Create a passkey'));
+    const second = 'B'.repeat(22);
+    document.body.innerHTML = '';
+    await screen(linkOf(second));
+    await field('Your name').fill('Lee');
+    web.answer = (r) => {
+      if (r.url.endsWith('/verify')) world.session = ANA;
+      return google.answer(r) ?? ours(r.url);
+    };
+    says = [new Error('the body was cut off')];
+    await button('Create a passkey').click();
+    await soon(() => expect(app.lostCodes).toBe(1));
+    expect((await unseen()).find(({ invite }) => invite === second)?.account).toBe(ANA.account);
+    expect((await unseen()).find(({ invite }) => invite === ID)?.account).toBeNull();
   });
 
   it('leaves the codes where they are when the same link is opened once more', async () => {
@@ -1233,6 +1261,7 @@ describe('what a guest left whose session has ended', () => {
     await button('Sign up and remove them').click();
     await soon(() => expect(prompts.count).toBe(1));
     dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     await button('Create a passkey').click();
     await asked();
     expect(prompts.count).toBe(1);

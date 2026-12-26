@@ -13,6 +13,8 @@ export default defineConfig<PitchkinOptions>({
   retries: 0,
   // The first start in WebKit takes some seconds on a busy computer. boot.spec.ts gives a screen less.
   expect: { timeout: 15_000 },
+  // It takes about a minute, in a job that has more to do.
+  ...(process.env['CI'] ? { globalTimeout: 5 * 60_000 } : {}),
   webServer: [config.webServer ?? []].flat().map((server) => ({
     ...server,
     command: 'node scripts/e2e-stack.mjs --assets apps/web/build',

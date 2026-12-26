@@ -203,6 +203,8 @@ npm run test:e2e
 npm run test:e2e -- --project=iphone-webkit
 ```
 
+`npm run build:e2e` makes three builds, because the tests of an update go [from one to the next](testing.md#from-one-version-of-the-app-to-the-next). All other tests need only the one that `node scripts/app-build.mjs --env e2e` makes, in a third of the time.
+
 The run starts its own servers and stops them at the end. Their databases are new each time and live under `.wrangler/e2e-state`, so your data of `npm run dev` stays as it is; stop `npm run dev` first, because both need the ports 5173 and 9099. When only 5173 is taken by another program, `E2E_PORT=6200 npm run test:e2e` uses another port; the emulator's cannot be changed. Only one run at a time can use the databases; a second one says which process has them. What the servers said is in `e2e/test-results/stack.log` afterwards.
 
 To look at the same app by hand, start the servers alone with `node scripts/e2e-stack.mjs`. `--assets <folder>` serves another built app, for example `--assets apps/web/build`, and `--env dev` takes the development environment of `wrangler.jsonc`.

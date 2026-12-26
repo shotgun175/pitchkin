@@ -11,17 +11,10 @@
 // and the emulator are ready, so whoever waits for /api/health waits for all of them. What the servers say
 // is also in e2e/test-results/stack.log.
 import { createHash } from 'node:crypto';
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-} from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { lacksApp } from '../e2e/assets.ts';
 import {
   appPort,
   BLOCK_SIZE,
@@ -59,11 +52,6 @@ import { d1Execute, runSql } from './lib/wrangler.mjs';
  */
 
 const USAGE = 'Usage: node scripts/e2e-stack.mjs [--assets <folder>] [--env <dev|e2e>]';
-/** What the app is made of. Whatever is newer than the built app is not in it. */
-const SOURCES = [
-  ...['apps/web/src', 'apps/web/static', 'apps/web/config', 'apps/web/vite.config.ts'],
-  'packages/engine/src',
-];
 
 const DATABASE = 'pitchkin-ledger';
 /** The account that made the invites. */
@@ -114,39 +102,6 @@ export function readArgs(argv) {
  */
 export const parentOf = (given = process.env['E2E_PARENT'] ?? '') =>
   /^[1-9]\d*$/.test(given) ? Number(given) : null;
-
-/**
- * Finds the last change in a folder. One that lost a file changed too, which only the folder itself says.
- *
- * @param {string} path The file or folder.
- * @returns {number} The time.
- */
-function lastChange(path) {
-  const stat = statSync(path);
-  if (!stat.isDirectory()) return stat.mtimeMs;
-  return Math.max(stat.mtimeMs, ...readdirSync(path).map((name) => lastChange(join(path, name))));
-}
-
-/**
- * Says whether the app still has to be built, for the first time or again.
- *
- * @param {string} root The repository root.
- * @param {string} folder The folder of the built app.
- * @returns {string | null} What to do, or null when it can be served.
- */
-export function lacksApp(root, folder) {
-  const command =
-    new Map([
-      [join(root, 'apps', 'web', 'build-e2e'), 'Run: npm run build:e2e'],
-      [join(root, 'apps', 'web', 'build'), 'Run: npm run build'],
-    ]).get(folder) ?? `Build it into ${folder}`;
-  const index = join(folder, 'index.html');
-  if (!existsSync(index)) return `The app is not built. ${command}`;
-  const built = lastChange(index);
-  return SOURCES.some((source) => lastChange(join(root, source)) > built)
-    ? `The built app is older than its code. ${command}`
-    : null;
-}
 
 /**
  * Checks a value and quotes it.

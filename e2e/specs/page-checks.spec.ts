@@ -1,5 +1,5 @@
 import type { ConsoleMessage, Page } from '@playwright/test';
-import { isFault } from '../console';
+import { isFault, listen, TOO_LATE } from '../console';
 import { expect, test } from '../fixtures';
 import { axeProblems, checksIn, tabProblems, type Checks } from '../page-checks';
 import { ORIGIN } from '../people';
@@ -561,6 +561,50 @@ test('only a screen without a network may say that the API was not reached', asy
   await context.setOffline(false);
   await page.route('**/api/sync', (route) => route.fulfill({ status: 500 }));
   expect(isForgiven(await ask('/api/sync'), true)).toBe(false);
+});
+
+test('a sync may be refused only by a page that goes away', async ({
+  context,
+  page,
+  browserName,
+}) => {
+  const faults: string[] = [];
+  listen(context, faults, false);
+  await page.route(`${ORIGIN}/`, (route) => route.fulfill({ body: 'Pitchkin' }));
+  const leaveWhile = async (path: string): Promise<string[]> => {
+    faults.length = 0;
+    await page.goto('/');
+    // As a round that has read the phone, and comes to its request when the page is on its way out.
+    await page.evaluate(
+      (url) => addEventListener('pagehide', () => void fetch(url).catch(() => null)),
+      path,
+    );
+    await page.goto('/');
+    // What the page before said has come by the time that this one has said something.
+    await page.evaluate(() =>
+      setTimeout(() => {
+        throw new Error('the last');
+      }),
+    );
+    await expect.poll(() => faults.at(-1)).toBe('Error: the last');
+    return faults.slice(0, -1);
+  };
+  expect(await leaveWhile('/api/sync')).toEqual([]);
+  expect(await leaveWhile('/api/groups')).toHaveLength(browserName === 'webkit' ? 1 : 0);
+
+  // The same words on a page that stays are a fault.
+  faults.length = 0;
+  await page.evaluate(
+    (rest) => {
+      const error = new Error(`${rest}/api/sync due to access control checks.`);
+      error.name = 'Fetch API cannot load http';
+      setTimeout(() => {
+        throw error;
+      });
+    },
+    ORIGIN.replace('http:/', ''),
+  );
+  await expect.poll(() => faults).toEqual([TOO_LATE]);
 });
 
 test('only the refusals of the API are no fault in the console', () => {

@@ -340,6 +340,37 @@ describe('the notices of a phone', () => {
     });
   });
 
+  describe('after what the server said before a choice', () => {
+    it('send nothing twice, and look again after its next word', async () => {
+      const { choices } = push;
+      const before = await fake.config(null);
+      await push.turnOn(KEY);
+      expect(await push.settle(before, choices)).toBe(false);
+      expect(fake.log).toEqual(['ask', 'subscribe key', put(1)]);
+      const after = push.choices;
+      const now = await fake.config(fake.endpoint);
+      await push.turnOff();
+      expect(await push.settle(now, after)).toBe(false);
+      expect(fake.log.slice(3)).toEqual(['DELETE', 'unsubscribe']);
+      expect(await push.settle(await fake.config(null), push.choices)).toBe(true);
+      expect(fake.log).toHaveLength(5);
+    });
+  });
+
+  it('send nothing twice after what the server said while it was being told', async () => {
+    let go = (): void => undefined;
+    slow = new Promise<void>((done) => (go = done));
+    const turning = push.turnOn(KEY);
+    await until(() => fake.log.includes(put(1)));
+    // A round that begins now can still be answered from before.
+    const { choices } = push;
+    const looking = push.settle(await fake.config(null), choices);
+    go();
+    await turning;
+    expect(await looking).toBe(false);
+    expect(fake.log).toEqual(['ask', 'subscribe key', put(1)]);
+  });
+
   describe('in two tabs', () => {
     /** Has the server answer only when it is told to, and writes that down. */
     const late = (): (() => void) => {
@@ -605,6 +636,33 @@ describe('the running app', () => {
     expect(fake.log).toEqual([put(1)]);
   });
 
+  it('sends nothing twice when the switch is used while the first round is under way', async () => {
+    const app = await start();
+    await settled();
+    const { before } = world;
+    // The page starts again, and its first answer is from before the tap but comes after it.
+    await world.stop(app);
+    let go = (): void => undefined;
+    const held = new Promise<void>((done) => (go = done));
+    let isAnswered = false;
+    world.before = async (r) => {
+      if (r.path !== '/api/sync' || isAnswered) return before(r);
+      isAnswered = true;
+      const reply = world.server.handle(world.session, r, world.timers.clock.now());
+      await held;
+      return reply;
+    };
+    const next = world.tab({ push: fake.browser });
+    await next.start();
+    await until(() => isAnswered);
+    fake.log.length = 0;
+    expect(await next.turnOnNotices()).toBe('on');
+    go();
+    await world.quiet();
+    await navigator.locks.request('pitchkin-push', () => undefined);
+    expect(fake.log).toEqual(['ask', 'subscribe key', put(1)]);
+  });
+
   it('tells the server at the first round with a network what was chosen without one', async () => {
     const app = await start();
     await settled();
@@ -663,7 +721,8 @@ describe('the running app', () => {
     await until(() => app.phase === 'ending');
     await expect(other.create(addBill(1))).rejects.toThrow('signing_out');
     await world.pass(31_000);
-    expect(other.phase).toBe('ended');
+    // It waits half a second before it believes a sign-out that it only heard of.
+    await until(() => other.phase === 'ended');
     hangs.mockRestore();
     await until(() => app.phase === 'ended' && other.reason === 'revoked', 10_000);
     expect([app.reason, app.lost, other.lost]).toEqual(['revoked', 0, 0]);

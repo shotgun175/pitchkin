@@ -20,6 +20,13 @@ const LOOKED_AT =
 const LEFT =
   /^Fetch API cannot load http: \/localhost:\d+\/api\/[\w/-]+ due to access control checks\.$/;
 
+/**
+ * What WebKit writes when a page begins to ask for a sync while it is being put away for another page. A
+ * request that was under way before that is cut off without a word. Nothing is lost with either: the changes
+ * wait on the phone, and the next page sends them.
+ */
+export const TOO_LATE = `Fetch API cannot load ${ORIGIN.replace('//', ' /')}/api/sync due to access control checks.`;
+
 /** Where the app asks what a link is for, that of a group and that of an invite. */
 const LINKS = [`${ORIGIN}/api/join/peek`, `${ORIGIN}/api/invites/check`];
 
@@ -49,6 +56,20 @@ export function isFault(
   return !isRefusal && !(isOffline && UNSENT.includes(message.text()));
 }
 
+/** Keeps note of the pages of a context whose place another page is about to take. */
+function watchLeaving(context: BrowserContext): Set<Page | null> {
+  const leaving = new Set<Page | null>();
+  const watch = (page: Page): void => {
+    page.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) leaving.add(page);
+    });
+    page.on('domcontentloaded', () => leaving.delete(page));
+  };
+  for (const page of context.pages()) watch(page);
+  context.on('page', watch);
+  return leaving;
+}
+
 /** Adds to a list what goes wrong in the pages of a context from now on, also errors that nobody caught. */
 export function listen(
   context: BrowserContext,
@@ -59,7 +80,11 @@ export function listen(
   context.on('console', (message) => {
     if (isFault(message, isOffline, isStrict)) faults.push(message.text());
   });
-  context.on('weberror', (error) => faults.push(String(error.error())));
+  const leaving = watchLeaving(context);
+  context.on('weberror', (error) => {
+    const text = String(error.error());
+    if (text !== TOO_LATE || !leaving.has(error.page())) faults.push(text);
+  });
 }
 
 /** Collects what the API refuses in the pages of a context from now on, each once, as "404 /api/join/peek". */

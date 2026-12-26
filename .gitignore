@@ -37,6 +37,7 @@ backup/*
 node_modules/
 apps/web/build/
 apps/web/build-e2e/
+apps/web/build-e2e-*/
 apps/web/.svelte-kit/
 **/dist/
 *.tsbuildinfo

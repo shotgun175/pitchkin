@@ -27,6 +27,17 @@
       "name": "Balances per person in each currency, never mixed"
     },
     { "id": "history.undo", "layer": "engine", "name": "Undo a change, and redo it" },
-    { "id": "history.restore_deleted", "layer": "engine", "name": "Restore a deleted bill" }
+    { "id": "history.restore_deleted", "layer": "engine", "name": "Restore a deleted bill" },
+    { "id": "group.create", "layer": "e2e", "name": "Make a group" },
+    {
+      "id": "group.add_person",
+      "layer": "e2e",
+      "name": "Add a person to a group by name, before they have the app"
+    },
+    {
+      "id": "offline.create",
+      "layer": "e2e",
+      "name": "Make a group and add people without a network, and have them sent later"
+    }
   ]
 }

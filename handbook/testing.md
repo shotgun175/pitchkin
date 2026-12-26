@@ -28,6 +28,7 @@ The engine (`packages/engine`) turns bills into what each person owes. The phone
 - **The sum.** `app` and `e2e` run `scripts/ci-ok.mjs`, as `ci-ok` does for all jobs. They are red when a part failed, was canceled or did not run. One reason not to run is accepted: `e2e-parts` is skipped when the job `changes` says that a pull request touches only the handbook or Markdown files at the root. It says so only for a pull request to `main`: the result belongs to the commit, and a commit on top of another branch holds all the code of that branch.
 - **Which test is in which part.** `--shard=2/3` takes the second of three parts. Vitest would give each the same number of files, and most of the slow ones would be in one, so `EvenParts` in `vitest.config.ts` deals them out by size, the largest first. Playwright does it by the number of tests.
 - **One more part.** When a part takes more than 10 minutes, add an entry to its `matrix` and count up the second number of each `shard`. `scripts/test/ci-workflow.test.ts` fails when a part, a browser or a project is missing. It also counts the jobs that run at the same time: a free account has 20 for all its pull requests together, and the long jobs of one pull request may take 16 of them. CodeQL's are not counted; they need some of the other four, and a push to `main` at the same time has to wait.
+- **A suite that stands still.** Now and then a browser process can hang where the limit of a test does not reach it. On GitHub `globalTimeout` in `e2e/playwright.config.ts` (14 minutes) and `e2e/policy.config.ts` (5 minutes) ends the run red before the job is over. The report then says "Timed out waiting" and how many tests did not run, not which one hung.
 - **One suite more in parts.** Give the parts a job whose name begins with that of the suite, let the job of the old name need them as `app` does, and add both to `ci-ok` and to `GATES` in `ci-workflow.test.ts`.
 
 What is too much for every pull request is for the night: `E2E_SCOPE=full npm run test:e2e`, which sweeps every screen, also in the made-up language, and fails for a test that needed a second try.
@@ -197,6 +198,22 @@ The last command is for the night, and for a change of the policy itself: `POLIC
 - **A style attribute in a component** is counted in Chromium and Firefox only. WebKit lets it pass when it comes out of a template, as the elements of Svelte do, and shows it. So a green run in WebKit alone proves nothing about styles.
 
 The local server stands in for Cloudflare here. What Cloudflare adds or changes on the way shows only at the real address.
+
+## From one version of the app to the next
+
+`e2e/specs/service-worker.spec.ts` gives a phone one build and then another, as a deployment does. `npm run build:e2e` makes the builds: `apps/web/build-e2e`, which all other tests use, `build-e2e-b`, the same code under another build id, and `build-e2e-kill`, which has the kill switch. For anything else the first is enough, and `node scripts/app-build.mjs --env e2e` makes only that one. On GitHub only the part with the project `iphone-chromium` makes all three (`builds: all` in `ci.yml`), because only that project looks at a service worker.
+
+`startSite` in `e2e/two-builds.ts` gives a test an address of its own, where `serve('b')` puts the next build in the place of the last one. The files come from there with the headers of `_headers`; requests to `/api` go on to the Worker of the stack. The stack itself always serves the same build: a new one there would reach the phones of the tests that run beside it. The browser keeps nothing of one address for another, but the cookies hold for all of `localhost`, so the phones of `account` and `guest` are signed in there too.
+
+- A new version comes by itself only in the first 3 seconds of a page that nobody has touched. A test that wants the button presses a key first.
+- Call `endWorkers` before a new worker has to take over. Playwright is a debugger, and with one Chromium now and then keeps the old worker alive after it was told to make room.
+- Only `iphone-chromium` runs this file, `offline.spec.ts` and `push.spec.ts`: Playwright has its tools for service workers in Chromium alone.
+
+`e2e/specs/push.spec.ts` hands messages to the service worker with the browser's own tools. No push service is asked: a stand-in gives the page an address, which the Worker stores and never writes to, because the local environments have no scheduled job. It needs the full Chromium, which `playwright install chromium` brings along, because the small one that the other tests use shows no notices. That browser asks its maker for things by itself, and the options at the top of the file keep it from that.
+
+`e2e/specs/timing.spec.ts` measures how long a slow phone takes to show 20 groups. It runs only with `E2E_SCOPE=full`, writes a line to the summary of the job, and never fails a run.
+
+A journey that proves something of `tests/parity/features.json` with the layer `e2e` ends its title in the id, as in `[group.create]`.
 
 ## Golden cases and frozen fixtures
 
