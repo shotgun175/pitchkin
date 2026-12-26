@@ -446,6 +446,22 @@ describe('how Loading ends', () => {
     expect(world.syncs).toHaveLength(length + 1);
   });
 
+  it('with a round of its own when one was already going on', async () => {
+    const app = await world.started();
+    world.timers.clock.advance(60_000);
+    const { length } = world.syncs;
+    const letGo = slow();
+    void app.syncNow('visible');
+    await vi.waitFor(() => expect(world.syncs).toHaveLength(length + 1));
+    await showGroup(app, G2);
+    await says('Loading');
+    world.before = () => null;
+    letGo();
+    // The round that was going on may have begun before the group was missed.
+    await world.pass(5_000);
+    await vi.waitFor(() => expect(world.syncs).toHaveLength(length + 2));
+  });
+
   it('for a group that nobody knows not while the server fails', async () => {
     const app = await world.started();
     world.timers.clock.advance(60_000);
