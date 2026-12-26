@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App, AppPorts } from '../../../src/lib/app/app.svelte';
+import { CHANNEL, type Told } from '../../../src/lib/app/channel';
 import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
 import { call } from '../../../src/lib/auth/api';
 import { openDb } from '../../../src/lib/db/schema';
@@ -341,6 +342,50 @@ describe('a page that stood still before it heard of the sign-out', () => {
     await moment();
     expect(await whatIsHere(next)).toEqual(['ready', MOM, 1]);
     expect(hasMarker()).toBe(false);
+  });
+
+  it('leaves alone a page on which nobody has come in yet, when another tab has emptied the phone', async () => {
+    const [one, late] = [await world.started(), await world.started()];
+    const channel = late['channel'] as BroadcastChannel;
+    const hearsWord = channel.onmessage as (e: MessageEvent) => void;
+    const words: MessageEvent[] = [];
+    channel.onmessage = (e) => void words.push(e as MessageEvent);
+    // With its answer the browser deletes the storage, and the marker with it.
+    world.before = (r) => {
+      const answer = signsOut(r);
+      if (answer !== null) localStorage.clear();
+      return answer;
+    };
+    expect(await one.signOut(null)).toEqual({ ended: 'online' });
+    await world.stop(one);
+    const next = await world.started();
+    // It hears the answer first when it wakes, and the word right after it.
+    hears(late);
+    expect(words.length).toBeGreaterThan(0);
+    for (const word of words) hearsWord.call(channel, word);
+    await until(() => late.phase === 'ended');
+    await moment();
+    expect([next.phase, next.reason, hasMarker()]).toEqual(['signed_out', null, false]);
+    await momTypes(next);
+    expect(await whatIsHere(next)).toEqual(['ready', MOM, 1]);
+  });
+
+  it('goes on with what another tab has told of, and has not finished', async () => {
+    const { one, goOn } = await standing();
+    // The round that heard of it has emptied the store, so nobody is here any more.
+    const db = openDb({ name: world.name });
+    await new DexieStore(db).commit({ meta: { identity: null } });
+    db.close();
+    await caches.open('receipts');
+    const other = new BroadcastChannel(CHANNEL);
+    const mark = localStorage.getItem(PENDING);
+    expect(mark).not.toBeNull();
+    other.postMessage({ t: 'wipe', why: 'revoked', mark } satisfies Told);
+    other.close();
+    await moment();
+    await goOn();
+    expect(one.reason).toBe('revoked');
+    expect(await leftovers(world.name)).toEqual([]);
   });
 
   it('leaves alone the marker that is there already', async () => {

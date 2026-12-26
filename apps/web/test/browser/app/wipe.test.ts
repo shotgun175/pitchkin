@@ -55,6 +55,7 @@ afterEach(async () => {
 
 describe('the wipe', () => {
   it('leaves the marker alone, also with another tab that has the database open', async () => {
+    const mark = localStorage.getItem(PENDING);
     expect((await leftovers(name)).sort()).toEqual(
       [
         `database:${name}`,
@@ -68,7 +69,8 @@ describe('the wipe', () => {
     expect(await wipePhone(name)).toEqual([]);
     expect(await leftovers(name)).toEqual([MARK]);
     expect(hasMarker()).toBe(true);
-    await vi.waitFor(() => expect(told).toEqual([{ t: 'wipe', why: 'other_tab' }]));
+    expect(mark).not.toBeNull();
+    await vi.waitFor(() => expect(told).toEqual([{ t: 'wipe', why: 'other_tab', mark }]));
     expect(db.isOver).toBe(true);
   });
 
