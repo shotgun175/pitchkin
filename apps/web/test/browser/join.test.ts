@@ -206,7 +206,8 @@ describe('somebody who opens a link for the first time', () => {
     await open(await world.started());
     await typeName('Kim');
     await press('No, add another Kim');
-    await later(() => expect(rows()).toContain('Kim You'));
+    // The list tells people of one name apart by a note.
+    await later(() => expect(rows().some((row) => /^Kim.*You/.test(row))).toBe(true));
     expect(door.joins.map((join) => join.newSeat?.name)).toEqual(['Kim']);
     expect(names()).toEqual(['Bo', 'Kim', 'Kim']);
   });

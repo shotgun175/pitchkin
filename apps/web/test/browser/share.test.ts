@@ -249,8 +249,14 @@ describe('a new link', () => {
   it('is made once, however often they tap', async () => {
     await show(await world.started());
     await button('Make a new link').click();
-    await answer('Make a new link');
-    await userEvent.keyboard('{Enter}');
+    await soon(() => expect(sheet()).not.toBeNull());
+    // Both at once, before the button could be off.
+    const go = [...(sheet()?.querySelectorAll('button') ?? [])].find(
+      (each) => each.textContent.trim() === 'Make a new link',
+    );
+    await new Promise((done) => setTimeout(done, 600));
+    go?.click();
+    go?.click();
     await says("There's a new link");
     expect(changes()).toHaveLength(1);
   });
@@ -277,7 +283,10 @@ describe('a new link', () => {
     loses(true);
     await button('Make a new link').click();
     await answer('Make a new link');
-    await saysLater("There's a new link");
+    await says('Nobody can say yet whether that worked.');
+    // The first round that may go, and not the next one by the clock.
+    await world.pass(12_000);
+    await says("There's a new link");
     await button('Copy').click();
     expect(copy.mock.lastCall).toEqual([textOf(linkNow() ?? '')]);
     expect(changes()).toHaveLength(1);
@@ -307,6 +316,12 @@ describe('a new link', () => {
     await says('Nobody can say yet whether that worked.');
     expect(button('Copy').query()).toBeNull();
     expect(button('Show the link').query()).toBeNull();
+    // A round that failed too says nothing of it.
+    const { length } = world.syncs;
+    await world.pass(60_000);
+    expect(world.syncs.length).toBeGreaterThan(length);
+    expect(text()).toContain('Nobody can say yet whether that worked.');
+    expect(button('Copy').query()).toBeNull();
     world.before = real;
     await button('Try again').click();
     await says("There's a new link");
