@@ -304,6 +304,17 @@ export class Registration {
     });
   }
 
+  /** Ends the sign-up for good, because the person changed their mind: nothing of it stays on this phone. */
+  cancel(): Promise<boolean> {
+    return this.attempt('cancel', async () => {
+      await this.signup.cancel();
+      // It would lead back to this screen. The message that it came in still has it.
+      if (opened.link === this.link) opened.clear();
+      this.shown = { at: 'over' };
+      return true;
+    });
+  }
+
   /** Goes on with what was tried: the person agrees to lose what the question is about. */
   async agree(): Promise<void> {
     if (this.asked === null || this.tried !== null) return;

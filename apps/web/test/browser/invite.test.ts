@@ -882,6 +882,25 @@ describe('a sign-up with an email and a password', () => {
     await expect.element(says_(/^We sent a link to/)).toHaveTextContent('other@example.com');
   });
 
+  it.each(['at once', 'after the page was closed'])(
+    'is gone from the phone when the person changed their mind: %s',
+    async (when) => {
+      app = await world.started();
+      const shown = await screen();
+      await button('Use an email and password instead').click();
+      await sends();
+      await expect.element(heading('Check your email')).toBeVisible();
+      if (when !== 'at once') await reopened(shown);
+      await expect.element(heading('Check your email')).toBeVisible();
+      // It is no matter of the network.
+      await world.network(false);
+      await button('Cancel the sign-up').click();
+      await hasGone();
+      expect(await stored()).toBeNull();
+      expect(opened.link).toBeNull();
+    },
+  );
+
   it.each(['with the link', 'without it'])(
     'goes on after the page was closed, and asks for the password once: %s',
     async (how) => {

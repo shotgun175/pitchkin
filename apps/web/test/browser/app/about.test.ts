@@ -222,6 +222,13 @@ describe('the pages with fixed texts', () => {
     expect(container.innerText).toContain('you may not be able to look at them any more.');
   });
 
+  it('say how a sign-up goes that nobody finished, and when it goes by itself', async () => {
+    const { container } = await render(Privacy, { app });
+    // The words of the two buttons, as they stand there.
+    for (const words of ['Finish signing up', 'Cancel the sign-up', 'after 14 days'])
+      expect(container.innerText).toContain(words);
+  });
+
   it('name the two marks that the app keeps in the browser', async () => {
     const { container } = await render(Privacy, { app });
     for (const key of ['pending_signout', 'gave_up']) expect(container.innerText).toContain(key);

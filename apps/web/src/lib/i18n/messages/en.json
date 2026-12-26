@@ -1879,6 +1879,10 @@
     "message": "On the screen You, tap \"Sign out\", or \"Remove from this phone\" if you are a guest. That removes everything Pitchkin keeps on this phone. Without a network, the cookie and one of the marks stay until you open Pitchkin on this phone again while you're online.",
     "note": "A paragraph of the page about privacy. \"You\" is tab.you, \"Sign out\" is signout.account and \"Remove from this phone\" is signout.guest: use the same words."
   },
+  "privacy.out_signup": {
+    "message": "To remove a sign-up you haven't finished, tap \"Finish signing up\", then \"Cancel the sign-up\". It also goes when you open Pitchkin after 14 days.",
+    "note": "A paragraph of the page about privacy, below privacy.out. The words in quotes are banner.signup_go and verify.cancel: use the same words. The invite to sign up lasts 14 days."
+  },
   "privacy.out_title": {
     "message": "How to remove it",
     "note": "A heading of the page about privacy: how to take off the phone what privacy.phone_title is about."
@@ -2322,6 +2326,10 @@
   "verify.again": {
     "message": "Send it again",
     "note": "A button that sends the email once more."
+  },
+  "verify.cancel": {
+    "message": "Cancel the sign-up",
+    "note": "A small button below verify.other, for somebody who changed their mind: what they typed is removed from the phone."
   },
   "verify.junk": {
     "message": "It can take a few minutes. If it doesn't come, look in your junk folder for an address that ends in {sender}.",
