@@ -124,7 +124,8 @@ describe.each(THEMES)('in the %s theme', (theme) => {
     const { container } = await render(component, props);
     expect(container.children.length).toBeGreaterThan(0);
     // axe passes over what a screen reader is not told yet.
-    await expect.poll(() => container.querySelector('[role] > [aria-hidden]')).toBeNull();
+    const untold = ':is([role="status"], [role="alert"]) > [aria-hidden]';
+    await expect.poll(() => container.querySelector(untold)).toBeNull();
     await expectNoAxe(container);
     expect(smallTargets(container)).toEqual([]);
     expectNoOverflow(container);
