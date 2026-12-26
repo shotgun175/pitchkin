@@ -11,6 +11,7 @@ import {
   readMessages,
 } from '../../../src/lib/i18n/catalog-plugin.ts';
 import { format, type Compiled } from '../../../src/lib/i18n/format.ts';
+import { LANGUAGES } from './languages.ts';
 
 const MESSAGES = 'apps/web/src/lib/i18n/messages';
 const NOTE = 'A note for a translator.';
@@ -202,7 +203,7 @@ describe('the catalogs', () => {
   it('give the page for phones that cannot run the app its four texts in each language', () => {
     const { catalogs } = buildCatalogs(readMessages(MESSAGES), true);
     const texts = floorTextsOf(catalogs);
-    expect(Object.keys(texts)).toEqual(['en', 'en-XA']);
+    expect(Object.keys(texts)).toEqual(LANGUAGES);
     const keys = ['floor.title', 'floor.body', 'floor.blocked.title', 'floor.blocked.body'];
     expect(texts['en']).toEqual(keys.map((key) => catalogs['en']?.[key]));
     expect(texts['en-XA']?.[0]).toMatch(/^\[.*\]$/);

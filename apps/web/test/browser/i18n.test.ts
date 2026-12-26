@@ -2,6 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatCount, formatDay, formatMoney, formatWhen } from '../../src/lib/i18n/intl.ts';
 import type { MessageKey } from '../../src/lib/i18n/locale.ts';
 import { addTexts, i18n, LOCALES, negotiate, t } from '../../src/lib/i18n/index.svelte.ts';
+import { LANGUAGES } from '../node/i18n/languages.ts';
+
+/** Languages that the app will never have: no language has these names. */
+const UNKNOWN = 'xx';
+const OTHER = 'zz-ZZ';
 
 const languages = (...wanted: string[]): void =>
   void vi.spyOn(navigator, 'languages', 'get').mockReturnValue(wanted);
@@ -15,8 +20,8 @@ describe('negotiate', () => {
     [['en-XA', 'en'], 'en-XA'],
     [['EN-xa'], 'en-XA'],
     [['en-US', 'en-XA'], 'en'],
-    [['fr-FR', 'en-XA'], 'en-XA'],
-    [['fr-FR', 'de'], 'en'],
+    [[OTHER, 'en-XA'], 'en-XA'],
+    [[OTHER, UNKNOWN], 'en'],
     [[], 'en'],
   ])('answers a browser that wants %j with %s', (browser, expected) => {
     expect(negotiate('auto', browser)).toBe(expected);
@@ -24,7 +29,7 @@ describe('negotiate', () => {
 
   it('takes a choice, unless this build has not that language', () => {
     expect(negotiate('en-XA', ['en'])).toBe('en-XA');
-    expect(negotiate('de' as 'en', ['en-XA'])).toBe('en-XA');
+    expect(negotiate(UNKNOWN as 'en', ['en-XA'])).toBe('en-XA');
   });
 
   it.each([null, undefined, 3, {}])('takes %j, a choice that is none, as auto', (wanted) => {
@@ -53,7 +58,7 @@ describe('the language', () => {
   });
 
   it('starts in English', () => {
-    expect(LOCALES).toEqual(['en', 'en-XA']);
+    expect(LOCALES).toEqual(LANGUAGES);
     expect(i18n.locale).toBe('en');
     expect(t('time.now')).toBe('just now');
   });
@@ -85,8 +90,8 @@ describe('the region', () => {
     [['en-IN'], 'en-IN', '8 March 2026', '1,23,456', '$1.00'],
     [['en-US'], 'en-US', 'March 8, 2026', '123,456', '$1.00'],
     // No texts in the language of the phone: its numbers would not go with the English words.
-    [['de-DE'], 'en', 'March 8, 2026', '123,456', '$1.00'],
-    [['fr-FR', 'en-GB', 'en-US'], 'en-GB', '8 March 2026', '123,456', 'US$1.00'],
+    [[UNKNOWN], 'en', 'March 8, 2026', '123,456', '$1.00'],
+    [[OTHER, 'en-GB', 'en-US'], 'en-GB', '8 March 2026', '123,456', 'US$1.00'],
     // Chrome on Linux may give a name that Intl does not take.
     [['en-US@posix'], 'en', 'March 8, 2026', '123,456', '$1.00'],
     [['en-US@posix', 'en-GB'], 'en-GB', '8 March 2026', '123,456', 'US$1.00'],
@@ -103,7 +108,7 @@ describe('the region', () => {
   });
 
   it('is the one of the phone when a person chose the language too', async () => {
-    languages('de-DE', 'en-GB');
+    languages(OTHER, 'en-GB');
     await i18n.use('en');
     expect(i18n.region).toBe('en-GB');
   });

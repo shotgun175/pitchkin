@@ -125,10 +125,10 @@ function writeBuild(
   write(START, 'export const a = "start";');
   write(APP, 'export const a = `app`;');
   write(NODE, `const o=\`${JSON.stringify(flavor)}\`;export{o as _flavor};`);
-  if (flavor.name !== 'production') {
-    const own = readFileSync(join(STATIC, 'floor.js'), 'utf8');
-    write('floor.js', withFloorTexts(own, readFloorTexts('.', flavor)));
-  }
+  const own = readFileSync(join(STATIC, 'floor.js'), 'utf8');
+  // By the name alone, so that a test can give the code of the app a mistake of its own.
+  const texts = readFloorTexts('.', { ...flavor, pseudo: flavor.name !== 'production' });
+  write('floor.js', withFloorTexts(own, texts));
   // Dexie asks in this way whether the page runs on the developer's computer.
   const dexie = 'export const a = /^(http|https):\\/\\/(localhost|127\\.0\\.0\\.1)/.test("a");';
   write(
@@ -180,14 +180,14 @@ describe('check-build', () => {
     const texts = readFloorTexts('.', flavor('production'));
     const [title, ...others] = texts['en'] ?? [];
     withSources((root) => {
-      cpSync(join(root, MESSAGES, 'en.json'), join(root, MESSAGES, 'de.json'));
+      cpSync(join(root, MESSAGES, 'en.json'), join(root, MESSAGES, 'xx.json'));
       const wrong = 'floor.js: has other texts than the catalog; build again';
       expect(buildProblems(folder, 'production', { root })).toEqual([wrong]);
       write('floor.js', withFloorTexts(own, readFloorTexts(root, flavor('production'))));
       expect(buildProblems(folder, 'production', { root })).toEqual([]);
       expect(problems()).toEqual([wrong]);
     });
-    for (const broken of [{ en: ['Other', ...others] }, { en: [title] }, { ...texts, de: ['a'] }]) {
+    for (const broken of [{ en: ['Other', ...others] }, { en: [title] }, { ...texts, xx: ['a'] }]) {
       write(
         'floor.js',
         own.replace(/(var texts = ).*;/, () => `var texts = ${JSON.stringify(broken)};`),

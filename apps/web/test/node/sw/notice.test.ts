@@ -3,6 +3,7 @@ import { HOSTILE_TEXT } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
 import { withoutTurns } from '../../../src/lib/i18n/format';
 import { NOTICE_LOCALES, noticeFor } from '../../../src/lib/sw/notice';
+import { LANGUAGES } from '../i18n/languages';
 
 const LABEL = 'Safari on iPhone';
 const alert = (e: string, l: unknown = LABEL): object => ({ v: 1, k: 'security', e, l });
@@ -12,7 +13,7 @@ const AMOUNT = /\d\s*\p{Sc}|\p{Sc}\s*\d/u;
 
 describe('the notice of a push message', () => {
   it('has its own text for each kind of alert, in each language', () => {
-    expect(NOTICE_LOCALES).toEqual(['en', 'en-XA']);
+    expect(NOTICE_LOCALES).toEqual(LANGUAGES);
     for (const locale of NOTICE_LOCALES) {
       const notices = SECURITY_ALERT_KINDS.map((kind) => noticeFor(alert(kind), locale));
       expect(notices.map(({ tag }) => tag)).toEqual(
