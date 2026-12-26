@@ -1747,6 +1747,10 @@
     "message": "Join {group} on Pitchkin: {link}",
     "note": "The message that a friend gets with the link of a group. The link has to come last, with nothing after it."
   },
+  "link.text_plain": {
+    "message": "Join our group on Pitchkin: {link}",
+    "note": "The message that a friend gets with the link of a group whose name looks like the address of a website, which could lead them somewhere else. The link has to come last, with nothing after it."
+  },
   "link.unsent": {
     "message": "This group hasn't been sent yet. Its link works once it has.",
     "note": "On the screen for sharing the link of a group that was made without a network."

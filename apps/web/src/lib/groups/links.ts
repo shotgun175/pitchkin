@@ -24,7 +24,32 @@ export function changeLinkOp(
   return { ...base(g, clock, rng), k: 'link.set', link: { from, to } };
 }
 
-/** Writes the text with which a link goes to somebody else. */
-export const linkText = (group: string, link: string): string =>
+/**
+ * What a chat may take for an address: a scheme, a dot between two words of which the last could end the name of a
+ * host, or four numbers. The end of a host has two letters or more, so "v2.0", "J.R." and "Trip no.3" are none.
+ */
+const ADDRESS = /:\/\/|[^\s.]\.[\p{L}\p{M}]{2}|\d\.\d+\.\d+\.\d/u;
+
+/**
+ * Says whether a chat may make a link of a name, or of a part of it. A sign that nobody sees may be dropped on
+ * the way, and a browser reads some other dots as one.
+ */
+const isAddress = (name: string): boolean =>
+  ADDRESS.test(
+    name
+      .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+      .normalize('NFKC')
+      .replaceAll('\u3002', '.'),
+  );
+
+/**
+ * Writes the text with which a link goes to somebody else. Whoever has the link may have named the group: a name
+ * that is an address stays out, or it would be the first link in the chat, sent by somebody they trust.
+ */
+export function linkText(group: string, link: string): string {
+  const text = isAddress(group)
+    ? t('link.text_plain', { link: { raw: link } })
+    : t('link.text', { group: { raw: group }, link: { raw: link } });
   // The signs around a name that hold its direction are for the screen. A chat would add them to the link.
-  withoutTurns(t('link.text', { group: { raw: group }, link: { raw: link } }));
+  return withoutTurns(text);
+}

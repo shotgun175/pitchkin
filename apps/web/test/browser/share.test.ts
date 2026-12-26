@@ -200,6 +200,22 @@ describe('giving the link away', () => {
   });
 });
 
+it('sends no name that a chat would make a link of, before the real one', async () => {
+  const state = { name: 'some-site.example/join', t: 'trip', cur: 'USD', simp: 0 };
+  world.server.write(G, {
+    ...{ id: uuid('op', 98), kind: 'group.set', entityKind: 'group', entityId: G },
+    state,
+  });
+  const share = vi.fn<Share>().mockResolvedValue();
+  await show(await world.started(), share);
+  await says('Anyone with this link can join some-site.example/join');
+  await button('Share').click();
+  await button('Copy').click();
+  const words = `Join our group on Pitchkin: ${urlOf(OLD)}`;
+  expect(share.mock.calls).toEqual([[{ text: words }]]);
+  expect(copy.mock.calls).toEqual([[words]]);
+});
+
 describe('a group that was put away because nobody used it', () => {
   /** Has the server put the group away, as its sweep does. */
   const putAway = (why: 'dormant' | 'dormant_nolink'): void => {

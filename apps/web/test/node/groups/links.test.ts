@@ -44,6 +44,54 @@ describe('the text that goes into a chat', () => {
     expect(linkText('Lakeside trip', link)).toBe(`Join Lakeside trip on Pitchkin: ${link}`);
   });
 
+  // A chat makes a link of the first address that it finds, and a picture of what stands there.
+  it.each([
+    'https://some-site.example/join',
+    'Trip some-site.example',
+    'EXAMPLE.COM/join now',
+    'www.example.com',
+    'bit.ly/3xYz',
+    'v2.0 on 2go.to',
+    'bo@example.com',
+    'http://localhost',
+    'pay:// me',
+    '例え.テスト',
+    'пример.рф',
+    'उदा.भारत',
+    'xn--e1afmkfd.xn--p1ai',
+    '192.168.0.10/join',
+    // With a sign inside that nobody sees, or a dot of another kind that a browser takes for one.
+    'exa​mple⁠.­com',
+    'https:​//example',
+    'example．com',
+    'example。com',
+    'example｡com',
+    'example․com',
+    'https：／／example',
+  ])('goes without a name that a chat may take for an address: %j', (name) => {
+    expect(linkText(name, link)).toBe(`Join our group on Pitchkin: ${link}`);
+  });
+
+  it.each([
+    'Dr. Smith',
+    'St. Ives',
+    'v2.0',
+    'Trip no. 3',
+    'Trip no.3',
+    'U.S.A. trip',
+    'J.R. and Ph.D',
+    '24.12.2026',
+    '1.234.567',
+    'Rent 12.50',
+    'Well...okay',
+    'Wait…what',
+    'Bo & Kim: 50/50',
+    'end.',
+    '.hidden',
+  ])('keeps a name with a dot that no chat takes for an address: %j', (name) => {
+    expect(linkText(name, link)).toBe(`Join ${name} on Pitchkin: ${link}`);
+  });
+
   it.each([...HOSTILE_TEXT.slice(0, 40)])(
     'opens the group whatever it is called: %j',
     (hostile) => {
