@@ -299,9 +299,7 @@ export const SCREENS: readonly Screen[] = [
       const page = await w.robin();
       await page.goto(`/g/${(await w.trip()).id}/share`);
       // The link itself stays covered, and so out of the pictures.
-      await expect(page.locator('main section [aria-hidden="true"]').first()).toBeVisible(
-        FIRST_TIME,
-      );
+      await expect(page.locator('main section [aria-hidden="true"]').first()).toBeVisible();
       return page;
     },
   },
@@ -323,7 +321,7 @@ export const SCREENS: readonly Screen[] = [
       const { path, id } = await w.trip();
       const { page, context } = await w.people.guest(path, NAMES.bo);
       await page.goto(`/g/${id}`);
-      await expect(page.locator('main li')).toHaveCount(4, FIRST_TIME);
+      await expect(page.locator('main li')).toHaveCount(4);
       await context.setOffline(true);
       await addPerson(page, 'Sam');
       // The server forgets the phone, and then the link is opened once more.

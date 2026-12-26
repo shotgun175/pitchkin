@@ -19,7 +19,6 @@ test.skip(
   'two engines are enough',
 );
 
-const FIRST_TIME = { timeout: 15_000 };
 const TRIP = { name: 'Lakeside trip', seats: ['Bo', 'Kim'] };
 const rows = (page: Page): ReturnType<Page['locator']> => page.locator('main li');
 const button = (page: Page, name: string): ReturnType<Page['getByRole']> =>
@@ -67,7 +66,7 @@ async function kept(people: Pick<People, 'guest'>, path: string): Promise<Phone>
   const phone = await people.guest(path, 'Kim');
   const { page, context } = phone;
   await page.goto(path.split('#')[0] ?? '');
-  await expect(rows(page)).toHaveCount(3, FIRST_TIME);
+  await expect(rows(page)).toHaveCount(3);
   await context.setOffline(true);
   await add(page, 'Lee', 'Mia');
   await endSession(phone);
@@ -103,7 +102,7 @@ test('changes of a guest wait for the same name, and arrive once', async ({ peop
   );
   await pick(page, 'Kim');
   await answer(page, 'Join as Kim');
-  await expect(rows(page)).toHaveCount(5, FIRST_TIME);
+  await expect(rows(page)).toHaveCount(5);
   await expect.poll(() => namesOf(people, ana, link)).toEqual(['Ana', 'Bo', 'Kim', 'Lee', 'Mia']);
 });
 
@@ -116,7 +115,7 @@ test('changes of a guest go with the name only after a question', async ({ peopl
   const sheet = page.getByRole('dialog');
   await expect(sheet).toContainText('2 changes were made as Kim and never sent.');
   await answer(page, 'Join as Bo and remove them');
-  await expect(rows(page).first()).toHaveText(/Bo.*You/, FIRST_TIME);
+  await expect(rows(page).first()).toHaveText(/Bo.*You/);
   await comeBack(page);
   await expect(rows(page)).toHaveCount(3);
   expect(await namesOf(people, ana, link)).toEqual(['Ana', 'Bo', 'Kim']);
@@ -147,9 +146,7 @@ test('a new name asks the same, and a join that fails keeps them', async ({ peop
   await expect(rows(page).first()).toHaveText(/2 changes are waiting for this name\./);
   await pick(page, 'Kim');
   await answer(page, 'Join as Kim');
-  await expect
-    .poll(() => namesOf(people, ana, link), FIRST_TIME)
-    .toEqual(['Ana', 'Bo', 'Kim', 'Lee', 'Mia']);
+  await expect.poll(() => namesOf(people, ana, link)).toEqual(['Ana', 'Bo', 'Kim', 'Lee', 'Mia']);
 });
 
 test('another group takes none of them, and they arrive once the guest is back', async ({
@@ -163,14 +160,12 @@ test('another group takes none of them, and they arrive once the guest is back',
   await pick(page, 'Kim');
   await expect(page.getByRole('dialog')).not.toContainText('change');
   await answer(page, 'Join as Kim');
-  await expect(rows(page)).toHaveCount(2, FIRST_TIME);
+  await expect(rows(page)).toHaveCount(2);
   expect(await namesOf(people, ana, link)).toEqual(['Ana', 'Bo', 'Kim']);
   await page.goto(link.path);
   await pick(page, 'Kim');
   await answer(page, 'Join as Kim');
-  await expect
-    .poll(() => namesOf(people, ana, link), FIRST_TIME)
-    .toEqual(['Ana', 'Bo', 'Kim', 'Lee', 'Mia']);
+  await expect.poll(() => namesOf(people, ana, link)).toEqual(['Ana', 'Bo', 'Kim', 'Lee', 'Mia']);
   expect(await namesOf(people, ana, other)).toEqual(['Ana', 'Kim']);
 });
 
@@ -179,7 +174,7 @@ test('a guest whose place ended with the link is asked too', async ({ people }) 
   const link = await people.group(ana, TRIP);
   const { page, context } = await people.guest(link.path, 'Kim');
   await page.goto(`/g/${link.id}`);
-  await expect(rows(page)).toHaveCount(3, FIRST_TIME);
+  await expect(rows(page)).toHaveCount(3);
   await context.setOffline(true);
   await add(page, 'Lee');
   const to = 'n'.repeat(22);
@@ -195,9 +190,7 @@ test('a guest whose place ended with the link is asked too', async ({ people }) 
   await pick(page, 'Bo');
   await expect(page.getByRole('dialog')).toContainText('1 change was made as Kim and never sent.');
   await answer(page, 'Join as Kim');
-  await expect
-    .poll(() => namesOf(people, ana, link), FIRST_TIME)
-    .toEqual(['Ana', 'Bo', 'Kim', 'Lee']);
+  await expect.poll(() => namesOf(people, ana, link)).toEqual(['Ana', 'Bo', 'Kim', 'Lee']);
 });
 
 test('the link leads back to the names when the session has ended without a word', async ({
@@ -207,14 +200,14 @@ test('the link leads back to the names when the session has ended without a word
   const link = await people.group(ana, TRIP);
   const { page, context } = await people.guest(link.path, 'Kim');
   await page.goto(`/g/${link.id}`);
-  await expect(rows(page)).toHaveCount(3, FIRST_TIME);
+  await expect(rows(page)).toHaveCount(3);
   await page.goto('about:blank');
   await context.clearCookies();
   await page.goto(link.path);
-  await expect(rows(page)).toHaveText(['Bo', 'Kim'], FIRST_TIME);
+  await expect(rows(page)).toHaveText(['Bo', 'Kim']);
   await pick(page, 'Kim');
   await answer(page, 'Join as Kim');
-  await expect(rows(page).first()).toHaveText(/Kim.*You/, FIRST_TIME);
+  await expect(rows(page).first()).toHaveText(/Kim.*You/);
 });
 
 test('a join whose answer was lost leaves one new name', async ({ people, open }) => {
@@ -241,7 +234,7 @@ test('a join whose answer was lost leaves one new name', async ({ people, open }
   await button(page, 'Join').tap();
   await expect(page.getByRole('alert')).toHaveText('You may have joined already. Try again.');
   await button(page, 'Try again').tap();
-  await expect(rows(page).first()).toHaveText(/Noor.*You/, FIRST_TIME);
+  await expect(rows(page).first()).toHaveText(/Noor.*You/);
   expect(await namesOf(people, ana, link)).toEqual(['Ana', 'Bo', 'Kim', 'Noor']);
 });
 

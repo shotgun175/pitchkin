@@ -21,8 +21,6 @@ async function joinAs(page: Page, name: string): Promise<void> {
   await rows(page).getByRole('button', { name }).click();
   await answer(page, `Join as ${name}`);
 }
-/** The first time a phone has to store the group, which WebKit on Windows does slowly. */
-const FIRST_TIME = { timeout: 15_000 };
 const TRIP = { name: 'Lakeside trip', seats: ['Bo', 'Kim'] };
 const base = (g: string): { id: string; g: string; at: number } => ({
   id: newEntityId(clock, rng),
@@ -53,7 +51,7 @@ test(
     expect(new URL(page.url()).hash).toBe('');
     await expect(rows(page)).toHaveText(['Bo', 'Kim']);
     await joinAs(page, 'Kim');
-    await expect(rows(page)).toHaveText([/Kim.*You/, /Ana/, 'Bo'], FIRST_TIME);
+    await expect(rows(page)).toHaveText([/Kim.*You/, /Ana/, 'Bo']);
     expect(page.url()).toBe(`${ORIGIN}/g/${id}`);
     // Nothing leads back to the secret, and it is stored nowhere but in the copy of the group.
     await page.goBack();
@@ -79,7 +77,7 @@ test.describe('a link', () => {
     await button(page, "I'm not on the list").tap();
     await page.getByRole('textbox', { name: 'Your name' }).fill('Noor');
     await button(page, 'Join').tap();
-    await expect(rows(page)).toHaveText([/Noor.*You/, /Ana/, 'Bo', 'Kim'], FIRST_TIME);
+    await expect(rows(page)).toHaveText([/Noor.*You/, /Ana/, 'Bo', 'Kim']);
   });
 
   test('gives one name to two phones, and shows no name with an account', async ({
@@ -95,7 +93,7 @@ test.describe('a link', () => {
     // Ana has an account. Kim is a guest on another phone, and may be the same person here.
     await expect(rows(page)).toHaveText(['Bo', 'Kim']);
     await joinAs(page, 'Kim');
-    await expect(rows(page)).toHaveText([/Kim.*You/, /Ana/, 'Bo'], FIRST_TIME);
+    await expect(rows(page)).toHaveText([/Kim.*You/, /Ana/, 'Bo']);
   });
 
   test('that was changed opens nothing, and the new one does', async ({ account, group, page }) => {
@@ -127,7 +125,6 @@ test.describe('a link', () => {
     group,
     sendOps,
   }) => {
-    test.setTimeout(120_000);
     const ana = await account('Ana');
     const { id, path } = await group(ana, {
       name: 'Lakeside trip',
@@ -141,7 +138,7 @@ test.describe('a link', () => {
     await expect(page.getByRole('alert')).toContainText('This group has no room for a new name.');
     await expect(field).toHaveValue('Noor');
     await joinAs(page, 'Person 100');
-    await expect(rows(page).first()).toHaveText(/Person 100.*You/, FIRST_TIME);
+    await expect(rows(page).first()).toHaveText(/Person 100.*You/);
     // What a guest then adds is refused in the words for a guest.
     const { results } = await sendOps(page.context(), [addSeat(id, 'Lee')]);
     expect(results).toMatchObject([{ status: 422, reason: 'seat_cap' }]);
@@ -215,5 +212,5 @@ test('a link is pasted into the app on the Home Screen', async ({ page, account,
   expect(page.url()).not.toContain(secret);
   await expect(page.getByText('Home Screen').filter({ visible: true })).toHaveCount(0);
   await joinAs(page, 'Bo');
-  await expect(rows(page)).toHaveText([/Bo.*You/, /Ana/, 'Kim'], FIRST_TIME);
+  await expect(rows(page)).toHaveText([/Bo.*You/, /Ana/, 'Kim']);
 });
