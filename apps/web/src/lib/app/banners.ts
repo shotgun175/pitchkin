@@ -51,6 +51,8 @@ export type Facts = {
   /** Says that the app was opened from the Home Screen. */
   isInstalled: boolean;
   hint: InstallHint;
+  /** Says that the list of groups is the screen below. */
+  isHome: boolean;
   /** What the person put away; null until it was read. */
   settings: Pick<Settings, 'installHiddenAt' | 'hiddenNotices'> | null;
 };
@@ -69,7 +71,7 @@ const NOTICE_LIFE = 90 * DAY;
 
 /** Says what there is to say, the most important first, and no more than fits. */
 export function bannersFor(facts: Facts): Shown[] {
-  const { app, update, isKept, isInstalled, hint, settings } = facts;
+  const { app, update, isKept, isInstalled, hint, isHome, settings } = facts;
   // Of an app that cannot start, only a newer version is worth a word.
   if (app.phase === 'broken') return update === 'none' ? [] : [{ kind: 'update' }];
 
@@ -112,9 +114,10 @@ export function bannersFor(facts: Facts): Shown[] {
     !online && { kind: 'offline' },
   ];
   const shown = all.filter((each) => each !== false);
-  // It can wait until there is nothing else to say, and nothing that would stay behind in the browser.
+  // It can wait until there is nothing else to say, and nothing that would stay behind in the browser. Above
+  // any other screen it would be in the way of what somebody came to do there.
   const isHint =
-    isReady && settings !== null && hint !== 'none' && unsent.waiting === 0 && !isHidden;
+    isReady && isHome && settings !== null && hint !== 'none' && unsent.waiting === 0 && !isHidden;
   if (shown.length === 0 && isHint) return [{ kind: 'install' }];
   return shown.slice(0, MOST);
 }

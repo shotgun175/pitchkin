@@ -12,6 +12,12 @@ export class FakeTimers {
     return () => this.timers.delete(timer);
   };
 
+  /** Sets the clock back. The timers go by the time that passes, so they end when they would have. */
+  setBack(ms: number): void {
+    this.clock.advance(-ms);
+    for (const timer of this.timers) timer.at -= ms;
+  }
+
   /** How many are set. */
   get count(): number {
     return this.timers.size;

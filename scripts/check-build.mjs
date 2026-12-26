@@ -18,6 +18,7 @@ import {
 import { isPageOf, precacheList } from '../apps/web/src/lib/sw/cache.ts';
 import { isMain, report } from './lib/cli.mjs';
 import { ownRoot } from './lib/git.mjs';
+import { licensesProblems } from './licenses-txt.mjs';
 
 /** @typedef {import('../apps/web/config/flavor.ts').Flavor} Flavor */
 /** @typedef {import('../apps/web/config/flavor.ts').FlavorName} FlavorName */
@@ -28,13 +29,14 @@ const FLAVORS = ['production', 'staging', 'e2e'];
 /** The sources that a policy writes in quotes. */
 const QUOTED = /^(?:none|self|script|unsafe-hashes|sha256-.+)$/;
 
-/** Files that the build makes: hashed ones, the version that SvelteKit polls, and the service worker. */
+/** Files that the build makes: hashed ones, the version that SvelteKit polls, the service worker and the licenses. */
 const MADE = [
   /^index\.html$/,
   /^_app\/version\.json$/,
   /^_app\/immutable\/(?:chunks|entry|nodes)\/(?:[\w.-]+\.)?[\w-]{8}\.js$/,
   /^_app\/immutable\/assets\/[\w.-]+\.[\w-]{8}\.(?:css|woff2)$/,
   /^service-worker\.js$/,
+  /^licenses\.txt$/,
 ];
 /** Files that come from apps/web/static as they are. */
 const COPIED = [
@@ -96,8 +98,6 @@ export const PROVEN = [
   'service-worker.js: en-XA',
 ];
 
-/** The most that the service worker may weigh after gzip: every phone reads it anew at every start of it. */
-const WORKER_GZIP = 40 * 1024;
 /** What tells that a library of the page got into the service worker. */
 const NOT_IN_WORKER = { Dexie: /dexie/i, Svelte: /svelte\.dev\/e\/(?!kit\/)/ };
 
@@ -551,9 +551,10 @@ function strayProblems(folder, files) {
  * @param {string[]} hashed The hashed files of the build.
  * @param {string} stamp The hashes of the other files that it keeps, from `workerStamp`.
  * @param {boolean} isKill Whether it must be the one that takes the app off the phone.
+ * @param {number | undefined} most The most bytes that it may have after gzip.
  * @returns {string[]} Problems.
  */
-function workerProblems(source, hashed, stamp, isKill) {
+function workerProblems(source, hashed, stamp, isKill, most) {
   /** @type {string[]} */
   const problems = [];
   const file = ts.createSourceFile('x.js', source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
@@ -565,8 +566,10 @@ function workerProblems(source, hashed, stamp, isKill) {
     (ts.isIdentifier(node) && node.text === 'importScripts') ||
     ts.forEachChild(node, loads) === true;
   if (loads(file)) problems.push('loads another file');
-  const size = gzipSync(source).length;
-  if (size > WORKER_GZIP) problems.push(`has ${size} bytes after gzip; ${WORKER_GZIP} is the most`);
+  const size = gzipSync(source, { level: 9 }).length;
+  // Without a budget nothing is small enough.
+  if (most === undefined || size > most)
+    problems.push(`has ${size} bytes after gzip; size-budgets.json allows ${most}`);
   for (const [name, mark] of Object.entries(NOT_IN_WORKER))
     if (mark.test(source)) problems.push(`holds ${name}`);
   const lacking = hashed.filter((path) => !source.includes(path));
@@ -585,7 +588,7 @@ function workerProblems(source, hashed, stamp, isKill) {
  * @param {string} folder The folder.
  * @returns {string[]} Their paths in it, with slashes.
  */
-function filesOf(folder) {
+export function filesOf(folder) {
   return readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => !entry.isDirectory())
     .map((entry) => join(entry.parentPath, entry.name).slice(join(folder, '/').length))
@@ -722,7 +725,17 @@ export function buildProblems(folder, name, { root = ownRoot(), proven = PROVEN 
     if (files.includes('service-worker.js')) {
       const source = readFileSync(join(folder, 'service-worker.js'), 'utf8');
       const made = files.filter((path) => path.startsWith('_app/immutable/'));
-      problems.push(...workerProblems(source, made, workerStamp(folder), flavor.killSwitch));
+      // Every phone reads the worker anew at every start of it, so it has a budget of its own.
+      const budgets = JSON.parse(readFileSync(join(root, 'size-budgets.json'), 'utf8'));
+      problems.push(
+        ...workerProblems(
+          source,
+          made,
+          workerStamp(folder),
+          flavor.killSwitch,
+          budgets.serviceWorkerGzip,
+        ),
+      );
     }
     if (!isPageOf(html, flavor.buildId))
       problems.push('index.html: the service worker does not see which build it is from');
@@ -768,7 +781,9 @@ export function announcerProblems(source, { hash = ANNOUNCER_HASH } = {}) {
  * @returns {string[]} Problems.
  */
 export function checkBuild(folder, name) {
-  return [...buildProblems(folder, name), ...announcerProblems(announcerSource())];
+  const problems = buildProblems(folder, name);
+  if (existsSync(folder)) problems.push(...licensesProblems(folder, ownRoot()));
+  return [...problems, ...announcerProblems(announcerSource())];
 }
 
 /**

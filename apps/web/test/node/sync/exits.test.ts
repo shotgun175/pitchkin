@@ -838,3 +838,16 @@ describe('an answer to a question from before a sign-in', () => {
     expect(await copyOf(phone, G)).toEqual(truthOf(server, G));
   });
 });
+
+describe('a request that the page has ended', () => {
+  it('ends the round, which asks nothing more and blames no change', async () => {
+    const { phone } = world();
+    await phone.client.sync();
+    await type(phone, addBill(1));
+    const { length } = phone.requests;
+    phone.before = answers({ kind: 'ended' });
+    expect(await phone.client.sync()).toMatchObject({ status: 'busy', discarded: 0 });
+    expect(phone.requests).toHaveLength(length + 1);
+    expect(await phone.memory.outbox()).toMatchObject([{ reason: null }]);
+  });
+});

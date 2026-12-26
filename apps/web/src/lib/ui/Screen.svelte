@@ -6,6 +6,8 @@
 
   type Props = {
     title?: string;
+    /** Says that the title is a name that a person typed. */
+    raw?: boolean;
     /** The route that the arrow before the title leads to. */
     back?: string;
     /** What the arrow does instead, on a screen that is a step of another one. */
@@ -14,7 +16,7 @@
     /** For a screen above the bar of the tabs. */
     tabs?: boolean;
   };
-  const { title, back, onback, children, tabs = false }: Props = $props();
+  const { title, raw = false, back, onback, children, tabs = false }: Props = $props();
 </script>
 
 <main class:tabs>
@@ -29,7 +31,9 @@
         >
       {/if}
       <!-- A new screen moves the focus here. -->
-      {#if title !== undefined}<h1 tabindex="-1"><bdi>{withPairs(title)}</bdi></h1>{/if}
+      {#if title !== undefined}<h1 tabindex="-1">
+          <bdi data-raw={raw || undefined}>{withPairs(title)}</bdi>
+        </h1>{/if}
     </header>
   {/if}
   {@render children()}
