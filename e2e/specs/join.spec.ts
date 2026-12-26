@@ -211,6 +211,7 @@ test('a link is pasted into the app on the Home Screen', async ({ page, account,
   await field.fill(`Join Lakeside trip on Pitchkin: ${ORIGIN}${path}`);
   await field.press('Enter');
   await expect(rows(page)).toHaveText(['Bo', 'Kim']);
+  await expect(page.locator('main h1')).toBeFocused();
   expect(page.url()).not.toContain(secret);
   await expect(page.getByText('Home Screen').filter({ visible: true })).toHaveCount(0);
   await joinAs(page, 'Bo');

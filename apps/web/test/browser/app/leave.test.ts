@@ -15,6 +15,7 @@ import { World } from './tab';
 
 const PATH = '/activity';
 const LINK: Link = { kind: 'invite', id: 'owner', secret: 'x'.repeat(43) };
+const GROUP: Link = { kind: 'group', id: G, secret: 'L'.repeat(22) };
 /** For how long a sheet does not listen. */
 const DEAF = 450;
 
@@ -72,7 +73,6 @@ it('goes on from a screen that is done, takes its place, and asks nothing', () =
 });
 
 describe('the link of a group', () => {
-  const GROUP: Link = { kind: 'group', id: G, secret: 'L'.repeat(22) };
   const { href } = location;
   afterEach(() => history.replaceState(history.state, '', href));
   /** The router shows the screen of a path. */
@@ -134,7 +134,16 @@ describe('a tap on a notice while the app is open', () => {
     expect(leave.asks).toBe(false);
   });
 
-  it('asks first while a link is open, which nothing leads back to', () => {
+  it('does not ask for the link of a group that nobody has begun to use', () => {
+    opened.put(GROUP);
+    tapNotice();
+    expect(leave.asks).toBe(false);
+    expect(go.mock.calls).toEqual([[PATH]]);
+    leave.arrived();
+    expect(opened.link).toBeNull();
+  });
+
+  it('asks first while an invite is open, which nothing leads back to', () => {
     opened.put(LINK);
     tapNotice();
     expect(leave.asks).toBe(true);

@@ -27,6 +27,7 @@
         | 'tried'
         | 'last'
         | 'asking'
+        | 'signup'
         | 'enter'
         | 'finishSignOut'
         | 'askWho'
@@ -63,8 +64,8 @@
     return where === 'out' ? link : null;
   });
 
-  // Whoever is in the group already has no use for the link. When it is not the one that the phone knows,
-  // their place may have ended with the old one, and only a round can say so.
+  // Whoever is in the group already has no use for the link. The phone cannot say that they are: their session
+  // may be over, or their place. So the link stays until a round has said it, also when the phone knows it.
   let asked: Link | null = null;
   let before: App['last'] = null;
   // The group comes in the place of the screen for joining, and the router knows nothing of it.
@@ -78,10 +79,6 @@
     // Read each time, or a round that changes nothing on the phone would go unheard.
     const { last } = app;
     if (now === null || kept !== null || here.value === null) return;
-    if (now.secret === here.value.member.link_secret) {
-      opened.clear();
-      return;
-    }
     if (asked !== now) {
       asked = now;
       before = last;

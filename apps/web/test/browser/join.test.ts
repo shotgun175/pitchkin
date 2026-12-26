@@ -510,6 +510,51 @@ describe('a group that was put away', () => {
   });
 });
 
+describe('the focus', () => {
+  it('goes to the name of the group when the names have come', async () => {
+    let letGo = (): void => undefined;
+    const waits = new Promise<void>((done) => (letGo = done));
+    door.before = async (r) => {
+      await waits;
+      return door.let(r);
+    };
+    await open(await world.started());
+    await says('Loading');
+    // The router has put it there after a link was pasted.
+    document.querySelector<HTMLElement>('main h1')?.focus();
+    expect(document.activeElement?.textContent).toContain('Join a group');
+    letGo();
+    await soon(() => expect(rows()).toHaveLength(2));
+    await soon(() => expect(document.activeElement).toBe(document.querySelector('main h1')));
+  });
+
+  it('goes to the field for a new name', async () => {
+    await open(await world.started());
+    await press("I'm not on the list");
+    await soon(() => expect(document.activeElement).toBe(field().element()));
+  });
+
+  it('goes to the first name that was not there when all are shown', async () => {
+    for (let n = 0; n < 20; n += 1) world.server.addName(G, seat(100 + n), `Person ${100 + n}`);
+    await open(await world.started());
+    await press('Show all 22 names');
+    await soon(() => expect(rows()).toHaveLength(22));
+    await soon(() => expect(document.activeElement?.textContent.trim()).toBe(rows()[12]));
+  });
+});
+
+it('takes a sign-up that waited off the phone', async () => {
+  const app = await world.started();
+  const now = world.timers.clock.now();
+  await app.signup.put({ startedAt: now } as Parameters<typeof app.signup.put>[0]);
+  expect(await app.signup.get(now)).not.toBeNull();
+  await open(app);
+  await pick('Kim');
+  await press('Join as Kim');
+  await later(() => expect(rows()).toContain('Kim You'));
+  await soon(async () => expect(await app.signup.get(now)).toBeNull());
+});
+
 describe('changes that a guest left on the phone', () => {
   it('wait for the name they were made under, and are sent with it', async () => {
     const app = await kept(CLEO, DARIO);
@@ -695,8 +740,37 @@ describe('whoever is in the group already', () => {
     const app = await world.started();
     await open(app);
     await later(() => expect(rows()).toContain('Ana You'));
-    expect(opened.link).toBeNull();
+    await later(() => expect(opened.link).toBeNull());
     expect(door.asked).toEqual([]);
+  });
+
+  it.each([
+    ['their session is over', null],
+    ['somebody removed them', 'removed'],
+    ['somebody claimed their name', 'claimed'],
+  ] as const)('only as far as the phone knows picks a name again when %s', async (_, why) => {
+    world.server.enter(G, `d:${GUEST.tag}`, seat(3));
+    world.session = GUEST;
+    await world.stop(await world.started());
+    await world.pass(60_000);
+    if (why === null) world.session = null;
+    else world.server.leave(G, `d:${GUEST.tag}`, why);
+    // The app starts with the link, and shows the group until the first answer has come.
+    let letGo = (): void => undefined;
+    const waits = new Promise<void>((done) => (letGo = done));
+    world.before = async () => {
+      await waits;
+      return null;
+    };
+    const app = world.tab();
+    void app.start();
+    await soon(() => expect(app.phase).toBe('ready'));
+    await open(app);
+    await soon(() => expect(rows()).toContain('Kim You'));
+    letGo();
+    await later(() => expect(rows()).toEqual(['Bo', 'Kim']));
+    expect(text()).not.toMatch(/last part is missing|Open a new link/);
+    expect(door.asked.map(({ path }) => path)).toEqual(['/api/join/peek']);
   });
 
   it('sees it with a newer link too, once the server has said that they are in', async () => {
@@ -895,7 +969,14 @@ describe('what stands behind the screen', () => {
   async function joiningWith(more: Partial<JoiningPorts['app']> = {}, app?: App): Promise<Joining> {
     const from = app ?? (await world.started());
     const ports: JoiningPorts['app'] = {
-      ...{ phase: from.phase, pending: false, online: true, asking: false, store: from.store },
+      ...{
+        phase: from.phase,
+        pending: false,
+        online: true,
+        asking: false,
+        store: from.store,
+        signup: from.signup,
+      },
       enter: (ask, ids) => from.enter(ask, ids),
       finishSignOut: () => from.finishSignOut(),
       askWho: () => from.askWho(),

@@ -364,12 +364,16 @@ describe('a link that is off', () => {
     await says('The link is off. Nobody new can join.');
     expect(linkNow()).toBeNull();
     expect(changes()).toMatchObject([{ link: { from: OLD, to: null } }]);
+    // The button that was pressed is gone, and another one stands in its place.
+    const on = button('Turn it on with a new link');
+    await soon(() => expect(document.activeElement).toBe(on.element()));
     expect(button('Copy').query()).toBeNull();
     expect(button('Show the link').query()).toBeNull();
     await expectNoAxe(container);
 
-    await button('Turn it on with a new link').click();
+    await on.click();
     await says('The link is on again.');
+    await soon(() => expect(document.activeElement).toBe(document.querySelector('main h1')));
     expect(linkNow()).toMatch(/^[\w-]{22}$/);
     expect(linkNow()).not.toBe(OLD);
     await button('Copy').click();

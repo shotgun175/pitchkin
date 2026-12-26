@@ -200,6 +200,23 @@ test('a guest whose place ended with the link is asked too', async ({ people }) 
     .toEqual(['Ana', 'Bo', 'Kim', 'Lee']);
 });
 
+test('the link leads back to the names when the session has ended without a word', async ({
+  people,
+}) => {
+  const ana = await people.account('Ana');
+  const link = await people.group(ana, TRIP);
+  const { page, context } = await people.guest(link.path, 'Kim');
+  await page.goto(`/g/${link.id}`);
+  await expect(rows(page)).toHaveCount(3, FIRST_TIME);
+  await page.goto('about:blank');
+  await context.clearCookies();
+  await page.goto(link.path);
+  await expect(rows(page)).toHaveText(['Bo', 'Kim'], FIRST_TIME);
+  await pick(page, 'Kim');
+  await answer(page, 'Join as Kim');
+  await expect(rows(page).first()).toHaveText(/Kim.*You/, FIRST_TIME);
+});
+
 test('a join whose answer was lost leaves one new name', async ({ people, open }) => {
   const ana = await people.account('Ana');
   const link = await people.group(ana, TRIP);

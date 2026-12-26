@@ -49,8 +49,9 @@ export class Leave {
     }
     // The last tap counts, also when it leads to where the person is.
     if (isAt(path)) this.stay();
-    // The secret of a link is in no address any more, so nothing leads back to its screen.
-    else if (this.asks || opened.link !== null || HOLDS.some(isHeld)) {
+    // The secret of an invite is in no address any more, so nothing leads back to its screen. The link of a
+    // group is lost as well, but nobody has done anything with it until something is held.
+    else if (this.asks || opened.link?.kind === 'invite' || HOLDS.some(isHeld)) {
       this.letGo ??= hold('leaving');
       this.wanted = path;
     } else void this.follow(path);

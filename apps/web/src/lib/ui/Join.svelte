@@ -6,7 +6,7 @@
   import type { Leave } from '../app/leave.svelte.ts';
   import { groupUrl, opened, type Link } from '../app/links.ts';
   import { live } from '../app/live.svelte.ts';
-  import { focusHeading } from '../app/page.ts';
+  import { focusHeading, keepFocus } from '../app/page.ts';
   import { submits } from '../app/typing.ts';
   import { problemText } from '../auth/text.ts';
   import { isWorthATry, Joining, needsAnswer } from '../groups/join.svelte.ts';
@@ -43,6 +43,7 @@
       | 'asking'
       | 'identity'
       | 'store'
+      | 'signup'
       | 'enter'
       | 'finishSignOut'
       | 'askWho'
@@ -106,6 +107,14 @@
   $effect(() => {
     if (isOwnTold || peek.state === 'closed') void tick().then(focusHeading);
   });
+  const stage = $derived(peek.state);
+  let before = untrack(() => stage);
+  // Nor when the names come in the place of what waited for them. Whoever is elsewhere by then stays there.
+  $effect(() => {
+    if (stage === before) return;
+    before = stage;
+    return keepFocus();
+  });
 
   /** The name that somebody with an account had here already. It comes with the first round. */
   const own = $derived.by(() => {
@@ -125,6 +134,13 @@
     return [...mine, ...peek.seats.filter((seat) => !mine.includes(seat))];
   });
   let isAll = $state(false);
+  let list = $state<HTMLElement>();
+  /** Shows every name, and leads on to the first that was not there: the button goes. */
+  async function showAll(): Promise<void> {
+    isAll = true;
+    await tick();
+    list?.querySelectorAll('button')[FEW]?.focus();
+  }
   const shown = $derived(isAll || seats.length <= MANY ? seats : seats.slice(0, FEW));
   const nameOf = (seat: string): string | null => joining.nameOf(seat);
   /** What was made under names that nobody can pick any more. */
@@ -135,6 +151,13 @@
 
   let isNew = $state(false);
   let name = $state('');
+  let typing = $state<HTMLElement>();
+  /** Shows the form for a new name in the place of the button that asks for it. */
+  async function askName(): Promise<void> {
+    isNew = true;
+    await tick();
+    typing?.querySelector('input')?.focus();
+  }
   let looked = $state.raw<{ name: string; why: 'empty' | 'long' } | null>(null);
   const error = $derived(
     looked === null || looked.name !== name
@@ -184,7 +207,7 @@
 
 {#snippet form()}
   <Card>
-    <form onsubmit={send}>
+    <form bind:this={typing} onsubmit={send}>
       <Field label={t('join.name')} {error} bind:value={name} />
       <JoinTold told={isOfNew && !isAsked ? told : null} {isSignedIn} />
       <Button type="submit" busy={joining.busy && !isAsked}>
@@ -256,7 +279,7 @@
     {#if seats.length > 0}
       <h2><Msg key="join.who" /></h2>
       <Card rows>
-        <ul>
+        <ul bind:this={list}>
           {#each shown as seat (seat.id)}
             {@const n = waitingFor(seat.id)}
             <li>
@@ -269,13 +292,13 @@
         </ul>
       </Card>
       {#if shown.length < seats.length}
-        <Button kind="quiet" onclick={() => (isAll = true)}
+        <Button kind="quiet" onclick={() => void showAll()}
           ><Msg key="join.show_all" args={{ n: seats.length }} /></Button
         >
       {/if}
       {#if isNew}{@render form()}
       {:else}
-        <Button kind="quiet" onclick={() => (isNew = true)}><Msg key="join.other" /></Button>
+        <Button kind="quiet" onclick={() => void askName()}><Msg key="join.other" /></Button>
       {/if}
     {:else}
       <h2><Msg key="join.who_new" /></h2>

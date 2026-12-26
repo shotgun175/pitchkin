@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { App, ChangeAnswer } from '../app/app.svelte.ts';
   import { writeCopied } from '../app/clipboard.ts';
   import type { Leave } from '../app/leave.svelte.ts';
   import { groupUrl } from '../app/links.ts';
+  import { keepFocus } from '../app/page.ts';
   import { changeLinkOp, linkText, type LinkOp } from '../groups/links.ts';
   import { newLinkSecret } from '../groups/ops.ts';
   import { watchGroup, type GroupSource } from '../groups/watch.svelte.ts';
@@ -70,6 +71,7 @@
   const isOpen = $derived(last?.state === 'open' && listed !== last.op.link.to);
   const link = $derived(secret === null || isOpen ? null : groupUrl(origin, g, secret));
 
+  let turnedOff = $state<HTMLElement>();
   let busy = $state(false);
   let asked = $state<'change' | 'off' | null>(null);
   let said = $state<MessageKey | null>(null);
@@ -125,8 +127,12 @@
         isSame && last !== null ? last.op : changeLinkOp(g, secret, to, systemClock, systemRng);
       const answer = await app.change(op);
       asked = null;
-      if (answer.ok) tell(op);
-      else if (answer.why === 'offline' || answer.why === 'later') {
+      if (answer.ok) {
+        tell(op);
+        // The button that was pressed goes with what it did.
+        keepFocus();
+        if (!isOn) void tick().then(() => turnedOff?.querySelector('button')?.focus());
+      } else if (answer.why === 'offline' || answer.why === 'later') {
         last = { op, state: 'open', round: app.last };
         said = 'link.unsure';
         // The next round brings the link as it is. This trigger is content with no round from before.
@@ -220,12 +226,14 @@
           ><Msg key="join.again" /></Button
         >
       {:else}
-        <Card>
-          <p><Msg key="link.is_off" /></p>
-          <Button {busy} disabled={isOff} onclick={() => void change(true)}
-            ><Msg key="link.on" /></Button
-          >
-        </Card>
+        <div bind:this={turnedOff}>
+          <Card>
+            <p><Msg key="link.is_off" /></p>
+            <Button {busy} disabled={isOff} onclick={() => void change(true)}
+              ><Msg key="link.on" /></Button
+            >
+          </Card>
+        </div>
       {/if}
     {/if}
   </Screen>
