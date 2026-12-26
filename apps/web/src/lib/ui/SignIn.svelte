@@ -2,7 +2,7 @@
   import { tick, untrack } from 'svelte';
   import type { App } from '../app/app.svelte.ts';
   import type { Leave } from '../app/leave.svelte.ts';
-  import { focused, focusHeading, focusWrong } from '../app/page.ts';
+  import { focused, focusHeading, focusWrong, goesNext } from '../app/page.ts';
   import { submits } from '../app/typing.ts';
   import { Entrance, type EntrancePorts, type Tried } from '../auth/entrance.svelte.ts';
   import { firebaseClient } from '../auth/firebase.ts';
@@ -73,6 +73,7 @@
     return given;
   }
   const send = submits(async () => {
+    if (goesNext()) return false;
     since = focused();
     if (email.trim() === '') return entrance.lacks('email');
     return password === '' ? entrance.lacks('password') : entrance.password(take);

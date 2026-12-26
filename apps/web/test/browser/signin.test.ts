@@ -260,6 +260,33 @@ describe('a field that is empty', () => {
     expect(sentSecrets()).toEqual([]);
   });
 
+  it.each(['', EMAIL])(
+    'gets the focus from Enter in the one for the email, unsaid: "%s"',
+    async (email) => {
+      await show();
+      await field('Email').fill(email);
+      await field('Email').click();
+      await userEvent.keyboard('{Enter}');
+      await soon(() => expect(document.activeElement).toBe(input('current-password')));
+      await pause();
+      expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+      expect(sentSecrets()).toEqual([]);
+      // The button does not say "next", and whoever taps it hears what is missing.
+      await button('Sign in').click();
+      await expect.element(page.getByText(email === '' ? NO_EMAIL : NO_PASSWORD)).toBeVisible();
+    },
+  );
+
+  it('is none when both were filled in, and Enter in the one for the email signs in', async () => {
+    await show();
+    await field('Email').fill(EMAIL);
+    await userEvent.fill(passwordField(), PASSWORD);
+    await field('Email').click();
+    await userEvent.keyboard('{Enter}');
+    await hasGone();
+    expect(sentSecrets()).toHaveLength(1);
+  });
+
   it('is what the keyboard of the phone leads to next', async () => {
     await show();
     expect(input('username').getAttribute('enterkeyhint')).toBe('next');
