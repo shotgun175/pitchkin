@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatCount, formatDay, formatMoney, formatWhen } from '../../src/lib/i18n/intl.ts';
-import { i18n, LOCALES, negotiate, t } from '../../src/lib/i18n/index.svelte.ts';
+import type { MessageKey } from '../../src/lib/i18n/locale.ts';
+import { addTexts, i18n, LOCALES, negotiate, t } from '../../src/lib/i18n/index.svelte.ts';
 
 const languages = (...wanted: string[]): void =>
   void vi.spyOn(navigator, 'languages', 'get').mockReturnValue(wanted);
@@ -32,6 +33,15 @@ describe('negotiate', () => {
 
   it.each([undefined, null, [null, 3, 'en-XA']])('answers a browser that says %j', (browser) => {
     expect(negotiate('auto', browser as never)).toBe(Array.isArray(browser) ? 'en-XA' : 'en');
+  });
+});
+
+describe('a text that comes with a screen', () => {
+  it('is there once it was added', () => {
+    const key = 'added.later' as MessageKey;
+    expect(() => t(key)).toThrow('there is no text with the key added.later');
+    addTexts({ 'added.later': ['Hi ', { a: 'name' }] });
+    expect(t(key, { name: 'Bo' })).toBe('Hi Bo');
   });
 });
 
