@@ -170,6 +170,7 @@ It takes the production build, unlike `test:e2e`, and serves it with the real Wo
 - **A new kind of address** gets a line in `ADDRESSES` of `boot.spec.ts`, with the heading of its finished screen.
 - **A new header** goes into `apps/web/static/_headers`, into `HEADERS` in `apps/web/config/csp.ts` and into `headers.spec.ts`. That is three times on purpose: the last one is what the server must send, whatever it makes of the file. A rule that changes a header of an earlier rule takes it away first (`! Cache-Control`), or the answer has both values.
 - **A feature in `Permissions-Policy`** that a browser does not know is heard in Chromium only; WebKit and Firefox say nothing of it.
+- **A style attribute in a component** is counted in Chromium and Firefox only. WebKit lets it pass when it comes out of a template, as the elements of Svelte do, and shows it. So a green run in WebKit alone proves nothing about styles.
 
 The local server stands in for Cloudflare here. What Cloudflare adds or changes on the way shows only at the real address.
 

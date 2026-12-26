@@ -11,6 +11,8 @@ export default defineConfig<PitchkinOptions>({
   testDir: './specs-policy',
   // What the policy refuses is no matter of luck, and the invite of the owner works once in a run.
   retries: 0,
+  // Without a second try a busy computer must not look like a refusal: Firefox once took over 5 seconds to start.
+  expect: { timeout: 15_000 },
   webServer: [config.webServer ?? []].flat().map((server) => ({
     ...server,
     command: 'node scripts/e2e-stack.mjs --assets apps/web/build',
