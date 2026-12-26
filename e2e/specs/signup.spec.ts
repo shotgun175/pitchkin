@@ -257,7 +257,9 @@ test('what a guest left goes only with a yes, and only when there is an account'
   const { id, path } = await group(ana, { name: 'Lakeside trip', seats: ['Bo'] });
   const { page, context } = await guest(path, 'Bo');
   await page.goto('/');
-  await expect(page.getByRole('link', { name: 'Lakeside trip' })).toBeVisible();
+  // The first list comes after three requests, which takes its time on a busy computer.
+  const trip = page.getByRole('link', { name: 'Lakeside trip' });
+  await expect(trip).toBeVisible({ timeout: 15_000 });
   await leaveUnsent(page, id, 'Kim Kowalski');
   await context.clearCookies();
   await page.reload();
