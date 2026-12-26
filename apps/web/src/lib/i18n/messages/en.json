@@ -815,9 +815,13 @@
     "message": "Remove {name}?",
     "note": "Asks before something that was never sent is removed. name is a person or a group."
   },
+  "groups.removed_none": {
+    "message": "Nothing was removed. It was sent already, or removed in another window.",
+    "note": "After a tap on groups.remove, when there was nothing left to remove."
+  },
   "groups.removed_unsure": {
     "message": "One may have been sent already. It will come back if it was.",
-    "note": "After something was removed that the server may have got a moment before."
+    "note": "After something was removed that the server may have got a moment before. Also below groups.forget.title, in place of groups.forget.body."
   },
   "groups.restore": {
     "message": "Bring it back",

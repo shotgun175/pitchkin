@@ -216,6 +216,23 @@ describe('the screen of a group', () => {
     expect(went).toEqual(['/']);
   });
 
+  it.each([
+    ['a person', G, addSeat(1, seat(21), { name: 'Cleo' })],
+    ['the group', G2, createGroup(1, G2)],
+  ])('says so when there is nothing left to remove of %s', async (_, g, op) => {
+    const app = await holding(op);
+    await refuse(app, 1, 'seat_cap');
+    await showGroup(app, g);
+    await button('Remove').click();
+    await rest();
+    // Another tab sent it meanwhile, and this one has not read that yet.
+    vi.spyOn(app, 'remove').mockResolvedValueOnce({ dropped: 0, mayHaveLanded: [], unsure: 0 });
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+    await says('Nothing was removed. It was sent already, or removed in another window.');
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    expect(went).toEqual([]);
+  });
+
   it('cuts a long list short, but never what has a mark', async () => {
     for (let n = 10; n < 160; n += 1) world.server.addName(G, seat(n), `Person ${n}`);
     const app = await holding(addSeat(1, seat(5), { name: 'Zoe' }));
@@ -427,6 +444,29 @@ describe('a group that left the phone', () => {
       expect(await app.store.outbox()).toEqual([]);
       expect((await app.settings.all()).goneGroups).toEqual([]);
     });
+  });
+
+  it('says of a change that was sent without an answer that it may come back', async () => {
+    const app = await holding(addBill(1), addBill(2));
+    const [first] = await app.store.outbox();
+    if (first === undefined) throw new Error('there is no such item');
+    await app.store.commit({ outboxPut: [{ ...first, tries: 1 }] });
+    world.server.leave(G, `a:${ANA.account}`, 'removed');
+    await world.network(true);
+    world.timers.clock.advance(60_000);
+    await app.syncNow('change');
+    await showGroup(app);
+    await button('Remove from the list').click();
+    await says('One may have been sent already. It will come back if it was.');
+    expect(text()).not.toContain('Nobody else has them');
+  });
+
+  it('takes out only what is of the group', async () => {
+    const app = await left('removed', addBill(1));
+    await world.network(false);
+    await app.create(createGroup(2, G2));
+    await app.forgetGroup(G, [uuid('op', 1), uuid('op', 2)]);
+    expect((await app.store.outbox()).map(({ id }) => id)).toEqual([uuid('op', 2)]);
   });
 
   it('never says a name that is not for whoever is here now', async () => {

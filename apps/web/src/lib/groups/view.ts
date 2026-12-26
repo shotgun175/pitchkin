@@ -28,9 +28,10 @@ export type GroupRead = {
   added: ReadonlyMap<string, number | null>;
   /**
    * What whoever is here made in a group that is not on the phone, and what that says of how it left. It
-   * holds ids alone: what is in them is not told without the group.
+   * holds ids alone: what is in them is not told without the group. `unsure` says how many of them the server
+   * may have taken all the same: they were sent, and the group left before an answer came.
    */
-  kept: { ids: string[]; why: GoneReason | null };
+  kept: { ids: string[]; unsure: number; why: GoneReason | null };
 };
 
 /** A group of which nothing is known. */
@@ -39,7 +40,7 @@ export const NO_GROUP: GroupRead = {
   mark: null,
   goWith: new Map(),
   added: new Map(),
-  kept: { ids: [], why: null },
+  kept: { ids: [], unsure: 0, why: null },
 };
 
 /** The sentence for each way that a group can leave a phone. */
@@ -98,7 +99,11 @@ export async function readGroup(store: LocalStore, id: string): Promise<GroupRea
       (item) => item.g === id && theirs.has(item.id) && item.reason !== 'identity',
     );
     const why = kept.map(({ reason }) => reason).find(isGone) ?? null;
-    return { ...NO_GROUP, kept: { ids: kept.map((item) => item.id), why } };
+    // Every other reason is the server's answer to that very change.
+    const isUnsure = ({ tries, reason }: OutboxItem): boolean =>
+      tries > 0 && (reason === null || isGone(reason));
+    const unsure = kept.filter(isUnsure).length;
+    return { ...NO_GROUP, kept: { ids: kept.map((item) => item.id), unsure, why } };
   }
   const isRefused = items.some(({ reason }) => reason !== null);
   return {

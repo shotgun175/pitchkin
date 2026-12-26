@@ -75,7 +75,7 @@
   let asked = $state.raw<Asked | null>(null);
   let isAsking = $state(false);
   let busyItem = $state<string | null>(null);
-  let note = $state<'groups.removed_unsure' | 'groups.failed' | null>(null);
+  let note = $state<'groups.removed_unsure' | 'groups.removed_none' | 'groups.failed' | null>(null);
   /** Says that the person removed the group itself, so that its screen ends without a word about where it is. */
   let isRemoved = $state(false);
 
@@ -92,9 +92,13 @@
     note = null;
     isRemoved = isGroup;
     try {
-      const { unsure } = await app.remove(item);
-      if (unsure > 0) note = 'groups.removed_unsure';
-      if (!isGroup) isAsking = false;
+      const { dropped, unsure } = await app.remove(item);
+      if (dropped === 0) {
+        // Another tab was first, so the group may well be there now.
+        isRemoved = false;
+        note = 'groups.removed_none';
+      } else if (unsure > 0) note = 'groups.removed_unsure';
+      if (!isGroup || dropped === 0) isAsking = false;
       else if (unsure === 0) goHome();
     } catch {
       isRemoved = false;
@@ -189,11 +193,10 @@
         </Banner>
       {/if}
       {#if note !== null && !isAsking}
-        <Banner tone="warn" ondismiss={() => (note = null)} dismissLabel={t('banner.dismiss')}
-          >{#if note === 'groups.failed'}<Msg key="groups.failed" />{:else}<Msg
-              key="groups.removed_unsure"
-            />{/if}</Banner
-        >
+        <Banner tone="warn" ondismiss={() => (note = null)} dismissLabel={t('banner.dismiss')}>
+          <!-- i18n-lint key: none of them has an argument -->
+          <Msg key={note} />
+        </Banner>
       {/if}
 
       {#if view.group === null || view.loading}
