@@ -51,7 +51,6 @@ export const clearMarker = (): void => localStorage.removeItem(PENDING);
  * the tab that is about to empty it leaves it to them. What a person asked for here stays.
  */
 export function yieldMarker(): void {
-  // i18n-lint words: the beginning of a marker
   if (marker()?.startsWith('elsewhere:') === true) clearMarker();
 }
 /**
