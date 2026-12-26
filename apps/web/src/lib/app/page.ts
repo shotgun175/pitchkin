@@ -94,7 +94,7 @@ const COVERED = 3_000;
 /**
  * Has a look taken at who is here when the browser brings this page back as it was left, out of its memory.
  * Somebody may have signed out or come in meanwhile, of which such a page hears nothing. It is covered from
- * the moment in which it is put away until the look has ended.
+ * the moment in which it is put away until the look has ended, and then the focus goes back to where it was.
  *
  * @returns A function that ends this.
  */
@@ -104,11 +104,29 @@ export function watchReturn(look: () => Promise<void>): () => void {
   const { dataset } = document.documentElement;
   const uncover = (): boolean => delete dataset['away'];
   let times = 0;
+  /** What had the focus, and the heading of the screen, when the page was covered. */
+  let had: Element | null = null;
+  let title: Element | null = null;
+  /** Gives the focus back, which nothing that is covered can hold. */
+  function giveBack(): void {
+    if (had instanceof HTMLElement && had !== document.body) {
+      had.focus({ preventScroll: true });
+      if (focused() === had) return;
+    } else if (title === null || title.isConnected) return;
+    // An open sheet lets nothing outside it have the focus. The inner one of two comes last.
+    const sheet = [...document.querySelectorAll<HTMLElement>('dialog[open] h2')].at(-1);
+    if (sheet === undefined) focusHeading();
+    else sheet.focus({ preventScroll: true });
+  }
   addEventListener(
     'pagehide',
     ({ persisted }) => {
       if (!persisted) return;
       times += 1;
+      if (dataset['away'] === undefined) {
+        had = focused();
+        title = document.querySelector('main h1');
+      }
       // app.css hides what is marked so.
       dataset['away'] = '';
     },
@@ -116,12 +134,15 @@ export function watchReturn(look: () => Promise<void>): () => void {
   );
   addEventListener(
     'pageshow',
-    ({ persisted }) => {
-      if (!persisted) return;
+    () => {
+      // Not every browser says so when it brings a page back, and what is covered must not stay so.
+      if (dataset['away'] === undefined) return;
       const mine = times;
       const late = new Promise<void>((done) => setTimeout(done, COVERED));
       void Promise.race([look().catch(() => undefined), late]).then(() => {
-        if (mine === times) uncover();
+        if (mine !== times) return;
+        uncover();
+        giveBack();
       });
     },
     { signal },

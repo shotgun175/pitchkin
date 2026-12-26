@@ -141,6 +141,8 @@ a {
 }
 
 /* A page that the browser brings back as it was left is covered until the app knows who is here (page.ts). */
-html[data-away] {
+html[data-away],
+/* Browsers show a modal dialog whatever the page around it says. */
+html[data-away] dialog {
   visibility: hidden;
 }

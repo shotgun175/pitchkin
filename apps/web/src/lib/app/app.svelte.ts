@@ -816,6 +816,9 @@ export class App {
       await this.pendingOut.resume();
       return;
     }
+    // Another tab has begun to sign the phone out, and may not have been able to delete what this one holds.
+    if (await isCertain(this.p.limit)) this.gone();
+    if (this.isOver()) return;
     // The tab with the sign-in may be closed before it has looked at the notices of the phone.
     this.push.isDue = true;
     this.isSignedOut = false;
