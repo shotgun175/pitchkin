@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { InviteCheckSchema, parseWith } from '@pitchkin/engine';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { lacksApp } from '../../e2e/assets.ts';
 import {
   appPort,
   BLOCK_SIZE,
@@ -26,7 +27,7 @@ import {
   takeBlock,
 } from '../../e2e/stack.ts';
 import { clock } from '../../e2e/ports/clock.ts';
-import { lacksApp, parentOf, readArgs, runStack, seedStatements, workerOf } from '../e2e-stack.mjs';
+import { parentOf, readArgs, runStack, seedStatements, workerOf } from '../e2e-stack.mjs';
 
 let folder = '';
 /** What the servers say, and what the stack itself has to complain about. */
@@ -228,6 +229,8 @@ describe('the command', () => {
         'Run: npm run build',
       );
       expect(lacksApp(folder, join(folder, 'apps', 'web', 'build'))).not.toContain('e2e');
+      for (const more of ['build-e2e-b', 'build-e2e-kill'])
+        expect(lacksApp(folder, join(folder, 'apps', 'web', more))).toContain('build:e2e');
       expect(lacksApp(folder, join(folder, 'mine'))).toContain(`Build it into ${folder}`);
     });
   });

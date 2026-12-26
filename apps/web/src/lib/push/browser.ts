@@ -104,6 +104,11 @@ export class PushNotices {
   private readonly lock: Lock = webLock;
   /** Says that `settle` has something to do, once the server has said what it knows of this session. */
   isDue = true;
+  /**
+   * Counts the beginnings and the ends of choices in this tab: what the server said before the last of them says
+   * nothing of it.
+   */
+  choices = 0;
 
   /** Creates it; nothing is asked before a tap. */
   constructor(p: PushPorts) {
@@ -137,7 +142,7 @@ export class PushNotices {
     if (browser.permission() === null) return 'unsupported';
     const permission = await browser.ask();
     if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'dismissed';
-    return (await this.lock.run(PUSH_LOCK, () => this.begin(key))) as NoticesAnswer;
+    return this.choose(() => this.begin(key));
   }
 
   /**
@@ -147,7 +152,7 @@ export class PushNotices {
    * @returns Whether all is done; if not, `settle` does the rest.
    */
   async turnOff(): Promise<boolean> {
-    return (await this.lock.run(PUSH_LOCK, async () => {
+    return this.choose(async () => {
       const me = this.p.who();
       if (me === null) return true;
       const settings = this.p.settings();
@@ -164,7 +169,22 @@ export class PushNotices {
       const manager = await this.p.browser.manager();
       await (await manager?.getSubscription())?.unsubscribe();
       return !isUnheard(sent);
-    })) as boolean;
+    });
+  }
+
+  /** Does what the person chose, while no other tab is at the notices. */
+  private async choose<T>(work: () => Promise<T>): Promise<T> {
+    const counted = async (): Promise<T> => {
+      this.choices += 1;
+      try {
+        return await work();
+      } finally {
+        // A round that began meanwhile may still be answered from before.
+        this.choices += 1;
+      }
+    };
+    // Whoever waits for a lock gets it, so this is never 'taken'.
+    return (await this.lock.run(PUSH_LOCK, counted)) as T;
   }
 
   /**
@@ -172,15 +192,18 @@ export class PushNotices {
    * person nothing, and leaves a phone alone on which nobody chose anything.
    *
    * @param cfg What a sync has just said of the session that is here now.
+   * @param since The number of choices when that sync began.
    * @returns False when it has to be done again: there was no network or no service worker yet, the server
-   *   was down, or the address of the last person could not be ended.
+   *   was down, the address of the last person could not be ended, or the person chose something meanwhile.
    */
-  async settle(cfg: SyncConfig): Promise<boolean> {
+  async settle(cfg: SyncConfig, since = this.choices): Promise<boolean> {
     const { browser } = this.p;
     // On an iPhone Safari has the session of the installed app, but not its settings: what it sends would
     // turn the notices of the app off.
     if (browser.isAppleTab() || browser.permission() === null) return true;
-    return (await this.lock.run(PUSH_LOCK, () => this.mend(cfg))) as boolean;
+    return (await this.lock.run(PUSH_LOCK, async () =>
+      since === this.choices ? this.mend(cfg) : false,
+    )) as boolean;
   }
 
   /** Subscribes for the first time, or anew, and has the server know. */

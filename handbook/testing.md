@@ -192,6 +192,22 @@ It takes the production build, unlike `test:e2e`, and serves it with the real Wo
 
 The local server stands in for Cloudflare here. What Cloudflare adds or changes on the way shows only at the real address.
 
+## From one version of the app to the next
+
+`e2e/specs/service-worker.spec.ts` gives a phone one build and then another, as a deployment does. `npm run build:e2e` makes the builds: `apps/web/build-e2e`, which all other tests use, `build-e2e-b`, the same code under another build id, and `build-e2e-kill`, which has the kill switch. For anything else the first is enough, and `node scripts/app-build.mjs --env e2e` makes only that one. On GitHub only the part with the project `iphone-chromium` makes all three (`builds: all` in `ci.yml`), because only that project looks at a service worker.
+
+`startSite` in `e2e/two-builds.ts` gives a test an address of its own, where `serve('b')` puts the next build in the place of the last one. The files come from there with the headers of `_headers`; requests to `/api` go on to the Worker of the stack. The stack itself always serves the same build: a new one there would reach the phones of the tests that run beside it. The browser keeps nothing of one address for another, but the cookies hold for all of `localhost`, so the phones of `account` and `guest` are signed in there too.
+
+- A new version comes by itself only in the first 3 seconds of a page that nobody has touched. A test that wants the button presses a key first.
+- Call `endWorkers` before a new worker has to take over. Playwright is a debugger, and with one Chromium now and then keeps the old worker alive after it was told to make room.
+- Only `iphone-chromium` runs this file, `offline.spec.ts` and `push.spec.ts`: Playwright has its tools for service workers in Chromium alone.
+
+`e2e/specs/push.spec.ts` hands messages to the service worker with the browser's own tools. No push service is asked: a stand-in gives the page an address, which the Worker stores and never writes to, because the local environments have no scheduled job. It needs the full Chromium, which `playwright install chromium` brings along, because the small one that the other tests use shows no notices. That browser asks its maker for things by itself, and the options at the top of the file keep it from that.
+
+`e2e/specs/timing.spec.ts` measures how long a slow phone takes to show 20 groups. It runs only with `E2E_SCOPE=full`, writes a line to the summary of the job, and never fails a run.
+
+A journey that proves something of `tests/parity/features.json` with the layer `e2e` ends its title in the id, as in `[group.create]`.
+
 ## Golden cases and frozen fixtures
 
 Golden cases under `packages/engine/test/golden/cases/` are worked out by hand, with the arithmetic in each case's `why`; CONTRIBUTING.md says how to add one. If the engine and a golden case disagree, find which one breaks the rule before changing either, and never paste the engine's answer into a case.

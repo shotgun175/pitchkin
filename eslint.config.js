@@ -239,6 +239,7 @@ export default defineConfig([
     '**/dist/',
     'apps/web/build/',
     'apps/web/build-e2e/',
+    'apps/web/build-e2e-*/',
     'apps/web/.svelte-kit/',
     'coverage/',
     '**/test-results/',

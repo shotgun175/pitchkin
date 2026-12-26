@@ -568,8 +568,8 @@ describe('eslint.config.js (spec 12.2)', () => {
     ).toEqual([]);
   }, 60_000);
 
-  it('leaves both builds of the app alone', async () => {
-    for (const folder of ['build', 'build-e2e'])
+  it('leaves the builds of the app alone', async () => {
+    for (const folder of ['build', 'build-e2e', 'build-e2e-b', 'build-e2e-kill'])
       expect(await eslint.isPathIgnored(`apps/web/${folder}/x.js`), folder).toBe(true);
   });
 });
