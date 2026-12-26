@@ -210,14 +210,20 @@ describe('a group that was put away because nobody used it', () => {
     });
   };
 
-  it('still gives its link, which brings it back, and changes nothing about it', async () => {
+  it('still gives its link, which brings it back, and can turn it off', async () => {
     putAway('dormant');
     await show(await world.started());
     await says('Anyone with this link can join Book club and see everything in it.');
     await button('Copy').click();
     expect(copy.mock.lastCall).toEqual([textOf(OLD)]);
     expect(text()).not.toContain('deleted');
+    // The server would refuse a new one.
     expect(button('Make a new link').query()).toBeNull();
+    await button('Turn off the link').click();
+    await answer('Turn off the link');
+    await says('This group was put away because nobody used it, and its link is off.');
+    expect(linkNow()).toBeNull();
+    await soon(() => expect(document.activeElement).toBe(document.querySelector('main h1')));
   });
 
   it('has none when it was off by then', async () => {

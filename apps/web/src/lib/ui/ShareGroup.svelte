@@ -175,8 +175,10 @@
   <Screen title={t('groups.share')} back={`/g/${view?.id ?? g}`}>
     {#if view === null}
       <Busy label={t('ui.loading')} />
-    {:else if away !== null && away !== 'dormant'}
-      <p><Msg key={away === 'deleted' ? 'link.deleted' : 'link.away_off'} /></p>
+    {:else if away === 'deleted'}
+      <p><Msg key="link.deleted" /></p>
+    {:else if away !== null && secret === null && !isOpen}
+      <p><Msg key="link.away_off" /></p>
     {:else if isUnsent}
       <p><Msg key="link.unsent" /></p>
     {:else}
@@ -215,20 +217,20 @@
           </div>
           <MaskedLink {link} />
         </Card>
-        <!-- Of a group that is not in use the server changes nothing. -->
-        {#if away === null}
-          <Card title={t('link.change.why')}>
+        <Card title={t('link.change.why')}>
+          <!-- The server gives no new link to a group that is not in use. -->
+          {#if away === null}
             <p><Msg key="link.change.body" /></p>
             <Button kind="quiet" disabled={isOff} onclick={() => (asked = 'change')}
               ><Msg key="link.change" /></Button
             >
-            <p><Msg key="link.off.about" /></p>
-            <Button kind="quiet" disabled={isOff} onclick={() => (asked = 'off')}
-              ><Msg key="link.off" /></Button
-            >
-            <small><Msg key="link.change.later" /></small>
-          </Card>
-        {/if}
+          {/if}
+          <p><Msg key="link.off.about" /></p>
+          <Button kind="quiet" disabled={isOff} onclick={() => (asked = 'off')}
+            ><Msg key="link.off" /></Button
+          >
+          <small><Msg key="link.change.later" /></small>
+        </Card>
       {:else if isOpen}
         <!-- The same change as the one that nobody can say of whether it was made. -->
         <Button {busy} disabled={isOff} onclick={() => void change(last?.op.link.to != null)}
