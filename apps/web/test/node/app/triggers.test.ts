@@ -16,6 +16,8 @@ class Page {
   isOnline = true;
   isVisible = true;
   isStoreAway = false;
+  /** Says that something in the queue waits to be sent. */
+  hasUnsent = false;
   who: Who = 'here';
   /** What the next rounds do, in order; then all are done. */
   readonly script: (() => Ended | Promise<Ended>)[] = [];
@@ -26,6 +28,7 @@ class Page {
     meta: () => (this.isStoreAway ? Promise.reject(new Error('no')) : Promise.resolve(this.meta)),
     isOnline: () => this.isOnline,
     isVisible: () => this.isVisible,
+    hasUnsent: () => this.hasUnsent,
     who: () => this.who,
     round: async () => {
       this.rounds.push(this.now);
@@ -262,6 +265,42 @@ describe('the triggers of a sync', () => {
       await page.pass(8 * SECOND);
       expect(page.rounds, first).toHaveLength(2);
     }
+  });
+
+  it.each(['open', 'online', 'tick'] as const)(
+    'go again soon while something waits to be sent, whatever began the round that failed: %s',
+    async (first) => {
+      const page = new Page();
+      page.hasUnsent = true;
+      page.fail(2);
+      // The start asks for a round of the clock itself.
+      if (first !== 'tick') void page.triggers.fire(first);
+      await page.pass(2_499);
+      expect(page.rounds).toHaveLength(1);
+      await page.pass(5_001);
+      expect(page.rounds).toHaveLength(2);
+      // From the second time on it waits longer: a phone without a network must not knock all the time.
+      const [, second = 0] = page.rounds;
+      await page.pass(second + 4_999 - page.now);
+      expect(page.rounds).toHaveLength(2);
+      await page.pass(10_001);
+      expect(page.rounds).toHaveLength(3);
+    },
+  );
+
+  it('do not begin with the first wait again when the network comes and goes', async () => {
+    const page = new Page();
+    page.hasUnsent = true;
+    page.fail(3);
+    void page.triggers.fire('online');
+    await page.pass(2 * SECOND);
+    await page.triggers.fire('online');
+    await page.pass(0);
+    expect(page.rounds).toHaveLength(2);
+    await page.pass(4_999);
+    expect(page.rounds).toHaveLength(2);
+    await page.pass(10_001);
+    expect(page.rounds).toHaveLength(3);
   });
 
   it('ask a server that never answers less often each time', async () => {

@@ -240,6 +240,7 @@ export class App {
       after,
       isVisible,
       isOnline: () => this.p.isOnline(),
+      hasUnsent: () => this.unsent.waiting > 0,
       meta: () => this.store.meta(),
       round: () => this.round(),
       who: () => (this.identity !== null ? 'here' : this.isSignedOut ? 'nobody' : 'unknown'),
