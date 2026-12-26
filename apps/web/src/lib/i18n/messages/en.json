@@ -697,7 +697,7 @@
   },
   "groups.loading.later": {
     "message": "This group couldn't be loaded yet. Pitchkin keeps trying.",
-    "note": "In a group of which the phone has only a part, when the server did not give the rest."
+    "note": "On the screen of a group of which the phone has nothing or only a part, when the server did not give the rest."
   },
   "groups.loading.offline": {
     "message": "The rest of this group comes when you're online.",

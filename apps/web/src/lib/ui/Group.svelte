@@ -46,6 +46,8 @@
   );
   const { view, read } = $derived(group);
   const name = $derived(view === null ? '' : (view.group?.name ?? view.member.name));
+  /** The title without a name. */
+  const title = $derived(view === null && group.isTried ? t('groups.gone.title') : t('ui.loading'));
   const isDeleted = $derived(
     view !== null && (view.member.deleted_at !== null || view.group?.del === 1),
   );
@@ -156,9 +158,10 @@
 {:else if group.state === 'gone'}
   <GroupGone {app} {leave} {g} entry={group.entry} kept={read.kept} />
 {:else}
-  <Screen title={name === '' ? t('ui.loading') : name} raw={name !== ''} back="/" tabs>
+  <Screen title={name === '' ? title : name} raw={name !== ''} back="/" tabs>
     {#if view === null}
-      <Busy label={t('ui.loading')} />
+      {#if group.isTried}<Live role="status"><p><Msg key="groups.loading.later" /></p></Live>
+      {:else}<Busy label={t('ui.loading')} />{/if}
     {:else}
       <div class="about">
         <Tile seed={view.id} {name} />

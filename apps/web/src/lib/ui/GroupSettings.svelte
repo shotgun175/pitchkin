@@ -221,7 +221,8 @@
 {:else}
   <Screen title={t('groups.settings')} back={`/g/${view?.id ?? g}`}>
     {#if view === null}
-      <Busy label={t('ui.loading')} />
+      {#if group.isTried}<Live role="status"><p><Msg key="groups.loading.later" /></p></Live>
+      {:else}<Busy label={t('ui.loading')} />{/if}
     {:else}
       <!-- i18n-lint key: none of them has an argument -->
       {#if off !== null}<Live role="status"><p class="off"><Msg key={off} /></p></Live>{/if}

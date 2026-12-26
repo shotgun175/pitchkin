@@ -184,6 +184,7 @@ export class App {
   private working = 0;
   /** How many sign-ins have ended on this phone, in any tab. */
   private signIns = 0;
+  private heardCount = $state(0);
   /** Says that the server has said that nobody is signed in. */
   private isSignedOut = false;
   /** Counts the syncs that got an answer. */
@@ -343,6 +344,10 @@ export class App {
   /** Says whether the server has answered since somebody came, or since the start. */
   get answered(): boolean {
     return this.isSettled;
+  }
+  /** How many rounds of this tab have brought an answer. One more says that the phone has news of its groups. */
+  get heard(): number {
+    return this.heardCount;
   }
   /** Says whether that first round has ended, or could not even begin: nobody has to wait for it now. */
   get tried(): boolean {
@@ -978,7 +983,11 @@ export class App {
       if (outcome !== null && !this.isOver()) this.lastOutcome = outcome;
       await this.settle(before, outcome?.status ?? null, outcome ?? undefined);
       // Only an answer from after the last sign-in says what the server knows of this session.
-      if (this.answers > answers) void this.settlePush();
+      if (this.answers > answers) {
+        void this.settlePush();
+        // What the round brought is stored and shown by now.
+        this.heardCount += 1;
+      }
       const isBusy = outcome?.status === 'busy';
       // Of whoever came since, it says nothing.
       if (signIns === this.signIns) {

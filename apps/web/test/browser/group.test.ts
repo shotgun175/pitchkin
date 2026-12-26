@@ -299,6 +299,44 @@ describe('how Loading ends', () => {
     expect(button('Remove from the list').elements()).toHaveLength(0);
   });
 
+  it('for a group that nobody knows only once the server was asked', async () => {
+    const app = await world.started();
+    const { length } = world.syncs;
+    await showGroup(app, G2);
+    // The round before this ended a moment ago, so the next one has to wait.
+    await says("This group couldn't be loaded yet. Pitchkin keeps trying.");
+    expect(world.syncs).toHaveLength(length);
+    expect(text()).not.toContain("isn't on this phone");
+    await world.pass(5_000);
+    await says("This group isn't on this phone.");
+    expect(world.syncs).toHaveLength(length + 1);
+  });
+
+  it('for a group that nobody knows not while the server fails', async () => {
+    const app = await world.started();
+    world.timers.clock.advance(60_000);
+    world.before = () => problem(500, 'internal');
+    await showGroup(app, G2);
+    await says("This group couldn't be loaded yet.");
+    await world.pass(5_000);
+    expect(text()).not.toContain("isn't on this phone");
+    world.before = () => null;
+    await world.pass(20_000);
+    await says("This group isn't on this phone.");
+    // Without a network there is nobody to ask, and what is said stays.
+    await world.network(false);
+    await world.network(true);
+    expect(text()).toContain("isn't on this phone");
+  });
+
+  it('in the settings too', async () => {
+    const app = await world.started();
+    await showSettings(app, G2);
+    await says("This group couldn't be loaded yet.");
+    await world.pass(5_000);
+    await says("This group isn't on this phone.");
+  });
+
   it('for somebody who is not signed in', async () => {
     world.session = null;
     const app = await world.started();
