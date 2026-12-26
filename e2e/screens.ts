@@ -317,6 +317,8 @@ export const SCREENS: readonly Screen[] = [
   {
     id: 'join-kept',
     route: '/g/[id]',
+    // For a while, in which the app tries to send what was made.
+    isOffline: true,
     open: async (w) => {
       const { path, id } = await w.trip();
       const { page, context } = await w.people.guest(path, NAMES.bo);
