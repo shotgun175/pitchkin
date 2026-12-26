@@ -54,8 +54,11 @@ export function yieldMarker(): void {
   // i18n-lint words: the beginning of a marker
   if (marker()?.startsWith('elsewhere:') === true) clearMarker();
 }
-/** Says that the marker by which a sign-out was begun is gone. A phone that had no room for one had none. */
-export const isGone = (mark: string | null): boolean => mark !== null && marker() !== mark;
+/**
+ * Says that the marker by which a sign-out was begun is gone. A phone that had no room for one had none, and
+ * then one that is there now is of another sign-out.
+ */
+export const isGone = (mark: string | null): boolean => marker() !== mark;
 
 /** Waits for something, but not for longer than a time; it rejects when that is over. */
 export function within<T>(ms: number, work: Promise<T>, limit: Limit = realLimit): Promise<T> {
@@ -88,10 +91,14 @@ const stepsFor = (
   name: string,
   own: BroadcastChannel | null,
   why: WhyWiped,
+  isOver: () => boolean,
 ): Record<WipeStep, () => Promise<unknown>> => ({
   push: async () => {
-    for (const { pushManager } of await workers())
-      await (await (pushManager as PushManager | undefined)?.getSubscription())?.unsubscribe();
+    for (const { pushManager } of await workers()) {
+      const subscription = await (pushManager as PushManager | undefined)?.getSubscription();
+      // The page may have stood still meanwhile, and then this may be somebody else's.
+      if (!isOver()) await subscription?.unsubscribe();
+    }
   },
   notices: closeNotices,
   badge: async () => {
@@ -128,6 +135,7 @@ const stepsFor = (
  * @param o.limit Ends a step that takes too long.
  * @param o.mark The marker by which it was begun. Once that is gone nothing more is done.
  * @param o.turn Waits until this tab may go on, before the others are told and what the person made goes.
+ *   After false nothing more is done.
  * @returns The steps that failed and whose data may still be there; none when the phone is clean.
  */
 export async function wipePhone(
@@ -137,17 +145,16 @@ export async function wipePhone(
     why?: WhyWiped;
     limit?: Limit;
     mark?: string | null;
-    turn?: () => Promise<void>;
+    turn?: () => Promise<boolean>;
   } = {},
 ): Promise<WipeStep[]> {
   const failed: WipeStep[] = [];
-  for (const [step, run] of Object.entries(stepsFor(name, o.own ?? null, o.why ?? 'other_tab')) as [
-    WipeStep,
-    () => Promise<unknown>,
-  ][]) {
-    if (step === 'tabs') await o.turn?.();
+  const isOver = (): boolean => o.mark !== undefined && isGone(o.mark);
+  const steps = stepsFor(name, o.own ?? null, o.why ?? 'other_tab', isOver);
+  for (const [step, run] of Object.entries(steps) as [WipeStep, () => Promise<unknown>][]) {
+    if (step === 'tabs' && (await o.turn?.()) === false) return [];
     // Nothing may be waited for between this look and the step, or another tab could finish in between.
-    if (isGone(o.mark ?? null)) return [];
+    if (isOver()) return [];
     try {
       await within(PATIENCE, run(), o.limit);
     } catch {

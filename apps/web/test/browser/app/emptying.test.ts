@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App, AppPorts } from '../../../src/lib/app/app.svelte';
 import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
+import { call } from '../../../src/lib/auth/api';
+import { DexieStore } from '../../../src/lib/db/store';
 import { SYNC_LOCK, type Reply } from '../../../src/lib/sync';
+import { FakeWeb, type Answer } from '../../node/auth/web';
 import { addBill } from '../../node/sync/helpers/make';
-import { until } from '../db/names';
-import { asks, MOM, problem, World } from './tab';
+import { ANA } from '../../node/sync/helpers/phone';
+import { deleteDatabase, until } from '../db/names';
+import { FakePush } from '../fixtures/fake-push';
+import { asks, GUEST, MOM, problem, World } from './tab';
 
 // A phone is signed out from elsewhere, and while one page empties it others go on.
 
@@ -35,17 +40,28 @@ const signsOut = ({ path }: { path: string }): Reply | null => {
 /** One tab hears that the phone was signed out from elsewhere; the cookie went with that answer. */
 function hears(app: App): void {
   world.session = null;
-  app['heed'](problem(401, 'device_revoked'), app['signIns']);
+  app['heed'](problem(401, 'device_revoked'), app['signIns'], app.identity?.tag ?? null);
   app['endIfRevoked']();
 }
 
-/** Holds the next look at the workers, which is the first step of a wipe, until it is let go. */
-function holdNext(): () => void {
+/** Waits for what is still on its way: a word to the other tabs, or a database that is deleted. */
+const moment = (): Promise<void> => new Promise((done) => setTimeout(done, 300));
+
+/** Says that a page has come to the step that is held. */
+let isStanding = false;
+/**
+ * Holds the next look at the workers, which is the first step of a wipe, until it is let go.
+ *
+ * @param workers What the page sees when it goes on.
+ */
+function holdNext(workers: unknown[] = []): () => void {
+  isStanding = false;
   let letGo: () => void = () => undefined;
   const held = new Promise<void>((done) => (letGo = done));
   vi.spyOn(navigator.serviceWorker, 'getRegistrations').mockImplementationOnce(async () => {
+    isStanding = true;
     await held;
-    return [];
+    return workers as ServiceWorkerRegistration[];
   });
   return letGo;
 }
@@ -53,17 +69,18 @@ function holdNext(): () => void {
 /** A page that stands still in the first step of the emptying, and what lets it go on. */
 async function standing(
   first: () => void = () => undefined,
+  workers: unknown[] = [],
 ): Promise<{ one: App; goOn: () => Promise<void> }> {
   const one = await world.started(FROZEN);
   first();
-  const letGo = holdNext();
+  const letGo = holdNext(workers);
   hears(one);
-  expect([one.phase, hasMarker()]).toEqual(['ending', true]);
+  expect(one.phase).toBe('ending');
+  await until(() => isStanding);
   const goOn = async (): Promise<void> => {
     letGo();
     await until(() => one.phase === 'ended');
-    // A word to the other tabs is on its way for a moment, and a database that is deleted too.
-    await new Promise((done) => setTimeout(done, 300));
+    await moment();
   };
   return { one, goOn };
 }
@@ -142,6 +159,175 @@ describe('a page that stands still while it empties the phone', () => {
     expect(await whatIsHere(two)).toEqual(['ready', MOM, 1]);
     expect(hasMarker()).toBe(false);
   });
+
+  it('ends no notices that belong to the next person', async () => {
+    const unsubscribe = vi.fn(() => Promise.resolve(true));
+    const pushManager = { getSubscription: () => Promise.resolve({ unsubscribe }) };
+    const { goOn } = await standing(undefined, [{ pushManager }]);
+    const next = await world.started();
+    await next.enter(asks(world, MOM));
+    await world.quiet();
+    await goOn();
+    expect(unsubscribe).not.toHaveBeenCalled();
+  });
+
+  describe('on a phone that has no room for the marker', () => {
+    let hasRoom: () => void;
+    const noRoom = (): void => {
+      const real = Storage.prototype.setItem;
+      const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+        this: Storage,
+        key,
+        value,
+      ) {
+        if (key === PENDING) throw new DOMException('full', 'QuotaExceededError');
+        real.call(this, key, value);
+      });
+      hasRoom = () => full.mockRestore();
+    };
+
+    it('leaves the next person and their bill alone', async () => {
+      const { goOn } = await standing(noRoom);
+      expect(hasMarker()).toBe(false);
+      const next = await world.started();
+      await momTypes(next);
+      await goOn();
+      expect(await whatIsHere(next)).toEqual(['ready', MOM, 1]);
+    });
+
+    it('leaves alone the marker of a sign-out that they have begun since', async () => {
+      const { goOn } = await standing(noRoom);
+      const next = await world.started();
+      await momTypes(next);
+      hasRoom();
+      expect(await next.signOut({ waiting: 1, blocked: 0 })).toEqual({ ended: 'offline' });
+      const mark = localStorage.getItem(PENDING);
+      expect(mark).not.toBeNull();
+      await goOn();
+      expect(localStorage.getItem(PENDING)).toBe(mark);
+    });
+  });
+
+  it.each(['goes on', 'is gone'])(
+    'leaves nothing of the last person when the phone cannot store who came, and the page %s',
+    async (how) => {
+      const two = await world.started();
+      await world.network(false);
+      await two.create(addBill(1));
+      const { one, goOn } = await standing();
+      const real = DexieStore.prototype.commit;
+      const full = vi.spyOn(DexieStore.prototype, 'commit').mockImplementation(function (
+        this: DexieStore,
+        c,
+      ) {
+        const isNews = c.meta?.identity?.tag === MOM.tag;
+        return isNews
+          ? Promise.reject(new DOMException('full', 'QuotaExceededError'))
+          : real.call(this, c);
+      });
+      await expect(two.enter(asks(world, MOM))).rejects.toThrow('full');
+      expect(hasMarker()).toBe(true);
+      await world.stop(two);
+      full.mockRestore();
+      if (how === 'goes on') await goOn();
+      else await world.stop(one);
+      world.before = () => ({ kind: 'offline' });
+      const next = await world.started();
+      expect([next.phase, next.identity]).toEqual(['signed_out', null]);
+      expect((await next.store.groups().catch(() => [])).length).toBe(0);
+    },
+  );
+});
+
+describe('a page that stood still before it heard of the sign-out', () => {
+  let web: FakeWeb;
+  beforeEach(() => {
+    web = new FakeWeb().install();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['a screen', 'the notices'])(
+    'leaves the next person alone, when %s asked for the last one',
+    async (who) => {
+      const fake = new FakePush();
+      world.server.config = await fake.config(null);
+      let hear: (() => void) | null = null;
+      const revoked = <T>(answer: T): Promise<T> =>
+        new Promise((done) => (hear = () => done(answer)));
+      web.answer = () => revoked<Answer>({ status: 401, json: { code: 'device_revoked' } });
+      world.before = ({ path }) =>
+        path === '/api/push/subscription' ? revoked(problem(401, 'device_revoked')) : null;
+      const one = await world.started();
+      const late = await world.started({ push: fake.browser });
+      await world.pass(5_000);
+      const asked: Promise<unknown> =
+        who === 'a screen'
+          ? call('POST', '/api/auth/passkey/options', { purpose: 'add' })
+          : late.turnOnNotices().catch(() => undefined);
+      await until(() => hear !== null);
+      // From here on that page stands still: what the others say waits for it.
+      const channel = late['channel'] as BroadcastChannel;
+      const hearsWord = channel.onmessage as (e: MessageEvent) => void;
+      const words: MessageEvent[] = [];
+      channel.onmessage = (e) => void words.push(e as MessageEvent);
+      world.before = signsOut;
+      expect(await one.signOut(null)).toEqual({ ended: 'online' });
+      await world.stop(one);
+      const next = await world.started();
+      await momTypes(next);
+      expect(words.length).toBeGreaterThan(0);
+      (hear as (() => void) | null)?.();
+      await asked;
+      await until(() => late.phase === 'ended');
+      for (const word of words) hearsWord.call(channel, word);
+      await moment();
+      expect(await whatIsHere(next)).toEqual(['ready', MOM, 1]);
+      expect(hasMarker()).toBe(false);
+    },
+  );
+
+  it('keeps nobody from typing while it stands still again', async () => {
+    const late = await world.started(FROZEN);
+    const { signIns } = late as unknown as { signIns: number };
+    const tag = late.identity?.tag ?? null;
+    (late['channel'] as BroadcastChannel).onmessage = null;
+    const other = await world.started();
+    hears(other);
+    await until(() => other.phase === 'ended');
+    const next = await world.started();
+    await next.enter(asks(world, MOM));
+    await world.quiet();
+    await world.network(false);
+    const goOn = holdNext();
+    late['heed'](problem(401, 'device_revoked'), signIns, tag);
+    late['endIfRevoked']();
+    await moment();
+    await next.create(addBill(1));
+    goOn();
+    await until(() => late.phase === 'ended');
+    await moment();
+    expect(await whatIsHere(next)).toEqual(['ready', MOM, 1]);
+    expect(hasMarker()).toBe(false);
+  });
+
+  it('leaves alone the marker that is there already', async () => {
+    const late = await world.started(FROZEN);
+    const { signIns } = late as unknown as { signIns: number };
+    const tag = late.identity?.tag ?? null;
+    (late['channel'] as BroadcastChannel).onmessage = null;
+    await late.enter(asks(world, MOM));
+    await world.quiet();
+    setMarker();
+    const mark = localStorage.getItem(PENDING);
+    late['signIns'] = signIns;
+    late['heed'](problem(401, 'device_revoked'), signIns, tag);
+    late['endIfRevoked']();
+    await until(() => late.phase === 'ended');
+    expect(localStorage.getItem(PENDING)).toBe(mark);
+    expect(await databases()).toContain(world.name);
+  });
 });
 
 describe('the emptying of a phone', () => {
@@ -154,7 +340,7 @@ describe('the emptying of a phone', () => {
     );
     hears(one);
     await until(async () => ((await navigator.locks.query()).pending ?? []).length > 0);
-    await new Promise((done) => setTimeout(done, 300));
+    await moment();
     expect([one.phase, two.phase]).toEqual(['ending', 'ready']);
     expect(await leftovers(world.name)).toContain(`database:${world.name}`);
     letGo();
@@ -189,6 +375,34 @@ describe('the emptying of a phone', () => {
     await until(() => one.phase === 'ended');
     expect(await leftovers(world.name)).toEqual([]);
     letGo();
+  });
+
+  it.each([
+    ['an account', ANA, ANA],
+    ['a guest', GUEST, GUEST],
+    ['a guest who has signed in since, and is the same device', GUEST, ANA],
+  ])('is done for %s of whom the server said it', async (_who, first, then) => {
+    world.session = first;
+    const app = await world.started();
+    const tag = app.identity?.tag ?? null;
+    if (then !== first) await app.enter(asks(world, then));
+    await world.quiet();
+    world.session = null;
+    app['heed'](problem(401, 'device_revoked'), app['signIns'], tag);
+    app['endIfRevoked']();
+    await until(() => app.phase === 'ended');
+    expect(await leftovers(world.name)).toEqual([]);
+  });
+
+  it('is done, and leaves no database, where there is none any more', async () => {
+    const app = await world.started();
+    const tag = app.identity?.tag ?? null;
+    await deleteDatabase(world.name);
+    await caches.open('receipts');
+    app['heed'](problem(401, 'device_revoked'), app['signIns'], tag);
+    app['endIfRevoked']();
+    await until(() => app.phase === 'ended' && app.reason === 'revoked');
+    expect(await leftovers(world.name)).toEqual([]);
   });
 
   it('is done under the marker that is there, also one of an older version', async () => {
@@ -228,7 +442,7 @@ describe('a tab that has ended', () => {
     await world.quiet();
     hears(next);
     await until(() => next.phase === 'ended');
-    await new Promise((done) => setTimeout(done, 300));
+    await moment();
     expect([next.reason, two.reason]).toEqual(['revoked', 'other_tab']);
   });
 
@@ -239,7 +453,7 @@ describe('a tab that has ended', () => {
       one['show']('ended', reason);
       hears(two);
       await until(() => two.phase === 'ended');
-      await new Promise((done) => setTimeout(done, 300));
+      await moment();
       expect(one.reason).toBe(reason);
     },
   );

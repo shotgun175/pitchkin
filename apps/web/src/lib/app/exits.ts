@@ -1,3 +1,4 @@
+import { peekTag } from '../db/peek';
 import { OUTBOX_LOCK, SYNC_LOCK, type Reply, type Transport } from '../sync';
 import { isHeld, lockWithin, type Limit } from './lock';
 import { clearMarker, hasMarker, isGone, marker, setMarker, wipePhone, within } from './wipe';
@@ -137,13 +138,33 @@ export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline' | '
  * Empties a phone that was signed out from elsewhere. The session is over, so nobody is told. The marker comes
  * first: an app that is stopped in the middle finishes at its next start, and no tab takes a new change.
  *
+ * A page may stand still at any point, also before it hears the answer, and somebody else may have come in by
+ * the time it goes on. The store says who is here, so nothing is done when that is another device than the one
+ * of which the server spoke. A device that was signed out never comes back: who signs in after it is a new one.
+ *
  * What the person made goes under the lock of the sync. Whoever finishes a sign-out or comes in needs it too,
- * so the last look at the marker still holds when the database goes. A sign-up that is under way ends before
- * that look, and keeps its recovery codes, which are shown only once.
+ * so the last look at the store and the marker still holds when the database goes. A sign-up that is under way
+ * ends before that look, and keeps its recovery codes, which are shown only once.
+ *
+ * @param tag The device of which the server spoke. When it is not known, whoever is here is meant.
  */
-export async function emptyPhone(p: Pick<ExitPorts, 'name' | 'channel' | 'limit'>): Promise<void> {
+export async function emptyPhone(
+  p: Pick<ExitPorts, 'name' | 'channel' | 'limit'>,
+  tag: string | null,
+): Promise<void> {
+  const isMine = !hasMarker();
   setMarker('elsewhere');
   const mark = marker();
+  /** Says whether somebody else is here by now, and leaves the phone to them. */
+  const isOthers = async (): Promise<boolean> => {
+    const now = tag === null ? null : await peekTag(p.name);
+    if (now === null || now === tag) return false;
+    if (isMine && !isGone(mark)) clearMarker();
+    return true;
+  };
+  // At once, so that the marker of a page that comes late does not keep them from typing.
+  if (await isOthers()) return;
+  let isLeft = false;
   let letGo: (() => void) | null = null;
   try {
     const left = await wipePhone(p.name, {
@@ -153,10 +174,12 @@ export async function emptyPhone(p: Pick<ExitPorts, 'name' | 'channel' | 'limit'
       mark,
       turn: async () => {
         letGo = await lockWithin(SYNC_LOCK, OTHER, p.limit);
+        isLeft = await isOthers();
+        return !isLeft;
       },
     });
     // The marker that is here now belongs to somebody else.
-    if (isGone(mark)) return;
+    if (isLeft || isGone(mark)) return;
     if (left.length === 0) clearMarker();
     // The wipe has made room for it on a phone that was full.
     else setMarker('elsewhere');

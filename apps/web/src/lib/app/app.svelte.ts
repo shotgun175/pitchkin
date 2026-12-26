@@ -188,6 +188,8 @@ export class App {
   /** Says that the server signed this phone out for good. */
   private isRevoked = false;
   private isRevoking = false;
+  /** The tag of the device of which that was said; null when nobody can say. */
+  private revokedTag: string | null = null;
   /** Says that this tab has begun to use the database, so that a wipe is for it too. */
   private isUsing = false;
   /** Says that this tab has heard why the phone was emptied. A later word is about somebody else. */
@@ -229,7 +231,6 @@ export class App {
       gives: async (ids) => this.gaveUp.ask(ids, (await this.store.meta()).identity),
       came: () => {
         this.signIns += 1;
-        yieldMarker();
         // Before it is stored who is here: from then on another tab could send them.
         this.gaveUp.settle();
       },
@@ -617,6 +618,7 @@ export class App {
       version,
       diag,
       signIns: () => this.signIns,
+      welcomed: yieldMarker,
       pause,
       givenUp: { ids: () => this.gaveUp.all, decide: (me) => this.hearGivenUp(me) },
     });
@@ -626,19 +628,27 @@ export class App {
   /** Sends a request, and takes note of what matters beyond the round that asked. */
   private async send(r: Parameters<Transport['send']>[0]): Promise<Reply> {
     const { signIns } = this;
+    const tag = this.identity?.tag ?? null;
     const reply = await this.p.transport.send(r);
     if (signIns === this.signIns && reply.kind === 'ok' && r.path === '/api/sync')
       this.answers += 1;
-    this.heed(reply, signIns);
+    this.heed(reply, signIns, tag);
     return reply;
   }
 
-  /** Takes note when an answer says that the phone was signed out from elsewhere. */
-  private heed(reply: Reply, signIns: number): void {
+  /**
+   * Takes note when an answer says that the phone was signed out from elsewhere.
+   *
+   * @param signIns The count of sign-ins when the request left.
+   * @param tag The device that was here then, as far as this page knew.
+   */
+  private heed(reply: Reply, signIns: number, tag: string | null): void {
     // An answer to a question from before the last sign-in is void, and says nothing of who is here now.
     if (signIns !== this.signIns) return;
-    if (reply.kind === 'problem' && reply.status === 401 && reply.code === 'device_revoked')
+    if (reply.kind === 'problem' && reply.status === 401 && reply.code === 'device_revoked') {
       this.isRevoked = true;
+      this.revokedTag = tag;
+    }
   }
 
   /**
@@ -702,8 +712,9 @@ export class App {
       watchPage((what) => this.hear(what)),
       watchScreens(() => {
         const { signIns } = this;
+        const tag = this.identity?.tag ?? null;
         return (reply) => {
-          this.heed(reply, signIns);
+          this.heed(reply, signIns, tag);
           this.endIfRevoked();
         };
       }),
@@ -1057,7 +1068,7 @@ export class App {
     this.isRevoking = true;
     this.stopFor('ending');
     this.now.db.close();
-    await emptyPhone(this.exits());
+    await emptyPhone(this.exits(), this.revokedTag);
     this.lostCount = lost;
     this.show('ended', 'revoked');
   }

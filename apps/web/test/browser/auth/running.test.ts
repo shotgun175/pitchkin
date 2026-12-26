@@ -295,7 +295,7 @@ describe('two tabs', () => {
       google.confirm(EMAIL);
       // One tab hears late that the session before was ended from elsewhere.
       const empties = (): void => {
-        one['heed'](problem(401, 'device_revoked'), one['signIns']);
+        one['heed'](problem(401, 'device_revoked'), one['signIns'], one.identity?.tag ?? null);
         one['endIfRevoked']();
       };
       let goOn = (): void => undefined;

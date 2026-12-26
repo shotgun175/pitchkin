@@ -51,6 +51,8 @@ export type SyncPorts = {
    * thrown away: a late 401 must not end the session that has just begun.
    */
   signIns?: () => number;
+  /** Is called once it is stored who has come in, by whatever way, while nobody else can change that. */
+  welcomed?: () => void;
   /** Waits. Without it a change the server was too busy for is sent again at once. */
   pause?: (ms: number) => Promise<void>;
   /**
@@ -541,6 +543,7 @@ export class SyncClient {
         ...(isOther ? { discarded } : {}),
       },
     }));
+    this.p.welcomed?.();
     this.remember(me);
   }
 
@@ -628,6 +631,7 @@ export class SyncClient {
       me: { tag: me.tag, account: me.account },
     };
     const settled = await this.store(commit, answer, groups);
+    if (identity === null) this.p.welcomed?.();
     this.remember(answer.me);
 
     for (const [g, key] of compared) this.compared.set(g, key);
