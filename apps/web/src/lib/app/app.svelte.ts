@@ -792,7 +792,7 @@ export class App {
   private listen(): void {
     this.letGoOf.push(
       watchPage((what) => this.hear(what)),
-      watchReturn(() => this.hearWho()),
+      watchReturn(() => this.hearWho(), hasMarker),
       watchScreens(() => {
         const { signIns } = this;
         const tag = this.identity?.tag ?? null;
