@@ -62,6 +62,13 @@ const formOf = (of: ReturnType<typeof page.getByRole>): HTMLFormElement =>
 /** Lets a sheet hear taps, and a second tap be no longer one of two in a row. */
 const rest = (): Promise<void> => new Promise((done) => setTimeout(done, 750));
 
+/** Holds the answers of the server back until the function that it gives is called. */
+function slow(): () => void {
+  let letGo = (): void => undefined;
+  const over = new Promise<null>((done) => (letGo = () => done(null)));
+  world.before = () => over;
+  return letGo;
+}
 /** Has the server refuse what is in the queue, by the number of its op. */
 async function refuse(app: App, n: number, reason: OutboxReason): Promise<void> {
   const item = (await app.store.outbox()).find(({ id }) => id === uuid('op', n));
@@ -601,6 +608,25 @@ describe('the settings of a group', () => {
     await vi.waitFor(() => expect(nameThere()).toBe('Game club'));
   });
 
+  it('keep what is typed while the name before it is being saved', async () => {
+    await openSettings();
+    await field().fill('Mountain trip');
+    const letGo = slow();
+    await button('Save').click();
+    await field().fill('Mountain trip 2027');
+    letGo();
+    await vi.waitFor(() => expect(nameThere()).toBe('Mountain trip'));
+    await expect.element(button('Save')).toBeEnabled();
+    // The screen hears of the new state a moment later, and that must not go over the text either.
+    await world.quiet();
+    await expect.element(field()).toHaveValue('Mountain trip 2027');
+    expect(text()).not.toContain('Saved.');
+    // It is a change of what was just saved, so nobody else is said to have been there.
+    await button('Save').click();
+    await says('Saved.');
+    expect(nameThere()).toBe('Mountain trip 2027');
+  });
+
   it('never go over a newer name without saying so', async () => {
     await openSettings();
     await field().fill('Film club');
@@ -669,6 +695,21 @@ describe('the settings of a group', () => {
     await button('Bring it back').click();
     await expect.element(field()).toHaveValue('Book club');
     expect(world.server.head(G, G)?.state['del']).toBeUndefined();
+  });
+
+  it('keep a name that was typed while the group is deleted and brought back', async () => {
+    await openSettings();
+    await field().fill('Film club');
+    await button('Delete the group').click();
+    await rest();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete the group' }).click();
+    await says('This group was deleted.');
+    await button('Bring it back').click();
+    await expect.element(field()).toHaveValue('Film club');
+    expect(nameThere()).toBe('Book club');
+    await button('Save').click();
+    await says('Saved.');
+    expect(nameThere()).toBe('Film club');
   });
 
   it('do not delete a group that changed since the question', async () => {

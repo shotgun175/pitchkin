@@ -51,6 +51,12 @@
     start = { name: from.group.name, base };
     ({ name } = from.group);
   }
+  /** Moves on to the state after a change. What was typed beyond that stays, to be saved next. */
+  function moveOn(now: GroupView, hasMore: boolean): void {
+    const base = groupBase(now);
+    if (!hasMore) take(now);
+    else if (now.group !== null && base !== null) start = { name: now.group.name, base };
+  }
   // A newer state is taken over only while nothing is typed. Else a change on it would go over what
   // somebody else did meanwhile, and the person would never hear of that.
   $effect.pre(() => {
@@ -103,6 +109,7 @@
   async function change(of: 'name' | 'life', op: PhoneOp): Promise<boolean> {
     busy = of;
     said = null;
+    const sent = name;
     try {
       const answer = await app.change(op);
       if (!answer.ok && (answer.why === 'offline' || answer.why === 'later')) {
@@ -113,18 +120,17 @@
       // The screen hears of the new state a moment later than this.
       const now = await app.store.read((all) => viewGroup(all, g)).catch(() => null);
       if (answer.ok) {
-        if (now !== null) take(now);
+        // The field stays on meanwhile, so the person may have gone on typing.
+        if (now !== null) moveOn(now, of === 'name' ? name !== sent : isChanged);
         if (of === 'name') said = { of, key: SAYS.saved };
         return true;
       }
       if (answer.why === 'gone') return false;
       said = { of, key: SAYS[answer.why] };
-      const base = now === null ? null : groupBase(now);
-      if (answer.why !== 'conflict' || now?.group == null || base === null) return false;
+      if (answer.why !== 'conflict' || now?.group == null) return false;
       if (of === 'name' && now.group.name !== start?.name) said = { ...said, now: now.group.name };
       // The person has been told what is so now, and may choose to go over it.
-      if (isChanged) start = { name: now.group.name, base };
-      else take(now);
+      moveOn(now, isChanged);
       return false;
     } finally {
       busy = null;
