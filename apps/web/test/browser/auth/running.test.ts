@@ -12,6 +12,7 @@ import { addBill } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
 import { asks, MOM, problem, signedIn, World } from '../app/tab';
 import { deleteDatabase, until } from '../db/names';
+import { fakeBadge } from '../fixtures/badge';
 
 // The sign-up and the sign-in on the real app: its stores, its sign-out and the locks of the browser.
 
@@ -198,16 +199,14 @@ describe('a request of a screen that is told of a sign-out from elsewhere', () =
     await world.network(false);
     await app.create(addBill(1));
     // The first step of the wipe never ends, so that this page does no more than one that is gone.
-    const hangs = vi
-      .spyOn(navigator.serviceWorker, 'getRegistrations')
-      .mockReturnValue(new Promise(() => undefined));
+    const badgeAsBefore = fakeBadge(() => new Promise(() => undefined));
     world.takes = () => 2 ** 30;
     web.answer = () => revoked;
     world.before = () => problem(401, 'signed_out');
     await ask();
     expect(app.phase).toBe('ending');
     await world.stop(app);
-    hangs.mockRestore();
+    badgeAsBefore();
     world.takes = (ms) => ms;
     world.before = () => ({ kind: 'offline' });
     const next = await world.started();
@@ -300,8 +299,11 @@ describe('two tabs', () => {
       };
       let goOn = (): void => undefined;
       if (when === 'before it is sent') {
-        const held = new Promise<never[]>((done) => (goOn = () => done([])));
-        vi.spyOn(navigator.serviceWorker, 'getRegistrations').mockReturnValueOnce(held);
+        const held = new Promise<void>((done) => (goOn = done));
+        const badgeAsBefore = fakeBadge(() => {
+          badgeAsBefore();
+          return held;
+        });
         empties();
       }
       const letGo = hold('/api/auth/signup');

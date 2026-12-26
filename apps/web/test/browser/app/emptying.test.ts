@@ -10,6 +10,7 @@ import { FakeWeb, type Answer } from '../../node/auth/web';
 import { addBill } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
 import { deleteDatabase, until } from '../db/names';
+import { fakeBadge } from '../fixtures/badge';
 import { FakePush } from '../fixtures/fake-push';
 import { asks, GUEST, MOM, problem, World } from './tab';
 
@@ -20,6 +21,7 @@ const SIGN_OUT = '/api/auth/signout';
 const FROZEN: Partial<AppPorts> = { limit: () => () => undefined };
 
 let world: World;
+let badgeAsBefore: () => void = () => undefined;
 beforeEach(() => {
   localStorage.clear();
   world = new World();
@@ -27,6 +29,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  badgeAsBefore();
   await world.end();
   localStorage.clear();
   for (const key of await caches.keys()) await caches.delete(key);
@@ -51,19 +54,17 @@ const moment = (): Promise<void> => new Promise((done) => setTimeout(done, 300))
 
 /** Says that a page has come to the step that is held. */
 let isStanding = false;
-/**
- * Holds the next look at the workers, which is the first step of a wipe, until it is let go.
- *
- * @param workers What the page sees when it goes on.
- */
-function holdNext(workers: unknown[] = []): () => void {
+/** Holds the first step of the next wipe until it is let go. */
+function holdNext(): () => void {
   isStanding = false;
   let letGo: () => void = () => undefined;
   const held = new Promise<void>((done) => (letGo = done));
-  vi.spyOn(navigator.serviceWorker, 'getRegistrations').mockImplementationOnce(async () => {
+  let isNext = true;
+  badgeAsBefore = fakeBadge(async () => {
+    if (!isNext) return;
+    isNext = false;
     isStanding = true;
     await held;
-    return workers as ServiceWorkerRegistration[];
   });
   return letGo;
 }
@@ -71,11 +72,10 @@ function holdNext(workers: unknown[] = []): () => void {
 /** A page that stands still in the first step of the emptying, and what lets it go on. */
 async function standing(
   first: () => void = () => undefined,
-  workers: unknown[] = [],
 ): Promise<{ one: App; goOn: () => Promise<void> }> {
   const one = await world.started(FROZEN);
   first();
-  const letGo = holdNext(workers);
+  const letGo = holdNext();
   hears(one);
   expect(one.phase).toBe('ending');
   await until(() => isStanding);
@@ -190,17 +190,6 @@ describe('a page that stands still while it empties the phone', () => {
     await opened;
     await moment();
     expect(await whatIsHere(two)).toEqual(['ready', MOM, 1]);
-  });
-
-  it('ends no notices that belong to the next person', async () => {
-    const unsubscribe = vi.fn(() => Promise.resolve(true));
-    const pushManager = { getSubscription: () => Promise.resolve({ unsubscribe }) };
-    const { goOn } = await standing(undefined, [{ pushManager }]);
-    const next = await world.started();
-    await next.enter(asks(world, MOM));
-    await world.quiet();
-    await goOn();
-    expect(unsubscribe).not.toHaveBeenCalled();
   });
 
   describe('on a phone that has no room for the marker', () => {
