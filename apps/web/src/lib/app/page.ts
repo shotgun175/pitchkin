@@ -96,6 +96,14 @@ export function keepFocus(): () => void {
 /** Says whether somebody can see the page now. */
 export const isPageSeen = (): boolean => document.visibilityState === 'visible';
 
+/** Calls a function when the browser has drawn what is on the page now. It draws nothing while nobody sees it. */
+export function afterDrawing(tell: () => void): void {
+  // The frame is drawn right after its callbacks, so the next turn is the first one after it.
+  const next = (): void => void setTimeout(tell, 0);
+  if (isPageSeen()) requestAnimationFrame(next);
+  else next();
+}
+
 /** Calls a function whenever somebody touches the page, types or scrolls, until the function that it gives is called. */
 export function watchHands(tell: () => void): () => void {
   const over = new AbortController();

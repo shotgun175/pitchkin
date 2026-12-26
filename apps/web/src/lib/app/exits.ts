@@ -140,6 +140,7 @@ async function endSession(p: ExitPorts): Promise<'over' | 'open' | 'others'> {
  *   says that the phone cannot remember that something is left to do, so the person has to.
  */
 export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline' | 'unfinished'> {
+  const begun = marker();
   // A round that hangs is not waited for: nothing it brings can be stored once the database is closed.
   const letGo = await lockWithin(SYNC_LOCK, ROUND, p.limit);
   try {
@@ -148,7 +149,7 @@ export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline' | '
     // What is on the phone by now may be somebody else's.
     if (end === 'others') return 'online';
     const isOver = end === 'over';
-    const left = await wipePhone(p.name, { own: p.channel, limit: p.limit });
+    const left = await wipePhone(p.name, { own: p.channel, begun, limit: p.limit });
     if (isOver && left.length === 0) clearMarker();
     // The wipe has made room for it on a phone that was full.
     else if (!setMarker()) return 'unfinished';
@@ -170,19 +171,26 @@ export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline' | '
  * so the last look at the store and the marker still holds when the database goes. A sign-up that is under way
  * ends before that look, and keeps its recovery codes, which are shown only once.
  *
+ * A page that hears the answer late may be the last one to hear of a sign-out that another tab has finished.
+ * Nobody is stored then, but somebody may be about to come in, whose page would end by the word and the delete.
+ *
+ * @param p.told The marker under which another tab said that it empties the phone; null when none did.
  * @param tag The device of which the server spoke. When it is not known, whoever is here is meant.
  */
 export async function emptyPhone(
-  p: Pick<ExitPorts, 'name' | 'channel' | 'limit'>,
+  p: Pick<ExitPorts, 'name' | 'channel' | 'limit'> & { told: () => string | null },
   tag: string | null,
 ): Promise<void> {
   const isMine = !hasMarker();
   setMarker('elsewhere');
   const mark = marker();
-  /** Says whether somebody else is here by now, and leaves the phone to them. */
+  /** Says whether the phone is somebody else's by now, or anybody's, and leaves it to them. */
   const isOthers = async (): Promise<boolean> => {
     const now = tag === null ? null : await peekTag(p.name);
-    if (now === null || now === tag) return false;
+    const told = p.told();
+    // Under the marker that is ours too it is the same sign-out, and the other tab may have been stopped in it.
+    const isDone = told !== null && told !== mark;
+    if (!isDone && (now === null || now === tag)) return false;
     if (isMine && !isGone(mark)) clearMarker();
     return true;
   };

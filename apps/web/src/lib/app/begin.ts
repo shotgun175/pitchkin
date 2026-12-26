@@ -16,7 +16,8 @@ import { update } from './update.svelte';
  *
  * @param go Goes to a path of the app: that of a link that is opened later in the same tab, or of a notice.
  *   What it gives settles when the screen is there.
- * @param app Gives the app, which goes on starting while the router does.
+ * @param app Gives the app. It starts when the first screen is there (`+layout.svelte`), because a browser may
+ *   hold the whole page at the first look into its storage, and nobody should see an empty one meanwhile.
  */
 export async function begin(go: Go, app: () => App): Promise<void> {
   if (window.__pkFloor === false) await new Promise(() => undefined);
@@ -40,5 +41,4 @@ export async function begin(go: Go, app: () => App): Promise<void> {
     peekSetting('theme').then(useTheme),
     peekSetting('language').then((language) => i18n.use(language)),
   ]);
-  void running.start();
 }
