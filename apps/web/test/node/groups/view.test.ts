@@ -1,6 +1,7 @@
 import type { GoneReason, PhoneOp } from '@pitchkin/engine';
 import { describe, expect, it } from 'vitest';
 import {
+  currencyOf,
   goneKey,
   peopleOf,
   readGroup,
@@ -180,6 +181,14 @@ describe('what is left of a group that is not on the phone', () => {
     });
     await phone.memory.commit({ outboxPut: [item, early], meta: { identity: null } });
     expect(await left(phone)).toEqual({ ids: [], unsure: 0, why: null });
+  });
+});
+
+describe('the first currency of a new group', () => {
+  it('is that of the account, if the app knows it', () => {
+    expect(currencyOf({ currency: 'EUR' })).toBe('EUR');
+    expect(currencyOf({ currency: 'XQZ' })).toBe('USD');
+    expect(currencyOf(null)).toBe('USD');
   });
 });
 
