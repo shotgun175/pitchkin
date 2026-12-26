@@ -388,4 +388,18 @@ describe('the error screen', () => {
     expect(reload).toHaveBeenCalledOnce();
     await expectNoAxe(container);
   });
+
+  it("leads to the start from the open link's own screen, and not to what has just failed", async () => {
+    const before = location.href;
+    history.replaceState(history.state, '', `/g/${GROUP.id}`);
+    opened.put(GROUP);
+    try {
+      const { container } = await render(Failed, { reload: () => Promise.resolve() });
+      await expect.element(heading('Something went wrong')).toBeVisible();
+      expect(find(container, 'a').getAttribute('href')).toBe('/');
+    } finally {
+      opened.clear();
+      history.replaceState(history.state, '', before);
+    }
+  });
 });
