@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   ANNOUNCER_HASH,
@@ -141,7 +142,13 @@ const MESSAGES = join('apps', 'web', 'src', 'lib', 'i18n', 'messages');
 function withSources(check: (root: string) => void): void {
   const root = mkdtempSync(join(tmpdir(), 'pitchkin source '));
   try {
-    for (const path of ['wrangler.jsonc', 'apps/web/src/app.html', MESSAGES, STATIC])
+    for (const path of [
+      'wrangler.jsonc',
+      'size-budgets.json',
+      'apps/web/src/app.html',
+      MESSAGES,
+      STATIC,
+    ])
       cpSync(path, join(root, path), { recursive: true });
     check(root);
   } finally {
@@ -798,6 +805,24 @@ describe('check-build', () => {
       const [found = '', ...others] = buildProblems(folder, 'production', { root });
       expect(found).toContain(`icons/a.svg: ${problem}`);
       expect(others).toEqual([]);
+    });
+  });
+
+  it('takes the limit of the service worker from size-budgets.json, and fails without one', () => {
+    withSources((root) => {
+      writeBuild(flavor('production'), { worker: true });
+      const size = gzipSync(readFileSync(join(folder, 'service-worker.js')), { level: 9 }).length;
+      const found = (budgets: object): string[] => {
+        writeFileSync(join(root, 'size-budgets.json'), JSON.stringify(budgets));
+        return buildProblems(folder, 'production', { root });
+      };
+      expect(found({ serviceWorkerGzip: size })).toEqual([]);
+      expect(found({ serviceWorkerGzip: size - 1 })).toEqual([
+        `service-worker.js: has ${size} bytes after gzip; size-budgets.json allows ${size - 1}`,
+      ]);
+      expect(found({})).toEqual([
+        `service-worker.js: has ${size} bytes after gzip; size-budgets.json allows undefined`,
+      ]);
     });
   });
 
