@@ -35,34 +35,28 @@ const refuse = (): never => {
 };
 
 describe('the first moment of a page', () => {
-  it('has the look that was chosen before anything is drawn', async () => {
+  it('has the look that was chosen before the router draws anything', async () => {
     const db = openDb();
     await new SettingsStore(db).set({ theme: 'dark' });
     db.close();
     names.push(DB_NAME);
-    let look: string | undefined;
-    await begin(
-      () => undefined,
-      () => {
-        const app = open();
-        vi.spyOn(app, 'start').mockImplementation(() => {
-          look = document.documentElement.dataset['theme'];
-          return Promise.resolve();
-        });
-        return app;
-      },
-    );
-    expect(look).toBe('dark');
+    await begin(() => undefined, open);
+    expect(document.documentElement.dataset['theme']).toBe('dark');
     delete document.documentElement.dataset['theme'];
   });
 
-  it('starts the app', async () => {
+  it('leaves the start of the app to the first screen, and asks the storage nothing that may take long', async () => {
     const app = open();
+    const start = vi.spyOn(app, 'start');
+    const look = vi.spyOn(Storage.prototype, 'getItem');
     await begin(
       () => undefined,
       () => app,
     );
-    await until(() => app.phase === 'signed_out');
+    await new Promise((done) => setTimeout(done, 100));
+    expect(start).not.toHaveBeenCalled();
+    expect(look).not.toHaveBeenCalled();
+    expect(app.phase).toBe('booting');
   });
 
   it('lets the router go on where the browser refuses all storage, and the app says so', async () => {
@@ -73,6 +67,7 @@ describe('the first moment of a page', () => {
       () => undefined,
       () => app,
     );
+    void app.start();
     await until(() => app.phase === 'broken');
   });
 
@@ -87,7 +82,6 @@ describe('the first moment of a page', () => {
     );
     expect(start.mock.calls).toEqual([[app]]);
     expect(window.__pkAlive).toBe(true);
-    await until(() => app.phase === 'signed_out');
   });
 
   it('keeps the page for whatever is typed into a form', async () => {
@@ -104,7 +98,6 @@ describe('the first moment of a page', () => {
     expect(update.isHeld('typing')).toBe(true);
     field.form?.remove();
     await until(() => !update.isHeld('typing'));
-    await until(() => app.phase === 'signed_out');
   });
 
   it('gives a link back to the address when this version cannot start', async () => {
