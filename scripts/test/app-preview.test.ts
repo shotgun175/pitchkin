@@ -4,7 +4,8 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { headersFor, preview, readHeaders } from '../app-preview.mjs';
+import { headersFor, readHeaders } from '../../e2e/assets.ts';
+import { preview } from '../app-preview.mjs';
 
 const RULES = `/*
   Cache-Control: no-cache
