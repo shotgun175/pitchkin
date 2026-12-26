@@ -85,6 +85,8 @@ export type ExitPorts = {
   /** The name of the database. */
   name: string;
   transport: Transport;
+  /** Ends the requests of this page that were sent for the session that is over. */
+  drop: () => void;
   /** The channel of this tab, on which the others hear that all is deleted. */
   channel: BroadcastChannel | null;
   /** Closes this tab's connection to the database. */
@@ -95,20 +97,33 @@ export type ExitPorts = {
   limit: Limit;
 };
 
-/** Sends the sign-out once. */
-const ask = ({ transport, limit }: ExitPorts): Promise<Reply> =>
+/** Sends the sign-out once. One that is given up is ended: a late answer would empty the phone of the next person. */
+const ask = ({ transport, drop, limit }: ExitPorts): Promise<Reply> =>
   within(ANSWER, transport.send({ method: 'POST', path: '/api/auth/signout' }), limit).catch(
-    (): Reply => ({ kind: 'offline' }),
+    (): Reply => {
+      drop();
+      return { kind: 'offline' };
+    },
   );
 
-/** Ends the session on the server, and says whether it is over there. */
-async function endSession(p: ExitPorts): Promise<boolean> {
+/**
+ * Ends the session on the server.
+ *
+ * @returns Whether it is over there; `others` when another tab has seen to that, and somebody else may be here.
+ */
+async function endSession(p: ExitPorts): Promise<'over' | 'open' | 'others'> {
   let reply = await ask(p);
+  if (reply.kind === 'ended') {
+    // Another tab said that the session is over. Only while the marker is there can nobody have come in since,
+    // whom a second request would sign out.
+    if (!hasMarker()) return 'others';
+    reply = await ask(p);
+  }
   // Another request of this phone was changing the session. It is done by now.
   if (reply.kind === 'problem' && reply.status === 409) reply = await ask(p);
-  const isOver = reply.kind === 'ok' || (reply.kind === 'problem' && reply.status === 401);
-  if (isOver) p.ended();
-  return isOver;
+  if (reply.kind !== 'ok' && !(reply.kind === 'problem' && reply.status === 401)) return 'open';
+  p.ended();
+  return 'over';
 }
 
 /**
@@ -122,8 +137,11 @@ export async function leavePhone(p: ExitPorts): Promise<'online' | 'offline' | '
   // A round that hangs is not waited for: nothing it brings can be stored once the database is closed.
   const letGo = await lockWithin(SYNC_LOCK, ROUND, p.limit);
   try {
-    const isOver = await endSession(p);
+    const end = await endSession(p);
     p.close();
+    // What is on the phone by now may be somebody else's.
+    if (end === 'others') return 'online';
+    const isOver = end === 'over';
     const left = await wipePhone(p.name, { own: p.channel, limit: p.limit });
     if (isOver && left.length === 0) clearMarker();
     // The wipe has made room for it on a phone that was full.
@@ -208,7 +226,9 @@ export async function finishLeaving(
   try {
     if (!hasMarker()) return 'none';
     const left = await wipePhone(p.name, { own: p.channel, limit: p.limit });
-    if (!(await endSession(p))) return 'offline';
+    const end = await endSession(p);
+    if (end === 'open') return 'offline';
+    if (end === 'others') return 'none';
     if (left.length > 0) return 'other_tab';
     clearMarker();
     return 'done';

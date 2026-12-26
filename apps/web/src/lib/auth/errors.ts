@@ -76,6 +76,7 @@ const TEXTS: Record<AuthCode, MessageKey> = {
 
   offline: 'auth.error.offline',
   blocked: 'auth.error.closed',
+  ended: 'auth.error.signed_out',
   signing_out: 'auth.error.signing_out',
   signed_out_now: 'auth.signin.signed_out_now',
   sent_now: 'auth.signin.sent_now',

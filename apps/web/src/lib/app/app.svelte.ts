@@ -97,6 +97,8 @@ export type AppPorts = {
   rng: Rng;
   version: string;
   transport: Transport;
+  /** Ends the requests of this page that were sent for a session that is over. */
+  drop: () => void;
   diag: () => { csp: number; dirs: Record<string, number> } | null;
   isOnline: () => boolean;
   isVisible: () => boolean;
@@ -134,6 +136,7 @@ function realPorts(): AppPorts {
     rng: systemRng,
     version: __PK_CONFIG__.version,
     transport: server,
+    drop: () => server.drop(),
     diag: cspDiag((window.__pkCsp as Record<string, number> | undefined) ?? {}),
     isOnline: () => navigator.onLine,
     isVisible: isPageSeen,
@@ -241,7 +244,7 @@ export class App {
       goOn: (isNews) => this.goOn(isNews),
       gives: async (ids) => this.gaveUp.ask(ids, (await this.store.meta()).identity),
       came: () => {
-        this.signIns += 1;
+        this.voidAll();
         // Before it is stored who is here: from then on another tab could send them.
         this.gaveUp.settle();
       },
@@ -675,6 +678,7 @@ export class App {
     if (reply.kind === 'problem' && reply.status === 401 && reply.code === 'device_revoked') {
       this.isRevoked = true;
       this.revokedTag = tag;
+      this.p.drop();
     }
   }
 
@@ -767,12 +771,20 @@ export class App {
     );
     this.channel = new BroadcastChannel(CHANNEL);
     this.channel.onmessage = ({ data }: MessageEvent<Told>) => {
-      // An answer to what was asked before that is void. A tab that has ended needs this too: it would empty
-      // the phone of whoever has come since.
-      this.signIns += 1;
+      // A tab that has ended needs this too: it would empty the phone of whoever has come since.
+      this.voidAll();
       if (data.t === 'who') void this.hearWho();
       else if (this.isUsing) this.hearWipe(data.why);
     };
+  }
+
+  /**
+   * Takes note that another session begins, or that this one is over: an answer to what was asked before that
+   * is void. What is under way is ended as well, because the browser obeys the headers of a void answer too.
+   */
+  private voidAll(): void {
+    this.signIns += 1;
+    this.p.drop();
   }
 
   /** Ends the page, or says better why it has ended: it may have seen before the word that all is going. */
@@ -788,9 +800,10 @@ export class App {
     return {
       name: this.p.name,
       transport: this.p.transport,
+      drop: this.p.drop,
       channel: this.channel,
       close: () => this.now.db.close(),
-      ended: () => (this.signIns += 1),
+      ended: () => this.voidAll(),
       limit: this.p.limit,
     };
   }

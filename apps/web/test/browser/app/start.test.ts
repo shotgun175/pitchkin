@@ -244,12 +244,14 @@ describe('a round', () => {
 
 describe('a request of the running app', () => {
   it('ends after half a minute, when a network takes it and never answers', async () => {
-    const asked: number[] = [];
-    const over = new AbortController();
-    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
-      asked.push(ms);
-      return over.signal;
-    });
+    const HALF_A_MINUTE = 30_000;
+    const ends: (() => void)[] = [];
+    const { setTimeout: later } = window;
+    vi.spyOn(window, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms !== HALF_A_MINUTE) return later(fn, ms);
+      ends.push(fn);
+      return 0;
+    }) as typeof setTimeout);
     const fetched = vi.spyOn(window, 'fetch').mockImplementation(
       (_url, init) =>
         new Promise((_done, fail) => {
@@ -261,9 +263,9 @@ describe('a request of the running app', () => {
     const app = world.tab({ transport });
     await app.start();
     await until(() => fetched.mock.calls.length === 1);
-    expect(asked).toEqual([30_000]);
+    expect(ends).toHaveLength(1);
     expect(app.phase).toBe('booting');
-    over.abort(new DOMException('late', 'TimeoutError'));
+    ends[0]?.();
     await until(() => app.phase === 'signed_out');
     expect(app).toMatchObject({ reason: 'offline', last: { status: 'offline' } });
   });

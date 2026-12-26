@@ -496,6 +496,8 @@ export class SyncClient {
    * from elsewhere: so all that waited is counted.
    */
   private async exit(reply: Reply, round: Round): Promise<End | null> {
+    // Another request of this page has heard that, and the app does the rest.
+    if (reply.kind === 'ended') return { status: 'busy', wait: 'none' };
     if (reply.kind !== 'problem' || reply.status !== 401) return null;
     if (reply.code !== 'device_revoked' && reply.code !== 'signed_out') return null;
     await this.p.givenUp?.decide(null);
