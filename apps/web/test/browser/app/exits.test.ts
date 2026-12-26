@@ -471,6 +471,28 @@ describe('a sign-out that was not finished', () => {
     expect(await app.store.outbox()).toEqual([]);
   });
 
+  it('loads the page again once it is finished, and not while somebody would lose what they type', async () => {
+    // The wipe has taken the service worker, which only a page that loads brings back.
+    await world.stop(await world.started());
+    let free = (): void => undefined;
+    const ports = {
+      reload: vi.fn(),
+      upgrade: () => new Promise<void>((done) => (free = done)),
+    };
+    await world.stop(await world.started(ports));
+    expect(ports.reload).not.toHaveBeenCalled();
+
+    setMarker();
+    world.before = signsOut;
+    await world.started(ports);
+    expect(hasMarker()).toBe(false);
+    expect(ports.reload).not.toHaveBeenCalled();
+    free();
+    await until(() => ports.reload.mock.calls.length > 0);
+    await world.pass(5 * SECOND);
+    expect(ports.reload).toHaveBeenCalledOnce();
+  });
+
   it('waits for the network, and until then nothing is stored or synced and nobody comes in', async () => {
     await world.stop(await world.started());
     setMarker();

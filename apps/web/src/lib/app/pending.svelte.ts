@@ -10,6 +10,8 @@ export type PendingPorts = Pick<AppPorts, 'after' | 'isVisible'> & {
   isOver: () => boolean;
   /** Shows that nobody is here, and what the sign-out waits for. */
   waits: (why: 'offline' | 'other_tab') => void;
+  /** Hears that the phone is clean, and that the service worker went with the rest. */
+  cleaned: () => void;
   /** Starts the app anew on a clean phone. */
   restart: () => Promise<void>;
   /** Ends an app that cannot start. */
@@ -38,6 +40,7 @@ export class Pending {
   async finish(): Promise<boolean> {
     const end = await finishLeaving(this.p.exits());
     if (this.p.isOver()) return false;
+    if (end === 'done') this.p.cleaned();
     if (end === 'none' || end === 'done') return true;
     this.isPending = true;
     this.p.waits(end);

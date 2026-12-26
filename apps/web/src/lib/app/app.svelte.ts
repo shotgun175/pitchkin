@@ -277,6 +277,13 @@ export class App {
         this.now.db.close();
         this.show('signed_out', why);
       },
+      // Only a page that loads brings the service worker back. Without it the next person would have no app
+      // when there is no network, and no notices.
+      cleaned: () => {
+        void this.p.upgrade().then(() => {
+          if (!this.isClosed) this.p.reload();
+        });
+      },
       restart: async () => {
         this.show('signed_out');
         await this.open();
