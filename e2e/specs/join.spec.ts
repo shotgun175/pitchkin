@@ -138,7 +138,8 @@ test.describe('a link', () => {
     await expect(page.getByRole('alert')).toContainText('This group has no room for a new name.');
     await expect(field).toHaveValue('Noor');
     await joinAs(page, 'Person 100');
-    await expect(rows(page).first()).toHaveText(/Person 100.*You/);
+    // The WebKit of these tests writes 150 people to the phone in more than four seconds on Windows.
+    await expect(rows(page).first()).toHaveText(/Person 100.*You/, { timeout: 15_000 });
     // What a guest then adds is refused in the words for a guest.
     const { results } = await sendOps(page.context(), [addSeat(id, 'Lee')]);
     expect(results).toMatchObject([{ status: 422, reason: 'seat_cap' }]);
