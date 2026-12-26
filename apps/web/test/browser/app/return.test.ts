@@ -262,6 +262,31 @@ describe('the app in such a page', () => {
     });
   });
 
+  it('is there after 3 seconds when its own sign-out waits for a server that never answers', async () => {
+    localStorage.setItem('pending_signout', 'here:1');
+    world.isOnline = false;
+    const app = await world.started();
+    expect(app.pending).toBe(true);
+    world.isOnline = true;
+    let letGo: () => void = () => undefined;
+    const held = new Promise<null>((done) => (letGo = () => done(null)));
+    const asked = vi.fn();
+    world.before = () => {
+      asked();
+      return held;
+    };
+    turn('pagehide');
+    turn('pageshow');
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+    await pause(2_000);
+    expect(isSeen()).toBe(false);
+    await expect.poll(isSeen, { timeout: 2_000 }).toBe(true);
+    // Nothing of the phone is left to be seen by then.
+    expect(app).toMatchObject({ pending: true, phase: 'signed_out', identity: null });
+    letGo();
+    await world.quiet();
+  });
+
   it('has the focus at the heading that came while the page was covered', async () => {
     const app = await world.started();
     await render(GroupsHost, { app });
