@@ -383,7 +383,10 @@ function answerOf(code: string): Response {
       get: (name: string) =>
         name !== 'Content-Type' ? null : isGood ? 'application/json' : 'application/problem+json',
     },
-    text: () => Promise.resolve(JSON.stringify(isGood ? { codes: ['one'] } : { code })),
+    text: () =>
+      Promise.resolve(
+        JSON.stringify(isGood ? { codes: ['one'], account: { id: 'a', name: 'Ana' } } : { code }),
+      ),
   };
   return answer as unknown as Response;
 }

@@ -131,7 +131,8 @@ describe('a sign-up', () => {
     await hear(second.tapped());
     checkTokens('/api/auth/signup');
     // The codes are in the last answer, which the screen shows, and nowhere else.
-    expect(heard.pop()).toBe(JSON.stringify({ at: 'done', codes: CODES }));
+    const { name } = HERE.account;
+    expect(JSON.parse(heard.pop() ?? '')).toMatchObject({ at: 'done', codes: CODES, name });
     expect(kept()).not.toContain(CODES[0]);
     expect(JSON.stringify(second)).not.toMatch(/refresh:|new-code/);
   });
