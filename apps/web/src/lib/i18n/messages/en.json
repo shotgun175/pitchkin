@@ -1039,6 +1039,10 @@
     "message": "You may have joined already. Try again.",
     "note": "Shown when the answer to the wish to join was lost on its way. To try again does no harm."
   },
+  "join.lost_tap": {
+    "message": "You may have joined already. To find out, tap \"{button}\" again.",
+    "note": "The same as join.lost, where the button is not named Try again. {button} is the text of the button below, which is join.kept_go."
+  },
   "join.mine": {
     "message": "Yes, that's me",
     "note": "The button below join.same that joins under the name that is on the list already."
@@ -1071,6 +1075,10 @@
     "message": "Your privacy",
     "note": "A link to the page that says what Pitchkin keeps about a person."
   },
+  "join.refused": {
+    "message": "{n, plural, one {# change couldn't be sent.} other {# changes couldn't be sent.}}",
+    "note": "Below join.waiting, or in its place: changes made on this phone under this name that the server refused, so that they wait for nothing."
+  },
   "join.same": {
     "message": "There's already a {name} on the list. Is that you?",
     "note": "The question when a person who joins a group types a name that is in its list, or looks like one."
@@ -1096,8 +1104,8 @@
     "note": "The title of the screen on which a person joins a group, until the name of the group is there."
   },
   "join.too_many": {
-    "message": "Too many people joined today. Try again tomorrow.",
-    "note": "Shown when the link of a group was used as often as it can be on one day."
+    "message": "Too many tries today. Try again tomorrow.",
+    "note": "Shown when the link of a group was used as often as it can be on one day, or this phone tried to join as often as it may."
   },
   "join.waiting": {
     "message": "{n, plural, one {# change is waiting for this name.} other {# changes are waiting for this name.}}",
@@ -1162,6 +1170,10 @@
   "kept.text.person": {
     "message": "New person: {name}",
     "note": "A line of a text that a person copies: somebody they added to the group that could not be sent."
+  },
+  "link.away_off": {
+    "message": "This group was put away because nobody used it, and its link is off.",
+    "note": "On the screen for sharing the link of a group that the app put away by itself after a long time without a change. While the link is off nobody can come back by it."
   },
   "link.change": {
     "message": "Make a new link",
@@ -1240,7 +1252,7 @@
     "note": "A button below the question link.off.title: nothing changes."
   },
   "link.off.more": {
-    "message": "The link you sent never works again: turning it on makes a new one. Whoever is in the group stays in it, but can't come back on another phone while it is off.",
+    "message": "The link you sent never works again: turning it on makes a new one. Whoever is in the group stays in it. Without an account nobody can come back on another phone while it is off.",
     "note": "In the question link.off.title, below link.off.body. People without an account need the link to come back."
   },
   "link.off.title": {

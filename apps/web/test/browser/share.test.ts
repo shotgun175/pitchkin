@@ -10,7 +10,7 @@ import { createGroup, G, G2, uuid } from '../node/sync/helpers/make';
 import { ANA } from '../node/sync/helpers/phone';
 import type { Request } from '../node/sync/helpers/phone';
 import { later as laterIn, takesLinks } from './app/door';
-import { World } from './app/tab';
+import { asks, World } from './app/tab';
 import { expectNoAxe } from './ui/axe';
 import { expectNoOverflow, resetPage, smallTargets, THEMES, useTheme } from './ui/look';
 
@@ -200,7 +200,53 @@ describe('giving the link away', () => {
   });
 });
 
+describe('a group that was put away because nobody used it', () => {
+  /** Has the server put the group away, as its sweep does. */
+  const putAway = (why: 'dormant' | 'dormant_nolink'): void => {
+    const state = { name: 'Book club', t: 'trip', cur: 'USD', simp: 0, del: 1, why };
+    world.server.write(G, {
+      ...{ id: uuid('op', 99), kind: 'group.delete', entityKind: 'group', entityId: G },
+      state,
+    });
+  };
+
+  it('still gives its link, which brings it back, and changes nothing about it', async () => {
+    putAway('dormant');
+    await show(await world.started());
+    await says('Anyone with this link can join Book club and see everything in it.');
+    await button('Copy').click();
+    expect(copy.mock.lastCall).toEqual([textOf(OLD)]);
+    expect(text()).not.toContain('deleted');
+    expect(button('Make a new link').query()).toBeNull();
+  });
+
+  it('has none when it was off by then', async () => {
+    world.server.need(G).link = null;
+    putAway('dormant_nolink');
+    await show(await world.started());
+    await says('This group was put away because nobody used it, and its link is off.');
+    expect(button('Copy').query()).toBeNull();
+    expect(button('Turn it on with a new link').query()).toBeNull();
+  });
+});
+
 describe('a new link', () => {
+  it('is not made while nobody may save', async () => {
+    const app = await world.started();
+    await show(app);
+    await expect.element(button('Make a new link')).toBeEnabled();
+    let letGo = (): void => undefined;
+    const waits = new Promise<void>((done) => (letGo = done));
+    const entered = app.enter(async () => {
+      await waits;
+      return asks(world, ANA)();
+    });
+    await expect.element(button('Make a new link')).toBeDisabled();
+    await expect.element(button('Turn off the link')).toBeDisabled();
+    letGo();
+    await entered;
+  });
+
   it('takes the place of the old one after a question that says who loses what', async () => {
     const app = await world.started();
     await show(app);
@@ -360,6 +406,9 @@ describe('a link that is off', () => {
     await soon(() => expect(sheet()).not.toBeNull());
     expect(sheet()?.innerText).toContain('Nobody new can join until you turn it on again.');
     expect(sheet()?.innerText).toContain('turning it on makes a new one');
+    expect(sheet()?.innerText).toContain(
+      'Without an account nobody can come back on another phone while it is off.',
+    );
     await answer('Turn off the link');
     await says('The link is off. Nobody new can join.');
     expect(linkNow()).toBeNull();

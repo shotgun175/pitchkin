@@ -4,7 +4,7 @@
   import { writeCopied } from '../app/clipboard.ts';
   import type { Leave } from '../app/leave.svelte.ts';
   import { groupUrl } from '../app/links.ts';
-  import { keepFocus } from '../app/page.ts';
+  import { focusOn, keepFocus } from '../app/page.ts';
   import { changeLinkOp, linkText, type LinkOp } from '../groups/links.ts';
   import { newLinkSecret } from '../groups/ops.ts';
   import { watchGroup, type GroupSource } from '../groups/watch.svelte.ts';
@@ -47,8 +47,14 @@
   );
   const { view } = $derived(group);
   const name = $derived(view === null ? '' : (view.group?.name ?? view.member.name));
-  const isDeleted = $derived(
-    view !== null && (view.member.deleted_at !== null || view.group?.del === 1),
+  /**
+   * Why the group is not in use, or null. The server puts one away by itself that nobody used, and the link of
+   * such a group brings it back.
+   */
+  const away = $derived(
+    view !== null && (view.member.deleted_at !== null || view.group?.del === 1)
+      ? (view.group?.why ?? 'deleted')
+      : null,
   );
   const isUnsent = $derived(view?.item !== undefined);
 
@@ -71,7 +77,6 @@
   const isOpen = $derived(last?.state === 'open' && listed !== last.op.link.to);
   const link = $derived(secret === null || isOpen ? null : groupUrl(origin, g, secret));
 
-  let turnedOff = $state<HTMLElement>();
   let busy = $state(false);
   let asked = $state<'change' | 'off' | null>(null);
   let said = $state<MessageKey | null>(null);
@@ -131,7 +136,8 @@
         tell(op);
         // The button that was pressed goes with what it did.
         keepFocus();
-        if (!isOn) void tick().then(() => turnedOff?.querySelector('button')?.focus());
+        // i18n-lint words: the selector of the one button that is there by then
+        if (!isOn) void tick().then(() => focusOn('button[data-kind]'));
       } else if (answer.why === 'offline' || answer.why === 'later') {
         last = { op, state: 'open', round: app.last };
         said = 'link.unsure';
@@ -169,8 +175,8 @@
   <Screen title={t('groups.share')} back={`/g/${view?.id ?? g}`}>
     {#if view === null}
       <Busy label={t('ui.loading')} />
-    {:else if isDeleted}
-      <p><Msg key="link.deleted" /></p>
+    {:else if away !== null && away !== 'dormant'}
+      <p><Msg key={away === 'deleted' ? 'link.deleted' : 'link.away_off'} /></p>
     {:else if isUnsent}
       <p><Msg key="link.unsent" /></p>
     {:else}
@@ -209,31 +215,32 @@
           </div>
           <MaskedLink {link} />
         </Card>
-        <Card title={t('link.change.why')}>
-          <p><Msg key="link.change.body" /></p>
-          <Button kind="quiet" disabled={isOff} onclick={() => (asked = 'change')}
-            ><Msg key="link.change" /></Button
-          >
-          <p><Msg key="link.off.about" /></p>
-          <Button kind="quiet" disabled={isOff} onclick={() => (asked = 'off')}
-            ><Msg key="link.off" /></Button
-          >
-          <small><Msg key="link.change.later" /></small>
-        </Card>
+        <!-- Of a group that is not in use the server changes nothing. -->
+        {#if away === null}
+          <Card title={t('link.change.why')}>
+            <p><Msg key="link.change.body" /></p>
+            <Button kind="quiet" disabled={isOff} onclick={() => (asked = 'change')}
+              ><Msg key="link.change" /></Button
+            >
+            <p><Msg key="link.off.about" /></p>
+            <Button kind="quiet" disabled={isOff} onclick={() => (asked = 'off')}
+              ><Msg key="link.off" /></Button
+            >
+            <small><Msg key="link.change.later" /></small>
+          </Card>
+        {/if}
       {:else if isOpen}
         <!-- The same change as the one that nobody can say of whether it was made. -->
         <Button {busy} disabled={isOff} onclick={() => void change(last?.op.link.to != null)}
           ><Msg key="join.again" /></Button
         >
       {:else}
-        <div bind:this={turnedOff}>
-          <Card>
-            <p><Msg key="link.is_off" /></p>
-            <Button {busy} disabled={isOff} onclick={() => void change(true)}
-              ><Msg key="link.on" /></Button
-            >
-          </Card>
-        </div>
+        <Card>
+          <p><Msg key="link.is_off" /></p>
+          <Button {busy} disabled={isOff} onclick={() => void change(true)}
+            ><Msg key="link.on" /></Button
+          >
+        </Card>
       {/if}
     {/if}
   </Screen>

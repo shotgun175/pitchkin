@@ -27,6 +27,10 @@ export const isAt = (path: string): boolean => location.pathname === path;
 export const focusHeading = (): void =>
   document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
 
+/** Moves the focus to the first thing on the screen that a selector finds, where that is what comes next. */
+export const focusOn = (selector: string): void =>
+  document.querySelector<HTMLElement>(`main ${selector}`)?.focus();
+
 /**
  * Moves the focus to the heading when what has it now goes off the page, or when nothing has it. Browsers do
  * neither, and then a screen reader starts from the top without a word. It looks until the focus has moved, or

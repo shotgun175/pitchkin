@@ -6,11 +6,11 @@
   import type { Leave } from '../app/leave.svelte.ts';
   import { groupUrl, opened, type Link } from '../app/links.ts';
   import { live } from '../app/live.svelte.ts';
-  import { focusHeading, keepFocus } from '../app/page.ts';
+  import { focusHeading, focusOn, keepFocus } from '../app/page.ts';
   import { submits } from '../app/typing.ts';
   import { problemText } from '../auth/text.ts';
   import { isWorthATry, Joining, needsAnswer } from '../groups/join.svelte.ts';
-  import { keptText } from '../groups/kept.ts';
+  import { countKept, keptText } from '../groups/kept.ts';
   import { i18n, t } from '../i18n/index.svelte.ts';
   import { formatDayOf } from '../i18n/intl.ts';
   import { systemClock } from '../ports/clock.ts';
@@ -134,29 +134,32 @@
     return [...mine, ...peek.seats.filter((seat) => !mine.includes(seat))];
   });
   let isAll = $state(false);
-  let list = $state<HTMLElement>();
   /** Shows every name, and leads on to the first that was not there: the button goes. */
   async function showAll(): Promise<void> {
     isAll = true;
     await tick();
-    list?.querySelectorAll('button')[FEW]?.focus();
+    // i18n-lint words: a selector
+    focusOn(`li:nth-child(${FEW + 1}) button`);
   }
   const shown = $derived(isAll || seats.length <= MANY ? seats : seats.slice(0, FEW));
   const nameOf = (seat: string): string | null => joining.nameOf(seat);
   /** What was made under names that nobody can pick any more. */
   const stuck = $derived(kept.filter(({ seat }) => nameOf(seat) === null));
   const stuckCount = $derived(stuck.reduce((sum, { items }) => sum + items.length, 0));
-  const waitingFor = (id: string): number =>
-    kept.find(({ seat }) => seat === id)?.items.length ?? 0;
 
+  /** Says that the form stays, also when the first name to pick comes while somebody types. */
   let isNew = $state(false);
   let name = $state('');
-  let typing = $state<HTMLElement>();
+  function typeName(typed: string): void {
+    name = typed;
+    isNew = true;
+  }
   /** Shows the form for a new name in the place of the button that asks for it. */
   async function askName(): Promise<void> {
     isNew = true;
     await tick();
-    typing?.querySelector('input')?.focus();
+    // i18n-lint words: a selector
+    focusOn('form input');
   }
   let looked = $state.raw<{ name: string; why: 'empty' | 'long' } | null>(null);
   const error = $derived(
@@ -207,13 +210,13 @@
 
 {#snippet form()}
   <Card>
-    <form bind:this={typing} onsubmit={send}>
-      <Field label={t('join.name')} {error} bind:value={name} />
+    <form onsubmit={send}>
+      <Field label={t('join.name')} {error} bind:value={() => name, typeName} />
       <JoinTold told={isOfNew && !isAsked ? told : null} {isSignedIn} />
       <Button type="submit" busy={joining.busy && !isAsked}>
-        {#if isOfNew && isWorthATry(told) && !isAsked}<Msg key="join.again" />{:else}<Msg
-            key="join.go"
-          />{/if}
+        {#if isOfNew && isWorthATry(told) && !isAsked && joining.isTyped(name)}<Msg
+            key="join.again"
+          />{:else}<Msg key="join.go" />{/if}
       </Button>
     </form>
   </Card>
@@ -279,13 +282,18 @@
     {#if seats.length > 0}
       <h2><Msg key="join.who" /></h2>
       <Card rows>
-        <ul bind:this={list}>
+        <ul>
           {#each shown as seat (seat.id)}
-            {@const n = waitingFor(seat.id)}
+            {@const { waiting, refused } = countKept(kept.find((each) => each.seat === seat.id))}
             <li>
               <Row onclick={() => pick(seat.id)}>
-                <Name name={seat.name} note={n > 0 ? t('join.last') : undefined} />
-                {#if n > 0}<small><Msg key="join.waiting" args={{ n }} /></small>{/if}
+                <Name name={seat.name} note={waiting + refused > 0 ? t('join.last') : undefined} />
+                {#if waiting > 0}
+                  <small><Msg key="join.waiting" args={{ n: waiting }} /></small>
+                {/if}
+                {#if refused > 0}
+                  <small><Msg key="join.refused" args={{ n: refused }} /></small>
+                {/if}
               </Row>
             </li>
           {/each}
@@ -296,13 +304,12 @@
           ><Msg key="join.show_all" args={{ n: seats.length }} /></Button
         >
       {/if}
-      {#if isNew}{@render form()}
-      {:else}
-        <Button kind="quiet" onclick={() => void askName()}><Msg key="join.other" /></Button>
-      {/if}
     {:else}
       <h2><Msg key="join.who_new" /></h2>
-      {@render form()}
+    {/if}
+    {#if isNew || seats.length === 0}{@render form()}
+    {:else}
+      <Button kind="quiet" onclick={() => void askName()}><Msg key="join.other" /></Button>
     {/if}
 
     <p class="more"><Msg key="join.open" /></p>

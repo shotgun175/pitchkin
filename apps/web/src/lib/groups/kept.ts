@@ -9,6 +9,13 @@ import type { OutboxItem } from '../sync';
 /** The changes that a guest made in one group under one name, in the order they were made. */
 export type Kept = { g: string; seat: string; items: OutboxItem[] };
 
+/** Counts what still goes out when somebody joins under the name, and what the server refused, which stays. */
+export function countKept(kept: Kept | undefined): { waiting: number; refused: number } {
+  const items = kept?.items ?? [];
+  const waiting = items.filter(({ reason }) => reason === null).length;
+  return { waiting, refused: items.length - waiting };
+}
+
 /**
  * Finds what guests left in the queue. What an account made is not in it, nor that of which nobody can say
  * who made it: the app has another word for both.

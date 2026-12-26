@@ -17,7 +17,7 @@
   };
   const { joining, question, group, isSignedIn }: Props = $props();
 
-  const { choice, doubt, lost, waiting, until } = $derived(question);
+  const { choice, doubt, lost, waiting, refused, until } = $derived(question);
   const name = $derived(choice.seat.name);
   const count = $derived(lost.reduce((sum, { items }) => sum + items.length, 0));
   const keeper = $derived(joining.keeper);
@@ -28,6 +28,8 @@
       ? t('join.ask.title', { name: { raw: name } })
       : t('join.back.title', { group: { raw: group }, name: { raw: name } });
   });
+  /** The button that joins and removes what would be lost. */
+  const go = $derived(t('join.kept_go', { n: count, name: { raw: name } }));
   const isAgain = $derived(isWorthATry(joining.told));
 </script>
 
@@ -37,6 +39,9 @@
   {:else if doubt === null}
     {#if waiting > 0}
       <p><Msg key="join.waiting" args={{ n: waiting }} /></p>
+    {/if}
+    {#if refused > 0}
+      <p><Msg key="join.refused" args={{ n: refused }} /></p>
     {/if}
     {#each lost as { seat, items } (seat)}
       {@const from = joining.nameOf(seat)}
@@ -57,7 +62,11 @@
       <p><Msg key="join.ask.body" args={{ name: { raw: name } }} /></p>
     {/if}
   {/if}
-  <JoinTold told={joining.told} {isSignedIn} />
+  <JoinTold
+    told={joining.told}
+    {isSignedIn}
+    button={doubt === null && lost.length > 0 ? go : undefined}
+  />
   <!-- A button lays its parts side by side, so words with a name between them are one part. -->
   {#snippet actions()}
     {#if doubt === 'mixed'}
@@ -81,7 +90,7 @@
           .join('\n\n')}
       />
       <Button kind="danger" busy={joining.busy} onclick={() => void joining.join()}
-        ><span><Msg key="join.kept_go" args={{ n: count, name: { raw: name } }} /></span></Button
+        ><span>{go}</span></Button
       >
     {:else}
       <Button busy={joining.busy} onclick={() => void joining.join()}>

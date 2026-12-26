@@ -14,7 +14,7 @@ import type { App } from '../app/app.svelte.ts';
 import type { Link } from '../app/links.ts';
 import { askInside, call, isLost, refusal, type Api, type Refusal } from '../auth/api.ts';
 import { problemIn, type Problem } from '../auth/errors.ts';
-import { keptGuest, type Kept } from './kept.ts';
+import { countKept, keptGuest, type Kept } from './kept.ts';
 import { nameWarning, personNameProblem, sameName, type NameProblem } from './names.ts';
 
 /** Who somebody wants to be in the group: a name of its list, or a new one, whose id the phone makes. */
@@ -36,6 +36,8 @@ export type Question = {
   lost: readonly Kept[];
   /** How many wait for this very name. */
   waiting: number;
+  /** How many were made under it and refused by the server. */
+  refused: number;
   /** Until when the group can be brought back; null when it is not put away. */
   until: number | null;
 };
@@ -83,6 +85,8 @@ export class Joining {
   private isIn = $state(false);
   /** The id for each new name that was typed: the same request goes out when its answer was lost. */
   private readonly ids: Record<string, string> = Object.create(null) as Record<string, string>;
+  /** The new name that was typed last and could be sent. */
+  private typed = $state<string | null>(null);
   private isLeft = false;
 
   /** Creates it; nothing is asked yet. */
@@ -117,6 +121,11 @@ export class Joining {
   /** The name that somebody with an account had in the group already, when they picked another one. */
   get ownSeat(): string | null {
     return this.place;
+  }
+
+  /** Says that a text is the new name that was tried last, for which the same request goes out again. */
+  isTyped(name: string): boolean {
+    return this.typed === name.trim();
   }
 
   /** Asks what is behind the link. While it asks again, what was there stays. */
@@ -163,8 +172,12 @@ export class Joining {
     const problem = personNameProblem(typed);
     if (problem !== null) return problem;
     const name = typed.trim();
+    if (this.typed !== null && this.typed !== name && isWorthATry(this.said)) await this.lookAnew();
+    this.typed = name;
+    const { peek } = this;
+    if (peek.state !== 'open') return null;
     const id = (this.ids[name] ??= newShortId(this.p.rng));
-    const { seats } = this.seen;
+    const { seats } = peek;
     const names = seats.map((seat) => seat.name);
     const like = sameName(name, names);
     const same = seats.find((seat) => seat.name === like);
@@ -174,6 +187,16 @@ export class Joining {
     const question = await this.ask(choice, doubt);
     if (question !== null && !needsAnswer(question)) await this.join();
     return null;
+  }
+
+  /** Asks once more who is in the group: the last name may be by now, and another one is another person. */
+  private async lookAnew(): Promise<void> {
+    this.isBusy = true;
+    try {
+      await this.look();
+    } finally {
+      this.isBusy = false;
+    }
   }
 
   /** Answers that the person is the one of the list whose name they typed. */
@@ -276,7 +299,7 @@ export class Joining {
       choice,
       doubt,
       lost: kept.filter((each) => !isTheirs(each)),
-      waiting: kept.find(isTheirs)?.items.length ?? 0,
+      ...countKept(kept.find(isTheirs)),
       until: this.seen.state === 'open' ? this.seen.until : null,
     };
   }
