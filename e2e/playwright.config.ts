@@ -26,6 +26,9 @@ export default defineConfig<PitchkinOptions>({
   forbidOnly: true,
   fullyParallel: true,
   retries: process.env['CI'] ? 1 : 0,
+  // The limit of a test cannot end a worker process that stands still. This one does, while the job on GitHub
+  // still has the time to say so and to keep the traces.
+  ...(process.env['CI'] ? { globalTimeout: 14 * 60_000 } : {}),
   // A pull request may retry a test; the nightly run and the one before a tag say which need it (spec 12.8).
   failOnFlakyTests: process.env['E2E_SCOPE'] === 'full',
   reporter: [

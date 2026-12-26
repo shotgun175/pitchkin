@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import playwrightConfig from '../../e2e/playwright.config';
 import policyConfig from '../../e2e/policy.config';
 import vitestConfig from '../../vitest.config';
@@ -356,6 +356,31 @@ describe('ci.yml (spec 12.8)', () => {
       expect(new Set(listOf(part['browsers'])), part['part']).toEqual(
         new Set(listOf(part['projects']).map((name) => engineOf.get(name))),
       );
+  });
+
+  it('ends a browser suite that stands still before its job is over, so that it can say so', async () => {
+    const limits = async (): Promise<(number | undefined)[]> => {
+      vi.resetModules();
+      const all = [
+        await import('../../e2e/playwright.config'),
+        await import('../../e2e/policy.config'),
+      ];
+      return all.map((one) => one.default.globalTimeout);
+    };
+    vi.stubEnv('CI', '');
+    try {
+      expect(await limits()).toEqual([undefined, undefined]);
+      vi.stubEnv('CI', 'true');
+      const [parts = 0, policy = 0] = (await limits()).map((ms = 0) => ms / 60_000);
+      // A part may take 10 minutes, and what comes before the tests takes some of the time of the job.
+      expect(parts).toBeGreaterThan(10);
+      expect(parts).toBeLessThanOrEqual((TIMEOUTS['e2e-parts'] ?? 0) - 6);
+      // The policy shares its job with the build and the node tests of the app.
+      expect(policy).toBeGreaterThanOrEqual(5);
+      expect(policy).toBeLessThanOrEqual((TIMEOUTS['app-build'] ?? 0) / 2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('makes the builds for an update where the tests of an update run', () => {

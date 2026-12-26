@@ -11,6 +11,8 @@ export default defineConfig<PitchkinOptions>({
   testDir: './specs-policy',
   // What the policy refuses is no matter of luck, and the invite of the owner works once in a run.
   retries: 0,
+  // It takes about a minute, in a job that has more to do.
+  ...(process.env['CI'] ? { globalTimeout: 5 * 60_000 } : {}),
   webServer: [config.webServer ?? []].flat().map((server) => ({
     ...server,
     command: 'node scripts/e2e-stack.mjs --assets apps/web/build',
