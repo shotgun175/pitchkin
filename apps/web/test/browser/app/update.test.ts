@@ -493,8 +493,8 @@ describe('a link that was just opened', () => {
     await page({ reload }, workers);
     expect(at).toEqual([]);
     opened.clear();
-    await calm();
-    expect(at).toEqual([`/g/${G}`]);
+    // It asks for the lock of all tabs first, and the browser answers in its own time.
+    await vi.waitFor(() => expect(at).toEqual([`/g/${G}`]));
   });
 
   it('is in the address again when another tab brings the new version', async () => {
