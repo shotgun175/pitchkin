@@ -1,5 +1,6 @@
-# Pitchkin CI (spec 12.8). Every job runs in parallel and ci-ok, the one required check, sums them
-# up. Pull request CI holds no secrets. Later work adds steps inside these jobs.
+# Pitchkin CI (spec 12.8). The jobs run in parallel and ci-ok, the one required check, sums them up.
+# Pull request CI holds no secrets. A suite that takes more than about 10 minutes runs in parts, and a job
+# of its old name (app, e2e) sums those up; handbook/testing.md says how to add a part.
 name: ci
 
 on:
@@ -274,10 +275,11 @@ jobs:
           npm ci --ignore-scripts
           npm run test:compat -- "$TAG"
 
-  app:
-    name: app
+  # The app is checked in jobs that run side by side, because one alone would take far more than 10 minutes.
+  app-build:
+    name: app-build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -293,88 +295,190 @@ jobs:
       - run: npm run check:build
       - run: npm run check:size
       - run: npm run check:bundle
-      - run: npm run test:app
+      - run: npx --no-install vitest run --project app-node
+      - run: npm ci --ignore-scripts --prefix tools/firebase-emulator
+      - id: playwright
+        run: |
+          version="$(npx --no-install playwright --version)"
+          echo "version=${version#Version }" >> "$GITHUB_OUTPUT"
+      - id: browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-all
+      - if: steps.browsers.outputs.cache-hit != 'true'
+        run: npx --no-install playwright install chromium webkit firefox
+      - run: |
+          deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps chromium webkit firefox; }
+          deps || { sudo timeout -k 10 60 dpkg --configure -a || true; deps; }
+      - run: npm run test:policy
+      - run: npm run build:e2e
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: policy-traces
+          path: e2e/test-results/
+          retention-days: 14
 
-  e2e:
-    name: e2e (${{ matrix.project }})
-    needs: changes
+  app-browser:
+    name: app-browser (${{ matrix.browser }} ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
     strategy:
       fail-fast: false
+      # WebKit takes about eight times as long as Chromium.
       matrix:
         include:
-          - project: iphone-webkit
-            browser: webkit
-          - project: iphone-standalone
-            browser: webkit
-          - project: iphone-chromium
-            browser: chromium
-          - project: android-chromium
-            browser: chromium
-          - project: reflow-320
-            browser: chromium
-          - project: desktop-keyboard
-            browser: chromium
-          - project: firefox-policy
-            browser: firefox
+          - browser: chromium
+            shard: 1/1
+          - browser: webkit
+            shard: 1/3
+          - browser: webkit
+            shard: 2/3
+          - browser: webkit
+            shard: 3/3
     env:
-      RUN_E2E: ${{ needs.changes.outputs.docs_only != 'true' }}
+      BROWSER: ${{ matrix.browser }}
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - id: playwright
+        run: |
+          version="$(npx --no-install playwright --version)"
+          echo "version=${version#Version }" >> "$GITHUB_OUTPUT"
+      - id: browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ matrix.browser }}
+      - if: steps.browsers.outputs.cache-hit != 'true'
+        run: npx --no-install playwright install "$BROWSER"
+      - run: |
+          deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps "$BROWSER"; }
+          deps || { sudo timeout -k 10 60 dpkg --configure -a || true; deps; }
+      - run: npx --no-install vitest run --project "app-browser ($BROWSER)" --shard="$SHARD"
+
+  # A job without always() would be skipped after a red part.
+  app:
+    name: app
+    if: always()
+    needs:
+      - app-build
+      - app-browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Sum up the parts
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci-ok.mjs
+
+  e2e-parts:
+    name: e2e-parts (${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # The sweep has a part of its own, so all the pictures of the phone are in one download.
+      matrix:
+        include:
+          - part: phone-sweep
+            projects: [iphone-webkit]
+            browsers: [webkit]
+            tests: --grep=sweep.spec.ts
+            shard: 1/1
+          - part: phone-1
+            projects: [iphone-webkit]
+            browsers: [webkit]
+            tests: --grep-invert=sweep.spec.ts
+            shard: 1/2
+          - part: phone-2
+            projects: [iphone-webkit]
+            browsers: [webkit]
+            tests: --grep-invert=sweep.spec.ts
+            shard: 2/2
+          - part: chromium
+            projects: [iphone-chromium, android-chromium, reflow-320, desktop-keyboard]
+            browsers: [chromium]
+            tests: --grep=.
+            shard: 1/1
+          - part: standalone-firefox
+            projects: [iphone-standalone, firefox-policy]
+            browsers: [webkit, firefox]
+            tests: --grep=.
+            shard: 1/1
     steps:
       - id: start
         run: |
           at="$(date +%s)"
           echo "at=$at" >> "$GITHUB_OUTPUT"
-      - if: env.RUN_E2E == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: env.RUN_E2E == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
-      - if: env.RUN_E2E == 'true'
-        run: npm ci --ignore-scripts
-      - if: env.RUN_E2E == 'true'
-        run: npm ci --ignore-scripts --prefix tools/firebase-emulator
+      - run: npm ci --ignore-scripts
+      - run: npm ci --ignore-scripts --prefix tools/firebase-emulator
       - id: playwright
-        if: env.RUN_E2E == 'true'
         run: |
           version="$(npx --no-install playwright --version)"
           echo "version=${version#Version }" >> "$GITHUB_OUTPUT"
       - id: browsers
-        if: env.RUN_E2E == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ matrix.browser }}
-      - if: env.RUN_E2E == 'true' && steps.browsers.outputs.cache-hit != 'true'
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ join(matrix.browsers, '-') }}
+      - if: steps.browsers.outputs.cache-hit != 'true'
         env:
-          BROWSER: ${{ matrix.browser }}
-        run: npx --no-install playwright install "$BROWSER"
-      - if: env.RUN_E2E == 'true'
-        env:
-          BROWSER: ${{ matrix.browser }}
+          BROWSERS: ${{ join(matrix.browsers, ' ') }}
         run: |
-          deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps "$BROWSER"; }
+          read -ra browsers <<< "$BROWSERS"
+          npx --no-install playwright install "${browsers[@]}"
+      - env:
+          BROWSERS: ${{ join(matrix.browsers, ' ') }}
+        run: |
+          read -ra browsers <<< "$BROWSERS"
+          deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps "${browsers[@]}"; }
           deps || { sudo timeout -k 10 60 dpkg --configure -a || true; deps; }
-      - if: env.RUN_E2E == 'true'
-        run: npm run build:e2e
-      - if: env.RUN_E2E == 'true'
-        env:
-          PROJECT: ${{ matrix.project }}
+      - run: npm run build:e2e
+      - env:
+          PROJECTS: ${{ join(matrix.projects, ' ') }}
+          TESTS: ${{ matrix.tests }}
+          SHARD: ${{ matrix.shard }}
           E2E_ROUTES: ${{ needs.changes.outputs.routes }}
-        run: npm run test:e2e -- --project="$PROJECT"
-      - if: failure() && env.RUN_E2E == 'true'
+        run: |
+          read -ra projects <<< "$PROJECTS"
+          npm run test:e2e -- "${projects[@]/#/--project=}" "$TESTS" --shard="$SHARD"
+      - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-traces-${{ matrix.project }}
+          name: e2e-traces-${{ matrix.part }}
           path: e2e/test-results/
           retention-days: 14
-      - if: always() && env.RUN_E2E == 'true' && matrix.project == 'iphone-webkit'
+      - if: always() && matrix.part == 'phone-sweep'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-screens
@@ -382,14 +486,32 @@ jobs:
           retention-days: 14
       - if: always()
         env:
-          PROJECT: ${{ matrix.project }}
+          PART: ${{ matrix.part }}
           STARTED: ${{ steps.start.outputs.at }}
         run: |
-          if [ "$RUN_E2E" = "true" ]; then
-            echo "e2e shard $PROJECT: $(( $(date +%s) - STARTED )) seconds" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "e2e shard $PROJECT: steps skipped, only handbook or root Markdown changed" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "e2e part $PART: $(( $(date +%s) - STARTED )) seconds" >> "$GITHUB_STEP_SUMMARY"
+
+  e2e:
+    name: e2e
+    if: always()
+    needs:
+      - changes
+      - e2e-parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Sum up the parts
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci-ok.mjs
 
   windows:
     name: windows
@@ -415,6 +537,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run test:windows
+      - run: npm run build
+      - run: npm run check:build
       - run: npm run check:repo
 
   ci-ok:
@@ -430,7 +554,10 @@ jobs:
       - engine
       - worker
       - compat
+      - app-build
+      - app-browser
       - app
+      - e2e-parts
       - e2e
       - windows
     runs-on: ubuntu-latest

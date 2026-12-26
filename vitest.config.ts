@@ -1,15 +1,17 @@
 import { generateKeyPairSync, randomBytes, randomInt } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
+import { BaseSequencer, type TestSpecification } from 'vitest/node';
 import { compileTime, flavorFrom } from './apps/web/config/flavor.ts';
 import { tokensPlugin } from './apps/web/config/tokens-plugin.ts';
 import { catalogPlugin } from './apps/web/src/lib/i18n/catalog-plugin.ts';
 import { ensureAppConfig } from './scripts/lib/app-config.mjs';
+import { partOf } from './scripts/lib/parts.mjs';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -92,6 +94,20 @@ function testKeys(): { SERVER_KEY: string; VAPID_PRIVATE_KEY: string; VAPID_PUBL
  */
 const NO_OVERLAY = `customElements.define('vite-error-overlay', class extends HTMLElement { close() { this.remove(); } });`;
 
+/** Makes the parts of --shard about equal in time, where Vitest makes them equal in files. */
+class EvenParts extends BaseSequencer {
+  override async shard(specs: TestSpecification[]): Promise<TestSpecification[]> {
+    const { root, shard } = this.ctx.config;
+    if (shard === undefined) return specs;
+    const files = specs.map((spec) => ({
+      spec,
+      name: `${spec.moduleId.slice(root.length)} ${spec.project.name}`,
+      size: statSync(spec.moduleId).size,
+    }));
+    return partOf(files, shard.index, shard.count).map(({ spec }) => spec);
+  }
+}
+
 /**
  * The Vitest projects (spec 12.2). New projects go after these, which are never renamed. The Worker's
  * tests run at the bindings and the compatibility date of wrangler.jsonc. Coverage is a root setting in
@@ -100,6 +116,7 @@ const NO_OVERLAY = `customElements.define('vite-error-overlay', class extends HT
 export default defineConfig({
   test: {
     allowOnly: false,
+    sequence: { sequencer: EvenParts },
     coverage: {
       provider: 'v8',
       include: ['packages/engine/src/**/*.ts'],

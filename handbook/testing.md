@@ -16,6 +16,22 @@ The engine (`packages/engine`) turns bills into what each person owes. The phone
 
 `npm run test:engine` runs `engine-node` with coverage, then `engine-workerd` and `engine-webkit` in a second run, because coverage is measured in Node only. Before the first run of it or of `npm test`, install WebKit once with `npx --no-install playwright install webkit`. `npm run test:db` runs the `db` project and `npm run test:scripts` the `scripts` project.
 
+## The parts on GitHub
+
+`.github/workflows/ci.yml` runs all of it for every pull request. A suite that would take more than about 10 minutes there is split into parts that run side by side, and a job that keeps the name of the suite sums them up:
+
+| Suite | Its jobs                                                                                                                                                                                                                    | Summed up by |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| App   | `app-build` (the build and its checks, the project `app-node`, the content policy, the build for the end-to-end tests) and `app-browser` (the components: Chromium in one part, WebKit in three, because it is much slower) | `app`        |
+| E2E   | `e2e-parts`: the sweep of the phone, its other tests in two parts, the four projects in Chromium, and the installed app with Firefox                                                                                        | `e2e`        |
+
+- **The sum.** `app` and `e2e` run `scripts/ci-ok.mjs`, as `ci-ok` does for all jobs. They are red when a part failed, was canceled or did not run. One reason not to run is accepted: `e2e-parts` is skipped when the job `changes` says that a pull request touches only the handbook or Markdown files at the root.
+- **Which test is in which part.** `--shard=2/3` takes the second of three parts. Vitest would give each the same number of files, and most of the slow ones would be in one, so `EvenParts` in `vitest.config.ts` deals them out by size, the largest first. Playwright does it by the number of tests.
+- **One more part.** When a part takes more than 10 minutes, add an entry to its `matrix` and count up the second number of each `shard`. `scripts/test/ci-workflow.test.ts` fails when a part, a browser or a project is missing. It also counts the jobs that run at the same time: a free account has 20 for all its pull requests together, and the long jobs of one pull request may take 16 of them.
+- **One suite more in parts.** Give the parts a job whose name begins with that of the suite, let the job of the old name need them as `app` does, and add both to `ci-ok` and to `GATES` in `ci-workflow.test.ts`.
+
+What is too much for every pull request is for the night: `E2E_SCOPE=full npm run test:e2e`, which sweeps every screen, also in the made-up language, and fails for a test that needed a second try.
+
 ## Rules for every test
 
 - No test reads the clock or `Math.random`; a lint refuses both. Use `seededRng` and `testClock` from `@pitchkin/testkit`.
@@ -122,7 +138,7 @@ The shortest story that breaks the same rule, ready for STORIES in stories.test.
 
 In all of them the title is `Pitchkin`, the console has no error and the content policy refused nothing. `iphone-webkit` leaves pictures in `e2e/__screenshots__/`, named `<id>.<theme>.<language>.png`; on GitHub they are the download `phone-screens`.
 
-A run by hand sweeps every screen. For a pull request CI sets `E2E_ROUTES`, and the sweep takes the core screens and those whose route it touches. A pull request that touches what every screen is made of (`lib/ui`, `app.css`, the messages) or anything in `e2e/` sweeps them all. `E2E_SCOPE=full` sweeps every screen whatever `E2E_ROUTES` says.
+A run by hand sweeps every screen. For a pull request CI sets `E2E_ROUTES`, and the sweep takes the core screens and those whose route it touches. A pull request that touches what every screen is made of (`lib/ui`, `app.html`, `app.css`, `static/`, the messages) or anything in `e2e/` sweeps them all. `E2E_SCOPE=full` sweeps every screen whatever `E2E_ROUTES` says.
 
 To add a screen:
 
@@ -145,7 +161,8 @@ What the sweep does not see, and what you have to look at in the pictures or try
 - the value of a field, the options of a `select`, words from the `content` of a style, and text that stands directly in an element with `display: contents`;
 - anything in a shadow root, except by axe;
 - an order that only runs from right to left, such as `row-reverse`, when Tab goes through it, and something to tap that has no role;
-- movement after any control but the first, which on most screens is the arrow back. The tap follows no link, so nothing is said about the way to another screen.
+- movement after any control but the first, which on most screens is the arrow back. The tap follows no link, so nothing is said about the way to another screen;
+- a control that loads a new page only after the look for movement is over.
 
 ## The content policy
 

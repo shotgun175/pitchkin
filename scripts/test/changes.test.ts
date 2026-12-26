@@ -50,6 +50,8 @@ describe('classify', () => {
       'apps/web/src/lib/ui/Row.svelte',
       'apps/web/src/lib/i18n/messages/en.ts',
       'apps/web/src/app.css',
+      'apps/web/src/app.html',
+      'apps/web/static/fonts/a.woff2',
       'e2e/sweep.ts',
     ];
     const elsewhere = ['apps/web/src/lib/sync/client.ts', 'apps/web/src/app.d.ts', 'package.json'];
