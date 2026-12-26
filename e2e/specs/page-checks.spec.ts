@@ -563,7 +563,12 @@ test('only a screen without a network may say that the API was not reached', asy
 });
 
 test('only the refusals of the API are no fault in the console', () => {
-  const message = (type: 'error' | 'warning', text: string, url: string): boolean =>
+  const message = (
+    type: 'error' | 'warning',
+    text: string,
+    url: string,
+    isStrict = false,
+  ): boolean =>
     isFault(
       {
         type: () => type,
@@ -571,6 +576,7 @@ test('only the refusals of the API are no fault in the console', () => {
         location: () => ({ url, lineNumber: 0, columnNumber: 0, line: 0, column: 0 }),
       },
       false,
+      isStrict,
     );
   const refused = 'Failed to load resource: the server responded with a status of 401 (Refused)';
   expect(message('error', refused, `${ORIGIN}/api/sync`)).toBe(false);
@@ -579,4 +585,15 @@ test('only the refusals of the API are no fault in the console', () => {
   expect(message('error', refused, 'https://example.com/api/sync')).toBe(true);
   expect(message('error', refused.replace('401', '500'), `${ORIGIN}/api/sync`)).toBe(true);
   expect(message('error', 'A sync failed', `${ORIGIN}/api/sync`)).toBe(true);
+  expect(message('error', refused.replace('401', '404'), `${ORIGIN}/api/sync`)).toBe(false);
+
+  // Where only the start of a phone that is not signed in is expected.
+  expect(message('error', refused, `${ORIGIN}/api/sync`, true)).toBe(false);
+  for (const status of ['403', '404', '500'])
+    expect(message('error', refused.replace('401', status), `${ORIGIN}/api/sync`, true)).toBe(true);
+  expect(message('warning', 'Something', `${ORIGIN}/`, true)).toBe(true);
+  const slow = `The resource ${ORIGIN}/_app/immutable/chunks/BdXlJiTi.js was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it wasn't preloaded for nothing.`;
+  expect(message('warning', slow, `${ORIGIN}/`, true)).toBe(false);
+  expect(message('warning', `${slow} Or else.`, `${ORIGIN}/`, true)).toBe(true);
+  expect(message('warning', slow.replace('/_app/', '/ocr/'), `${ORIGIN}/`, true)).toBe(true);
 });

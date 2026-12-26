@@ -44,6 +44,7 @@
     "setup": "node scripts/setup.mjs",
     "check:workflows": "node scripts/workflow-lint.mjs",
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
+    "test:policy": "playwright test -c e2e/policy.config.ts",
     "test:db": "vitest run --project db",
     "db:local": "node scripts/db-local.mjs",
     "db:snapshot": "node scripts/db-snapshot.mjs",
