@@ -119,6 +119,12 @@ export type AppPorts = {
 const MINUTE = 60_000;
 /** How long another tab may be at the first round before this one stops waiting for it. */
 const OTHERS = 30_000;
+/** The ends of a round that can mean that the server took nothing. Whether it answered says the count. */
+const UNANSWERED: ReadonlySet<SyncOutcome['status']> = new Set([
+  'offline',
+  'waiting',
+  'maintenance',
+]);
 const isSame = (a: Identity | null, b: Identity | null): boolean =>
   a?.tag === b?.tag && a?.account === b?.account;
 
@@ -223,11 +229,12 @@ export class App {
   /** Creates the app; it does nothing before `start`. */
   constructor(ports: Partial<AppPorts> = {}) {
     this.p = { ...realPorts(), ...ports };
-    const { clock, after, isVisible } = this.p;
+    const { clock, rng, after, isVisible } = this.p;
     this.isOnline = this.p.isOnline();
     this.opened = this.connect();
     this.triggers = new Triggers({
       clock,
+      rng,
       after,
       isVisible,
       isOnline: () => this.p.isOnline(),
@@ -900,13 +907,16 @@ export class App {
     return look;
   }
 
-  /** Follows what another tab found out about who is here. */
+  /** Follows what this tab or another one has stored about who is here. */
   private follow(): void {
     // Whichever tab got a good answer stored that nothing is asked any more.
     if (this.seen?.meta.asked === false) this.question.endByOther();
-    if (this.working > 0 || this.asking || this.isOver()) return;
-    if (this.identity !== null && this.shownPhase !== 'ready') this.show('ready');
-    else if (this.identity === null && this.shownPhase === 'ready')
+    if (this.asking || this.isOver()) return;
+    if (this.identity !== null) {
+      // Also before the round has ended that found it out. Its first answer brings the names of all groups, and
+      // then it loads one after the other, each for as long as the network takes.
+      if (this.shownPhase !== 'ready') this.show('ready');
+    } else if (this.working === 0 && this.shownPhase === 'ready')
       this.show('signed_out', 'expired');
   }
 
@@ -1033,7 +1043,8 @@ export class App {
         if (!isBusy) this.hasTried = true;
       }
       if (outcome === null) throw new AppError('busy');
-      return isBusy ? 'busy' : 'done';
+      if (isBusy) return 'busy';
+      return this.answers === answers && UNANSWERED.has(outcome.status) ? 'failed' : 'done';
     });
   }
 

@@ -80,6 +80,26 @@ async function addPerson(page: Page, name: string): Promise<void> {
   await expect(page.locator('dialog[open]')).toHaveCount(0);
 }
 
+/** A guest who has added somebody to a group without a network, which the phone then still has not. */
+async function openUnsent(w: World): Promise<Page> {
+  const owner = await w.people.account(NAMES.robin);
+  const { id, path } = await w.people.group(owner, { name: NAMES.trip, seats: [NAMES.bo] });
+  const { page } = await w.people.guest(path, NAMES.bo);
+  await page.goto(`/g/${id}`);
+  await expect(page.locator('main li')).toHaveCount(2, FIRST_TIME);
+  await page.context().setOffline(true);
+  await addPerson(page, 'Kim');
+  return page;
+}
+/** Signs in on the screen that is open, which leads to a question before the password is sent. */
+async function askAtSignin(page: Page): Promise<void> {
+  await page.locator('main input[type="email"]').fill('nobody@example.com');
+  await page.locator('main input[type="password"]').fill('four words for nobody');
+  await page.keyboard.press('Enter');
+  // The first question holds another sheet, which is closed.
+  await expect(page.locator('dialog[open] h2').first()).toBeVisible();
+}
+
 /** Every screen of the app. The sweep looks at each of them. */
 export const SCREENS: readonly Screen[] = [
   {
@@ -147,6 +167,38 @@ export const SCREENS: readonly Screen[] = [
       await page.locator('main form button').click();
       await expect(page.locator('main form')).toBeHidden();
       await heading(page);
+      return page;
+    },
+  },
+  {
+    id: 'signin-kept',
+    route: '/signin',
+    open: async (w) => {
+      const page = await openUnsent(w);
+      // The session of the guest ends, and what they made stays.
+      await page.context().clearCookies();
+      await page.context().setOffline(false);
+      await page.goto('/');
+      await expect(page.locator('main a[href="/signin"]')).toBeVisible();
+      await askAtSignin(await openSignin(page));
+      return page;
+    },
+  },
+  {
+    id: 'signin-unsent',
+    route: '/signin',
+    isOffline: true,
+    open: async (w) => {
+      const page = await openUnsent(w);
+      // The network is back, but what the guest made does not get through. Playwright's own way to stop a request
+      // does not work in WebKit once the service worker has the page.
+      await page.addInitScript(() => {
+        const { fetch: send } = window;
+        window.fetch = (url, init) =>
+          url === '/api/sync' ? Promise.reject(new TypeError('no network')) : send(url, init);
+      });
+      await page.context().setOffline(false);
+      await askAtSignin(await openSignin(page));
       return page;
     },
   },

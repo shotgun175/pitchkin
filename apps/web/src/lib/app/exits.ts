@@ -6,6 +6,8 @@ import { clearMarker, hasMarker, isGone, marker, setMarker, wipePhone, within } 
 /** How long a sign-out waits for a round that is under way, and for the server. */
 const ROUND = 5_000;
 const ANSWER = 8_000;
+/** How often it asks the server at the most, when something comes between. */
+const ASKS = 3;
 /** How long it waits for a change of the queue that is under way in another tab, and for another sign-out. */
 const QUEUE = 5_000;
 const TURN = 1_000;
@@ -113,14 +115,18 @@ const ask = ({ transport, drop, limit }: ExitPorts): Promise<Reply> =>
  */
 async function endSession(p: ExitPorts): Promise<'over' | 'open' | 'others'> {
   let reply = await ask(p);
-  if (reply.kind === 'ended') {
+  let wasBusy = false;
+  for (let asked = 1; ; asked += 1) {
+    const isEnded = reply.kind === 'ended';
     // Another tab said that the session is over. Only while the marker is there can nobody have come in since,
-    // whom a second request would sign out.
-    if (!hasMarker()) return 'others';
+    // whom one more request would sign out.
+    if (isEnded && !hasMarker()) return 'others';
+    // Or another request of this phone was changing the session. It is done by the next time.
+    const isBusy = reply.kind === 'problem' && reply.status === 409;
+    if (asked === ASKS || !(isEnded || (isBusy && !wasBusy))) break;
+    wasBusy ||= isBusy;
     reply = await ask(p);
   }
-  // Another request of this phone was changing the session. It is done by now.
-  if (reply.kind === 'problem' && reply.status === 409) reply = await ask(p);
   if (reply.kind !== 'ok' && !(reply.kind === 'problem' && reply.status === 401)) return 'open';
   p.ended();
   return 'over';
