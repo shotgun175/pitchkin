@@ -1,7 +1,8 @@
 import { newEntityId } from '@pitchkin/engine';
+import type { Page, Response } from '@playwright/test';
+import { listen, refusedIn } from '../console';
 import { expect, test } from '../fixtures';
-import { randomText } from '../people';
-import { hear, refusedIn } from '../policy';
+import { ORIGIN, randomText } from '../people';
 import { clock } from '../ports/clock';
 import { rng } from '../ports/rng';
 import { hasWorker } from '../queue';
@@ -9,11 +10,11 @@ import { hasWorker } from '../queue';
 /** Each kind of address, and the heading that its finished screen has on a phone that nobody uses yet. */
 const ADDRESSES = [
   { name: 'the start', path: '/', heading: 'Pitchkin' },
-  // The app has no screen for a link yet. What each of these two says of a link that nobody made comes with it.
+  // The app does nothing with a link yet. What these two say of one that nobody made comes with those screens.
   {
     name: 'the link of a group',
     path: `/g/${newEntityId(clock, rng)}#${randomText(16)}`,
-    heading: "There's nothing here",
+    heading: 'Not on this phone',
   },
   {
     name: 'an invite',
@@ -29,17 +30,45 @@ const ADDRESSES = [
   },
 ];
 
+/**
+ * Loads the page and waits for the screen, and for the answer that nobody is signed in: two of the pages show
+ * before the app has asked. Firefox says nothing in its console of an answer that refuses, so it is held here.
+ */
+async function start(
+  page: Page,
+  load: () => Promise<Response | null>,
+  heading: string,
+): Promise<Response | null> {
+  const [asked, answer] = await Promise.all([
+    page.waitForResponse((each) => each.url().startsWith(`${ORIGIN}/api/`)),
+    load(),
+  ]);
+  expect.soft(asked.status()).toBe(401);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
+  return answer;
+}
+
 for (const { name, path, heading } of ADDRESSES)
   test(`the policy refuses nothing when the app starts at ${name}`, async ({ page, context }) => {
-    const said = hear(context);
-    await page.goto(path);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
+    const faults: string[] = [];
+    listen(context, faults, false, true);
+    await start(page, () => page.goto(path), heading);
     // The page asks for the worker last of all, through a policy for Trusted Types of its own.
     await hasWorker(page);
 
     expect(await refusedIn(page)).toEqual({});
-    expect(said).toEqual([]);
+    expect(faults).toEqual([]);
     // The whole address, so without the secret of a link.
     expect(page.url()).toBe(new URL(path.replace(/#.*/, ''), page.url()).href);
     expect(await page.title()).toBe('Pitchkin');
+
+    // Every later start gets the page from the worker, with the headers that it kept.
+    const kept = await start(page, () => page.reload(), heading);
+    expect(kept?.fromServiceWorker()).toBe(true);
+    expect(kept?.headers()).toMatchObject({
+      'content-security-policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      'x-frame-options': 'DENY',
+    });
+    expect(await refusedIn(page)).toEqual({});
+    expect(faults).toEqual([]);
   });

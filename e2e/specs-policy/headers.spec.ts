@@ -139,12 +139,18 @@ test('the question for a passkey sets one cookie for five minutes', async ({ api
 
 test('every address of the app gets the page that was built, byte for byte', async ({
   request,
+  account,
+  group,
+  invite,
 }) => {
   // So nobody can tell from the page whether a group or an invite exists.
   const built = readFileSync(join(ROOT, 'apps', 'web', 'build', 'index.html'));
-  for (const path of ['/', `/g/${newEntityId(clock, rng)}`, `/i/${randomText(16)}`]) {
+  const trip = await group(await account('Robin'), { name: 'Trip', seats: [] });
+  const real = [`/g/${trip.id}`, `/i/${(await invite()).id}`];
+  for (const path of ['/', `/g/${newEntityId(clock, rng)}`, `/i/${randomText(16)}`, ...real]) {
     const answer = await request.get(path);
     expect(answer.status(), path).toBe(200);
+    expect(linesOf(answer), path).toEqual(linesFrom(PAGE));
     expect(built.equals(await answer.body()), path).toBe(true);
   }
 });

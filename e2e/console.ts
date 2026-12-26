@@ -1,4 +1,4 @@
-import type { BrowserContext, ConsoleMessage } from '@playwright/test';
+import type { BrowserContext, ConsoleMessage, Page } from '@playwright/test';
 import { ORIGIN } from './people';
 
 /** What Chromium and WebKit write when a request is made without a network. */
@@ -6,6 +6,9 @@ const UNSENT = [
   'Failed to load resource: net::ERR_INTERNET_DISCONNECTED',
   'Failed to load resource: WebKit encountered an internal error',
 ];
+/** What WebKit writes when the start of the app takes some seconds, as on a busy computer. */
+const PRELOADED =
+  /^The resource http:\/\/localhost:\d+\/_app\/immutable\/[\w./-]+ was preloaded using link preload but not used within a few seconds from the window's load event\. Please make sure it wasn't preloaded for nothing\.$/;
 
 /**
  * Says whether a message of the console means that something is wrong. The browser itself writes an error for
@@ -13,21 +16,36 @@ const UNSENT = [
  *
  * @param message The message.
  * @param isOffline Whether the phone has no network on purpose, so that the browser says so of the API too.
+ * @param isStrict Whether nothing but that start is expected. Then every other refusal is a fault, and a
+ *   warning too: that is all that Firefox has for a directive and Chromium for a feature that it does not know.
  */
 export function isFault(
   message: Pick<ConsoleMessage, 'type' | 'text' | 'location'>,
   isOffline: boolean,
+  isStrict = false,
 ): boolean {
+  if (message.type() === 'warning') return isStrict && !PRELOADED.test(message.text());
   if (message.type() !== 'error') return false;
   if (!message.location().url.startsWith(`${ORIGIN}/api/`)) return true;
-  const isRefusal = /\bstatus of 4\d\d\b/.test(message.text());
+  const isRefusal = (isStrict ? /\bstatus of 401\b/ : /\bstatus of 4\d\d\b/).test(message.text());
   return !isRefusal && !(isOffline && UNSENT.includes(message.text()));
 }
 
 /** Adds to a list what goes wrong in the pages of a context from now on, also errors that nobody caught. */
-export function listen(context: BrowserContext, faults: string[], isOffline: boolean): void {
+export function listen(
+  context: BrowserContext,
+  faults: string[],
+  isOffline: boolean,
+  isStrict = false,
+): void {
   context.on('console', (message) => {
-    if (isFault(message, isOffline)) faults.push(message.text());
+    if (isFault(message, isOffline, isStrict)) faults.push(message.text());
   });
   context.on('weberror', (error) => faults.push(String(error.error())));
 }
+
+/** What the content policy refused, by directive, as static/tt.js counts it. */
+export const refusedIn = (page: Page): Promise<Record<string, number>> =>
+  page.evaluate(
+    () => (window as { __pkCsp?: Record<string, number> }).__pkCsp ?? { 'nobody counts': 1 },
+  );

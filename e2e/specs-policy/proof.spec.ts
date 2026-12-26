@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
+import { listen, refusedIn } from '../console';
 import { expect, test } from '../fixtures';
-import { hear, refusedIn } from '../policy';
 
 // What boot.spec.ts finds nothing of, put into the page on purpose: were it not found here, that test would
 // prove nothing.
@@ -30,7 +30,8 @@ test('the policy stops what it must stop, and each is counted once', async ({
   context,
   offsite,
 }) => {
-  const said = hear(context);
+  const said: string[] = [];
+  listen(context, said, false, true);
   await openChanged(page, ({ body, headers }) => ({
     body: before(
       body,
@@ -72,14 +73,19 @@ test('the policy stops what it must stop, and each is counted once', async ({
       ...{ 'script-src-elem': 1, 'style-src-attr': 1 },
       ...{ 'require-trusted-types-for': 1, 'connect-src': 1 },
     });
-  // The console says it too, but for innerHTML, where static/tt.js throws before the browser has a say.
-  await expect.poll(() => said.length).toBeGreaterThanOrEqual(3);
+  // The console names the three as well, but not innerHTML, where static/tt.js throws before the browser speaks.
+  const named = (): string[] =>
+    ['script-src', 'style-src', 'connect-src'].filter((directive) =>
+      said.some((text) => text.includes(directive)),
+    );
+  await expect.poll(named).toEqual(['script-src', 'style-src', 'connect-src']);
   // The policy came first: the proxy never heard of the request, and neither did the guard on the page.
   expect(offsite).toEqual({ urls: [], hosts: [] });
 });
 
 test('a directive that the browser does not know is heard', async ({ page, context }) => {
-  const said = hear(context);
+  const said: string[] = [];
+  listen(context, said, false, true);
   await openChanged(page, ({ body, headers }) => ({
     body: before(body, "default-src 'none'", "no-such-directive 'none'; "),
     headers,
@@ -93,7 +99,8 @@ test('a feature that the browser does not know is heard', async ({
   browserName,
 }) => {
   test.skip(browserName !== 'chromium', 'WebKit and Firefox say nothing of such a feature');
-  const said = hear(context);
+  const said: string[] = [];
+  listen(context, said, false, true);
   await openChanged(page, ({ body, headers }) => ({
     body,
     headers: {
