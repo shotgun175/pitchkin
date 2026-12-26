@@ -4,6 +4,7 @@
   import { theApp } from '../../lib/app/app.svelte';
   import { goBack } from '../../lib/app/page';
   import { leave } from '../../lib/app/leave.svelte';
+  import '../../lib/i18n/rest';
   import SignIn from '../../lib/ui/SignIn.svelte';
 
   /** Where the person was before. An invite has done its work by the time somebody signs in instead. */

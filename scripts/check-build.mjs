@@ -512,6 +512,18 @@ function readFloor(source) {
 }
 
 /**
+ * Reads the texts of the app.
+ *
+ * @param {string} root The repository root.
+ * @param {boolean} [withPseudo] Whether to add the made-up language.
+ * @returns {ReturnType<typeof buildCatalogs>['catalogs']} The texts by language.
+ */
+function catalogsOf(root, withPseudo = false) {
+  const folder = join(root, 'apps', 'web', 'src', 'lib', 'i18n', 'messages');
+  return buildCatalogs(readMessages(folder), withPseudo).catalogs;
+}
+
+/**
  * Gives the texts that floor.js must have.
  *
  * @param {string} root The repository root.
@@ -519,8 +531,7 @@ function readFloor(source) {
  * @returns {ReturnType<typeof floorTextsOf>} The texts by language.
  */
 function catalogTexts(root, name) {
-  const folder = join(root, 'apps', 'web', 'src', 'lib', 'i18n', 'messages');
-  return floorTextsOf(buildCatalogs(readMessages(folder), name !== 'production').catalogs);
+  return floorTextsOf(catalogsOf(root, name !== 'production'));
 }
 
 /**
@@ -542,6 +553,90 @@ function strayProblems(folder, files) {
       }
   }
   return [...waiting].map((path) => `${path}: nothing that the page loads names it`);
+}
+
+/**
+ * Finds the texts that a script names and that are not there when it runs. A phone would show nothing in
+ * their place. What the page starts with is there for every script that loads later; a file that loads by
+ * itself has only what it imports beside that.
+ *
+ * @param {string} folder The build.
+ * @param {string[]} files Its files.
+ * @param {string[]} first The scripts that the page starts with.
+ * @param {Set<string>} keys The keys of the texts.
+ * @returns {string[]} Problems.
+ */
+function textProblems(folder, files, first, keys) {
+  const byName = new Map(
+    files
+      .filter((path) => /^_app\/immutable\/.*\.js$/.test(path))
+      .map((path) => [path.slice(path.lastIndexOf('/') + 1), path]),
+  );
+  /** @type {Map<string, { has: Set<string>, names: Set<string>, imports: Set<string> }>} */
+  const scripts = new Map();
+  /** @type {Set<string>} */
+  const later = new Set();
+  for (const path of byName.values()) {
+    const script = { has: new Set(), names: new Set(), imports: new Set() };
+    scripts.set(path, script);
+    /** @type {(node: ts.Node | undefined) => string | undefined} */
+    const fileOf = (node) =>
+      node !== undefined && ts.isStringLiteralLike(node)
+        ? byName.get(node.text.slice(node.text.lastIndexOf('/') + 1))
+        : undefined;
+    /** @type {(node: ts.Node) => void} */
+    const visit = (node) => {
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+        const file = fileOf(node.moduleSpecifier);
+        if (file !== undefined) script.imports.add(file);
+      } else if (
+        ts.isCallExpression(node) &&
+        node.expression.kind === ts.SyntaxKind.ImportKeyword
+      ) {
+        const file = fileOf(node.arguments[0]);
+        if (file !== undefined) later.add(file);
+      } else if (ts.isStringLiteralLike(node) && keys.has(node.text)) {
+        // A catalog has the key as the name of a property; everything else asks for its text.
+        const isOwn = ts.isPropertyAssignment(node.parent) && node.parent.name === node;
+        (isOwn ? script.has : script.names).add(node.text);
+      }
+      ts.forEachChild(node, visit);
+    };
+    const source = readFileSync(join(folder, path), 'utf8');
+    visit(ts.createSourceFile('x.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS));
+  }
+  /** @type {(path: string, found: Set<string>) => Set<string>} */
+  const withImports = (path, found) => {
+    if (found.has(path)) return found;
+    found.add(path);
+    for (const other of scripts.get(path)?.imports ?? []) withImports(other, found);
+    return found;
+  };
+  /** @type {Set<string>} */
+  const start = new Set();
+  for (const path of first) withImports(path, start);
+  /** @type {(loaded: Set<string>) => string[]} */
+  const lacking = (loaded) => {
+    const all = [...loaded].flatMap((path) => scripts.get(path) ?? []);
+    const there = new Set(all.flatMap(({ has }) => [...has]));
+    return [...new Set(all.flatMap(({ names }) => [...names]))].filter((key) => !there.has(key));
+  };
+  const never = lacking(start);
+  /** @type {(path: string, all: string[]) => string[]} */
+  const say = (path, all) =>
+    all.map(
+      (key) =>
+        `${path}: names ${key}, but nothing that loads with it has the text; add the key to FIRST in catalog-plugin.ts, or import lib/i18n/rest`,
+    );
+  return [
+    ...say('index.html', never),
+    ...[...later].sort().flatMap((path) =>
+      say(
+        path,
+        lacking(withImports(path, new Set(start))).filter((key) => !never.includes(key)),
+      ),
+    ),
+  ];
 }
 
 /**
@@ -693,7 +788,16 @@ export function buildProblems(folder, name, { root = ownRoot(), proven = PROVEN 
     if (!files.includes(path.slice(1)))
       problems.push(`index.html: names ${path}, which is not in the build`);
   problems.push(...fileProblems(folder, files, root, name));
-  if (page.problems.length === 0) problems.push(...strayProblems(folder, files));
+  if (page.problems.length === 0) {
+    problems.push(...strayProblems(folder, files));
+    // SvelteKit loads the root layout before any route, though the page does not name it.
+    const first = files.filter(
+      (path) => page.files.includes(`/${path}`) || /^_app\/immutable\/nodes\/0\./.test(path),
+    );
+    problems.push(
+      ...textProblems(folder, files, first, new Set(Object.keys(catalogsOf(root)['en'] ?? {}))),
+    );
+  }
   if (readFileSync(join(root, 'apps', 'web', 'static', '_headers'), 'utf8') !== HEADERS)
     problems.push('_headers: differs from HEADERS in apps/web/config/csp.ts');
 
