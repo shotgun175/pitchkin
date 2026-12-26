@@ -215,29 +215,80 @@ describe('check-build', () => {
     expect(problems()).toEqual([]);
   });
 
-  it('wants every script that loads by itself to bring the texts that it names', () => {
-    const [node, part, rest] = [
+  describe('the texts of a screen', () => {
+    const [friends, part, rest, home] = [
       '_app/immutable/nodes/5.AAAAAAA1.js',
       '_app/immutable/chunks/AAAAAAA2.js',
       '_app/immutable/chunks/AAAAAAA3.js',
+      '_app/immutable/nodes/2.AAAAAAA4.js',
     ];
-    const without = (path: string, key: string): string =>
-      `${path}: names ${key}, but nothing that loads with it has the text; add the key to FIRST in catalog-plugin.ts, or import lib/i18n/rest`;
-    add(APP, ";import('../nodes/5.AAAAAAA1.js');")();
-    write(node, "import '../chunks/AAAAAAA2.js';");
-    write(part, "export const a = t('you.unsaved');");
-    // The part is no file that loads by itself, so the route answers for it.
-    expect(problems()).toEqual([without(node, 'you.unsaved')]);
-    write(rest, "add({ 'you.unsaved': 'You' });");
-    add(node, "import{b as c}from'../chunks/AAAAAAA3.js';")();
-    expect(problems()).toEqual([]);
-    // What the first page has is there for everything that loads later, but not the other way round.
-    write(node, "import '../chunks/AAAAAAA2.js';import('../chunks/AAAAAAA3.js');");
-    expect(problems()).toEqual([without(node, 'you.unsaved')]);
-    add(NODE, "add({ 'you.unsaved': 'You' });")();
-    expect(problems()).toEqual([]);
-    add(NODE, "t('privacy.title');")();
-    expect(problems()).toEqual([without('index.html', 'privacy.title')]);
+    const START_LACKS = (key: string): string =>
+      `index.html: the first page names ${key}, but does not load its text; add the key to FIRST in catalog-plugin.ts`;
+    const lacks = (what: string, key: string): string =>
+      `${what} names ${key}, but nothing that loads with it has the text; import lib/i18n/rest there`;
+    const TOO_MANY = (count: string, some: string): string =>
+      `index.html: the first page loads ${count} that it does not name (${some}); FIRST in catalog-plugin.ts has only what it needs, and nothing there may import lib/i18n/rest`;
+    beforeEach(() => {
+      add(
+        APP,
+        `;const r={"/":[2],"/friends":[-6]};import('../nodes/2.AAAAAAA4.js');import('../nodes/5.AAAAAAA1.js');`,
+      )();
+      write(home, "t('groups.new');");
+      add(NODE, "add({ 'groups.new': 'New group' });")();
+      write(friends, "import '../chunks/AAAAAAA2.js';");
+      write(part, "export const a = t('you.unsaved');");
+      write(rest, "add({ 'you.unsaved': 'Not saved' });");
+      add(friends, "import{b as c}from'../chunks/AAAAAAA3.js';")();
+    });
+
+    it('come with it', () => {
+      expect(problems()).toEqual([]);
+      // The part is no file that loads by itself, so the route answers for it.
+      write(friends, "import '../chunks/AAAAAAA2.js';import('../chunks/AAAAAAA3.js');");
+      expect(problems()).toEqual([lacks(`${friends}, the route /friends,`, 'you.unsaved')]);
+    });
+
+    it('come with a file that no route is', () => {
+      write(friends, "import('../chunks/AAAAAAA2.js');import('../chunks/AAAAAAA3.js');");
+      expect(problems()).toEqual([lacks(part, 'you.unsaved')]);
+    });
+
+    it('are there when the first page has them', () => {
+      write(friends, "import '../chunks/AAAAAAA3.js';t('groups.new');");
+      add(friends, "import '../chunks/AAAAAAA2.js';")();
+      expect(problems()).toEqual([]);
+    });
+
+    it('go into FIRST when the first page names them', () => {
+      for (const path of [NODE, home]) {
+        add(path, "t('privacy.title');")();
+        expect(problems()).toEqual([START_LACKS('privacy.title')]);
+        write(path, readFileSync(join(folder, path), 'utf8').replace("t('privacy.title');", ''));
+      }
+      expect(problems()).toEqual([]);
+    });
+
+    it('are no texts when a property only has the name of one', () => {
+      add(home, "const order = { 'privacy.title': 1 };t('privacy.title');")();
+      expect(problems()).toEqual([START_LACKS('privacy.title')]);
+      add(NODE, "add({ 'privacy.title': [{ a: 'name' }] });")();
+      expect(problems()).toEqual([]);
+    });
+
+    it('come with the first page only when it names them', () => {
+      add(NODE, "add({ 'you.unsaved': 'Not saved' });")();
+      expect(problems()).toEqual([TOO_MANY('1 text', 'you.unsaved')]);
+      add(NODE, "add({ 'you.guest': 'a', 'you.safety': 'b', 'you.privacy': 'c' });")();
+      expect(problems()).toEqual([TOO_MANY('4 texts', 'you.unsaved, you.guest, you.safety, ...')]);
+    });
+
+    it('are held only while the routes can be read', () => {
+      const app = readFileSync(join(folder, APP), 'utf8');
+      write(APP, app.replace('"/":[2],', ''));
+      expect(problems()).toEqual([
+        'index.html: nobody can tell which script is the route /, so its texts are not held; read what SvelteKit writes into entry/app',
+      ]);
+    });
   });
 
   const CUT = 'app.html: must begin as APP_START in scripts/check-build.mjs does, or the policy';

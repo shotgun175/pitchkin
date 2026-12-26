@@ -556,9 +556,10 @@ function strayProblems(folder, files) {
 }
 
 /**
- * Finds the texts that a script names and that are not there when it runs. A phone would show nothing in
+ * Finds the texts that a script names and that are not there when it runs: a phone would show nothing in
  * their place. What the page starts with is there for every script that loads later; a file that loads by
- * itself has only what it imports beside that.
+ * itself has only what it imports beside that. The first page may have no text that it does not name, or
+ * every phone would wait for it.
  *
  * @param {string} folder The build.
  * @param {string[]} files Its files.
@@ -576,6 +577,8 @@ function textProblems(folder, files, first, keys) {
   const scripts = new Map();
   /** @type {Set<string>} */
   const later = new Set();
+  /** The routes by the number of their script, as SvelteKit lists them in entry/app. @type {Map<string, string>} */
+  const routes = new Map();
   for (const path of byName.values()) {
     const script = { has: new Set(), names: new Set(), imports: new Set() };
     scripts.set(path, script);
@@ -596,9 +599,27 @@ function textProblems(folder, files, first, keys) {
         const file = fileOf(node.arguments[0]);
         if (file !== undefined) later.add(file);
       } else if (ts.isStringLiteralLike(node) && keys.has(node.text)) {
-        // A catalog has the key as the name of a property; everything else asks for its text.
-        const isOwn = ts.isPropertyAssignment(node.parent) && node.parent.name === node;
+        // A catalog has the key as the name of a property whose value is a message, which is a text or a list;
+        // everything else asks for its text.
+        const isOwn =
+          ts.isPropertyAssignment(node.parent) &&
+          node.parent.name === node &&
+          (ts.isStringLiteralLike(node.parent.initializer) ||
+            ts.isArrayLiteralExpression(node.parent.initializer));
         (isOwn ? script.has : script.names).add(node.text);
+      }
+      if (
+        path.startsWith('_app/immutable/entry/app.') &&
+        ts.isPropertyAssignment(node) &&
+        ts.isStringLiteralLike(node.name) &&
+        node.name.text.startsWith('/') &&
+        ts.isArrayLiteralExpression(node.initializer)
+      ) {
+        // A route with data from the server has its number turned round, as ~5 or -6.
+        const [number] = /-?\d+/.exec(node.initializer.elements[0]?.getText() ?? '') ?? [];
+        const isTilde = node.initializer.elements[0]?.getText().startsWith('~') === true;
+        if (number !== undefined)
+          routes.set(String(isTilde || !number.startsWith('-') ? number : ~number), node.name.text);
       }
       ts.forEachChild(node, visit);
     };
@@ -621,21 +642,44 @@ function textProblems(folder, files, first, keys) {
     const there = new Set(all.flatMap(({ has }) => [...has]));
     return [...new Set(all.flatMap(({ names }) => [...names]))].filter((key) => !there.has(key));
   };
-  const never = lacking(start);
-  /** @type {(path: string, all: string[]) => string[]} */
-  const say = (path, all) =>
-    all.map(
-      (key) =>
-        `${path}: names ${key}, but nothing that loads with it has the text; add the key to FIRST in catalog-plugin.ts, or import lib/i18n/rest`,
-    );
+  /** @type {(path: string) => string | undefined} */
+  const routeOf = (path) => routes.get(/\/nodes\/(\d+)\./.exec(path)?.[1] ?? '');
+  const isFirst = (/** @type {string} */ path) =>
+    routeOf(path) === '/' || /\/nodes\/[01]\./.test(path);
+  const parts = [...later].sort();
+  // The error screen shows when a part does not load, so it cannot wait for one.
+  const page = new Set(start);
+  for (const path of parts.filter(isFirst)) withImports(path, page);
+  const all = [...page].flatMap((path) => scripts.get(path) ?? []);
+  const named = new Set(all.flatMap(({ names }) => [...names]));
+  const spare = [...new Set(all.flatMap(({ has }) => [...has]))].filter((key) => !named.has(key));
+  const never = lacking(page);
+  if (all.some(({ has }) => has.size > 0) && ![...routes.values()].includes('/'))
+    return [
+      'index.html: nobody can tell which script is the route /, so its texts are not held; read what SvelteKit writes into entry/app',
+    ];
   return [
-    ...say('index.html', never),
-    ...[...later].sort().flatMap((path) =>
-      say(
-        path,
-        lacking(withImports(path, new Set(start))).filter((key) => !never.includes(key)),
-      ),
+    ...never.map(
+      (key) =>
+        `index.html: the first page names ${key}, but does not load its text; add the key to FIRST in catalog-plugin.ts`,
     ),
+    ...(spare.length === 0
+      ? []
+      : [
+          `index.html: the first page loads ${spare.length} text${spare.length === 1 ? '' : 's'} that it does not name (${spare.slice(0, 3).join(', ')}${spare.length > 3 ? ', ...' : ''}); FIRST in catalog-plugin.ts has only what it needs, and nothing there may import lib/i18n/rest`,
+        ]),
+    ...parts
+      .filter((path) => !isFirst(path))
+      .flatMap((path) => {
+        const route = routeOf(path);
+        const what = route === undefined ? path : `${path}, the route ${route},`;
+        return lacking(withImports(path, new Set(start)))
+          .filter((key) => !never.includes(key))
+          .map(
+            (key) =>
+              `${what} names ${key}, but nothing that loads with it has the text; import lib/i18n/rest there`,
+          );
+      }),
   ];
 }
 

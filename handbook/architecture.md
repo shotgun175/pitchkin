@@ -128,7 +128,8 @@ The English texts come in two parts, so that a phone does not load the words of 
 
 - **A new route** imports `lib/i18n/rest` in its `+page.svelte`. So does a file that something loads with `import()` and that shows a text of its own.
 - **A new text on the first page** has its key, or its whole group, in `FIRST`.
-- `npm run check:build` refuses a build in which a script names a text that does not load with it, and says which of the two is missing. In a test that mounts a component every text is there, so only the built app shows the mistake.
+- `npm run check:build` refuses a build in which a script names a text that does not load with it. For the first page and the error screen it asks for a key in `FIRST`, for any other route or file for the import. It also refuses a first page that loads a text it does not name, so that `FIRST` stays small.
+- In a test that mounts a component every text is there. The dev server has the two parts, as the built app does: a route without the import shows the error screen there.
 - **Offline** both parts are there: the service worker keeps every script. On a phone with an old page and no worker, a part that the server no longer has leads to the error screen, whose button loads the page again.
 
 ## Signing in
