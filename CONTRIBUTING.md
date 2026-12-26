@@ -90,7 +90,12 @@ Once a release contains a case, the case is append-only, and `npm run check:appe
 
 ## Adding a translation key
 
-Every word on screen will go through a translation layer; it and the English catalog do not exist yet. Once they do, add the key to the English catalog with a note for translators and use it through the translation helper. Never build a sentence from pieces or put a word straight into a template.
+Every word on screen goes through the translation. [handbook/translations.md](handbook/translations.md) has the details.
+
+1. Add the key to `apps/web/src/lib/i18n/messages/en.json`, at its place in the alphabet, with the `message` and a `note` that tells a translator where it stands and what each argument is.
+2. Use it: the component `Msg` in the page, the function `t` for a label or a title. Never build a sentence from pieces, and never put a word straight into a template.
+3. Run `npm run check:i18n`.
+4. Look at the screen in the made-up language `en-XA`: run `npm run dev` and choose it on the screen You.
 
 ## What the maintainer does
 

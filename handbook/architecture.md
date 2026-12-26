@@ -1,6 +1,6 @@
 # Architecture
 
-How the server side of Pitchkin works, and how to add to it. [Getting started](getting-started.md) shows how to run it, [testing](testing.md) how it is tested.
+How Pitchkin works, on the server and on the phone, and how to add to it. [Getting started](getting-started.md) shows how to run it, [testing](testing.md) how it is tested.
 
 ## The parts
 
@@ -9,7 +9,7 @@ How the server side of Pitchkin works, and how to add to it. [Getting started](g
 | Engine            | `packages/engine`       | The rules of money and of changes: what a bill makes each person owe, what a change may hold, how changes fold into balances. No I/O, no clock                        |
 | Database          | `packages/db`           | The schemas of the ledger and of the receipt databases (migrations), their row types, and every statement that runs often (`src/statements.ts`)                       |
 | Worker            | `apps/worker`           | One Cloudflare Worker. It answers every request under `/api` and does background jobs once a minute                                                                   |
-| App               | `apps/web`              | The web app. So far only its sync client, in `src/lib/sync`                                                                                                           |
+| App               | `apps/web`              | The web app, in Svelte: [The app](app.md)                                                                                                                             |
 | The ledger        | D1, `LEDGER`            | The one database with groups, changes, accounts, devices and jobs                                                                                                     |
 | Receipt databases | D1, `RECEIPTS_1` and up | Photos, as base64 text in parts, apart from the ledger so that they never fill it. A file is known by its owner and its id. The storage is there; nothing uses it yet |
 | Firebase          | outside                 | Knows passwords and emails, and nothing else. The Worker checks its token once, at sign-in, and then works with a session of its own                                  |
@@ -108,6 +108,8 @@ D1 has no transaction that reads, decides and then writes. So each batch starts 
 
 ## The frame of the app
 
+[The app](app.md) explains the app as a whole: its layers, what it keeps on the phone, its updates, and how to add a screen. This section and the next ones hold the rules of single parts.
+
 The root layout draws one component, `lib/ui/Frame.svelte`, around the screen of the route. It decides from the phase of the app (`lib/app/app.svelte.ts`) what shows:
 
 - While the app starts: nothing, and after 400 ms a spinner. `/privacy` and `/help/safety` do not wait for it.
@@ -123,6 +125,8 @@ What a banner says has to be true at that moment, so three rules hold in the lis
 The list of groups (`lib/ui/GroupList.svelte`) says "No groups yet" only once the server has listed the groups of whoever is here. The phone keeps that as `listed` in the settings of the sync (`SyncMeta`): an answer to a sync sets it, a sign-in and a wipe take it back. On a phone with a cookie and an empty store the first answer also brings who is here and the names, and the app is `ready` from then on, while the round still loads one group after the other. The app itself starts only once the first screen is drawn (`+layout.svelte`), because Firefox can hold the page for a second and more at the first look into its storage.
 
 ### The texts of a screen
+
+[Translations](translations.md) says how to add a text or a language.
 
 The English texts come in two parts, so that a phone does not load the words of every screen before it shows the first one. `FIRST` in `apps/web/src/lib/i18n/catalog-plugin.ts` says which come at once: those of the frame, its banners, the welcome screen and the list of the groups. All the others come with `apps/web/src/lib/i18n/rest.ts`.
 

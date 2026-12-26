@@ -48,7 +48,7 @@ npm run db:local
 npm run dev
 ```
 
-Then open <http://localhost:5173>. In a second terminal, `npm run dev:account` makes an account to try it with. The app itself has no screens yet; [getting started](handbook/getting-started.md#run-it-on-your-computer) shows what you can do until then, and how to run the end-to-end tests.
+Then open <http://localhost:5173>. In a second terminal, `npm run dev:account` makes an account and prints its email and password; sign in with them. [Getting started](handbook/getting-started.md#run-it-on-your-computer) says more, and how to run the end-to-end tests.
 
 ## Handbook
 

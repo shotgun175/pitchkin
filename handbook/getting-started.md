@@ -31,37 +31,41 @@ GitHub shows your noreply address under Settings, Emails, when "Keep my email ad
 
 ## Run the checks
 
-`npm test` and `npm run test:engine` run some tests in WebKit, so install the browsers first, once, and again when the Playwright version changes. This line installs all three that the tests use:
+`npm test` runs tests in WebKit and Chromium, and `npm run test:engine` some in WebKit, so install the browsers first, once, and again when the Playwright version changes. This line installs all three that the tests use:
 
 ```bash
 npx --no-install playwright install chromium firefox webkit
 ```
 
-| Command                        | What it runs                                                                                                                                             |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm test`                     | Every Vitest project: `scripts`, `engine-node`, `worker`, `app-node`, `engine-workerd`, `engine-webkit`, `db`. Install the browsers first (above)        |
-| `npm run typecheck`            | The types of the Worker's bindings, written from `wrangler.jsonc` to a file git ignores; then TypeScript project references and the scripts' JSDoc types |
-| `npm run lint`                 | ESLint, with the rules of the project's testing design                                                                                                   |
-| `npm run format:check`         | Prettier (`npm run format` fixes)                                                                                                                        |
-| `npm run check:dashes`         | No em or en dashes in any file                                                                                                                           |
-| `npm run check:repo`           | Line endings, encodings, paths, private folders, secret-shaped files, sizes, the hook's mode, the ignore rules                                           |
-| `npm run check:lockfile`       | Registry sources, integrity hashes, workspace links, the Svelte floor                                                                                    |
-| `npm run check:licenses`       | The production and development license tiers                                                                                                             |
-| `npm run check:fixtures`       | Test data uses example.com emails and no phone numbers                                                                                                   |
-| `npm run check:security-txt`   | `security.txt` fields and its Expires date                                                                                                               |
-| `npm run check:workflows`      | Workflow pins, installs, step outputs and token rules                                                                                                    |
-| `npm run check:audit`          | `npm audit` of shipped packages, with the dated allowlist                                                                                                |
-| `npm run check:migrations`     | The migration lint, the schema snapshot, and against the last `v*` tag and `main` the expand-only and frozen-migration checks                            |
-| `npm run check:append-only`    | Golden and upcaster fixtures against their index files, and these and the authorization rows against the last `v*` tag                                   |
-| `npm run check:owner-sql`      | The statements that the owner's routes can run, against the closed list of what the owner may see                                                        |
-| `npm run check:size`           | After `npm run build`: what the app weighs on a phone, against `size-budgets.json`                                                                       |
-| `npm run check:bundle`         | After `npm run build`: the Worker built as for a deploy, and sent nowhere. Its size against `size-budgets.json`, no code of tests or of the emulator     |
-| `npm run test:compat -- <tag>` | The Worker tests of a release on the migrations of today, in a folder of their own (5 to 10 minutes)                                                     |
-| `npm run test:engine`          | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                                                          |
-| `npm run test:db`              | The ledger schema on local D1: columns, keys, indexes, query plans, running a migration twice, the snapshot                                              |
-| `npm run db:local`             | Makes or updates the local database (next section)                                                                                                       |
-| `npm run db:snapshot`          | Rewrites `packages/db/schema.snapshot.sql` from the migrations; commit it with every new migration                                                       |
-| `npm run test:windows`         | The Windows job's tests: `scripts`, `engine-node`, `app-node`                                                                                            |
+| Command                        | What it runs                                                                                                                                                                                                     |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`                     | Every Vitest project: `scripts`, `engine-node`, `worker`, `app-node`, `app-browser`, `engine-workerd`, `engine-webkit`, `db`. Install the browsers first (above). It takes long; the lines below run parts of it |
+| `npm run typecheck`            | The types of the Worker's bindings, written from `wrangler.jsonc` to a file git ignores; then TypeScript project references and the scripts' JSDoc types                                                         |
+| `npm run lint`                 | ESLint, with the rules of the project's testing design                                                                                                                                                           |
+| `npm run format:check`         | Prettier (`npm run format` fixes)                                                                                                                                                                                |
+| `npm run check:dashes`         | No em or en dashes in any file                                                                                                                                                                                   |
+| `npm run check:repo`           | Line endings, encodings, paths, private folders, secret-shaped files, sizes, the hook's mode, the ignore rules                                                                                                   |
+| `npm run check:lockfile`       | Registry sources, integrity hashes, workspace links, the Svelte floor                                                                                                                                            |
+| `npm run check:licenses`       | The production and development license tiers                                                                                                                                                                     |
+| `npm run check:fixtures`       | Test data uses example.com emails and no phone numbers                                                                                                                                                           |
+| `npm run check:security-txt`   | `security.txt` fields and its Expires date                                                                                                                                                                       |
+| `npm run check:workflows`      | Workflow pins, installs, step outputs and token rules                                                                                                                                                            |
+| `npm run check:audit`          | `npm audit` of shipped packages, with the dated allowlist                                                                                                                                                        |
+| `npm run check:migrations`     | The migration lint, the schema snapshot, and against the last `v*` tag and `main` the expand-only and frozen-migration checks                                                                                    |
+| `npm run check:append-only`    | Golden and upcaster fixtures against their index files, and these and the authorization rows against the last `v*` tag                                                                                           |
+| `npm run check:owner-sql`      | The statements that the owner's routes can run, against the closed list of what the owner may see                                                                                                                |
+| `npm run build`                | The app as production gets it, in `apps/web/build`. It warns that there is no Firebase key; that is no mistake here                                                                                              |
+| `npm run check:ui`             | What a person typed is only ever shown as text: the app touches the page through Svelte alone, but for a list of files                                                                                           |
+| `npm run check:i18n`           | Every text of the app comes from the catalog and has a note for translators                                                                                                                                      |
+| `npm run check:size`           | After `npm run build`: what the app weighs on a phone, against `size-budgets.json`                                                                                                                               |
+| `npm run check:bundle`         | After `npm run build`: the Worker built as for a deploy, and sent nowhere. Its size against `size-budgets.json`, no code of tests or of the emulator                                                             |
+| `npm run test:compat -- <tag>` | The Worker tests of a release on the migrations of today, in a folder of their own (5 to 10 minutes)                                                                                                             |
+| `npm run test:engine`          | `engine-node` with the coverage gate, then `engine-workerd` and `engine-webkit`                                                                                                                                  |
+| `npm run test:app`             | `app-node` and `app-browser`: the app's own tests, in Node and in both browsers                                                                                                                                  |
+| `npm run test:db`              | The ledger schema on local D1: columns, keys, indexes, query plans, running a migration twice, the snapshot                                                                                                      |
+| `npm run db:local`             | Makes or updates the local database (next section)                                                                                                                                                               |
+| `npm run db:snapshot`          | Rewrites `packages/db/schema.snapshot.sql` from the migrations; commit it with every new migration                                                                                                               |
+| `npm run test:windows`         | The Windows job's tests: `scripts`, `engine-node`, `app-node`                                                                                                                                                    |
 
 The two release checks need the whole history; in a shallow clone they stop and say so. [testing.md](testing.md) explains the engine and database tests.
 
@@ -69,7 +73,7 @@ Code comments, messages and test names cite "spec 12.8", "T14", "S5", "Review Fo
 
 ## Run it on your computer
 
-Everything runs whole on your computer: the app, the Worker with a local copy of its database, and an emulator that stands in for Firebase, which signs people in. No account anywhere is needed. Installing asks npm for the packages. After that all three run without the internet: `npm run dev` turns off the messages, statistics and update checks that wrangler and the emulator would ask for. The Worker itself still asks other services for three things, and only when you use them: `POST /api/auth/pwned-range` sends the first five characters of a password's hash to `api.pwnedpasswords.com`, a push message goes to the push service of the browser that asked for it, and a sign-in with a signed token fetches Google's public keys. The emulator's tokens are not signed, so on this computer that last one does not happen by itself. The app has no screens yet, so for now it shows its name, and you talk to the Worker with `curl`.
+Everything runs whole on your computer: the app, the Worker with a local copy of its database, and an emulator that stands in for Firebase, which signs people in. No account anywhere is needed. Installing asks npm for the packages. After that all three run without the internet: `npm run dev` turns off the messages, statistics and update checks that wrangler and the emulator would ask for. The Worker itself still asks other services for three things, and only when you use them: `POST /api/auth/pwned-range` sends the first five characters of a password's hash to `api.pwnedpasswords.com`, a push message goes to the push service of the browser that asked for it, and a sign-in with a signed token fetches Google's public keys. The emulator's tokens are not signed, so on this computer that last one does not happen by itself. The app has screens for signing in, groups, activity and settings. For what has no screen yet, such as a bill, you talk to the Worker with `curl`.
 
 **Once**, install the emulator, make keys and make the database:
 
@@ -177,7 +181,7 @@ One account can be the owner, who runs the server. It is made by a link that wor
 node scripts/owner-invite.mjs --env local
 ```
 
-Run it in a terminal of your own; it refuses to print the link into a file or a pipe. The link asks for a passkey, so it can be used only once the app has its screens. A password does not do: the Worker answers 403.
+Run it in a terminal of your own; it refuses to print the link into a file or a pipe. Open it while `npm run dev` runs, and add a passkey. A password does not do: the Worker answers 403.
 
 ### The background jobs
 
@@ -250,4 +254,4 @@ For this to hold, import `test` from `e2e/fixtures.ts`, never from `@playwright/
 
 ## Next
 
-[Architecture](architecture.md) explains how the server works and how to add to it, [testing](testing.md) how it is tested. [CONTRIBUTING.md](../CONTRIBUTING.md) has the branch, commit and pull request rules.
+[Architecture](architecture.md) explains how the server works and how to add to it, [the app](app.md) how the app does, [translations](translations.md) how to add a text, and [testing](testing.md) how it is tested. [CONTRIBUTING.md](../CONTRIBUTING.md) has the branch, commit and pull request rules.
