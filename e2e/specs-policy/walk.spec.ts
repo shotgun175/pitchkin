@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { listen, refusalsOf, refusedIn } from '../console';
+import { hearRefusals, listen, refusalsOf, refusedIn } from '../console';
 import { expect, test } from '../fixtures';
 import { withPasskeys } from '../passkey';
 import { isWholeWalk } from '../policy-walk';
@@ -92,7 +92,9 @@ test('nothing is refused on a walk through the whole app', async ({
   const faults: string[] = [];
   listen(context, faults, false, true);
   const refusals = refusalsOf(context);
-  /** Looks at the page before the next one takes its place, with its count of what was refused. */
+  // Also what was refused in a page that is gone by the time of a look, as in the one that signs out.
+  await hearRefusals(context);
+  /** Looks at what was refused until now, and whether the page that is here counts at all. */
   const look = async (): Promise<void> => {
     expect(await refusedIn(page)).toEqual({});
     expect(faults).toEqual([]);
@@ -161,6 +163,7 @@ test('nothing is refused on a walk through the whole app', async ({
   await test.step('sign out', async () => {
     await button(page, 'Sign out').click();
     await expect(page.locator('dialog[open]')).toContainText('This removes');
+    await look();
     // A sync of before may still be on its way.
     await Promise.all([
       page.waitForResponse((each) => each.url().endsWith('/api/sync') && each.status() === 401),

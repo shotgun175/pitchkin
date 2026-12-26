@@ -14,13 +14,6 @@ const LOOKED_AT =
   /^\[JavaScript Warning: "Layout was forced before the page was fully loaded\. If stylesheets are not yet loaded this may cause a flash of unstyled content\." \{file: "debugger eval code" line: \d+\}\]$/;
 
 /**
- * What WebKit writes of a request to the API that was on its way when the page was left. Of one that the policy
- * refuses it says so, and the page counts it.
- */
-const LEFT =
-  /^Fetch API cannot load http: \/localhost:\d+\/api\/[\w/-]+ due to access control checks\.$/;
-
-/**
  * What WebKit writes when a page begins to ask for a sync while it is being put away for another page. A
  * request that was under way before that is cut off without a word. Nothing is lost with either: the changes
  * wait on the phone, and the next page sends them.
@@ -47,7 +40,7 @@ export function isFault(
 ): boolean {
   if (message.type() === 'warning')
     return isStrict && ![PRELOADED, LOOKED_AT].some((harmless) => harmless.test(message.text()));
-  if (message.type() !== 'error' || LEFT.test(message.text())) return false;
+  if (message.type() !== 'error') return false;
   const { url } = message.location();
   if (!url.startsWith(`${ORIGIN}/api/`)) return true;
   let expected = /\bstatus of 4\d\d\b/;
@@ -103,3 +96,34 @@ export const refusedIn = (page: Page): Promise<Record<string, number>> =>
   page.evaluate(
     () => (window as { __pkCsp?: Record<string, number> }).__pkCsp ?? { 'nobody counts': 1 },
   );
+
+/**
+ * Has every page of a context write to its console what it counts for the first time, so that `listen` hears of
+ * it. The count goes with its page, and when the app catches the error of a string that was refused, no browser
+ * says a word about it.
+ */
+export async function hearRefusals(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const speaks = new Proxy(
+      {},
+      {
+        set: (_, name, value: unknown, counts: object) => {
+          // eslint-disable-next-line no-console -- the console of the page is where the tests listen
+          console.error(`the content policy refused ${String(name)}`);
+          return Reflect.defineProperty(counts, name, {
+            value,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+        },
+      },
+    );
+    // An object asks what it comes from before it takes a name that it does not have yet.
+    Object.defineProperty(window, '__pkCsp', {
+      configurable: true,
+      set: (counts: object) =>
+        Object.defineProperty(window, '__pkCsp', { value: Object.setPrototypeOf(counts, speaks) }),
+    });
+  });
+}

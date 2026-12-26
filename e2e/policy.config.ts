@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 import type { PitchkinOptions } from './fixtures';
 import config from './playwright.config';
+import { isWholeWalk } from './policy-walk';
 
 /**
  * Holds the app as it is deployed to its content policy and its headers, in the three engines. Everything but
@@ -13,8 +14,9 @@ export default defineConfig<PitchkinOptions>({
   retries: 0,
   // The first start in WebKit takes some seconds on a busy computer. boot.spec.ts gives a screen less.
   expect: { timeout: 15_000 },
-  // It takes about a minute, in a job that has more to do.
-  ...(process.env['CI'] ? { globalTimeout: 5 * 60_000 } : {}),
+  // For a pull request it takes about a minute, in a job that has more to do. The whole walk takes about four on
+  // a fast computer.
+  ...(process.env['CI'] ? { globalTimeout: (isWholeWalk() ? 15 : 5) * 60_000 } : {}),
   webServer: [config.webServer ?? []].flat().map((server) => ({
     ...server,
     command: 'node scripts/e2e-stack.mjs --assets apps/web/build',

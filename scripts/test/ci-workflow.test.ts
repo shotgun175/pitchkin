@@ -368,6 +368,7 @@ describe('ci.yml (spec 12.8)', () => {
       return all.map((one) => one.default.globalTimeout);
     };
     vi.stubEnv('CI', '');
+    vi.stubEnv('POLICY_WALK', undefined);
     try {
       expect(await limits()).toEqual([undefined, undefined]);
       vi.stubEnv('CI', 'true');
@@ -378,6 +379,9 @@ describe('ci.yml (spec 12.8)', () => {
       // The policy shares its job with the build and the node tests of the app.
       expect(policy).toBeGreaterThanOrEqual(5);
       expect(policy).toBeLessThanOrEqual((TIMEOUTS['app-build'] ?? 0) / 2);
+      // The whole walk of the night takes about four minutes on a fast computer, and longer on those of GitHub.
+      vi.stubEnv('POLICY_WALK', 'all');
+      expect((await limits())[1]).toBe(15 * 60_000);
     } finally {
       vi.unstubAllEnvs();
     }

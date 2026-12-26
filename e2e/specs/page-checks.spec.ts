@@ -632,12 +632,6 @@ test('only the refusals of the API are no fault in the console', () => {
   expect(message('error', 'A sync failed', `${ORIGIN}/api/sync`)).toBe(true);
   expect(message('error', refused.replace('401', '404'), `${ORIGIN}/api/sync`)).toBe(false);
 
-  // A page that was left.
-  const left = 'Fetch API cannot load http: /localhost:5173/api/sync due to access control checks.';
-  expect(message('error', left, `${ORIGIN}/`)).toBe(false);
-  expect(message('error', left.replace('/api/sync', '/base.css'), `${ORIGIN}/`)).toBe(true);
-  expect(message('error', left.replace('localhost', 'example.com'), `${ORIGIN}/`)).toBe(true);
-
   // Where only the start of a phone that is not signed in is expected.
   expect(message('error', refused, `${ORIGIN}/api/sync`, true)).toBe(false);
   for (const status of ['403', '404', '500'])
