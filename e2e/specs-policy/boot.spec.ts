@@ -24,11 +24,11 @@ const ADDRESSES: readonly Address[] = [
     heading: "This link doesn't work anymore",
     later: 'Not on this phone',
   },
-  // The app does nothing with an invite yet. What it says of one that nobody made comes with that screen.
   {
     name: 'an invite',
     path: `/i/${randomText(16)}#${randomText(32)}`,
-    heading: "There's nothing here",
+    heading: "This invite link isn't valid",
+    later: 'Open the invite link again',
   },
   { name: 'a path that leads nowhere', path: '/no/such/path', heading: "There's nothing here" },
   { name: 'the page about privacy', path: '/privacy', heading: 'Your privacy' },
@@ -49,7 +49,7 @@ async function start(
   heading: string,
 ): Promise<Response | null> {
   const [asked, answer] = await Promise.all([
-    // With the link of a group the app also asks what group that is.
+    // With the link of a group or an invite the app also asks what that is for.
     page.waitForResponse(`${ORIGIN}/api/sync`),
     load(),
   ]);
