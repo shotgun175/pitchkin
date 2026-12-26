@@ -291,6 +291,31 @@ describe('a sign-in', () => {
   });
 });
 
+describe('whether the server has said which groups there are', () => {
+  const isListed = async (phone: Phone): Promise<boolean> => (await phone.memory.meta()).listed;
+
+  it('is known after an answer, and not after somebody came, also the same person', async () => {
+    const { phone } = world();
+    expect(await isListed(phone)).toBe(false);
+    await phone.client.sync();
+    expect(await isListed(phone)).toBe(true);
+    for (const who of [ANA, BRUNO]) {
+      await signIn(phone, who);
+      expect(await isListed(phone)).toBe(false);
+      await phone.client.sync();
+      expect(await isListed(phone)).toBe(true);
+    }
+  });
+
+  it('is not known after a session ended', async () => {
+    const { phone } = world();
+    await phone.client.sync();
+    phone.session = null;
+    await phone.client.sync();
+    expect(await isListed(phone)).toBe(false);
+  });
+});
+
 /** Ana on a device that is not Mom's. */
 const ANA_ELSEWHERE: Identity = { account: ANA.account, tag: BRUNO.tag };
 

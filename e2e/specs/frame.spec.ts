@@ -73,7 +73,7 @@ test('the first start without the server shows the welcome screen, and that it i
 test('an address that the app does not have says so, and leads home', async ({ page }) => {
   await page.goto('/nowhere/at/all');
   await expect(heading(page, "There's nothing here")).toBeVisible();
-  await page.getByRole('link', { name: 'Go to the start' }).tap();
+  await page.getByRole('link', { name: 'Back to Pitchkin' }).tap();
   await expect(heading(page, 'Pitchkin')).toBeVisible();
   // A new screen gives the focus to its heading.
   await expect(heading(page, 'Pitchkin')).toBeFocused();
@@ -92,10 +92,10 @@ test('a part of the app that cannot be loaded any more is asked for with a new p
   await expect(heading(page, "There's nothing here")).toBeVisible();
   let isGone = true;
   await page.route('**/_app/immutable/**', (route) => (isGone ? route.abort() : route.fallback()));
-  await page.getByRole('link', { name: 'Go to the start' }).tap();
-  await expect(heading(page, 'Pitchkin was updated')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Pitchkin' }).tap();
+  await expect(heading(page, "This part couldn't be loaded.")).toBeVisible();
   isGone = false;
-  await page.getByRole('button', { name: 'Load it again' }).tap();
+  await page.getByRole('button', { name: 'Try again' }).tap();
   await expect(heading(page, 'Groups')).toBeVisible();
   await context.close();
 });

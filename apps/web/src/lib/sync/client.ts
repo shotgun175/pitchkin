@@ -540,6 +540,7 @@ export class SyncClient {
       meta: {
         identity: me,
         asked: wasAsked && account === null,
+        listed: false,
         ...(isOther ? { discarded } : {}),
       },
     }));
@@ -615,6 +616,7 @@ export class SyncClient {
       config,
       refresh: null,
       asked: false,
+      listed: true,
       ...(account === null ? {} : { accountSeq: account.seq }),
       ...(account === null || account.set === null
         ? {}

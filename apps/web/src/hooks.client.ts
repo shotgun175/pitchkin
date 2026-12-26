@@ -9,9 +9,9 @@ import { log } from './lib/ports/logger';
  * Goes to a path. Before the router has its routes it refuses; then the address has the path already, and
  * the router begins there.
  */
-const go = (path: string): Promise<void> =>
+const go = (path: string, isInstead = false): Promise<void> =>
   // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is the address of a page that is open already
-  goto(path).catch(() => undefined);
+  goto(path, { replaceState: isInstead }).catch(() => undefined);
 
 /** Runs before the router does. */
 export const init: ClientInit = () => begin(go, theApp);

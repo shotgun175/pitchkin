@@ -60,6 +60,7 @@ const META: SyncMeta = {
   discarded: 2,
   wiped: true,
   asked: true,
+  listed: true,
 };
 
 /** The seqs of ops. */

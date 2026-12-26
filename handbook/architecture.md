@@ -110,13 +110,29 @@ D1 has no transaction that reads, decides and then writes. So each batch starts 
 
 The root layout draws one component, `lib/ui/Frame.svelte`, around the screen of the route. It decides from the phase of the app (`lib/app/app.svelte.ts`) what shows:
 
-- While the app starts: nothing, and after 400 ms a spinner.
+- While the app starts: nothing, and after 400 ms a spinner. `/privacy` and `/help/safety` do not wait for it.
 - After a sign-out (`ended`) and where the app cannot start (`broken`): a screen of its own.
 - When nobody is signed in: the welcome screen in place of the tabs, of `/new` and of what lies below `/you`, except `/you/about`. Every other route shows as it is. A form into which somebody was typing when the session ended stays until it is left.
 
 `viewOf` and `tabOf` in `lib/app/frame.ts` hold these rules. A new route that only a signed-in person can use goes into the lists there, and so does a new screen with the bar of the tabs, which also gives `Screen` the property `tabs`.
 
 Above every screen stand at most two banners. `bannersFor` in `lib/app/banners.ts` is the list, the most important first, with the condition of each. To add one, give it a `kind` and a line in that list, its words in `lib/ui/Banners.svelte`, and a line in the test of the order. A browser spec finds a banner by `data-banner`, which is the same in every language.
+
+What a banner says has to be true at that moment, so three rules hold in the list. Why nothing is sent (an update that is held up, a server at work) comes before what waits. "Connect to the internet" is said only without a network, or when the last round did not reach the server. The hint about the Home Screen shows only when there is nothing else to say. In `Banners.svelte` the promise that something is kept stands only while the app can save, and "Send now" only while a tap would send: `App.nextTry` says until when a round has to wait, and after the outcome `refresh` no tap helps.
+
+The list of groups (`lib/ui/GroupList.svelte`) says "No groups yet" only once the server has listed the groups of whoever is here. The phone keeps that as `listed` in the settings of the sync (`SyncMeta`): an answer to a sync sets it, a sign-in and a wipe take it back.
+
+## Signing in
+
+`/signin` shows `lib/ui/SignIn.svelte`, and `lib/auth/entrance.svelte.ts` decides what happens on it: a passkey, an email and a password, a recovery code, or a reset email. Every way in ends in `App.enter`, the one place that can change who is on this phone.
+
+- **One try at a time.** While a request is on its way, whatever else could be tapped is turned off. An empty field sends nothing and is named. Enter in the email goes to the password while that is empty, as the key of the phone says (`goesNext` in `lib/app/page.ts`). A password and a recovery code leave their fields when they are sent, and when the page is hidden for good. After an answer that was lost the app holds the login, not the password, for four minutes, so that "Try again" can send the same request. It keeps no refresh token, and it forgets the login with the step, with a question that is put away, and with a hidden page. When the person leaves instead, one round of the sync finds out who is here.
+- **What would be lost is asked first.** A guest whose session has ended may have left changes on the phone, which only the link of their group can still send. The screen says how many there are and from which day, and no name, because whoever signs in may be somebody else. They are deleted only when the sign-in has worked, and only those that the question counted. For a guest who is still in a group one round runs first; what is left after it leads to a question of its own. Until a question is settled, what goes wrong is said in its sheet, which covers the screen. A page that was hidden asks again, though somebody had agreed.
+- **Each step has its own entry in the history.** The route gives `SignIn` its `steps`: a reset email, a recovery code or a login without an account puts `signin` into `page.state`, so the phone's Back leads to the other ways and not out of the screen. The step for a login without an account gets its entry when the answer comes, and loses it when the login is removed; nothing leads forward to it, because the login is forgotten with it. Once somebody is in, that entry goes first and then `/signin` is replaced. Without `steps`, as on another screen, the steps work and the history stays as it is.
+- **Nobody learns who has an account.** A wrong password, an unknown email and an account that was turned off at the sign-in service give the same text, and so does every request for a reset email.
+- **Afterwards** the screen says what there is to say (a used recovery code, codes that were never shown) and offers a passkey when the device can keep one. Then the app goes to where the person came from, and the way back does not lead to `/signin` again. A link that was open, such as an invite, is forgotten then, unless the way leads back to its own screen.
+
+A new way in belongs into `Entrance` as one more call of `attempt`, with what it sends going through `wayIn()`: that asks once more, right before the request leaves, whether something would be lost that nobody was asked about. `PasskeyOffer.svelte` and `KeptQuestion.svelte` need nothing of this screen, so another one that lets people in can use them.
 
 ## Joining by a link
 

@@ -71,6 +71,18 @@
     "message": "This login has no Pitchkin account.",
     "note": "Shown when an email and its password are right, but nobody finished signing up with them. Two buttons stand below: one removes the login, the other is for an invite link."
   },
+  "auth.error.no_code": {
+    "message": "Type your recovery code.",
+    "note": "At the field for a recovery code, when somebody sends it empty."
+  },
+  "auth.error.no_email": {
+    "message": "Type your email address.",
+    "note": "At the field for the email, when somebody signs in without one."
+  },
+  "auth.error.no_password": {
+    "message": "Type your password first.",
+    "note": "At the field for the password, when somebody signs in without one."
+  },
   "auth.error.no_passwords": {
     "message": "Email and password don't work here. Use a passkey.",
     "note": "Shown when this Pitchkin was set up without the service that keeps passwords."
@@ -143,6 +155,10 @@
     "message": "Your sign-in may have gone through. Try again, and use another code if this one is refused.",
     "note": "Shown when the answer to a sign-in with a recovery code was lost. If it had worked, the same code does not work a second time."
   },
+  "auth.signin.sent_now": {
+    "message": "Your changes are sent. Tap again to go on.",
+    "note": "Shown when a tap on a passkey button first had to send the changes on this phone, and the browser then opened no prompt. The same button is there to be tapped again."
+  },
   "auth.signin.signed_out_now": {
     "message": "You're signed out now. Tap again to go on.",
     "note": "Shown when a tap on a passkey button first had to finish the sign-out of the last person, and the browser then opened no prompt. The same button is there to be tapped again."
@@ -191,6 +207,14 @@
     "message": "Your account may be ready. Sign in with the passkey you just made.",
     "note": "Shown when the answer to a sign-up with a passkey was lost, beside a button that signs in with a passkey."
   },
+  "banner.again_later": {
+    "message": "Pitchkin will try again later.",
+    "note": "The same as banner.again_soon when it takes longer, up to a day."
+  },
+  "banner.again_soon": {
+    "message": "Pitchkin will try again in a few minutes.",
+    "note": "Follows banner.only_here or banner.only_here_apple in the place of the button banner.send_now, while the app has to wait."
+  },
   "banner.discarded": {
     "message": "{n, plural, one {# change made under another name or account wasn't sent.} other {# changes made under another name or account weren't sent.}}",
     "note": "A banner that stays until it is put away: somebody else signed in, so what the person before had not sent was given up."
@@ -204,11 +228,11 @@
     "note": "A banner on the first screen when a session is over."
   },
   "banner.expired_account": {
-    "message": "You've been signed out on this phone. {n, plural, one {Your # unsent change is still here. Sign in to the same account to send it.} other {Your # unsent changes are still here. Sign in to the same account to send them.}}",
-    "note": "The same as banner.expired when a person with an account made changes that were not sent."
+    "message": "You've been signed out on this phone. {n, plural, one {Your # unsent change is still here. Sign in to the same account to send it. Another account would remove it.} other {Your # unsent changes are still here. Sign in to the same account to send them. Another account would remove them.}}",
+    "note": "The same as banner.expired when a person with an account made changes that were not sent. They are deleted when somebody signs in to another account."
   },
   "banner.expired_both": {
-    "message": "You've been signed out on this phone. Your {n} unsent changes are still here. Open the group's link again and pick the same name to send some of them. Sign in to the same account to send the others.",
+    "message": "You've been signed out on this phone. Your {n} unsent changes are still here. Open the group's link again and pick the same name to send some of them. Sign in to the same account to send the others. Another account would remove them.",
     "note": "The same as banner.expired when some of the changes were made without an account and some with one. There are two or more."
   },
   "banner.expired_guest": {
@@ -220,28 +244,48 @@
     "note": "A banner: the phone had no room for what the app wanted to keep."
   },
   "banner.install": {
-    "message": "Add Pitchkin to your Home Screen to get notices and open it faster.",
+    "message": "Add Pitchkin to your Home Screen to open it faster.",
     "note": "A banner in the browser of a phone."
+  },
+  "banner.install_chrome": {
+    "message": "To add Pitchkin to your Home screen, open this page in Chrome first.",
+    "note": "The same as banner.install_safari on Android."
   },
   "banner.install_go": {
     "message": "Show me how",
     "note": "The button on banner.install: opens the steps."
   },
+  "banner.install_safari": {
+    "message": "To add Pitchkin to your Home Screen, open this page in Safari first.",
+    "note": "Takes the place of banner.install in the browser inside another app on an iPhone, such as Instagram, which has no way to the Home Screen."
+  },
   "banner.later": {
     "message": "Your changes are saved on this phone and will be sent within a day.",
     "note": "A banner: the server has used up what it may do today."
   },
+  "banner.later_long": {
+    "message": "Changes haven't been sent for over a day. Pitchkin keeps trying.",
+    "note": "Takes the place of banner.later once a change has waited for more than a day."
+  },
   "banner.maintenance": {
-    "message": "Pitchkin is being worked on. You can keep adding things; they'll be sent later.",
+    "message": "Pitchkin is being worked on.",
     "note": "A banner while the server is closed."
+  },
+  "banner.maintenance_kept": {
+    "message": "You can keep adding things; they'll be sent later.",
+    "note": "Follows banner.maintenance on the same banner, but not where nothing can be saved, such as on a full phone."
   },
   "banner.nobodys": {
     "message": "{n, plural, one {# change from {day} is still on this phone, but Pitchkin can't tell who made it, so it can't be sent.} other {# changes from {day} are still on this phone, but Pitchkin can't tell who made them, so they can't be sent.}}",
     "note": "A banner. The day is that of the oldest change, such as December 24, 2026."
   },
   "banner.offline": {
-    "message": "You're offline. Changes are saved on this phone and sent later.",
+    "message": "You're offline.",
     "note": "A banner while the phone has no network."
+  },
+  "banner.offline_kept": {
+    "message": "Changes are saved on this phone and sent later.",
+    "note": "Follows banner.offline on the same banner, but not where nothing can be saved, such as on a full phone."
   },
   "banner.only_here": {
     "message": "{n, plural, one {# change is saved only in this browser. Keep this page open until it is sent.} other {# changes are saved only in this browser. Keep this page open until they are sent.}}",
@@ -256,7 +300,7 @@
     "note": "A banner: the server refused what the person added."
   },
   "banner.refused_go": {
-    "message": "See them",
+    "message": "Take a look",
     "note": "The button on banner.refused: opens the group that has the first of them."
   },
   "banner.remove": {
@@ -266,6 +310,10 @@
   "banner.remove_body": {
     "message": "Nobody can bring them back.",
     "note": "Below banner.remove_title. It is about one change or several."
+  },
+  "banner.remove_failed": {
+    "message": "That didn't work. Try again.",
+    "note": "In the sheet of banner.remove_title when the changes could not be removed."
   },
   "banner.remove_keep": {
     "message": "Keep them",
@@ -337,7 +385,7 @@
   },
   "broken.go": {
     "message": "Load it again",
-    "note": "A button on the screens of broken.title and error.old."
+    "note": "A button on the screen of broken.title."
   },
   "broken.locks": {
     "message": "This browser lacks something Pitchkin needs. Update it, then open Pitchkin again.",
@@ -401,19 +449,31 @@
   },
   "ended.unfinished": {
     "message": "This phone could not finish signing out. Open Pitchkin again when you are online, and sign out once more.",
-    "note": "Below ended.title when the phone was emptied, the server does not know of it, and the phone cannot remember that."
+    "note": "Below ended.unfinished_title when the phone was emptied, the server does not know of it, and the phone cannot remember that."
+  },
+  "ended.unfinished_title": {
+    "message": "Not signed out yet",
+    "note": "The heading above ended.unfinished: the server does not know of the sign-out, so it still counts the phone as signed in."
+  },
+  "error.again": {
+    "message": "Try again",
+    "note": "The button on the screen of error.old: loads the page again."
   },
   "error.home": {
-    "message": "Go to the start",
+    "message": "Back to Pitchkin",
     "note": "A link on the screens of error.title and error.nothing."
+  },
+  "error.link": {
+    "message": "The link may be old or incomplete.",
+    "note": "Below error.nothing."
   },
   "error.nothing": {
     "message": "There's nothing here",
     "note": "The heading of the screen for an address that the app does not have."
   },
   "error.old": {
-    "message": "Pitchkin was updated",
-    "note": "The heading of the screen when this page is too old to load the next one. Below it is the button broken.go."
+    "message": "This part couldn't be loaded.",
+    "note": "The heading of the screen when a part of the app did not come: there was no network, or the app has a newer version by now. Below it is the button error.again."
   },
   "error.title": {
     "message": "Something went wrong",
@@ -455,6 +515,14 @@
     "message": "Not on this phone anymore",
     "note": "Below the name of a group at the end of the list: the person was in it on this phone, and is not now."
   },
+  "groups.keeps_trying": {
+    "message": "Pitchkin keeps trying.",
+    "note": "Below groups.not_loaded, in smaller letters: nobody has to do anything."
+  },
+  "groups.left_unsent": {
+    "message": "{n, plural, one {# change not sent. Open the group's link to send it.} other {# changes not sent. Open the group's link to send them.}}",
+    "note": "Below the name of a group that is not on the phone any more: the person made changes in it that the server never got. A tap on the row leads to where the link is asked for."
+  },
   "groups.nameless": {
     "message": "A group you were in",
     "note": "Stands for the name of a group with groups.gone, when the phone must not say the name."
@@ -462,6 +530,10 @@
   "groups.new": {
     "message": "New group",
     "note": "A button in the list of groups, for a person with an account."
+  },
+  "groups.not_loaded": {
+    "message": "Your groups couldn't be loaded yet.",
+    "note": "Stands in the place of the list of groups while the server has not said yet which there are. groups.keeps_trying follows below."
   },
   "groups.people": {
     "message": "{n, plural, one {# person} other {# people}}",
@@ -474,6 +546,10 @@
   "groups.waiting": {
     "message": "Not sent yet",
     "note": "Beside a group in the list, with a small cloud: something in it is only on this phone so far."
+  },
+  "groups.what_for": {
+    "message": "Make one for a trip, a home or a dinner.",
+    "note": "Below groups.empty and above the button groups.new: what a group is good for."
   },
   "install.android_add": {
     "message": "Tap \"Add to Home screen\" or \"Install app\".",
@@ -522,6 +598,78 @@
   "install.waiting": {
     "message": "Changes that haven't been sent don't move to the Home Screen app. Stay here until they are sent.",
     "note": "The first line below install.title while something was not sent yet."
+  },
+  "kept.agree_signin": {
+    "message": "{n, plural, one {Sign in and remove it} other {Sign in and remove them}}",
+    "note": "The last button below kept.title. The change or the changes are deleted only when the sign-in has worked."
+  },
+  "kept.body_signin": {
+    "message": "{n, plural, one {It is from {day}. It will be removed if you sign in. To send it, open its group's link again and pick the same name.} other {The oldest is from {day}. They will be removed if you sign in. To send one, open its group's link again and pick the same name.}}",
+    "note": "Below kept.title. day is a date, such as December 24, 2026. The changes may be in more than one group."
+  },
+  "kept.link": {
+    "message": "Open a group's link instead",
+    "note": "The main button below kept.title: takes the link of the group, with which the changes can still be sent."
+  },
+  "kept.text.bill": {
+    "message": "New bill: {name}",
+    "note": "A line of a text that a person copies: a bill they added that could not be sent, by its title."
+  },
+  "kept.text.bill_amount": {
+    "message": "New bill: {name}, {amount}",
+    "note": "The same as kept.text.bill, with the amount of the bill."
+  },
+  "kept.text.bill_paid": {
+    "message": "New bill: {name}, {amount}, paid by {who}",
+    "note": "The same as kept.text.bill_amount, with who paid: one name, or several names, each with what they paid."
+  },
+  "kept.text.comment": {
+    "message": "New comment: {text}",
+    "note": "A line of a text that a person copies: a comment they wrote that could not be sent."
+  },
+  "kept.text.group": {
+    "message": "{group}:",
+    "note": "The first line of a text that a person copies: the group in which the changes below were made."
+  },
+  "kept.text.group_as": {
+    "message": "{group}, as {name}:",
+    "note": "The same as kept.text.group, with the name that the person had picked in the group."
+  },
+  "kept.text.other": {
+    "message": "One more change",
+    "note": "A line of a text that a person copies, for a change that this version of the app cannot describe."
+  },
+  "kept.text.person": {
+    "message": "New person: {name}",
+    "note": "A line of a text that a person copies: somebody they added to the group that could not be sent."
+  },
+  "kept.title": {
+    "message": "{n, plural, one {# change was made as a guest} other {# changes were made as a guest}}",
+    "note": "The title of a question to somebody who signs in, on a phone where a person without an account made changes that were not sent. It may be another person, so nothing else is said of the changes."
+  },
+  "offer.add": {
+    "message": "Add a passkey",
+    "note": "The button on the screen of offer.title. The phone then asks for a face, a finger or a PIN."
+  },
+  "offer.body": {
+    "message": "Then you need no password on this device.",
+    "note": "Below offer.title."
+  },
+  "offer.device": {
+    "message": "My device",
+    "note": "The name that a passkey gets in the person's own list when nobody knows what kind of device it is on. At most 40 characters."
+  },
+  "offer.go": {
+    "message": "Continue",
+    "note": "Goes on from the screens of offer.title and signin.in when there is nothing to choose any more."
+  },
+  "offer.later": {
+    "message": "Not now",
+    "note": "The button that says no to offer.title. It is asked again after the next sign-in."
+  },
+  "offer.title": {
+    "message": "Next time, sign in with Face ID or your fingerprint?",
+    "note": "Asked after a sign-in with a password or a recovery code. Face ID is Apple's name for it."
   },
   "paste.go": {
     "message": "Open",
@@ -603,6 +751,102 @@
     "message": "Your password was changed on {device}. Not you? Sign in with your passkey or a recovery code and check.",
     "note": "Shown in a notice of the phone, also while it is locked. device is a browser and a system, such as Safari on iPhone. It may also have been reset by email. This phone is signed out by then, and whoever reads this may not know the new password, so only a passkey or one of the ten recovery codes helps."
   },
+  "reset.go": {
+    "message": "Send the link",
+    "note": "The button below the email of somebody who forgot their password."
+  },
+  "reset.hint": {
+    "message": "We'll email you a link to pick a new one.",
+    "note": "Below the heading signin.forgot."
+  },
+  "reset.sent": {
+    "message": "If that email has an account, a reset link is on its way. It can take a few minutes; check your junk folder. Resetting signs out your other phones.",
+    "note": "Below reset.sent_title. It must not say whether the email is known."
+  },
+  "reset.sent_title": {
+    "message": "Check your email",
+    "note": "The heading of the screen after reset.go."
+  },
+  "signin.again": {
+    "message": "Try again",
+    "note": "A button beside an error on the screen for signing in: does the same once more."
+  },
+  "signin.code": {
+    "message": "Use a recovery code",
+    "note": "A button on the screen for signing in, and the heading of the screen that it opens. The ten codes were shown once, when the account was made."
+  },
+  "signin.code_hint": {
+    "message": "16 letters and numbers. Spaces and small letters are fine.",
+    "note": "Below signin.code_label."
+  },
+  "signin.code_label": {
+    "message": "Recovery code",
+    "note": "The label of the field below the heading signin.code."
+  },
+  "signin.code_used": {
+    "message": "You have used a recovery code.",
+    "note": "Below signin.in, after a sign-in with a recovery code, which works once."
+  },
+  "signin.email": {
+    "message": "Email",
+    "note": "The label of a field on the screens for signing in and for a new password."
+  },
+  "signin.forgot": {
+    "message": "Forgot your password?",
+    "note": "A button on the screen for signing in, and the heading of the screen that it opens."
+  },
+  "signin.go": {
+    "message": "Sign in",
+    "note": "The button below the fields for the email and the password, and below the one for a recovery code."
+  },
+  "signin.hide": {
+    "message": "Hide",
+    "note": "A button in the field of a password that is shown: hides it again. Keep it short."
+  },
+  "signin.in": {
+    "message": "You're signed in",
+    "note": "The heading of a screen that stands for a moment after a sign-in, when there is something to say or to ask."
+  },
+  "signin.invite": {
+    "message": "I have an invite link",
+    "note": "The main button of the screen of signin.unfinished: takes the link, with which the person can finish signing up."
+  },
+  "signin.or": {
+    "message": "or",
+    "note": "Stands alone between the button for a passkey and the fields for the email and the password."
+  },
+  "signin.other": {
+    "message": "Sign in another way",
+    "note": "A button that leads back to the screen with all the ways to sign in."
+  },
+  "signin.passkey": {
+    "message": "Use a passkey",
+    "note": "The main button of the screen for signing in. A passkey is what the phone signs in with by face, finger or PIN: use the word your phone uses."
+  },
+  "signin.password": {
+    "message": "Password",
+    "note": "The label of a field on the screen for signing in."
+  },
+  "signin.remove": {
+    "message": "Remove the login",
+    "note": "The second button of the screen of signin.unfinished: deletes the email and the password, which open nothing."
+  },
+  "signin.removed": {
+    "message": "The login is removed.",
+    "note": "Shown on the screen for signing in after signin.remove."
+  },
+  "signin.show": {
+    "message": "Show",
+    "note": "A button in the field of a password: shows what was typed. Keep it short."
+  },
+  "signin.title": {
+    "message": "Sign in",
+    "note": "The heading of the screen for signing in."
+  },
+  "signin.unfinished": {
+    "message": "No account yet",
+    "note": "The heading of the screen when the email and the password are right, but nobody finished signing up with them. Below it is auth.error.no_account."
+  },
   "tab.activity": {
     "message": "Activity",
     "note": "A tab at the bottom of the screen, in small letters, so keep it short: what happened in the groups."
@@ -634,6 +878,26 @@
   "ui.loading": {
     "message": "Loading",
     "note": "Stands where something is still being fetched: the first screen, or the row of a group."
+  },
+  "unsent.again": {
+    "message": "{n, plural, one {Try sending it again} other {Try sending them again}}",
+    "note": "The main button below unsent.title."
+  },
+  "unsent.anyway": {
+    "message": "Sign in anyway",
+    "note": "The last button below unsent.title."
+  },
+  "unsent.body": {
+    "message": "{n, plural, one {If your account already has a name in the same group, it will be removed when you sign in.} other {Those in a group where your account already has a name will be removed when you sign in.}}",
+    "note": "Below unsent.title. What will be removed is the change, or those of the changes. They may be in more than one group."
+  },
+  "unsent.stuck": {
+    "message": "That didn't work just now.",
+    "note": "Below unsent.body, after unsent.again could not send the changes."
+  },
+  "unsent.title": {
+    "message": "{n, plural, one {# change on this phone hasn't been sent} other {# changes on this phone haven't been sent}}",
+    "note": "The title of a question to a person who used a group without an account, and now signs in."
   },
   "welcome.again": {
     "message": "Open the group's link again",

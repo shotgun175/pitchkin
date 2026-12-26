@@ -27,6 +27,40 @@ export const isAt = (path: string): boolean => location.pathname === path;
 export const focusHeading = (): void =>
   document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
 
+/** Goes back by one entry of the history, as the phone's Back does. */
+export const goBack = (): void => history.back();
+
+/** What has the focus now. */
+export const focused = (): Element | null => document.activeElement;
+
+/**
+ * Does for a form what "next" on the last key of the phone's keyboard says, which submits the form instead:
+ * goes from the field with the focus to the one after it.
+ *
+ * @returns Whether that key was meant. The form is not to be sent then, and nothing is wrong with it.
+ */
+export function goesNext(): boolean {
+  const from = focused();
+  // Not every WebKit has the property of that name.
+  if (!(from instanceof HTMLInputElement) || from.getAttribute('enterkeyhint') !== 'next')
+    return false;
+  const fields = [...(from.form?.elements ?? [])].filter((one) => one instanceof HTMLInputElement);
+  const next = fields[fields.indexOf(from) + 1];
+  next?.focus();
+  return next !== undefined;
+}
+
+/**
+ * Moves the focus to the field that something is wrong with, unless the person has gone on to something else.
+ *
+ * @param since What had the focus when the form was sent.
+ */
+export function focusWrong(since: Element | null): void {
+  const now = focused();
+  if (now !== null && now !== document.body && now !== since) return;
+  document.querySelector<HTMLElement>('main [aria-invalid="true"]')?.focus();
+}
+
 /** Says whether somebody can see the page now. */
 export const isPageSeen = (): boolean => document.visibilityState === 'visible';
 

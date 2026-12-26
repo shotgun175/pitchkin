@@ -3,7 +3,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { App } from '../../../src/lib/app/app.svelte';
 import { begin } from '../../../src/lib/app/begin';
-import { leave } from '../../../src/lib/app/leave.svelte';
+import { leave, type Go } from '../../../src/lib/app/leave.svelte';
 import { opened, type Link } from '../../../src/lib/app/links';
 import { hold, isHeld, type HoldReason } from '../../../src/lib/app/update.svelte';
 import { deleteDatabase, newName, until } from '../db/names';
@@ -25,7 +25,7 @@ const tapNotice = (path = PATH): void => {
 
 const name = newName();
 const app = new App({ name, transport: { send: () => Promise.resolve({ kind: 'offline' }) } });
-const go = vi.fn<(path: string) => unknown>();
+const go = vi.fn<Go>();
 // The page hears of its worker once, however many tests there are.
 beforeAll(() => begin(go, () => app));
 afterAll(async () => {
@@ -58,6 +58,33 @@ it('opens a link that the person gave to the app, and asks nothing', () => {
   expect(opened.link).toEqual(LINK);
   // The secret is in no address.
   expect(go.mock.calls).toEqual([['/i/owner']]);
+});
+
+it('goes on from a screen that is done, takes its place, and asks nothing', () => {
+  const letGo = hold('session');
+  tapNotice();
+  expect(leave.asks).toBe(true);
+  leave.done('/g/one');
+  expect(leave.asks).toBe(false);
+  expect(go.mock.calls).toEqual([['/g/one', true]]);
+  letGo();
+});
+
+it.each<[string, Link, string, boolean]>([
+  ['an invite has done its work', LINK, '/', false],
+  ['a link of another group too', { ...LINK, kind: 'group', id: 'two' }, '/g/one', false],
+  [
+    'that of the group it leads to is still needed',
+    { ...LINK, kind: 'group', id: 'one' },
+    '/g/one',
+    true,
+  ],
+])('is done, and %s', (_what, link, path, isKept) => {
+  leave.arrived();
+  leave.open(link);
+  leave.done(path);
+  expect(opened.link).toEqual(isKept ? link : null);
+  expect(go).toHaveBeenLastCalledWith(path, true);
 });
 
 describe('a tap on a notice while the app is open', () => {
