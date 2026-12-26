@@ -80,7 +80,7 @@ export class Triggers {
     if (!this.isAnswered(trigger)) {
       if ((this.wanted ?? 'tick') === 'tick') this.wanted = trigger;
       // Something new may find a server that answers again.
-      if (trigger !== 'tick') this.retryAt = 0;
+      this.retryAt = 0;
     }
     // The page may have been hidden since the last round, and then no timer runs.
     this.wanted ??= 'tick';

@@ -90,6 +90,32 @@ describe('a new thing', () => {
     expect(waits).toEqual([2_500, 5_000, 10_000]);
   });
 
+  it('goes again only with the clock when the server has answered that it waits', async () => {
+    const app = await world.started();
+    await world.pass(3 * SECOND);
+    world.server.odd.capFrom = () => 0;
+    await app.create(addBill(1));
+    await world.quiet();
+    expect(app.last?.status).toBe('waiting');
+    const { length } = world.syncs;
+    await world.pass(25 * SECOND);
+    expect(world.syncs).toHaveLength(length);
+  });
+
+  it('is no reason to stop looking who is here once the server says that nobody is', async () => {
+    const app = await world.started();
+    await world.pass(3 * SECOND);
+    world.session = null;
+    await app.create(addBill(1));
+    await world.quiet();
+    expect(app.phase).toBe('signed_out');
+    await world.show(false);
+    await world.pass(61 * SECOND);
+    const { length } = world.syncs;
+    await world.show(true);
+    expect(world.syncs).toHaveLength(length + 1);
+  });
+
   it('is typed in one round after another, and none is forgotten', async () => {
     const app = await world.started();
     let answer = (): void => undefined;

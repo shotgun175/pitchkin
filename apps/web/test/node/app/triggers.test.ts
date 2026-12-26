@@ -301,6 +301,16 @@ describe('the triggers of a sync', () => {
     expect(page.rounds).toHaveLength(2);
   });
 
+  it('do not wait for an hour more when the clock is set back meanwhile', async () => {
+    const page = new Page();
+    page.fail(5);
+    void page.triggers.fire('change');
+    while (page.rounds.length < 5) await page.pass(SECOND);
+    page.timers.setBack(HOUR);
+    await page.pass(120 * SECOND);
+    expect(page.rounds.length).toBeGreaterThan(5);
+  });
+
   it('go on with the clock when a round that nobody made a change for failed', async () => {
     const page = new Page();
     page.fail(1);
