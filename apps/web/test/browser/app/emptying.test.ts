@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App, AppPorts } from '../../../src/lib/app/app.svelte';
 import { CHANNEL, type Told } from '../../../src/lib/app/channel';
-import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
+import { clearMarker, hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
 import { call } from '../../../src/lib/auth/api';
 import { openDb } from '../../../src/lib/db/schema';
 import { DexieStore } from '../../../src/lib/db/store';
@@ -369,6 +369,28 @@ describe('a page that stood still before it heard of the sign-out', () => {
     await momTypes(next);
     expect(await whatIsHere(next)).toEqual(['ready', MOM, 1]);
   });
+
+  // A late tab sets its marker before it can know that all is done, and takes it back 1 to 47 ms later.
+  it.each([1, 20, 47])(
+    'leaves alone a page that hears that somebody came or went, with its marker there for %i ms',
+    async (ms) => {
+      world.session = null;
+      const next = await world.started();
+      expect(next.phase).toBe('signed_out');
+      setMarker('elsewhere');
+      const other = new BroadcastChannel(CHANNEL);
+      other.postMessage({ t: 'who' } satisfies Told);
+      other.close();
+      await new Promise((done) => setTimeout(done, ms));
+      clearMarker();
+      // It waits half a second before it believes such a marker.
+      await new Promise((done) => setTimeout(done, 900));
+      await world.quiet();
+      expect([next.phase, next.reason]).toEqual(['signed_out', null]);
+      await momTypes(next);
+      expect(await whatIsHere(next)).toEqual(['ready', MOM, 1]);
+    },
+  );
 
   it('goes on with what another tab has told of, and has not finished', async () => {
     const { one, goOn } = await standing();

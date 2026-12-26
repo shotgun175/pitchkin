@@ -1,7 +1,16 @@
 import { peekTag } from '../db/peek';
 import { OUTBOX_LOCK, SYNC_LOCK, type Reply, type Transport } from '../sync';
 import { isHeld, lockWithin, type Limit } from './lock';
-import { clearMarker, hasMarker, isGone, marker, setMarker, wipePhone, within } from './wipe';
+import {
+  clearMarker,
+  hasMarker,
+  isFromElsewhere,
+  isGone,
+  marker,
+  setMarker,
+  wipePhone,
+  within,
+} from './wipe';
 
 /** How long a sign-out waits for a round that is under way, and for the server. */
 const ROUND = 5_000;
@@ -20,6 +29,9 @@ const OTHER = 40_000;
  */
 const LEAVING = 'pitchkin-leaving';
 
+/** For how long a tab that has heard of a sign-out elsewhere may think better of it; mostly it takes 50 ms. */
+const SECOND_THOUGHT = 500;
+
 /** How many changes a sign-out deletes that were not sent. */
 export type Loss = { waiting: number; blocked: number };
 
@@ -28,9 +40,11 @@ export const isLeaving = async (): Promise<boolean> => hasMarker() || (await isH
 
 /**
  * Says whether a sign-out is meant to be finished. While another tab still counts what would be lost, the
- * person may have to be asked again, so this waits for its turn at the queue before it looks.
+ * person may have to be asked again, so this waits for its turn at the queue before it looks. A tab that woke
+ * late sets its marker before it can know that somebody else has finished, and takes it back a moment later.
  */
 export async function isCertain(limit: Limit): Promise<boolean> {
+  if (isFromElsewhere()) await new Promise<void>((done) => limit(SECOND_THOUGHT, done));
   if (!hasMarker()) return false;
   const letGo = await lockWithin(OUTBOX_LOCK, QUEUE, limit);
   letGo?.();
