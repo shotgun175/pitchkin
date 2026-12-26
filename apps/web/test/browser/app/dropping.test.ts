@@ -290,6 +290,27 @@ describe('the word that a session is over', () => {
     expect(hasMarker()).toBe(false);
   });
 
+  it.each([
+    ['the word of another tab', null],
+    ['a session that was just changing', problem(409, 'busy')],
+  ])('leaves the phone to whoever came after %s, during the second request', async (_, first) => {
+    const app = await started();
+    world.takes = (ms) => ms;
+    vi.spyOn(world, 'home');
+    const [one, two] = [wire.hold(SIGN_OUT, first), wire.hold(SIGN_OUT)];
+    const out = app.signOut(null);
+    await until(() => one.hasCome);
+    if (first === null) says({ t: 'wipe', why: 'other_tab' });
+    else one.arrive();
+    await until(() => two.hasCome);
+    clearMarker();
+    says({ t: 'who' });
+    expect(await out).toEqual({ ended: 'online' });
+    expect(wire.count(SIGN_OUT)).toBe(2);
+    expect((await indexedDB.databases()).map(({ name }) => name)).toContain(world.name);
+    expect(hasMarker()).toBe(false);
+  });
+
   it('is not told to a screen as a server that cannot be reached', async () => {
     vi.spyOn(window, 'fetch').mockImplementation(
       (_url, init) =>
