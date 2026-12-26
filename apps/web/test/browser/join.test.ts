@@ -703,6 +703,8 @@ describe('whoever is in the group already', () => {
       await waits;
       return null;
     };
+    // Right after the last round the next one has to wait, and then nobody waits for it.
+    await world.pass(5_000);
     const app = world.tab();
     void app.start();
     await soon(() => expect(app.phase).toBe('ready'));

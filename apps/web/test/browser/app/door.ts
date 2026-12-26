@@ -96,7 +96,10 @@ export class Door {
       }
       if (world.session === null) {
         this.phones += 1;
-        world.session = { tag: `tag-of-a-new-phone-${this.phones}`, account: null };
+        world.session = {
+          tag: `tag-of-phone-${String(this.phones).padStart(3, '0')}`,
+          account: null,
+        };
       }
       world.server.enter(g, `d:${world.session.tag}`, picked);
     }

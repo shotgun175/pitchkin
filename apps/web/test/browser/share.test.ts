@@ -6,7 +6,7 @@ import type { App } from '../../src/lib/app/app.svelte';
 import { i18n } from '../../src/lib/i18n/index.svelte';
 import type { Reply } from '../../src/lib/sync';
 import ShareGroup from '../../src/lib/ui/ShareGroup.svelte';
-import { createGroup, G, G2 } from '../node/sync/helpers/make';
+import { createGroup, G, G2, uuid } from '../node/sync/helpers/make';
 import { ANA } from '../node/sync/helpers/phone';
 import type { Request } from '../node/sync/helpers/phone';
 import { later as laterIn, takesLinks } from './app/door';
@@ -191,7 +191,7 @@ describe('giving the link away', () => {
     await world.network(true);
     const state = { name: 'Book club', t: 'trip', cur: 'USD', simp: 0, del: 1 };
     world.server.write(G, {
-      ...{ id: 'x', kind: 'group.delete', entityKind: 'group', entityId: G },
+      ...{ id: uuid('op', 99), kind: 'group.delete', entityKind: 'group', entityId: G },
       state,
     });
     await show(app);
