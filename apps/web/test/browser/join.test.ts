@@ -939,7 +939,8 @@ describe('whoever is in the group already', () => {
     expect(answer).toMatchObject({ ok: true });
     await later(() => expect(rows()).toContain('Bo You'));
     expect(sheet()).toBeNull();
-    expect(opened.link).toBeNull();
+    // It goes with the round that says so.
+    await later(() => expect(opened.link).toBeNull());
     expect(door.joins).toHaveLength(1);
   });
 

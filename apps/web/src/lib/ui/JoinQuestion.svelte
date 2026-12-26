@@ -28,7 +28,7 @@
       ? t('join.ask.title', { name: { raw: name } })
       : t('join.back.title', { group: { raw: group }, name: { raw: name } });
   });
-  /** The button that joins and removes what would be lost. */
+  /** The text of the button that joins and removes what would be lost, for the sentence that names it. */
   const go = $derived(t('join.kept_go', { n: count, name: { raw: name } }));
   const isAgain = $derived(isWorthATry(joining.told));
 </script>
@@ -90,7 +90,7 @@
           .join('\n\n')}
       />
       <Button kind="danger" busy={joining.busy} onclick={() => void joining.join()}
-        ><span>{go}</span></Button
+        ><span><Msg key="join.kept_go" args={{ n: count, name: { raw: name } }} /></span></Button
       >
     {:else}
       <Button busy={joining.busy} onclick={() => void joining.join()}>
