@@ -32,6 +32,7 @@
   let isAsking = $state(false);
   /** The changes that the question was about: later ones stay. */
   let asked = $state.raw<string[]>([]);
+  let isUnsure = $state(false);
   let isBusy = $state(false);
   let isFailed = $state(false);
 
@@ -52,6 +53,7 @@
 
   function ask(): void {
     asked = kept.ids;
+    isUnsure = kept.unsure > 0;
     if (asked.length === 0) void forget([]);
     else isAsking = true;
   }
@@ -96,7 +98,9 @@
     if (!isBusy) isAsking = false;
   }}
 >
-  <p><Msg key="groups.forget.body" /></p>
+  <p>
+    {#if isUnsure}<Msg key="groups.removed_unsure" />{:else}<Msg key="groups.forget.body" />{/if}
+  </p>
   {#if isFailed}<Live role="alert"><p><Msg key="groups.failed" /></p></Live>{/if}
   {#snippet actions()}
     <Button kind="danger" busy={isBusy} onclick={() => void forget(asked)}

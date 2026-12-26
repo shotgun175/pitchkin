@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import type { App } from '../app/app.svelte.ts';
   import type { Leave } from '../app/leave.svelte.ts';
+  import { keepFocus } from '../app/page.ts';
   import { peopleOf, refusalKey, type Person, type Refusal } from '../groups/view.ts';
   import { watchGroup, type GroupSource } from '../groups/watch.svelte.ts';
   import { i18n, t } from '../i18n/index.svelte.ts';
@@ -44,6 +45,8 @@
   );
   const { view, read } = $derived(group);
   const name = $derived(view === null ? '' : (view.group?.name ?? view.member.name));
+  /** The title without a name. */
+  const title = $derived(view === null && group.isTried ? t('groups.gone.title') : t('ui.loading'));
   const isDeleted = $derived(
     view !== null && (view.member.deleted_at !== null || view.group?.del === 1),
   );
@@ -62,7 +65,7 @@
   let asked = $state.raw<Asked | null>(null);
   let isAsking = $state(false);
   let busyItem = $state<string | null>(null);
-  let note = $state<'groups.removed_unsure' | 'groups.failed' | null>(null);
+  let note = $state<'groups.removed_unsure' | 'groups.removed_none' | 'groups.failed' | null>(null);
   /** Says that the person removed the group itself, so that its screen ends without a word about where it is. */
   let isRemoved = $state(false);
 
@@ -79,9 +82,13 @@
     note = null;
     isRemoved = isGroup;
     try {
-      const { unsure } = await app.remove(item);
-      if (unsure > 0) note = 'groups.removed_unsure';
-      if (!isGroup) isAsking = false;
+      const { dropped, unsure } = await app.remove(item);
+      if (dropped === 0) {
+        // Another tab was first, so the group may well be there now.
+        isRemoved = false;
+        note = 'groups.removed_none';
+      } else if (unsure > 0) note = 'groups.removed_unsure';
+      if (!isGroup || dropped === 0) isAsking = false;
       else if (unsure === 0) goHome();
     } catch {
       isRemoved = false;
@@ -97,11 +104,18 @@
     note = null;
     try {
       await app.sendAgain(item);
+      // The words of the refusal go now, and the button with them.
+      keepFocus();
     } catch {
       note = 'groups.failed';
     } finally {
       busyItem = null;
     }
+  }
+
+  function showAll(): void {
+    isAll = true;
+    keepFocus();
   }
 
   function goHome(): void {
@@ -138,9 +152,10 @@
 {:else if group.state === 'gone'}
   <GroupGone {app} {leave} {g} entry={group.entry} kept={read.kept} />
 {:else}
-  <Screen title={name === '' ? t('ui.loading') : name} raw={name !== ''} back="/" tabs>
+  <Screen title={name === '' ? title : name} raw={name !== ''} back="/" tabs>
     {#if view === null}
-      <Busy label={t('ui.loading')} />
+      {#if group.isTried}<Live role="status"><p><Msg key="groups.loading.later" /></p></Live>
+      {:else}<Busy label={t('ui.loading')} />{/if}
     {:else}
       <div class="about">
         <Tile seed={view.id} {name} />
@@ -164,14 +179,14 @@
               key="groups.deleted.until"
               args={{ day: formatDayOf(view.member.purge_after, i18n.region) }}
             />{/if}
+          <Msg key="groups.deleted.where" />
         </Banner>
       {/if}
       {#if note !== null && !isAsking}
-        <Banner tone="warn" ondismiss={() => (note = null)} dismissLabel={t('banner.dismiss')}
-          >{#if note === 'groups.failed'}<Msg key="groups.failed" />{:else}<Msg
-              key="groups.removed_unsure"
-            />{/if}</Banner
-        >
+        <Banner tone="warn" ondismiss={() => (note = null)} dismissLabel={t('banner.dismiss')}>
+          <!-- i18n-lint key: none of them has an argument -->
+          <Msg key={note} />
+        </Banner>
       {/if}
 
       {#if view.group === null || view.loading}
@@ -199,7 +214,7 @@
           </ul>
         </Card>
         {#if shown.length < people.length}
-          <Button kind="quiet" onclick={() => (isAll = true)}
+          <Button kind="quiet" onclick={showAll}
             ><Msg key="groups.show_all" args={{ n: people.length }} /></Button
           >
         {/if}

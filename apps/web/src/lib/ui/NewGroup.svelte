@@ -111,8 +111,9 @@
             value={cur}
             onchange={(event) => (picked = event.currentTarget.value)}
           >
+            <!-- The code comes first, since large text cuts off the end. -->
             {#each currencies as { code, name: words } (code)}
-              <option value={code}>{words} ({code})</option>
+              <option value={code}>{code}, {words}</option>
             {/each}
           </select>
           <Icon name="forward" />

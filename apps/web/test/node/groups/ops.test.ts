@@ -4,6 +4,7 @@ import {
   parseWith,
   SeatStateSchema,
   type PhoneOp,
+  type Rng,
 } from '@pitchkin/engine';
 import { seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
@@ -50,6 +51,23 @@ describe('the op of a new group', () => {
     expect(op.s).toEqual({ name: 'Lakeside trip', t: 'trip', cur: 'EUR', simp: 0 });
     expect(op).toMatchObject({ at: clock.now(), create: { kind: 'group', seat: { name: 'Ana' } } });
     expect(op.id).not.toBe(op.g);
+  });
+
+  it('has every bit of its secret from the port', () => {
+    const drawn: string[] = [];
+    const heard: Rng = {
+      fill: (bytes) => {
+        rng.fill(bytes);
+        drawn.push(String(bytes));
+        return bytes;
+      },
+    };
+    const op = createGroupOp(TRIP, clock, heard);
+    if (op.k !== 'group.create') throw new Error('not the op of a new group');
+    const text = atob(op.create.link.replaceAll('-', '+').replaceAll('_', '/'));
+    const bytes = Uint8Array.from(text, (sign) => sign.charCodeAt(0));
+    expect(bytes).toHaveLength(16);
+    expect(drawn.filter((each) => each === String(bytes))).toHaveLength(1);
   });
 
   it('has a secret of its own', () => {

@@ -1,6 +1,7 @@
 import type { GoneReason, PhoneOp } from '@pitchkin/engine';
 import { describe, expect, it } from 'vitest';
 import {
+  currencyOf,
   goneKey,
   peopleOf,
   readGroup,
@@ -9,7 +10,7 @@ import {
   type Person,
 } from '../../../src/lib/groups/view';
 import { enqueue } from '../../../src/lib/sync/outbox';
-import type { OutboxReason } from '../../../src/lib/sync/types';
+import type { OutboxItem, OutboxReason } from '../../../src/lib/sync/types';
 import { addBill, addSeat, createGroup, G, G2, queued, seat, uuid } from '../sync/helpers/make';
 import { ANA, GUEST, type Phone, world } from '../sync/helpers/phone';
 
@@ -140,9 +141,22 @@ describe('what is left of a group that is not on the phone', () => {
       }),
     ];
     await phone.memory.commit({ outboxPut: items });
-    expect(await left(phone)).toEqual({ ids: [uuid('op', 1), uuid('op', 2)], why: 'link_reset' });
+    expect(await left(phone)).toEqual({
+      ...{ ids: [uuid('op', 1), uuid('op', 2)], unsure: 0, why: 'link_reset' },
+    });
     await phone.memory.commit({ outboxDel: [uuid('op', 1)] });
-    expect(await left(phone)).toEqual({ ids: [uuid('op', 2)], why: null });
+    expect(await left(phone)).toEqual({ ids: [uuid('op', 2)], unsure: 0, why: null });
+  });
+
+  it('says how many may have landed: sent, and never answered', async () => {
+    const phone = await phoneWith();
+    const by = { tag: ANA.tag, account: ANA.account, seat: seat(1) };
+    const bill = (n: number, tries: number, reason: OutboxReason): OutboxItem =>
+      queued(addBill(n, undefined, { g: G2 }), n, { by, tries, reason });
+    // The server gave its answer to the third, so that did not land.
+    const items = [bill(1, 1, 'removed'), bill(2, 0, 'removed'), bill(3, 2, 'seat_cap')];
+    await phone.memory.commit({ outboxPut: [...items, bill(4, 1, null)] });
+    expect(await left(phone)).toMatchObject({ unsure: 2, why: 'removed' });
   });
 
   it('counts what a guest made there, who is still a guest elsewhere', async () => {
@@ -154,7 +168,7 @@ describe('what is left of a group that is not on the phone', () => {
     const by = { tag: GUEST.tag, account: null, seat: seat(7) };
     const op = addBill(1, undefined, { g: G2 });
     await phone.memory.commit({ outboxPut: [queued(op, 1, { by, reason: 'signed_out' })] });
-    expect(await left(phone)).toEqual({ ids: [op.id], why: 'signed_out' });
+    expect(await left(phone)).toEqual({ ids: [op.id], unsure: 0, why: 'signed_out' });
   });
 
   it('is told to nobody while nobody is here', async () => {
@@ -166,7 +180,15 @@ describe('what is left of a group that is not on the phone', () => {
       by: { tag: null, account: null, seat: null },
     });
     await phone.memory.commit({ outboxPut: [item, early], meta: { identity: null } });
-    expect(await left(phone)).toEqual({ ids: [], why: null });
+    expect(await left(phone)).toEqual({ ids: [], unsure: 0, why: null });
+  });
+});
+
+describe('the first currency of a new group', () => {
+  it('is that of the account, if the app knows it', () => {
+    expect(currencyOf({ currency: 'EUR' })).toBe('EUR');
+    expect(currencyOf({ currency: 'XQZ' })).toBe('USD');
+    expect(currencyOf(null)).toBe('USD');
   });
 });
 

@@ -89,6 +89,15 @@ describe('the list of groups', () => {
     await vi.waitFor(() => expect(rows()).toEqual(['Loading']));
   });
 
+  it('says of a deleted group what its own screen says', async () => {
+    const app = await world.started();
+    const local = await app.store.group(G);
+    if (local?.group == null) throw new Error('there is no such group');
+    await app.store.commit({ groups: [{ ...local, group: { ...local.group, del: 1 } }] });
+    await show(app);
+    await vi.waitFor(() => expect(rows()).toEqual(['B Book club Deleted']));
+  });
+
   it('ends with the groups that are not on the phone any more', async () => {
     const app = await world.started();
     await app.settings.set({

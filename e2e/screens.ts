@@ -31,8 +31,9 @@ async function openGroups(page: Page, name: string): Promise<Page> {
 }
 
 /**
- * How long a group may take to be there the first time. WebKit on Windows writes it to the phone in about
- * three seconds, and the server of the tests can be slow on a busy computer.
+ * How long a group may take to be there the first time. In the WebKit of these tests every request to the
+ * database of the phone takes a tick of the clock of Windows, about 15 ms, to read as well as to write, and a
+ * group takes hundreds. That says nothing of a real phone. The server of the tests can be slow as well.
  */
 const FIRST_TIME = { timeout: 15_000 };
 

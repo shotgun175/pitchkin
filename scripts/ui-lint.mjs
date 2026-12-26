@@ -42,8 +42,11 @@ export const BY_HAND = {
       'document.addEventListener',
       'document.querySelector',
       'document.querySelectorAll',
+      'activeElement',
+      'document.activeElement',
+      'document.body',
     ],
-    why: 'loads the page again or goes to the start of the app, and hears when it is hidden or seen; it compares the path with that of a notice, gives the focus to the heading of a new screen, and reads the addresses of the files of the app from its head',
+    why: 'loads the page again or goes to the start of the app, and hears when it is hidden or seen; it compares the path with that of a notice, gives the focus to the heading of a new screen, or when what had it went off the page, and reads the addresses of the files of the app from its head',
   },
   'apps/web/src/lib/app/typing.ts': {
     uses: ['document.documentElement'],
