@@ -33,6 +33,7 @@
       ({ member }) => isGuest || (member.via === 'guest' && member.deleted_at === null),
     ),
   );
+  const hasOwn = $derived(groups.value.some(({ member }) => member.via === 'account'));
   const alive = $derived(byLink.filter(({ member }) => member.deleted_at === null));
   const canOpen = $derived(alive.filter(({ member }) => member.link_secret !== null).length);
   const shut = $derived(alive.length - canOpen);
@@ -98,9 +99,8 @@
       {#if isGuest && byLink.length > 0}<Msg key="signout.groups" args={{ n: byLink.length }} />
       {:else}<Msg key="signout.removes" />{/if}
       {#if !isGuest}
-        {#if byLink.length > 0 && byLink.length === groups.value.length}
-          <Msg key="signout.joined" args={{ n: byLink.length }} />
-        {:else}<Msg key="signout.yours" args={{ joined: byLink.length }} />{/if}
+        {#if hasOwn}<Msg key="signout.yours" args={{ joined: byLink.length }} />
+        {:else if byLink.length > 0}<Msg key="signout.joined" args={{ n: byLink.length }} />{/if}
       {/if}
       {#if canOpen > 0}
         <Msg key="signout.open" args={{ all: isAll(canOpen), n: canOpen }} />

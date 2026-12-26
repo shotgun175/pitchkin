@@ -844,7 +844,7 @@
     "note": "A paragraph of the page about privacy. "
   },
   "privacy.both": {
-    "message": "On an iPhone or iPad this also signs out the other Pitchkin, in Safari or on the Home Screen. What that one hasn't sent is lost. It removes the rest once you open it online.",
+    "message": "In Safari and on the Home Screen of an iPhone or iPad, Pitchkin shares one sign-in, so this signs out both. What the other one hasn't sent is lost. It removes the rest once you open it online.",
     "note": "Below privacy.out on the page about privacy, and below safety.leave on the page about harassment. In Safari and on the Home Screen the app is signed in together, but each keeps its own copy of the groups."
   },
   "privacy.changes": {
@@ -1036,7 +1036,7 @@
     "note": "A heading of the page about harassment."
   },
   "safety.save": {
-    "message": "Take screenshots before you change anything here. Once the groups are off this phone, you can't look at them any more.",
+    "message": "Take screenshots before you change anything here. Once the groups are off this phone, you may not be able to look at them any more.",
     "note": "Below safety.save_title."
   },
   "safety.save_title": {
@@ -1093,7 +1093,7 @@
   },
   "signout.removes": {
     "message": "This removes everything Pitchkin keeps on this phone.",
-    "note": "In the sheet that asks about signing out. For somebody with an account, and for a guest without a group. For an account signout.yours or signout.joined follows."
+    "note": "In the sheet that asks about signing out. For somebody with an account, and for a guest without a group. For an account with groups signout.yours or signout.joined follows."
   },
   "signout.shared": {
     "message": "This also signs out Pitchkin in Safari and on your Home Screen. What the other one hasn't sent is lost. It removes the rest once you open it online.",
@@ -1117,7 +1117,7 @@
   },
   "signout.yours": {
     "message": "{joined, plural, =0 {Your groups are there again when you sign in.} one {Your groups are there again when you sign in, but not the one you joined by link.} other {Your groups are there again when you sign in, but not the # you joined by link.}}",
-    "note": "In the sheet that asks about signing out. For somebody with an account, after signout.removes. joined is how many of the groups they entered through the link of the group; signout.open and signout.shut say how to come back to those."
+    "note": "In the sheet that asks about signing out. For somebody with an account who has groups of their own, after signout.removes. joined is how many of the groups they entered through the link of the group; signout.open and signout.shut say how to come back to those."
   },
   "tab.activity": {
     "message": "Activity",

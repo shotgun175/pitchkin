@@ -180,6 +180,22 @@ describe('the pages with fixed texts', () => {
     expect(find(container, 'h2').innerText).toBe('Get help near you');
   });
 
+  // Chrome on an iPhone has a sign-in of its own, and shows these pages too.
+  it('name Safari and the Home Screen before they say that both are signed out', async () => {
+    for (const Page of [Privacy, Safety]) {
+      const { container, unmount } = await render(Page, { app });
+      expect(container.innerText).toMatch(
+        /In Safari and on the Home Screen of an iPhone or iPad,[^.]* signs out both\./,
+      );
+      await unmount();
+    }
+  });
+
+  it('do not say that groups are gone for good, since a sign-in or the link brings some back', async () => {
+    const { container } = await render(Safety, { app });
+    expect(container.innerText).toContain('you may not be able to look at them any more.');
+  });
+
   it('name the two marks that the app keeps in the browser', async () => {
     const { container } = await render(Privacy, { app });
     for (const key of ['pending_signout', 'gave_up']) expect(container.innerText).toContain(key);

@@ -439,7 +439,19 @@ describe('signing out', () => {
 
   it.each([
     ['groups of their own', [OWN, OWN], 'Your groups are there again when you sign in.'],
-    ['no group', [], 'Your groups are there again when you sign in.'],
+    // There is nothing to say then, and no promise of groups to give.
+    ['no group', [], ''],
+    ['only one by link that was deleted', [GONE], ''],
+    [
+      'two by link, one of them deleted',
+      [OPEN, GONE],
+      "The group you joined by link isn't there again when you sign in. You can come back to it with its link.",
+    ],
+    [
+      'one of their own beside two by link, one of them deleted',
+      [OWN, OPEN, GONE],
+      'Your groups are there again when you sign in, but not the one you joined by link. You can come back to it with its link.',
+    ],
     [
       'one of each',
       [OWN, OPEN],
@@ -459,7 +471,9 @@ describe('signing out', () => {
   ])('tells an account with %s what is true of them', async (_what, groups, words) => {
     await show(holding(await world.started(), groups));
     await ask('Sign out');
-    await expect.poll(sheet).toContain(`${EVERYTHING} ${words} Your browser's history`);
+    await expect
+      .poll(sheet)
+      .toContain([EVERYTHING, words, "Your browser's history"].filter(Boolean).join(' '));
   });
 
   it('says nothing of the groups before the phone has read them', async () => {
