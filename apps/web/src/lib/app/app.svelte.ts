@@ -353,9 +353,10 @@ export class App {
   get tried(): boolean {
     return this.hasTried;
   }
-  /** The group of the first change that the server refused. */
-  get refusedIn(): string | null {
-    return this.seen?.review.mine.find(({ reason }) => reason !== null)?.g ?? null;
+  /** The groups with changes that the server refused, the one of the first change first. */
+  get refusedIn(): readonly string[] {
+    const refused = this.seen?.review.mine.filter(({ reason }) => reason !== null) ?? [];
+    return refused.map(({ g }) => g).filter((g, n, all) => all.indexOf(g) === n);
   }
   /** The time, for what a screen says of it. It moves only while somebody calls for it with `watchTime`. */
   get time(): number {

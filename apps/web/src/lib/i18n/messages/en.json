@@ -285,7 +285,7 @@
   },
   "banner.refused_go": {
     "message": "Take a look",
-    "note": "The button on banner.refused: opens the group that has the first of them."
+    "note": "The button on banner.refused: opens the first group with such changes that is not on the screen."
   },
   "banner.remove": {
     "message": "Remove",

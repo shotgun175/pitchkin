@@ -46,7 +46,7 @@ export class ShownApp implements Told {
   });
   config = $state<App['config']>(null);
   identity = $state.raw<App['identity']>({ tag: 'tag', account: 'someone' });
-  refusedIn = $state<string | null>(null);
+  refusedIn = $state<readonly string[]>([]);
   time = $state(NOW);
   nextTry = $state(0);
   tried = $state(true);

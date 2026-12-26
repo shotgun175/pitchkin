@@ -174,10 +174,10 @@
         },
       };
     if (kind === 'refused') {
-      const { refusedIn } = app;
-      // A button that leads to where the person is would do nothing.
-      if (refusedIn === null || path === `/g/${refusedIn}`) return undefined;
-      return { label: t('banner.refused_go'), run: () => leave.to(`/g/${refusedIn}`) };
+      // A button that leads to where the person is would do nothing. From there it leads on to the next one.
+      const next = app.refusedIn.map((g) => `/g/${g}`).find((to) => to !== path);
+      if (next === undefined) return undefined;
+      return { label: t('banner.refused_go'), run: () => leave.to(next) };
     }
     if (kind === 'only_here' && app.online && !isTooOld && wait === 0)
       return { label: t('banner.send_now'), run: () => void send(), busy: isSending };

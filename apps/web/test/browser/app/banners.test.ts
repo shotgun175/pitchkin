@@ -176,7 +176,7 @@ describe('the banners say', () => {
 
   it('that something was refused, and lead to it', async () => {
     app.unsent = { ...app.unsent, blocked: 2 };
-    app.refusedIn = G;
+    app.refusedIn = [G, G2];
     await show();
     await say("2 changes couldn't be sent.");
     await button('Take a look').click();
@@ -185,12 +185,20 @@ describe('the banners say', () => {
 
   it('that something was refused without a button on the screen that it would lead to', async () => {
     app.unsent = { ...app.unsent, blocked: 1 };
-    app.refusedIn = G;
+    app.refusedIn = [G];
     await show(DESK, false, `/g/${G}`);
     await say("1 change couldn't be sent.");
     await expect.element(button('Take a look')).not.toBeInTheDocument();
-    app.refusedIn = G2;
+    app.refusedIn = [G2];
     await expect.element(button('Take a look')).toBeVisible();
+  });
+
+  it('that something was refused in the next group too, once they look at the first', async () => {
+    app.unsent = { ...app.unsent, blocked: 2 };
+    app.refusedIn = [G, G2];
+    await show(DESK, false, `/g/${G}`);
+    await button('Take a look').click();
+    expect(to.mock.calls).toEqual([[`/g/${G2}`]]);
   });
 
   it('that changes have waited for over a day', async () => {

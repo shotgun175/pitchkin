@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '../../../src/lib/app/app.svelte';
-import { addBill, bill, G, seat, uuid } from '../../node/sync/helpers/make';
+import { addBill, bill, G, G2, seat, uuid } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
 import { asks, problem, syncsGet, World } from './tab';
 
@@ -158,10 +158,10 @@ describe('what the app says of the first answer', () => {
   });
 });
 
-describe('the first group with a change that was refused', () => {
-  it('is that of the first one, and none when all is well', async () => {
+describe('the groups with changes that were refused', () => {
+  it('are named once each, the one of the first change first', async () => {
     const app = await world.started();
-    expect(app.refusedIn).toBeNull();
+    expect(app.refusedIn).toEqual([]);
     await world.network(false);
     await app.create(addBill(1));
     // The server has not this name, so it refuses the bill.
@@ -172,6 +172,16 @@ describe('the first group with a change that was refused', () => {
     await world.network(true);
     await world.pass(5 * SECOND);
     expect(app.unsent.blocked).toBe(1);
-    expect(app.refusedIn).toBe(G);
+    expect(app.refusedIn).toEqual([G]);
+    const [item] = await app.store.outbox();
+    if (item === undefined) throw new Error('there is no such item');
+    const again = [G2, G, G2].map((g, n) => ({
+      ...item,
+      id: uuid('op', 50 + n),
+      n: item.n + 1 + n,
+      g,
+    }));
+    await app.store.commit({ outboxPut: again });
+    await vi.waitFor(() => expect(app.refusedIn).toEqual([G, G2]));
   });
 });
