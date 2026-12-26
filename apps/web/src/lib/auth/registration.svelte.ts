@@ -308,8 +308,6 @@ export class Registration {
   cancel(): Promise<boolean> {
     return this.attempt('cancel', async () => {
       await this.signup.cancel();
-      // It would lead back to this screen. The message that it came in still has it.
-      if (opened.link === this.link) opened.clear();
       this.shown = { at: 'over' };
       return true;
     });
