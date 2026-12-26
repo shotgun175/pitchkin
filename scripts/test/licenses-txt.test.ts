@@ -51,9 +51,9 @@ const SHIPPED = Object.keys(PACKAGES).slice(0, 6);
 
 /** Writes a repository with these packages. */
 function writeRepository(): void {
-  write('LICENSE', 'Our own terms.\r\n');
+  write('LICENSE', 'Our own terms.\r\nTheir end.\r\n');
   const packages = Object.entries(PACKAGES).map(([key, { files, ...entry }]) => {
-    for (const file of files) write(`${key}/${file}`, `${file} of ${key} ${entry.version}\r\n`);
+    for (const file of files) write(`${key}/${file}`, `${file} of ${key} ${entry.version}\r\nIts end.\r\n`);
     return [key, entry];
   });
   write('package-lock.json', JSON.stringify({ packages: Object.fromEntries(packages) }));
