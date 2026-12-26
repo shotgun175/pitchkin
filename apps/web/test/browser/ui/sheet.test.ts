@@ -385,12 +385,19 @@ describe('Sheet', () => {
 
     it('can be tapped also under the shade, which takes no room', async () => {
       const { dialog } = await openSheet({ long: true });
-      const { scrollHeight } = dialog;
       await expect.poll(() => shade(dialog)).not.toBeNull();
-      expect(dialog.scrollHeight).toBe(scrollHeight);
+      const { scrollHeight } = dialog;
       const hit = document.elementFromPoint(innerWidth / 2, innerHeight - 4);
       expect(dialog.contains(hit)).toBe(true);
       expect(hit).not.toBe(shade(dialog));
+      dialog.scrollTop = scrollHeight;
+      await expect.poll(() => shade(dialog)).toBeNull();
+      expect(dialog.scrollHeight).toBe(scrollHeight);
+      // Nor does the mark at the end, which stays: below the last button there is only the edge.
+      const inside = find(dialog, ':scope > .inside');
+      const last = find(inside, ':scope > .actions button:last-child').getBoundingClientRect();
+      const edge = Number.parseFloat(getComputedStyle(inside).paddingBottom);
+      expect(inside.getBoundingClientRect().bottom - last.bottom).toBeCloseTo(edge, 0);
     });
 
     it('may have become so while it was open', async () => {
