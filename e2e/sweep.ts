@@ -1,6 +1,6 @@
 import { expect, type BrowserContext, type BrowserContextOptions } from '@playwright/test';
 import type { JSHandle, Page } from '@playwright/test';
-import { listen } from './console';
+import { listen, refusedIn } from './console';
 import { axeProblems, checksIn, tabProblems, type Checks } from './page-checks';
 import type { Screen } from './screens';
 import { errorOn } from './texts';
@@ -99,13 +99,9 @@ async function stripProblems(swept: Swept): Promise<Problems> {
 /** Finds the title, the errors of this phone so far, and what the content policy refused. */
 async function pageProblems({ page, faults }: Swept): Promise<Problems> {
   const title = await page.title();
-  // static/tt.js counts what the policy refuses.
-  const refused = await page.evaluate(
-    () => (window as { __pkCsp?: Record<string, number> }).__pkCsp ?? { 'nobody counts': 1 },
-  );
   return {
     'the title': title === 'Pitchkin' ? [] : [title],
-    'what the content policy refused': Object.keys(refused),
+    'what the content policy refused': Object.keys(await refusedIn(page)),
     'errors in the console': [...faults],
   };
 }
