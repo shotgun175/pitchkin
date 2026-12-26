@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import type { App, ChangeAnswer } from '../app/app.svelte.ts';
   import type { Leave } from '../app/leave.svelte.ts';
+  import { keepFocus } from '../app/page.ts';
   import { submits } from '../app/typing.ts';
   import { groupNameProblem } from '../groups/names.ts';
   import { groupBase, groupLifeOp, setGroupOp, type Base } from '../groups/ops.ts';
@@ -166,6 +167,8 @@
     const isDone = await change('life', op);
     // After a conflict the question was about something that is no longer so.
     if (isDone || said?.key === SAYS.conflict || view === null) isAsking = false;
+    // The button that brings a group back goes with the banner. For the other one the sheet sees to this.
+    if (isDone && k === 'group.restore') keepFocus();
   }
 </script>
 

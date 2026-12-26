@@ -154,6 +154,22 @@ describe('the screen of a group', () => {
     expect(went).toEqual([]);
   });
 
+  it('leads to the heading when a person is removed, or all are shown', async () => {
+    for (let n = 10; n < 30; n += 1) world.server.addName(G, seat(n), `Person ${n}`);
+    const app = await holding(addSeat(1, seat(5), { name: 'Zoe' }));
+    await refuse(app, 1, 'seat_cap');
+    await showGroup(app);
+    const heading = (): Element | null => document.querySelector('main h1');
+    await button('Remove').click();
+    await rest();
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+    await vi.waitFor(() => expect(text()).not.toContain('Zoe'));
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading()));
+    await button(/^Show all/).click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(22));
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading()));
+  });
+
   it('sends again what can pass, and offers it for nothing else', async () => {
     const app = await holding(
       addSeat(1, seat(21), { name: 'Cleo' }),
@@ -167,6 +183,7 @@ describe('the screen of a group', () => {
     expect(button('Send again').elements()).toHaveLength(1);
     await button('Send again').click();
     await vi.waitFor(() => expect(rows()).toContain('Cleo Not sent yet'));
+    await vi.waitFor(() => expect(document.activeElement?.matches('main h1')).toBe(true));
   });
 
   it('ends at the list when the group itself was refused and is removed', async () => {
@@ -720,6 +737,19 @@ describe('the settings of a group', () => {
     await button('Save').click();
     await says('Saved.');
     expect(nameThere()).toBe('Film club');
+  });
+
+  it('lead to the heading when the button that was pressed is gone', async () => {
+    await openSettings();
+    const heading = document.querySelector('main h1');
+    await button('Delete the group').click();
+    await rest();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete the group' }).click();
+    await expect.element(button('Bring it back')).toBeVisible();
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+    await button('Bring it back').click();
+    await expect.element(button('Delete the group')).toBeVisible();
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
   it('do not delete a group that changed since the question', async () => {

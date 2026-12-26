@@ -3,6 +3,7 @@
   import type { App } from '../app/app.svelte.ts';
   import type { Leave } from '../app/leave.svelte.ts';
   import { opened } from '../app/links.ts';
+  import { keepFocus } from '../app/page.ts';
   import { peopleOf, refusalKey, type Person, type Refusal } from '../groups/view.ts';
   import { watchGroup, type GroupSource } from '../groups/watch.svelte.ts';
   import { i18n, t } from '../i18n/index.svelte.ts';
@@ -107,11 +108,18 @@
     note = null;
     try {
       await app.sendAgain(item);
+      // The words of the refusal go now, and the button with them.
+      keepFocus();
     } catch {
       note = 'groups.failed';
     } finally {
       busyItem = null;
     }
+  }
+
+  function showAll(): void {
+    isAll = true;
+    keepFocus();
   }
 
   function goHome(): void {
@@ -209,7 +217,7 @@
           </ul>
         </Card>
         {#if shown.length < people.length}
-          <Button kind="quiet" onclick={() => (isAll = true)}
+          <Button kind="quiet" onclick={showAll}
             ><Msg key="groups.show_all" args={{ n: people.length }} /></Button
           >
         {/if}

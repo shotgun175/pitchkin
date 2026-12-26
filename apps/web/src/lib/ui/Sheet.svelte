@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getContext, setContext, tick, untrack, type Snippet } from 'svelte';
+  import { keepFocus } from '../app/page.ts';
   import { withPairs } from '../i18n/format.ts';
   import { t } from '../i18n/index.svelte.ts';
   import Icon from './Icon.svelte';
@@ -49,7 +50,8 @@
       untrack(() => {
         if (open) onclose();
       });
-      return;
+      // What was done here may take the button away that opened it, now or when the page hears of it.
+      return keepFocus();
     }
     const shown = dialog;
     const opener = document.activeElement;
@@ -63,8 +65,9 @@
       clearTimeout(timer);
       up = false;
       // A caller may take the sheet off the page while it is open, and then the browser gives nothing back.
-      if (!shown?.isConnected && opener instanceof HTMLElement)
-        opener.focus({ preventScroll: true });
+      if (shown?.isConnected) return;
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+      keepFocus();
     };
   });
 
