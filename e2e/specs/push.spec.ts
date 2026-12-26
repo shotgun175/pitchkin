@@ -36,7 +36,10 @@ async function openApp(page: Page): Promise<void> {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Groups' })).toBeVisible();
   await hasWorker(page);
-  await page.reload();
+  // After its first round a page puts the address of the phone right by itself. That has to be over, or it could
+  // do what a test expects of a tap.
+  await page.reload({ waitUntil: 'commit' });
+  await page.waitForResponse(`${ORIGIN}/api/sync`);
   await expect(page.getByRole('heading', { level: 1, name: 'Groups' })).toBeVisible();
 }
 
@@ -141,9 +144,6 @@ test('an open window asks the server once after a message', async ({ account }) 
   const { page } = await account('Ana');
   await openApp(page);
   const push = await pushTo(page);
-  // The rounds of the starts are over then, however long the disk of this computer keeps the server waiting.
-  await page.reload({ waitUntil: 'commit' });
-  await page.waitForResponse(`${ORIGIN}/api/sync`);
   let rounds = 0;
   page.on('request', (request) => {
     if (request.url() === `${ORIGIN}/api/sync`) rounds += 1;
