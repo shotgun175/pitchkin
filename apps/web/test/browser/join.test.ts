@@ -8,7 +8,9 @@ import type { InstallHint } from '../../src/lib/app/install.svelte';
 import { opened, type Link } from '../../src/lib/app/links';
 import { watchForms } from '../../src/lib/app/typing';
 import { askInside, call } from '../../src/lib/auth/api';
+import { Joining, type JoiningPorts } from '../../src/lib/groups/join.svelte';
 import { i18n } from '../../src/lib/i18n/index.svelte';
+import { systemRng } from '../../src/lib/ports/rng';
 import OpenedGroup from '../../src/lib/ui/OpenedGroup.svelte';
 import { addSeat, G, G2, seat } from '../node/sync/helpers/make';
 import { addShared, ANA } from '../node/sync/helpers/phone';
@@ -353,6 +355,8 @@ describe('a refusal', () => {
     expect(text()).not.toContain('Book club');
     expect(opened.link).toBeNull();
     expect(sheet()).toBeNull();
+    // The refusal has said it, so nobody asks once more.
+    expect(door.asked.map(({ path }) => path)).toEqual(['/api/join/peek', '/api/join']);
     // The new one, pasted here, goes on.
     vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue(
       `${__PK_CONFIG__.origin}/g/${G}#${OTHER}`,
@@ -783,5 +787,75 @@ describe.each(THEMES)('the look, %s', (theme) => {
       );
     expect(smallTargets(document.body)).toEqual([]);
     await expectNoAxe(document.body);
+  });
+});
+
+describe('what stands behind the screen', () => {
+  /** Joining the group, with what the screen would give it. */
+  async function joiningWith(more: Partial<JoiningPorts['app']> = {}, app?: App): Promise<Joining> {
+    const from = app ?? (await world.started());
+    const ports: JoiningPorts['app'] = {
+      ...{ phase: from.phase, pending: false, online: true, asking: false, store: from.store },
+      enter: (ask, ids) => from.enter(ask, ids),
+      finishSignOut: () => from.finishSignOut(),
+      askWho: () => from.askWho(),
+      ...more,
+    };
+    return new Joining({
+      ...{ app: ports, link: { kind: 'group', id: G, secret: SECRET } },
+      ...{ clock: world.timers.clock, rng: systemRng, locale: () => 'en' },
+    });
+  }
+
+  it('sends one request when it is told to twice at the same moment', async () => {
+    const joining = await joiningWith();
+    await joining.look();
+    await joining.pick({ id: seat(4), name: 'Bo' });
+    await Promise.all([joining.join(), joining.join()]);
+    expect(door.joins).toHaveLength(1);
+    expect(joining).toMatchObject({ done: true, told: null, busy: false });
+  });
+
+  it('knows of no changes while a sign-out still has to take them away', async () => {
+    const app = await kept(CLEO);
+    const open = await joiningWith({}, app);
+    await open.look();
+    expect(open.kept).toHaveLength(1);
+    const pending = await joiningWith({ pending: true }, app);
+    await pending.look();
+    expect(pending.kept).toEqual([]);
+  });
+
+  it('puts the name of the newest changes first', async () => {
+    const app = await kept(CLEO);
+    const [item] = await app.store.outbox();
+    if (item === undefined) throw new Error('there is no such item');
+    const by = { ...item.by, seat: seat(4) };
+    await app.store.commit({
+      outboxPut: [{ ...item, id: DARIO.id, n: item.n + 1, op: DARIO, by }],
+    });
+    const joining = await joiningWith({}, app);
+    await joining.look();
+    expect(joining.kept.map((each) => each.seat)).toEqual([seat(4), seat(3)]);
+  });
+
+  it('sends nothing before the last sign-out is over', async () => {
+    const joining = await joiningWith({ finishSignOut: () => Promise.resolve(false) });
+    await joining.look();
+    await joining.pick({ id: seat(4), name: 'Bo' });
+    await joining.join();
+    expect(door.joins).toEqual([]);
+    expect(joining.done).toBe(false);
+    expect(joining.told).not.toBeNull();
+  });
+
+  it('tells a guest nothing of a place that they had already', async () => {
+    const joining = await joiningWith();
+    await joining.look();
+    door.before = ({ path }) =>
+      path === '/api/join' ? { json: { group: G, seat: seat(3), me: GUEST } } : null;
+    await joining.pick({ id: seat(4), name: 'Bo' });
+    await joining.join();
+    expect(joining).toMatchObject({ done: true, ownSeat: null });
   });
 });
