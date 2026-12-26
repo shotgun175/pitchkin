@@ -4,15 +4,20 @@ import { ExpenseStateSchema, isObject, parseWith } from '@pitchkin/engine';
 import { i18n, t } from '../i18n/index.svelte.ts';
 import { formatMoney } from '../i18n/intl.ts';
 import { withoutTurns } from '../i18n/format.ts';
-import type { OutboxItem } from '../sync';
+import { OVER_WHEN_BACK, type OutboxItem } from '../sync';
 
 /** The changes that a guest made in one group under one name, in the order they were made. */
 export type Kept = { g: string; seat: string; items: OutboxItem[] };
 
-/** Counts what still goes out when somebody joins under the name, and what the server refused, which stays. */
+/**
+ * Counts what still goes out when somebody joins under the name, and what the server refused, which stays.
+ * How the group left the phone is no refusal: that is over once the group is back.
+ */
 export function countKept(kept: Kept | undefined): { waiting: number; refused: number } {
   const items = kept?.items ?? [];
-  const waiting = items.filter(({ reason }) => reason === null).length;
+  const waiting = items.filter(
+    ({ reason }) => reason === null || OVER_WHEN_BACK.has(reason),
+  ).length;
   return { waiting, refused: items.length - waiting };
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { OutboxReason } from '../../../src/lib/sync';
 import {
   addBill,
   addComment,
@@ -17,7 +18,7 @@ vi.hoisted(() => {
   const plain = <T>(value: T): T => value;
   vi.stubGlobal('$state', Object.assign(plain, { raw: plain }));
 });
-const { keptGuest, keptText } = await import('../../../src/lib/groups/kept');
+const { countKept, keptGuest, keptText } = await import('../../../src/lib/groups/kept');
 
 const guest = (n: number): { by: { tag: string; account: null; seat: string } } => ({
   by: { tag: TAG, account: null, seat: seat(n) },
@@ -58,6 +59,35 @@ const NAMES = new Map([
 ]);
 const nameOf = (id: string): string | null => NAMES.get(id) ?? null;
 const nobody = (): null => null;
+
+describe('its count', () => {
+  const countOf = (reason: OutboxReason): ReturnType<typeof countKept> =>
+    countKept({ g: G, seat: seat(1), items: [kim, { ...alex, reason }] });
+
+  it.each<OutboxReason>([
+    'link_reset',
+    'signed_out',
+    'removed',
+    'claimed',
+    'purged',
+    'unknown',
+    'group_deleted',
+    'not_found',
+  ])('takes "%s" for one that waits, because it is sent once the group is back', (reason) => {
+    expect(countOf(reason)).toEqual({ waiting: 2, refused: 0 });
+  });
+
+  it.each<OutboxReason>(['seat_cap', 'name_invalid', 'conflict'])(
+    'takes "%s" for one that was refused',
+    (reason) => {
+      expect(countOf(reason)).toEqual({ waiting: 1, refused: 1 });
+    },
+  );
+
+  it('is nothing where nothing was left', () => {
+    expect(countKept(undefined)).toEqual({ waiting: 0, refused: 0 });
+  });
+});
 
 describe('its text', () => {
   const [kept] = keptGuest([
