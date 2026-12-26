@@ -139,3 +139,8 @@ a {
     scroll-behavior: auto !important;
   }
 }
+
+/* A page that the browser brings back as it was left is covered until the app knows who is here (page.ts). */
+html[data-away] {
+  visibility: hidden;
+}

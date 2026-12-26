@@ -88,6 +88,50 @@ export function watchPage(tell: (what: PageEvent) => void): () => void {
   return () => over.abort();
 }
 
+/** How long a page that comes back stays covered at most. */
+const COVERED = 3_000;
+
+/**
+ * Has a look taken at who is here when the browser brings this page back as it was left, out of its memory.
+ * Somebody may have signed out or come in meanwhile, of which such a page hears nothing. It is covered from
+ * the moment in which it is put away until the look has ended.
+ *
+ * @returns A function that ends this.
+ */
+export function watchReturn(look: () => Promise<void>): () => void {
+  const over = new AbortController();
+  const { signal } = over;
+  const { dataset } = document.documentElement;
+  const uncover = (): boolean => delete dataset['away'];
+  let times = 0;
+  addEventListener(
+    'pagehide',
+    ({ persisted }) => {
+      if (!persisted) return;
+      times += 1;
+      // app.css hides what is marked so.
+      dataset['away'] = '';
+    },
+    { signal },
+  );
+  addEventListener(
+    'pageshow',
+    ({ persisted }) => {
+      if (!persisted) return;
+      const mine = times;
+      const late = new Promise<void>((done) => setTimeout(done, COVERED));
+      void Promise.race([look().catch(() => undefined), late]).then(() => {
+        if (mine === times) uncover();
+      });
+    },
+    { signal },
+  );
+  return () => {
+    over.abort();
+    uncover();
+  };
+}
+
 /** Hears what the service worker says. */
 function hearWorker(tell: (message: Partial<WorkerMessage>) => void, signal: AbortSignal): void {
   // A browser may have none, as in a private window of Firefox.
