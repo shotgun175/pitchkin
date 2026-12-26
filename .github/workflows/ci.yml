@@ -215,7 +215,7 @@ jobs:
         run: npx --no-install playwright install webkit
       - run: |
           deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps webkit; }
-          deps || deps
+          deps || { sudo timeout -k 10 60 dpkg --configure -a || true; deps; }
       - run: npm run test:engine
 
   worker:
@@ -360,7 +360,7 @@ jobs:
           BROWSER: ${{ matrix.browser }}
         run: |
           deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps "$BROWSER"; }
-          deps || deps
+          deps || { sudo timeout -k 10 60 dpkg --configure -a || true; deps; }
       - if: env.RUN_E2E == 'true'
         run: npm run build:e2e
       - if: env.RUN_E2E == 'true'

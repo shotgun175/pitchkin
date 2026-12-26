@@ -179,15 +179,34 @@ describe('ci.yml (spec 12.8)', () => {
     expect(asks).toEqual([line('webkit'), line('"$BROWSER"')]);
     // With this option the install of a browser would start apt itself, without a limit.
     expect(text).not.toContain('--with-deps');
-    // A cached browser needs the packages as well, so the step does not ask for the cache.
-    const head = { engine: '      - run: |', e2e: '        run: |' };
-    expect(text).not.toContain("cache-hit == 'true'");
+    // A cached browser needs the packages as well, so no step asks for the cache but the install of the browser.
+    const own = { engine: ['run: |'], e2e: ["if: env.RUN_E2E == 'true'", 'env:'] };
+    const tests = { engine: 'run: npm run test:engine', e2e: 'run: npm run test:e2e' };
     for (const id of ['engine', 'e2e'] as const) {
-      const block = jobs.get(id) ?? [];
-      const at = block.findIndex((found) => found.includes('install-deps'));
-      expect(block[at - 1], id).toBe(head[id]);
-      expect(block[at + 1], id).toBe('          deps || deps');
+      const steps = (jobs.get(id) ?? [])
+        .join('\n')
+        .split(/^ {6}- /m)
+        .slice(1);
+      const at = steps.findIndex((step) => step.includes('install-deps'));
+      const lines = (steps[at] ?? '')
+        .trimEnd()
+        .split('\n')
+        .map((found) => found.trim());
+      expect(lines.slice(0, own[id].length), id).toEqual(own[id]);
+      expect(lines.at(-3), id).toBe('run: |');
+      // What the limit ended may have been in the middle of a package, which dpkg has to finish first.
+      expect(lines.at(-1), id).toBe(
+        'deps || { sudo timeout -k 10 60 dpkg --configure -a || true; deps; }',
+      );
+      expect(at, id).toBeGreaterThan(
+        steps.findIndex((step) => step.includes('playwright install ')),
+      );
+      expect(at, id).toBeLessThan(steps.findIndex((step) => step.includes(tests[id])));
     }
+  });
+
+  it('lets no step fail without a word', () => {
+    expect(text).not.toContain('continue-on-error');
   });
 
   it('runs the last release on the migrations of today in compat, with its packages in place', () => {
