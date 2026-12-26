@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App, AppPorts } from '../../../src/lib/app/app.svelte';
 import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
 import { call } from '../../../src/lib/auth/api';
+import { openDb } from '../../../src/lib/db/schema';
 import { DexieStore } from '../../../src/lib/db/store';
 import { SYNC_LOCK, type Reply } from '../../../src/lib/sync';
 import { FakeWeb, type Answer } from '../../node/auth/web';
@@ -378,6 +379,27 @@ describe('the emptying of a phone', () => {
     await until(() => one.phase === 'ended' && two.phase === 'ended');
     expect(await leftovers(world.name)).toEqual([]);
   });
+
+  it.each(['before it began', 'while it waited for the lock'])(
+    'leaves alone somebody who has come in meanwhile, and a marker that was set %s',
+    async (when) => {
+      const mark = 'here:hers';
+      const one = await world.started();
+      let letGo = (): void => undefined;
+      void navigator.locks.request(SYNC_LOCK, () => new Promise<void>((done) => (letGo = done)));
+      if (when === 'before it began') localStorage.setItem(PENDING, mark);
+      hears(one);
+      await until(async () => ((await navigator.locks.query()).pending ?? []).length > 0);
+      const db = openDb({ name: world.name });
+      await new DexieStore(db).commit({ meta: { identity: MOM } });
+      db.close();
+      localStorage.setItem(PENDING, mark);
+      letGo();
+      await until(() => one.phase === 'ended');
+      expect(localStorage.getItem(PENDING)).toBe(mark);
+      expect(await databases()).toContain(world.name);
+    },
+  );
 
   it('holds that lock from the last look until the marker is gone', async () => {
     const one = await world.started();
