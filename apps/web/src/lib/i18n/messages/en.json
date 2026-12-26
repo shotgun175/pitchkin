@@ -528,8 +528,8 @@
     "note": "Button beside something that the server refused, which may work now."
   },
   "groups.away": {
-    "message": "Put away",
-    "note": "Below the name of a group in the list that was deleted, by a member or because nobody used it for a year. It can be brought back for 90 days."
+    "message": "Deleted",
+    "note": "Below the name of a group in the list that was deleted. It can be brought back for 90 days."
   },
   "groups.bills": {
     "message": "Bills are coming in the next version.",
@@ -563,9 +563,13 @@
     "message": "Delete the group",
     "note": "Button in the settings of a group, and the one that says yes to groups.delete.title."
   },
+  "groups.delete.about": {
+    "message": "If you delete this group, everyone loses it. Anyone in it can bring it back for 90 days.",
+    "note": "In the settings of a group, above the button groups.delete."
+  },
   "groups.delete.body": {
     "message": "Everyone loses this group. Anyone in it can bring it back for 90 days.",
-    "note": "Below groups.delete.title, and in the settings above the button."
+    "note": "Below groups.delete.title."
   },
   "groups.delete.title": {
     "message": "Delete {name}?",
@@ -578,6 +582,10 @@
   "groups.deleted.until": {
     "message": "This group was deleted. Anyone in it can bring it back until {day}.",
     "note": "The same as groups.deleted, when the last day is known. day is a date."
+  },
+  "groups.deleted.where": {
+    "message": "To bring it back, go to Settings.",
+    "note": "After groups.deleted or groups.deleted.until at the top of the group. Settings is the button groups.settings below."
   },
   "groups.empty": {
     "message": "No groups yet",
@@ -596,12 +604,12 @@
     "note": "Below a form that could not be saved on the phone, because it is full. What was typed is still in the form."
   },
   "groups.error.long_group": {
-    "message": "Use 60 characters or fewer.",
-    "note": "Below the field for the name of a group that is too long."
+    "message": "Use 60 characters or fewer. Some emoji count as several.",
+    "note": "Below the field for the name of a group that is too long. Emoji that are put together, such as a family, take more room."
   },
   "groups.error.long_person": {
-    "message": "Use 40 characters or fewer.",
-    "note": "Below the field for the name of a person that is too long."
+    "message": "Use 40 characters or fewer. Some emoji count as several.",
+    "note": "Below the field for the name of a person that is too long. Emoji that are put together, such as a family, take more room."
   },
   "groups.error.off": {
     "message": "Nothing can be saved right now. What you typed stays here.",

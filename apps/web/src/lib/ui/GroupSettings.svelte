@@ -254,7 +254,7 @@
           </form>
         </Card>
         <Card>
-          <p><Msg key="groups.delete.body" /></p>
+          <p><Msg key="groups.delete.about" /></p>
           {#if !isAsking}{@render answer('life')}{/if}
           <Button kind="danger" disabled={off !== null} onclick={ask}
             ><Msg key="groups.delete" /></Button

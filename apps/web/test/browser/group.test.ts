@@ -239,6 +239,39 @@ describe('the screen of a group', () => {
     expectNoOverflow(container);
   });
 
+  it.each(['the row of the list', 'the row of the group'])(
+    'says that it was deleted, by %s alone, until when it can come back and where',
+    async (which) => {
+      const app = await holding();
+      const local = await app.store.group(G);
+      if (local?.group == null) throw new Error('there is no such group');
+      const { member, group } = local;
+      const [deleted_at, purge_after] = [Date.UTC(2031, 0, 5, 8), Date.UTC(2031, 3, 5, 8)];
+      const isListed = which === 'the row of the list';
+      const next = isListed
+        ? { ...local, member: { ...member, deleted_at, purge_after } }
+        : { ...local, group: { ...group, del: 1 as const } };
+      await app.store.commit({ groups: [next] });
+      await showGroup(app);
+      await says('This group was deleted.');
+      if (isListed) await says('Anyone in it can bring it back until April 5, 2031.');
+      await says('To bring it back, go to Settings.');
+      expect(button('Add someone').elements()).toHaveLength(0);
+      expect(page.getByRole('link', { name: 'Share the link' }).elements()).toHaveLength(0);
+    },
+  );
+
+  it('has no link to share before it was sent', async () => {
+    const app = await holding(createGroup(1, G2));
+    const share = page.getByRole('link', { name: 'Share the link' });
+    const { unmount } = await showGroup(app, G2);
+    await expect.element(share).toHaveAttribute('aria-disabled', 'true');
+    expect(share.element().hasAttribute('href')).toBe(false);
+    await unmount();
+    await showGroup(app);
+    await expect.element(share).toHaveAttribute('href', `/g/${G}/share`);
+  });
+
   it('is done with the link that led here once the group is on the phone', async () => {
     const app = await world.started();
     opened.put({ kind: 'group', id: G, secret: SECRET });
@@ -511,6 +544,10 @@ describe('the sheet for a new person', () => {
     await field().fill('a'.repeat(41));
     await button('Add').click();
     await says('Use 40 characters or fewer.');
+    // This is too long by its bytes alone, so the sentence says more than a number.
+    await field().fill('\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}'.repeat(27));
+    await button('Add').click();
+    await says('Use 40 characters or fewer. Some emoji count as several.');
     expect(await app.store.outbox()).toEqual([]);
   });
 
@@ -597,7 +634,7 @@ describe('the screen for a new group', () => {
     await render(NewGroup, { app: await holding(), leave });
     const list = page.getByRole('combobox', { name: 'Currency' });
     await expect.element(list).toHaveValue('USD');
-    expect((list.element() as HTMLSelectElement).options[0]?.text).toBe('US Dollar (USD)');
+    expect((list.element() as HTMLSelectElement).options[0]?.text).toBe('USD, US Dollar');
     expect((list.element() as HTMLSelectElement).options.length).toBeGreaterThan(100);
   });
 
@@ -926,6 +963,14 @@ describe('the settings of a group', () => {
     await says("This name can't be used.");
     expect(text()).not.toContain('You can change it once it has');
     await expect.element(button('Delete the group')).toBeDisabled();
+  });
+
+  it('say what would happen, and only the question says it plainly', async () => {
+    await openSettings();
+    expect(text()).toContain('If you delete this group, everyone loses it.');
+    expect(text()).not.toContain('Everyone loses this group.');
+    await button('Delete the group').click();
+    await says('Everyone loses this group. Anyone in it can bring it back for 90 days.');
   });
 
   it('keep what was typed when the session ends', async () => {

@@ -31,7 +31,7 @@ async function lastIn(store: LocalStore, { id }: GroupView, queued: number): Pro
   return Math.max(newest?.created_at ?? madeAt(id), queued);
 }
 
-/** Lists every group, the newest activity first and those that were put away last. */
+/** Lists every group, the newest activity first and the deleted ones last. */
 export async function groupRows(store: LocalStore): Promise<GroupRow[]> {
   const [views, { mine }] = await Promise.all([viewGroups(store), reviewList(store)]);
   const rows = await Promise.all(

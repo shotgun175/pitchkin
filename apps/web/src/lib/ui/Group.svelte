@@ -185,6 +185,7 @@
               key="groups.deleted.until"
               args={{ day: formatDayOf(view.member.purge_after, i18n.region) }}
             />{/if}
+          <Msg key="groups.deleted.where" />
         </Banner>
       {/if}
       {#if note !== null && !isAsking}
