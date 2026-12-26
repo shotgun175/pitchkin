@@ -472,7 +472,7 @@
     "note": "The label of a field that nobody sees; a password manager may show it when it saves the recovery codes."
   },
   "codes.picture": {
-    "message": "A screenshot goes to your photo library and maybe the cloud. As long as the codes are on the screen, the list of open apps shows them too.",
+    "message": "A screenshot goes to your photo library and maybe the cloud. While the codes are on the screen, your phone's list of open apps shows them too.",
     "note": "A warning below the recovery codes: a picture of the screen is no good place for them. The list of open apps is what the phone shows when somebody switches between apps."
   },
   "codes.saved": {
@@ -1168,7 +1168,7 @@
     "note": "Below verify.sent and verify.look. {sender} is a part of an email address."
   },
   "verify.look": {
-    "message": "Look for an email from us to {email}. If it is there, tap the link in it, then come back here.",
+    "message": "Look for an email from us to {email}. If you find it, tap the link in it, then come back here.",
     "note": "Below verify.title when the page was opened again. It does not know then whether the email was sent, so the sentence has to be true both ways."
   },
   "verify.other": {
