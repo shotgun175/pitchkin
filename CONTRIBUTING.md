@@ -95,7 +95,7 @@ Every word on screen goes through the translation. [handbook/translations.md](ha
 1. Add the key to `apps/web/src/lib/i18n/messages/en.json`, at its place in the alphabet, with the `message` and a `note` that tells a translator where it stands and what each argument is.
 2. Use it: the component `Msg` in the page, the function `t` for a label or a title. Never build a sentence from pieces, and never put a word straight into a template.
 3. Run `npm run check:i18n`.
-4. Look at the screen in the made-up language `en-XA`: run `npm run dev` and choose it on the screen You.
+4. Look at the screen in the made-up language `en-XA`: run `npm run dev` and choose "English (Pseudo-Accents)" under "Language" on the screen You.
 
 ## What the maintainer does
 

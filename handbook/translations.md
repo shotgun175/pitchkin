@@ -21,7 +21,7 @@ Every word that a person sees in the app comes from one file for each language, 
 
    ```svelte
    <p><Msg key="you.example" args={{ n: groups.length }} /></p>
-   <Screen title={t('you.title')}>
+   <Screen title={t('tab.you')}>
    ```
 
    `t` comes from `lib/i18n/index.svelte.ts` and `Msg` from `lib/ui/Msg.svelte`. Call `t` where the text is shown, or in a `$derived`, so that it changes with the language.
@@ -42,7 +42,7 @@ Every word that a person sees in the app comes from one file for each language, 
 
 `en-XA` is English with accents, in brackets, and about a third longer. On a screen in `en-XA` you see at once a text that never went through the translation (it looks normal), one that is cut off (its last bracket is missing), and a sentence that was put together from pieces (it has several pairs of brackets).
 
-Run the app with `npm run dev` ([how](getting-started.md#run-it-on-your-computer)), sign in, open "You" and choose `en-XA` under "Language". That choice is there only where there is more than one language: in the dev server and in test builds, but not in a build for production. A browser that asks for `en-XA` as its language gets it too, also where nobody is signed in.
+Run the app with `npm run dev` ([how](getting-started.md#run-it-on-your-computer)), sign in, open "You" and choose "English (Pseudo-Accents)" under "Language". That is the name that browsers have for `en-XA`. You can choose a language only where there is more than one: in the dev server and in test builds, but not in a build for production. A browser that asks for `en-XA` as its language gets it too, also where nobody is signed in.
 
 The [sweep](testing.md#the-sweep-of-the-screens) does the same with every screen. It fails when a text is in plain English there or does not fit, and leaves pictures that end in `.en-XA.png`.
 
@@ -61,7 +61,7 @@ Messages are in ICU syntax, of which these parts work:
 - **What a person typed goes in as `{ raw: name }`**, such as `args={{ name: { raw: seat.name } }}`. A name can run from right to left, and this keeps it from turning the words around it. A name that stands alone is shown with the component `Name`.
 - **Amounts and dates are written by `lib/i18n/intl.ts`** (`formatMoney`, `formatDay`, `formatDayOf`, `formatWhen`) and go in as text. They follow the region of the phone, so give them `i18n.region`. The message itself takes no number or date format.
 - **No tags in a message.** For a word in bold, or a link, use two messages or a row of its own.
-- **A key that is worked out**, or one from a table, cannot be checked. Write a line above it that says who does: `// i18n-lint key: <reason>`. For a text that nobody reads, such as the name of a kind, it is `// i18n-lint words: <reason>`.
+- **A key that is worked out**, or one from a table, cannot be checked. Write a line above it that says who does: `// i18n-lint key: <reason>`. For a text that nobody reads, such as the name of a kind, it is `// i18n-lint words: <reason>`. In the markup of a component the line is a comment of HTML: `<!-- i18n-lint key: <reason> -->`. A table whose type says that it holds a `MessageKey` needs the line only for texts with arguments; a line that nothing needs is refused.
 
 ## Adding a language
 
@@ -78,7 +78,7 @@ Nobody has added a real one yet. These are the places that have to know it, here
    }
    ```
 
-4. Three tests write out which languages there are, so that none comes or goes unseen. Add yours to `test/node/i18n/catalog.test.ts` and `test/node/sw/notice.test.ts` in `apps/web`, and the new number to `scripts/test/i18n-lint.test.ts`.
+4. Add it to `LANGUAGES` in `apps/web/test/node/i18n/languages.ts`, before the made-up one. Four tests hold the app to that list, so that no language comes or goes unseen.
 5. Run `npm run typecheck`, `npm run check:i18n`, `npm run build` and the tests.
 
 The notices of the service worker, and the page for phones that are too old, take the new language from the file by themselves. The choice under "You" appears as soon as there are two.

@@ -2,7 +2,7 @@
 
 How the app on the phone works, for somebody who has never seen its code, and how to add a screen. [Architecture](architecture.md) explains the server, the sync between the two, and the rules of single screens. [Translations](translations.md) is about the texts. Paths that begin with `lib/` are in `apps/web/src`.
 
-The app is one page and its scripts, made with SvelteKit. No server draws a screen. The phone has a full copy of its groups in a database of its own, and every screen of a group reads that copy. So the app looks the same with and without a network.
+The app is one page and its scripts, made with SvelteKit. No server draws a screen. The phone has a full copy of its groups in a database of its own, and every screen of a group reads that copy. So every group on the phone can be read without a network.
 
 ## The four layers
 
@@ -76,11 +76,11 @@ A phone can have the app open in several tabs, and all of them share one databas
 
 **The order is `pitchkin-sync` first, then `pitchkin-outbox`.** Whoever holds the queue must not ask for the sync: two tabs that wait for each other would stand still for good. A lock is not given twice either, so code that runs under one must not ask for the same one again.
 
-In `App`, `withQueue` takes the second lock alone, and `withBoth` takes both in the right order. Functions of `lib/sync` that need the lock of their caller say so in their comment. A round does not wait for `pitchkin-sync`: when another tab has it, that tab is at work already, and the round ends as `busy`. A sign-out waits for a few seconds and then goes on without it, so that a round that hangs cannot keep somebody signed in.
+In `App`, `withQueue` takes the second lock alone, and `withBoth` takes both in the right order. Functions of `lib/sync` that need the lock of their caller say so in their comment. A round does not wait for `pitchkin-sync`: when another tab has it, that tab is at work already, and the round ends as `busy`. A sign-out that somebody taps waits for five seconds and then goes on without it, so that a round that hangs cannot keep them signed in.
 
-Where a browser has no Web Locks the app does not start (`broken`, with the reason `locks`).
+Where a browser has no Web Locks the app does not start. `floor.js` says so on the screen, and behind it `App` refuses too (`broken`, with the reason `locks`).
 
-There are more locks, each for one thing: `pitchkin-asking` (a tab does not know yet who is here), `pitchkin-leaving` (a tab is signing out), `pitchkin-hold` (a tab would lose something if it loaded again), `pitchkin-codes` (recovery codes are on the screen) and `pitchkin-push` (the subscription for notices is being changed).
+There are more locks, each for one thing: `pitchkin-asking` (a tab does not know yet who is here), `pitchkin-leaving` (a tab is signing out), `pitchkin-hold` (a tab would lose something if it loaded again), `pitchkin-codes` (recovery codes are on the screen), `pitchkin-signup` (the one sign-up of this phone is being changed, or a login deleted that it may use) and `pitchkin-push` (the subscription for notices is being changed).
 
 ## The reasons on a queued change
 
@@ -108,7 +108,7 @@ A change in the queue has a `reason` (`OutboxReason` in `lib/sync/types.ts`). It
 
 **The group left this phone** (`GoneReason`): `purged` (deleted for good), `removed` (somebody took this person out), `claimed` (somebody with an account took over the name), `link_reset` (the link was changed), `signed_out` (this phone's place in the group was ended), `unknown` (the server does not say more). The change waits again by itself when the group is back on the phone. There is no button for it.
 
-**Nobody can say whose it is:** `identity`. Somebody typed it while the phone was being emptied, or before it knew who is here. It is never sent, and a banner offers to remove it.
+**Nobody can say whose it is:** `identity`. Somebody typed it while the phone was being emptied, or while it did not know for certain who is here. It is never sent, and a banner offers to remove it.
 
 The type has a few more that no queued change gets today. `bulk_running`, `group_not_deleted` and `not_undoable` answer changes that never wait in the queue, and `seat_taken` answers a join. `daily_cap` has its text and its button, but when a limit of the day is reached the change keeps the reason `null` and waits for as long as the server said.
 
@@ -116,17 +116,17 @@ A new reason does not compile until it has a sentence: `REFUSED` and `GONE` in `
 
 ## What each way out deletes
 
-| What happens                                                                       | The copy of the groups                                                           | What was not sent                                                                                                                | Settings, files of the app, notices                     |
-| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| **Signing out here** (`App.signOut`)                                               | Deleted                                                                          | Deleted. The question before it says how many changes that are; when more would go by then, it asks again                        | Deleted, with the service worker and the subscription   |
-| **Signed out from elsewhere** (the server answers `device_revoked`)                | Deleted                                                                          | Deleted. The last screen says how many                                                                                           | Deleted, as above                                       |
-| **The session is over** (`signed_out`: it ran out, or the server does not know it) | Deleted                                                                          | **Kept.** A banner says how to send it: the same account, or the link of the group and the same name                             | Kept                                                    |
-| **Somebody else comes in** after that                                              | Deleted before theirs is loaded, but for a group that they join and that is here | What belongs to somebody else is deleted once the server has said who is here. The screen asks before it, a banner says it after | Look and language stay. A sign-up that waited goes      |
-| **A guest gets an account on the same phone**                                      | Kept                                                                             | Kept, and sent when the guest's name in the group is still theirs                                                                | Kept                                                    |
-| **A group leaves the phone**                                                       | This group is deleted                                                            | Kept, with a [reason](#the-reasons-on-a-queued-change)                                                                           | Kept. The list of groups remembers its name for a while |
-| **The browser empties its storage**                                                | Gone                                                                             | Gone. An open page says so                                                                                                       | Gone                                                    |
+| What happens                                                                       | The copy of the groups                                                                                  | What was not sent                                                                                                                | Settings, files of the app, notices                                            |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| **Signing out here** (`App.signOut`)                                               | Deleted                                                                                                 | Deleted. The question before it says how many changes that are; when more would go by then, it asks again                        | Deleted, with the service worker and the subscription                          |
+| **Signed out from elsewhere** (the server answers `device_revoked`)                | Deleted                                                                                                 | Deleted. The last screen says how many                                                                                           | Deleted, as above                                                              |
+| **The session is over** (`signed_out`: it ran out, or the server does not know it) | Deleted                                                                                                 | **Kept.** A banner says how to send it: the same account, or the link of the group and the same name                             | Kept                                                                           |
+| **Somebody else comes in**, after that or while somebody is still here             | Deleted, if it is still there, before theirs is loaded, but for a group that they join and that is here | What belongs to somebody else is deleted once the server has said who is here. The screen asks before it, a banner says it after | Look and language stay. Notices are turned off, and a sign-up that waited goes |
+| **A guest gets an account on the same phone**                                      | Kept                                                                                                    | Kept, and sent when the guest's name in the group is still theirs                                                                | Kept                                                                           |
+| **A group leaves the phone**                                                       | This group is deleted                                                                                   | Kept, with a [reason](#the-reasons-on-a-queued-change)                                                                           | Kept. The list of groups remembers its name for a while                        |
+| **The browser empties its storage**                                                | Gone                                                                                                    | Gone. An open page says so                                                                                                       | Gone                                                                           |
 
-The code is in `lib/app/exits.ts` and `lib/app/wipe.ts` for the first two, and in `SyncClient` (`lib/sync/client.ts`) for the next three.
+The code is in `lib/app/exits.ts` and `lib/app/wipe.ts` for the first two, and in `SyncClient` (`lib/sync/client.ts`) for the next four.
 
 - **A sign-out survives being interrupted.** It writes `pending_signout` first. When the app is stopped, or has no network to tell the server, the next start finishes it before anything else. Until then nobody comes in on this phone.
 - **The other tabs hear of it** on a channel (`lib/app/channel.ts`) and end.
@@ -145,6 +145,8 @@ The service worker (`src/service-worker.ts`) keeps the files of one build. A pho
 
 **What would be lost** is what a page holds in memory. Such a screen calls `hold(reason)` and lets go when it is done. The reasons are `codes`, `signup`, `typing`, `session` and `leaving`. Forms with text in them do so by themselves (`lib/app/typing.ts`).
 
+[From one version of the app to the next](testing.md#from-one-version-of-the-app-to-the-next) says how this and the kill switch are tested.
+
 ### The kill switch
 
 A broken service worker can keep a broken app on the phones, whatever is deployed after it. For that case there is another worker, `src/service-worker-kill.ts`. The browser fetches it by itself at the next opening, also when no page of the app works. It deletes the kept files, removes itself, and loads the open pages again from the server. The database and the cache `receipts` stay, so nothing that waits is lost. Without a service worker the app opens only with a network, and no notices arrive.
@@ -154,6 +156,8 @@ node scripts/app-build.mjs --env production --kill-switch
 ```
 
 makes a build with it in place of the normal one. The page of such a build asks for no worker, so it cannot start over. The last line of the build warns of it. The next normal build brings the service worker back.
+
+It reaches the phones as any other version does: the deployment makes its build with `--kill-switch`. No workflow has that option yet, so it has to be added to the build step. A build made by hand has no key for Firebase unless it is given one, and without it nobody can sign in with an email.
 
 The dev server uses this worker too. So `npm run dev` never shows you an old file, and it cannot show the app without a network either; a [build for the end-to-end tests](getting-started.md#end-to-end-tests) can.
 
@@ -237,7 +241,7 @@ The example is a page at `/help/example` with a title and a sentence.
    ```
 
    ```bash
-   npm run build:e2e
+   node scripts/app-build.mjs --env e2e
    npm run test:e2e -- --project=iphone-webkit screens-complete
    npm run test:e2e -- --project=iphone-webkit sweep -g example
    ```
