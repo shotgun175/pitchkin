@@ -98,6 +98,23 @@ describe('Field', () => {
     await expect.poll(types).toEqual(['password', 'text']);
   });
 
+  it('hides a shown password when nobody sees the page, and keeps what was typed', async () => {
+    const { container } = await render(PasswordForm);
+    const inputs = [...container.querySelectorAll('input')];
+    for (const button of container.querySelectorAll<HTMLElement>('button[type="button"]'))
+      button.click();
+    const types = (): string[] => inputs.map((input) => input.type);
+    await expect.poll(types).toEqual(['text', 'text']);
+    const sees = vi.spyOn(document, 'visibilityState', 'get');
+    // Coming back shows nothing by itself.
+    for (const state of ['hidden', 'visible'] as const) {
+      sees.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await expect.poll(types).toEqual(['password', 'password']);
+    }
+    expect(inputs.map(({ value }) => value)).toEqual(['a', 'b']);
+  });
+
   it('is never under 16 px, below which an iPhone zooms in', async () => {
     const { container } = await render(Field, { label: 'A', value: '' });
     const size = (): string => getComputedStyle(find(container, 'input')).fontSize;

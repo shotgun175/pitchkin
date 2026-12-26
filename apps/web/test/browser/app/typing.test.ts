@@ -1,10 +1,11 @@
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { watchForms } from '../../../src/lib/app/typing';
 import { isHeld } from '../../../src/lib/app/update.svelte';
 import { until } from '../db/names';
 import BillForm from '../fixtures/BillForm.svelte';
+import SecretForm from '../fixtures/SecretForm.svelte';
 
 let stop: () => void = () => undefined;
 beforeEach(() => (stop = watchForms()));
@@ -84,6 +85,40 @@ describe('a form', () => {
     expect(isTyping()).toBe(true);
     await screens[0].unmount();
     await until(() => !isTyping());
+  });
+
+  it('keeps no copy of a password or a code, and knows all the same when one is typed', async () => {
+    const kept = vi.spyOn(Map.prototype, 'set');
+    try {
+      let save = later();
+      const screen = await render(SecretForm, { save: () => save.save() });
+      const password = screen.getByLabelText('Password', { exact: true });
+      const code = screen.getByLabelText('Code');
+      // The phone fills in the password before anybody touches the form.
+      await userEvent.click(code);
+      expect(isTyping()).toBe(false);
+      await userEvent.type(password, 'x');
+      expect(isTyping()).toBe(true);
+      // Also while its text can be read.
+      await userEvent.click(screen.getByRole('button', { name: 'Show' }));
+      await userEvent.type(password, 'y');
+      await userEvent.type(code, 'ABCD');
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+      // What is typed while the form is sent is not saved with it.
+      await userEvent.type(password, 'z');
+      save.end();
+      await calm();
+      expect(isTyping()).toBe(true);
+      save = later();
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+      save.end();
+      await until(() => !isTyping());
+      const texts = kept.mock.calls.flat().filter((one) => typeof one === 'string');
+      expect(texts.filter((one) => /^filled|ABCD/.test(one))).toEqual([]);
+      expect(texts).toContain('Ana');
+    } finally {
+      kept.mockRestore();
+    }
   });
 
   it('says nothing of a field that belongs to no form', async () => {
