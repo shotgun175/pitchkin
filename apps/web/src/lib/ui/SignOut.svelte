@@ -13,7 +13,7 @@
     app: Pick<App, 'identity' | 'unsent' | 'store' | 'signOut'>;
     open: boolean;
     onclose: () => void;
-    /** Whether this browser and the Home Screen are signed in together. */
+    /** Whether this browser and the Home Screen may be signed in together. */
     isShared?: boolean;
   };
   const { app, open, onclose, isShared = sharesSignIn() }: Props = $props();
@@ -108,6 +108,7 @@
       {#if shut > 0}<Msg key="signout.shut" args={{ all: isAll(shut), n: shut }} />{/if}
     </p>
   {/if}
+  {#if !isGuest}<p><Msg key="signout.passkey" /></p>{/if}
   {#if isShared}<p><Msg key="signout.shared" /></p>{/if}
   <p class="aside"><Msg key="ended.history" /></p>
   {#if hasFailed}<Live role="alert"><p class="failed"><Msg key="signout.failed" /></p></Live>{/if}

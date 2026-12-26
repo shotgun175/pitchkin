@@ -180,15 +180,36 @@ describe('the pages with fixed texts', () => {
     expect(find(container, 'h2').innerText).toBe('Get help near you');
   });
 
-  // Chrome on an iPhone has a sign-in of its own, and shows these pages too.
-  it('name Safari and the Home Screen before they say that both are signed out', async () => {
+  // The one sign-in that both may share is copied at most once, when Pitchkin is put on the Home Screen.
+  it('do not promise that a sign-out in Safari ends the Pitchkin on the Home Screen too', async () => {
     for (const Page of [Privacy, Safety]) {
       const { container, unmount } = await render(Page, { app });
-      expect(container.innerText).toMatch(
-        /In Safari and on the Home Screen of an iPhone or iPad,[^.]* signs out both\./,
+      expect(container.innerText).toContain(
+        'Pitchkin in Safari and on the Home Screen can be signed in separately. Open the other one afterwards',
+      );
+      expect(container.innerText).not.toContain('signs out both');
+      await unmount();
+    }
+  });
+
+  it('say that a passkey stays on the phone', async () => {
+    for (const Page of [Privacy, Safety]) {
+      const { container, unmount } = await render(Page, { app });
+      expect(container.innerText).toContain(
+        "A passkey you made on this phone stays in the phone's",
       );
       await unmount();
     }
+  });
+
+  it('name who sees the internet address, who keeps a passkey, and what ends a sign-out', async () => {
+    const { container } = await render(Privacy, { app });
+    for (const words of [
+      'Cloudflare sees your internet address whenever you use Pitchkin',
+      "A passkey is kept by your phone's password keeper",
+      "until you open Pitchkin on this phone again while you're online",
+    ])
+      expect(container.innerText).toContain(words);
   });
 
   it('do not say that groups are gone for good, since a sign-in or the link brings some back', async () => {

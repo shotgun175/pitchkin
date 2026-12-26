@@ -120,7 +120,7 @@ test('a guest who leaves has nothing on the phone any more', async ({ account, g
   await page.getByRole('button', { name: 'Remove from this phone' }).tap();
   const sheet = page.getByRole('dialog', { name: 'Remove from this phone?' });
   await expect(sheet).toContainText('This removes 1 group from this phone.');
-  await expect(sheet).toContainText('This also signs out Pitchkin in Safari');
+  await expect(sheet).toContainText('Pitchkin in Safari and on your Home Screen');
   await page.waitForTimeout(500);
   await sheet.getByRole('button', { name: 'Remove from this phone' }).tap();
   await expect(page.getByRole('heading', { level: 1, name: 'Pitchkin' })).toBeVisible();
@@ -206,7 +206,7 @@ test('signing out in Safari says what becomes of the Pitchkin on the Home Screen
 }) => {
   const trip = await group(await account('Ana'), { name: 'Lakeside trip', seats: ['Bo'] });
   const safari = await guest(trip.path, 'Bo');
-  // The two share the cookie and nothing else.
+  // Signed in together, the two share the cookie and nothing else.
   const home = await open();
   await home.context.addCookies(await safari.context.cookies());
   await home.page.goto('/');
@@ -216,8 +216,7 @@ test('signing out in Safari says what becomes of the Pitchkin on the Home Screen
   await queueComments(home.page, idOf(trip), 2);
   const words = await askedOn(safari.page, 1, 'Remove from this phone');
   expect(words).toContain(
-    "This also signs out Pitchkin in Safari and on your Home Screen. What the other one hasn't sent is lost. " +
-      'It removes the rest once you open it online.',
+    "If they are signed in together, what the other one hasn't sent is lost.",
   );
   const sheet = safari.page.locator('dialog[open]');
   await sheet.getByRole('button', { name: 'Remove from this phone' }).tap();

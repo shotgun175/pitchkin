@@ -264,7 +264,11 @@ describe('the screen after a sign-out', () => {
   it.each([
     ['other_tab', false, 'You signed out in another tab.'],
     ['other_tab', true, 'Signing out finishes when you close the other tabs with Pitchkin.'],
-    ['offline', true, "Signing out finishes when you're online."],
+    [
+      'offline',
+      true,
+      "Signing out finishes when you open Pitchkin on this phone while you're online.",
+    ],
     ['unfinished', false, 'This phone could not finish signing out.'],
     ['emptied', false, 'This browser removed everything Pitchkin kept here.'],
   ] as const)('says of %s (pending: %s): %s', async (reason, pending, words) => {
