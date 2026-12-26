@@ -90,6 +90,8 @@
             /* Without this load the next one by hand brings the new version. */
             if (next.state !== 'activated' || window.__pkAlive || !mayLoad()) return;
             if (link) history.replaceState(history.state, '', link);
+            /* The app took the link out of the address before it failed. */
+            if (window.__pkBack) window.__pkBack();
             location.reload();
           });
           next.postMessage({ t: 'skip' });

@@ -358,6 +358,18 @@ describe('floor.js on a phone whose version does not start', () => {
     expect(replaced.at(-1)?.[2]).toBe('https://example.com/i/a?b=1#secret');
   });
 
+  // The app has taken it out of the address before it failed, and is the only one that knows it.
+  it('lets the app give a link back before it loads', async () => {
+    const { worker, become } = newWorker();
+    const { page, pass, seen } = open({ waiting: worker });
+    const loads: number[] = [];
+    page['__pkBack'] = () => void loads.push(seen.loads);
+    await pass(5_000);
+    expect(loads).toEqual([]);
+    become('activated');
+    expect([loads, seen.loads]).toEqual([[0], 1]);
+  });
+
   it.each(['error', 'unhandledrejection'])('does so at once after an %s', async (what) => {
     const { worker, heard } = newWorker();
     const { fail } = open({ waiting: worker });

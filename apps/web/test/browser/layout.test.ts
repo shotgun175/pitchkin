@@ -15,15 +15,20 @@ const activity = (): Promise<unknown> => {
   }));
   return render(Layout, { children } as never);
 };
+let isUp = true;
 const start = vi.spyOn(App.prototype, 'start');
 beforeEach(() => {
   // The app of the page has no server here, and its first screens are for nobody in particular.
   vi.spyOn(App.prototype, 'phase', 'get').mockReturnValue('signed_out');
   start.mockReset().mockResolvedValue();
+  delete window.__pkAlive;
   address.url.pathname = '/privacy';
 });
 // The start comes a moment after the screen, and belongs to the test that showed it.
-afterEach(() => vi.waitFor(() => expect(start).toHaveBeenCalledOnce()));
+afterEach(async () => {
+  if (isUp) await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+  isUp = true;
+});
 
 it('shows the question of a tap on a notice over every screen, until another one comes', async () => {
   await activity();
@@ -81,13 +86,30 @@ it.each(['seen', 'in the background'])(
     });
     start.mockImplementation(() => {
       order.push(document.querySelector('h1')?.textContent ?? 'nothing');
+      // From here on the app sees to its updates by itself.
+      order.push(`alive: ${String(window.__pkAlive)}`);
       return Promise.resolve();
     });
     await activity();
     expect(order).toEqual([]);
+    expect(window.__pkAlive).toBeUndefined();
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(order).toEqual(state === 'visible' ? ['drawn', 'Activity'] : ['Activity']);
+    const started = ['Activity', 'alive: true'];
+    expect(order).toEqual(state === 'visible' ? ['drawn', ...started] : started);
     seen.mockRestore();
     frame.mockRestore();
   },
 );
+
+it('starts nothing when it cannot come up, so that floor.js goes on looking for a newer version', async () => {
+  isUp = false;
+  const broken = createRawSnippet(() => ({
+    render: () => {
+      throw new Error('broken');
+    },
+  }));
+  await expect(render(Layout, { children: broken } as never)).rejects.toThrow('broken');
+  await new Promise((done) => setTimeout(done, 200));
+  expect(start).not.toHaveBeenCalled();
+  expect(window.__pkAlive).toBeUndefined();
+});
