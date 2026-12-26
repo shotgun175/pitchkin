@@ -27,6 +27,10 @@ export const isAt = (path: string): boolean => location.pathname === path;
 export const focusHeading = (): void =>
   document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
 
+/** Moves the focus to the first thing on the screen that a selector finds, where that is what comes next. */
+export const focusOn = (selector: string): void =>
+  document.querySelector<HTMLElement>(`main ${selector}`)?.focus();
+
 /** Goes back by one entry of the history, as the phone's Back does. */
 export const goBack = (): void => history.back();
 

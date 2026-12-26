@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { newEntityId } from '@pitchkin/engine';
+import { newEntityId, newShortId } from '@pitchkin/engine';
 import { randomText } from './people';
 import { clock } from './ports/clock';
 import { rng } from './ports/rng';
@@ -289,6 +289,86 @@ export const SCREENS: readonly Screen[] = [
       const { page, g } = await openOwnGroup(w);
       await page.goto(`/g/${g}/settings`);
       await expect(page.locator('main button[data-kind="danger"]')).toBeEnabled();
+      return page;
+    },
+  },
+  {
+    id: 'share',
+    route: '/g/[id]/share',
+    open: async (w) => {
+      const page = await w.robin();
+      await page.goto(`/g/${(await w.trip()).id}/share`);
+      await heading(page, 'groups.share');
+      // The link itself stays covered, and so out of the pictures.
+      await expect(page.locator('main section [aria-hidden="true"]').first()).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'join',
+    route: '/g/[id]',
+    core: true,
+    open: async (w) => {
+      const page = await w.visitor();
+      await page.goto((await w.trip()).path);
+      await expect(page.locator('main li')).toHaveCount(3);
+      return page;
+    },
+  },
+  {
+    id: 'join-kept',
+    route: '/g/[id]',
+    // For a while, in which the app tries to send what was made.
+    isOffline: true,
+    open: async (w) => {
+      const { path, id } = await w.trip();
+      const { page, context } = await w.people.guest(path, NAMES.bo);
+      await page.goto(`/g/${id}`);
+      await expect(page.locator('main li')).toHaveCount(4);
+      await context.setOffline(true);
+      await addPerson(page, 'Sam');
+      // The server forgets the phone, and then the link is opened once more.
+      const cookies = await context.cookies();
+      await context.clearCookies();
+      await context.addCookies(cookies.map((cookie) => ({ ...cookie, value: 'x'.repeat(43) })));
+      await context.setOffline(false);
+      await page.evaluate(() => dispatchEvent(new Event('online')));
+      await expect(page.locator('[data-banner="expired"]')).toBeVisible();
+      await page.goto(path);
+      await expect(page.locator('main li small').first()).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'join-restore',
+    route: '/g/[id]',
+    open: async (w) => {
+      const page = await w.visitor();
+      const seats = [NAMES.bo, ...NAMES.others].map((name) => ({ id: newShortId(rng), name }));
+      // Only a sweep of the server that looks back a year puts a group away.
+      await page.route('**/api/join/peek', (route) =>
+        route.fulfill({
+          json: {
+            deleted: true,
+            restorable_until: Date.UTC(2027, 2, 4, 12),
+            name: NAMES.trip,
+            seats,
+          },
+        }),
+      );
+      await page.goto(`/g/${newEntityId(clock, rng)}#${'s'.repeat(22)}`);
+      await expect(page.locator('main [data-tone="warn"]')).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'join-closed',
+    route: '/g/[id]',
+    open: async (w) => {
+      const page = await w.visitor();
+      const { id } = await w.trip();
+      await page.goto(`/g/${id}#${'s'.repeat(22)}`);
+      await heading(page, 'join.closed_title');
       return page;
     },
   },

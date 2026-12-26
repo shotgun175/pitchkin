@@ -67,12 +67,22 @@
       args={{ name: name === null ? t('groups.some_group') : { raw: name } }}
     />
   </p>
-  {#if count > 0}<p><Msg key="groups.gone.kept" args={{ n: count }} /></p>{/if}
-  <PasteLink {leave} kind="main">
-    {#if why !== 'unknown'}<Msg key="groups.gone.open" />
-    {:else if count > 0}<Msg key="welcome.again" />
-    {:else}<Msg key="welcome.paste" />{/if}
-  </PasteLink>
+  {#if count > 0}
+    <p>
+      <Msg
+        key={why === 'purged' ? 'groups.gone.kept_purged' : 'groups.gone.kept'}
+        args={{ n: count }}
+      />
+    </p>
+  {:else if why === 'unknown'}<p><Msg key="groups.gone.whole_link" /></p>{/if}
+  <!-- No link brings a group back that was deleted for good. -->
+  {#if why !== 'purged'}
+    <PasteLink {leave} kind="main">
+      {#if why !== 'unknown'}<Msg key="groups.gone.open" />
+      {:else if count > 0}<Msg key="welcome.again" />
+      {:else}<Msg key="welcome.paste" />{/if}
+    </PasteLink>
+  {/if}
   {#if isListed}
     <Button kind="quiet" busy={isBusy && !isAsking} onclick={ask}
       ><Msg key="groups.forget" /></Button

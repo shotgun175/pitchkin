@@ -7,7 +7,7 @@ import { SettingsStore } from '../../../src/lib/db/settings';
 import { PitchkinDb } from '../../../src/lib/db/schema';
 import { i18n } from '../../../src/lib/i18n/index.svelte';
 import Banners from '../../../src/lib/ui/Banners.svelte';
-import { addBill, createGroup, G, G2, queued } from '../../node/sync/helpers/make';
+import { addBill, createGroup, G, G2, queued, uuid } from '../../node/sync/helpers/make';
 import { ANA } from '../../node/sync/helpers/phone';
 import { deleteDatabase, newName, until } from '../db/names';
 import { NOW, ShownApp, ShownUpdate } from '../fixtures/shown-app.svelte';
@@ -15,6 +15,7 @@ import { expectNoAxe } from '../ui/axe';
 import '../ui/look';
 import { asks, GUEST, MOM, problem, syncsGet, World } from './tab';
 
+const G3 = uuid('group', 3);
 const SECOND = 1_000;
 const DAY = 86_400_000;
 const DESK = { hint: 'none', isInstalled: true, isApple: false } as const;
@@ -176,7 +177,7 @@ describe('the banners say', () => {
 
   it('that something was refused, and lead to it', async () => {
     app.unsent = { ...app.unsent, blocked: 2 };
-    app.refusedIn = G;
+    app.refusedIn = [G, G2];
     await show();
     await say("2 changes couldn't be sent.");
     await button('Take a look').click();
@@ -185,12 +186,32 @@ describe('the banners say', () => {
 
   it('that something was refused without a button on the screen that it would lead to', async () => {
     app.unsent = { ...app.unsent, blocked: 1 };
-    app.refusedIn = G;
+    app.refusedIn = [G];
     await show(DESK, false, `/g/${G}`);
     await say("1 change couldn't be sent.");
     await expect.element(button('Take a look')).not.toBeInTheDocument();
-    app.refusedIn = G2;
+    app.refusedIn = [G2];
     await expect.element(button('Take a look')).toBeVisible();
+  });
+
+  it('that something was refused in the next group too, once they look at the first', async () => {
+    app.unsent = { ...app.unsent, blocked: 2 };
+    app.refusedIn = [G, G2];
+    await show(DESK, false, `/g/${G}`);
+    await button('Take a look').click();
+    expect(to.mock.calls).toEqual([[`/g/${G2}`]]);
+  });
+
+  it.each([
+    [G, G2],
+    [G2, G3],
+    [G3, G],
+  ])('that something was refused, and lead from %s on to the next of three', async (at, next) => {
+    app.unsent = { ...app.unsent, blocked: 3 };
+    app.refusedIn = [G, G2, G3];
+    await show(DESK, false, `/g/${at}`);
+    await button('Take a look').click();
+    expect(to.mock.calls).toEqual([[`/g/${next}`]]);
   });
 
   it('that changes have waited for over a day', async () => {

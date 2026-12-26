@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { copyText } from '../app/clipboard.ts';
+  import { writeCopied } from '../app/clipboard.ts';
   import { diagnosticLines, type DiagnosticApp } from '../app/diagnostics.ts';
   import { t } from '../i18n/index.svelte.ts';
   // About loads this file by itself, so it brings its texts.
@@ -26,7 +26,7 @@
 
   async function copy(): Promise<void> {
     isCopied = null;
-    isCopied = await copyText(lines.join('\n'));
+    isCopied = await writeCopied(lines.join('\n'));
   }
 </script>
 

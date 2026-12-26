@@ -7,6 +7,9 @@ import { hold, isHeld, type HoldReason } from './update.svelte';
 /** What keeps the page from loading again would be lost with its screen as well. */
 const HOLDS: readonly HoldReason[] = ['typing', 'codes', 'signup', 'session'];
 
+/** Where somebody goes who joins a group and has not decided yet. */
+const BESIDE = ['/signin', '/privacy', '/help/safety'];
+
 /**
  * Goes to a path; what it gives settles when the screen is there. With `isInstead` the way back leads past the
  * screen that is left.
@@ -46,8 +49,9 @@ export class Leave {
     }
     // The last tap counts, also when it leads to where the person is.
     if (isAt(path)) this.stay();
-    // The secret of a link is in no address any more, so nothing leads back to its screen.
-    else if (this.asks || opened.link !== null || HOLDS.some(isHeld)) {
+    // The secret of an invite is in no address any more, so nothing leads back to its screen. The link of a
+    // group is lost as well, but nobody has done anything with it until something is held.
+    else if (this.asks || opened.link?.kind === 'invite' || HOLDS.some(isHeld)) {
       this.letGo ??= hold('leaving');
       this.wanted = path;
     } else void this.follow(path);
@@ -87,10 +91,20 @@ export class Leave {
   /** Takes note that the router has shown a screen: the one that somebody was asked about is gone. */
   arrived(): void {
     this.stay();
+    this.dropLink();
     this.isRouted = true;
     const { early } = this;
     this.early = null;
     if (early !== null) this.to(early);
+  }
+
+  /**
+   * Forgets the link of a group that was left for another screen, so that its secret is nowhere any more.
+   * From the pages that the screen for joining leads to the person comes back to it.
+   */
+  private dropLink(): void {
+    const { link } = opened;
+    if (link?.kind === 'group' && ![linkPath(link), ...BESIDE].some(isAt)) opened.clear();
   }
 
   /** Goes to a path. Until its screen is there no new version loads the page again at the old one. */

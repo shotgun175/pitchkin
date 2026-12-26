@@ -31,7 +31,13 @@ const FIRST = {
   groups: 'app banner broken ended error frame install paste tab time ui welcome'.split(' '),
   keys: [
     ...['groups.away', 'groups.empty', 'groups.empty_guest', 'groups.gone', 'groups.keeps_trying'],
-    ...['groups.left_unsent', 'groups.nameless', 'groups.new', 'groups.not_loaded'],
+    ...[
+      'groups.left_purged',
+      'groups.left_unsent',
+      'groups.nameless',
+      'groups.new',
+      'groups.not_loaded',
+    ],
     ...['groups.people', 'groups.refused', 'groups.waiting', 'groups.what_for'],
   ],
 };

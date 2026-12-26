@@ -21,7 +21,7 @@ const LEFT: ReadonlySet<OutboxReason> = new Set<GoneReason>([
  * group may also have been restored meanwhile. An item that is refused again waits until the group has left
  * and come back once more, so it never goes round.
  */
-const OVER_WHEN_BACK: ReadonlySet<OutboxReason> = new Set<OutboxReason>([
+export const OVER_WHEN_BACK: ReadonlySet<OutboxReason> = new Set<OutboxReason>([
   ...LEFT,
   'not_found',
   'group_deleted',

@@ -7,6 +7,7 @@ import { leave, type Go } from '../../../src/lib/app/leave.svelte';
 import { opened, type Link } from '../../../src/lib/app/links';
 import { hold, isHeld, type HoldReason } from '../../../src/lib/app/update.svelte';
 import { deleteDatabase, newName, until } from '../db/names';
+import { G } from '../../node/sync/helpers/make';
 import LeaveHost from '../fixtures/LeaveHost.svelte';
 import { expectNoAxe } from '../ui/axe';
 import { expectNoOverflow, find, smallTargets } from '../ui/look';
@@ -14,6 +15,7 @@ import { World } from './tab';
 
 const PATH = '/activity';
 const LINK: Link = { kind: 'invite', id: 'owner', secret: 'x'.repeat(43) };
+const GROUP: Link = { kind: 'group', id: G, secret: 'L'.repeat(22) };
 /** For how long a sheet does not listen. */
 const DEAF = 450;
 
@@ -70,6 +72,41 @@ it('goes on from a screen that is done, takes its place, and asks nothing', () =
   letGo();
 });
 
+describe('the link of a group', () => {
+  const { href } = location;
+  afterEach(() => history.replaceState(history.state, '', href));
+  /** The router shows the screen of a path. */
+  const arriveAt = (path: string): void => {
+    history.replaceState(history.state, '', path);
+    leave.arrived();
+  };
+
+  it('is forgotten once its screen was left for another one', () => {
+    opened.put(GROUP);
+    arriveAt(`/g/${G}`);
+    expect(opened.link).toEqual(GROUP);
+    arriveAt('/');
+    expect(opened.link).toBeNull();
+    opened.put(GROUP);
+    arriveAt(`/g/${G}/settings`);
+    expect(opened.link).toBeNull();
+  });
+
+  it.each(['/signin', '/privacy', '/help/safety'])('waits while the person is at %s', (path) => {
+    opened.put(GROUP);
+    arriveAt(path);
+    expect(opened.link).toEqual(GROUP);
+    arriveAt(`/g/${G}`);
+    expect(opened.link).toEqual(GROUP);
+  });
+
+  it('is not the invite, whose screens see to it themselves', () => {
+    opened.put(LINK);
+    arriveAt('/you');
+    expect(opened.link).toEqual(LINK);
+  });
+});
+
 it.each<[string, Link, string, boolean]>([
   ['an invite has done its work', LINK, '/', false],
   ['a link of another group too', { ...LINK, kind: 'group', id: 'two' }, '/g/one', false],
@@ -114,7 +151,27 @@ describe('a tap on a notice while the app is open', () => {
     expect(leave.asks).toBe(false);
   });
 
-  it('asks first while a link is open, which nothing leads back to', () => {
+  it('does not ask for the link of a group that nobody has begun to use', () => {
+    opened.put(GROUP);
+    tapNotice();
+    expect(leave.asks).toBe(false);
+    expect(go.mock.calls).toEqual([[PATH]]);
+    leave.arrived();
+    expect(opened.link).toBeNull();
+  });
+
+  it('asks first when something is typed on the screen of the link of a group', () => {
+    opened.put(GROUP);
+    const letGo = hold('typing');
+    tapNotice();
+    expect(leave.asks).toBe(true);
+    expect(go).not.toHaveBeenCalled();
+    leave.stay();
+    expect(opened.link).toEqual(GROUP);
+    letGo();
+  });
+
+  it('asks first while an invite is open, which nothing leads back to', () => {
     opened.put(LINK);
     tapNotice();
     expect(leave.asks).toBe(true);
