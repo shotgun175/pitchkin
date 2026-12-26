@@ -70,6 +70,7 @@
       isKept,
       isInstalled: isOnHomeScreen,
       hint,
+      isHome: path === '/',
       settings: settings.value,
     }),
   );
