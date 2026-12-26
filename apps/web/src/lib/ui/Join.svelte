@@ -1,7 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { App } from '../app/app.svelte.ts';
-  import { writeCopied } from '../app/clipboard.ts';
   import { installHint, type InstallHint } from '../app/install.svelte.ts';
   import type { Leave } from '../app/leave.svelte.ts';
   import { groupUrl, opened, type Link } from '../app/links.ts';
@@ -22,11 +21,11 @@
   import Card from './Card.svelte';
   import CopyText from './CopyText.svelte';
   import Field from './Field.svelte';
+  import InsideApp from './InsideApp.svelte';
   import InstallHelp from './InstallHelp.svelte';
   import JoinQuestion from './JoinQuestion.svelte';
   import JoinTold from './JoinTold.svelte';
   import Live from './Live.svelte';
-  import MaskedLink from './MaskedLink.svelte';
   import Msg from './Msg.svelte';
   import Name from './Name.svelte';
   import PasteLink from './PasteLink.svelte';
@@ -185,28 +184,15 @@
     void joining.pick(seat);
   }
 
-  /** What became of the tap that copies the link, for the browser that keeps the person. */
-  let copied = $state<'yes' | 'no' | null>(null);
-  async function copyLink(): Promise<void> {
-    copied = (await writeCopied(groupUrl(origin, link.id, link.secret))) ? 'yes' : 'no';
-  }
-
   let isHelping = $state(false);
 </script>
 
 {#snippet inside()}
-  {#if hint === 'safari' || hint === 'chrome'}
-    <Banner tone="warn" action={{ label: t('join.copy_link'), run: () => void copyLink() }}>
-      <p>
-        {#if copied === 'yes'}<Msg key="join.inside_copied" />
-        {:else}<Msg key={hint === 'safari' ? 'join.inside_safari' : 'join.inside_chrome'} />{/if}
-      </p>
-    </Banner>
-    {#if copied === 'no'}
-      <p><Msg key="link.failed" /></p>
-      <MaskedLink link={groupUrl(origin, link.id, link.secret)} />
-    {/if}
-  {/if}
+  <InsideApp
+    {hint}
+    url={groupUrl(origin, link.id, link.secret)}
+    words={t(hint === 'safari' ? 'join.inside_safari' : 'join.inside_chrome')}
+  />
 {/snippet}
 
 {#snippet form()}

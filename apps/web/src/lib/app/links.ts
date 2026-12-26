@@ -48,6 +48,10 @@ export const linkPath = ({ kind, id }: Link): string => `/${kind === 'group' ? '
 export const groupUrl = (origin: string, id: string, secret: string): string =>
   `${origin}/g/${id}#${secret}`;
 
+/** The link of an invite. */
+export const inviteUrl = (origin: string, id: string, secret: string): string =>
+  `${origin}/i/${id}#${secret}`;
+
 let link: Link | null = null;
 let changed = (): void => undefined;
 const subscribe = createSubscriber((update) => {

@@ -1303,6 +1303,14 @@
     "message": "Go to your groups",
     "note": "The button below invite.here."
   },
+  "invite.inside_chrome": {
+    "message": "You're inside another app, where a passkey may not work. Copy the link and open it in Chrome to sign up.",
+    "note": "The same as invite.inside_safari, on an Android phone."
+  },
+  "invite.inside_safari": {
+    "message": "You're inside another app, where a passkey may not work. Copy the link and open it in Safari to sign up.",
+    "note": "At the top of the screen on which a person signs up, when the invite was opened on an iPhone in the browser inside another app, such as a chat."
+  },
   "invite.invalid": {
     "message": "A part of it may be missing. Copy the whole message and paste it, or ask for a new invite.",
     "note": "Below invite.invalid_title."

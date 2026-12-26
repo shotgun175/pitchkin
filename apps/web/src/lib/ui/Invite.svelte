@@ -2,13 +2,15 @@
   import { tick, untrack } from 'svelte';
   import type { App } from '../app/app.svelte.ts';
   import type { Leave } from '../app/leave.svelte.ts';
-  import { opened } from '../app/links.ts';
+  import { installHint, type InstallHint } from '../app/install.svelte.ts';
+  import { inviteUrl, opened } from '../app/links.ts';
   import {
     focused,
     focusHeading,
     focusWrong,
     goesNext,
     isPageSeen,
+    keepFocus,
     watchPage,
   } from '../app/page.ts';
   import { submits } from '../app/typing.ts';
@@ -24,6 +26,7 @@
   import Button from './Button.svelte';
   import Codes from './Codes.svelte';
   import Field from './Field.svelte';
+  import InsideApp from './InsideApp.svelte';
   import KeptQuestion from './KeptQuestion.svelte';
   import Msg from './Msg.svelte';
   import PasteLink from './PasteLink.svelte';
@@ -37,8 +40,18 @@
     /** The id in the address, which may be anything. */
     id: string;
     ports?: Partial<Omit<RegistrationPorts, 'app'>>;
+    /** Where our links lead. */
+    origin?: string;
+    hint?: InstallHint;
   };
-  const { app, leave, id, ports = {} }: Props = $props();
+  const {
+    app,
+    leave,
+    id,
+    ports = {},
+    origin = __PK_CONFIG__.origin,
+    hint = installHint(),
+  }: Props = $props();
 
   const registration = untrack(
     () =>
@@ -70,6 +83,11 @@
   const errorOf = (fault: Wrong[keyof Wrong], missing: string): string | undefined =>
     fault === 'missing' ? missing : fault && problemText(fault);
   const goSignIn = (): void => leave.done('/signin');
+  /** Shows the other form. The button that leads there goes. */
+  function choose(isByPassword: boolean): void {
+    keepFocus();
+    registration.choose(isByPassword);
+  }
 
   /** What was typed must not be there when the page comes back out of the memory of the browser. */
   function hide(): void {
@@ -146,6 +164,13 @@
   <Screen><div class="busy"><Busy label={t('ui.loading')} /></div></Screen>
 {:else if view.at === 'form'}
   <Screen title={t('invite.title')} back="/">
+    {#if opened.link?.kind === 'invite' && opened.link.id === id}
+      <InsideApp
+        {hint}
+        url={inviteUrl(origin, opened.link.id, opened.link.secret)}
+        words={t(hint === 'safari' ? 'invite.inside_safari' : 'invite.inside_chrome')}
+      />
+    {/if}
     <p><Msg key={isOwner ? 'invite.owner' : 'invite.line'} /></p>
     {#if app.phase === 'ready'}<p><Msg key="invite.guest" /></p>{/if}
     <form novalidate onsubmit={registration.isByPassword ? byPassword : byPasskey}>
@@ -187,8 +212,8 @@
       {#if told?.canReset}{@render link('signup.reset', () => registration.open('reset'))}{/if}
       {#if !isOwner}
         {#if registration.isByPassword}
-          {@render link('signup.by_passkey', () => registration.choose(false))}
-        {:else}{@render link('signup.by_password', () => registration.choose(true))}{/if}
+          {@render link('signup.by_passkey', () => choose(false))}
+        {:else}{@render link('signup.by_password', () => choose(true))}{/if}
       {/if}
       {@render link('signup.signin', goSignIn)}
     </div>
