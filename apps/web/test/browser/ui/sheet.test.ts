@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, server, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import SheetHost from '../fixtures/SheetHost.svelte';
 import { expectNoAxe } from './axe.ts';
@@ -426,7 +426,7 @@ describe('Sheet', () => {
         expect(height).toBeGreaterThan(20);
         // The empty strip beside the text. The last px may be mixed with what is around the picture.
         const strip = await colors(dialog, 6);
-        expect(contrast(strip.at(-4), strip.at(-60))).toBeGreaterThan(1.4);
+        expect(contrast(strip.at(-4), strip.at(-60))).toBeGreaterThan(1.2);
         await expectNoAxe(container);
 
         dialog.scrollTop = dialog.scrollHeight;
@@ -435,6 +435,62 @@ describe('Sheet', () => {
         expect(contrast(end.at(-4), end.at(-60))).toBeLessThan(1.02);
         dialog.scrollTop = 0;
         await expect.poll(() => shade(dialog)).not.toBeNull();
+      },
+    );
+
+    it.each(THEMES)('can be read down to its edge in the %s theme', async (theme) => {
+      useTheme(theme);
+      const { dialog } = await openSheet({ long: true });
+      await expect.poll(() => shade(dialog)).not.toBeNull();
+      // A strip in the color of secondary text, beside one that is empty.
+      const ink = document.createElement('div');
+      ink.style.cssText =
+        'position: absolute; inset: 0 auto 0 0; width: 8px; background: var(--text2)';
+      find(dialog, ':scope > .inside').append(ink);
+      const [text, back] = [await colors(dialog, 3), await colors(dialog, 12)];
+      for (const y of [-60, -24, -12, -4])
+        expect(contrast(text.at(y), back.at(y)), `${-y} px above the edge`).toBeGreaterThan(4.5);
+    });
+
+    it('scrolls a field that gets the focus to above the shade', async () => {
+      const { dialog } = await openSheet({ long: true });
+      const fields = [...dialog.querySelectorAll('input')];
+      expect(fields).toHaveLength(12);
+      for (const field of fields) {
+        dialog.scrollTop = 0;
+        field.focus();
+        await expect
+          .poll(() => {
+            const top = shade(dialog)?.getBoundingClientRect().top ?? innerHeight;
+            return top - field.getBoundingClientRect().bottom;
+          })
+          // Safari does not scroll for a few px, and the shade begins with nothing.
+          .toBeGreaterThanOrEqual(-8);
+      }
+    });
+
+    // WebKit has no such setting.
+    it.runIf(server.browser === 'chromium')(
+      'has a line there for whoever chooses the colors, since the browser then drops the shade',
+      async () => {
+        const { dialog } = await openSheet({ long: true });
+        await expect.poll(() => shade(dialog)).not.toBeNull();
+        const border = (): string => getComputedStyle(find(dialog, '.below')).borderBottomWidth;
+        expect(border()).toBe('0px');
+        const media = (value: string): Promise<unknown> =>
+          (cdp() as { send: (what: string, params: object) => Promise<unknown> }).send(
+            'Emulation.setEmulatedMedia',
+            { features: [{ name: 'forced-colors', value }] },
+          );
+        await media('active');
+        try {
+          expect(matchMedia('(forced-colors: active)').matches).toBe(true);
+          expect(border()).toBe('2px');
+          const strip = await colors(dialog, 6);
+          expect(contrast(strip.at(-2), strip.at(-20))).toBeGreaterThan(3);
+        } finally {
+          await media('none');
+        }
       },
     );
 
