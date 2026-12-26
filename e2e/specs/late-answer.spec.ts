@@ -91,6 +91,27 @@ async function comesIn(page: Page, who: { email: string; password: string }): Pr
   if (await later.isVisible()) await later.tap();
 }
 
+/** Signs out by the button of the screen You. */
+async function signsOut(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Sign out', exact: true }).tap();
+  const sheet = page.getByRole('dialog', { name: 'Sign out?' });
+  // The sheet takes no tap in its first moment.
+  await page.waitForTimeout(500);
+  await sheet.getByRole('button', { name: 'Sign out', exact: true }).tap();
+}
+
+/** Has a page ask for a round, and waits until that is on its way. */
+async function asks(page: Page, hold: Hold): Promise<void> {
+  await expect(async () => {
+    // A round within some seconds of the last one is not made.
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await Promise.race([
+      hold.here.wait,
+      page.waitForTimeout(1_000).then(() => Promise.reject(new Error('no round yet'))),
+    ]);
+  }).toPass({ timeout: 20_000 });
+}
+
 /** Has the late answer come, and holds the phone to what the next person has there. */
 async function keeps(page: Page, name: string, hold: Hold): Promise<void> {
   const wasCut = hold.isCut;
@@ -138,19 +159,8 @@ test('a round of another page that hears of the sign-out late takes nothing from
     await other.goto(holder.origin);
     await isHere(other, 'Ana');
     const hold = holder.hold('/api/sync');
-    await expect(async () => {
-      // A round within some seconds of the last one is not made.
-      await other.evaluate(() => dispatchEvent(new Event('online')));
-      await Promise.race([
-        hold.here.wait,
-        other.waitForTimeout(1_000).then(() => Promise.reject(new Error('no round yet'))),
-      ]);
-    }).toPass({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Sign out', exact: true }).tap();
-    const sheet = page.getByRole('dialog', { name: 'Sign out?' });
-    // The sheet takes no tap in its first moment.
-    await page.waitForTimeout(500);
-    await sheet.getByRole('button', { name: 'Sign out', exact: true }).tap();
+    await asks(other, hold);
+    await signsOut(page);
     await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible({
       timeout: 20_000,
     });
@@ -160,6 +170,75 @@ test('a round of another page that hears of the sign-out late takes nothing from
     await comesIn(page, mom);
     await isHere(page, 'Mom');
     await keeps(page, 'Mom', hold);
+  } finally {
+    holder.stop();
+  }
+});
+
+test('a page that stood still while the other one signed out does not end the sign-in after it', async ({
+  account,
+}) => {
+  const [ana, mom] = [await account('Ana'), await account('Mom')];
+  const holder = await startHolder();
+  try {
+    const { page, context } = ana;
+    await page.goto(holder.origin);
+    await isHere(page, 'Ana');
+    const other = await context.newPage();
+    await other.goto(holder.origin);
+    await isHere(other, 'Ana');
+    const hold = holder.hold('/api/sync');
+    await asks(other, hold);
+    // Requests that the page waits for without doing anything else, as when the phone puts it to sleep. WebKit
+    // gives each of them up after ten seconds.
+    const sleeps = Array.from({ length: 6 }, () => holder.hold('/api/sleep'));
+    await other.evaluate(() => {
+      setTimeout(() => {
+        for (let isAsleep = true; isAsleep;) {
+          const request = new XMLHttpRequest();
+          request.open('GET', '/api/sleep', false);
+          try {
+            request.send();
+            isAsleep = false;
+          } catch {
+            // It was given up, and the page sleeps on.
+          }
+        }
+      }, 0);
+    });
+    await sleeps[0]?.here.wait;
+    const out = holder.hold('/api/auth/signout');
+    out.send.open();
+    await signsOut(page);
+    expect((await out.answered.wait).status).toBe(200);
+    // The answer to the round lies there before the word that the phone is emptied, so the page hears it
+    // first when it wakes.
+    hold.send.open();
+    expect((await hold.answered.wait).status).toBe(401);
+    hold.arrive.open();
+    await page.waitForTimeout(500);
+    const isBack = page.waitForEvent('load');
+    out.arrive.open();
+    await isBack;
+    // In WebKit the page that sleeps keeps the database, so the other one can only start once it wakes.
+    await page.waitForTimeout(1_000);
+    for (const { send, arrive } of sleeps) {
+      send.open();
+      arrive.open();
+    }
+    const signIn = page.getByRole('link', { name: 'Sign in', exact: true });
+    await expect(signIn).toBeVisible({ timeout: 30_000 });
+    await signIn.tap();
+    await page.getByLabel('Email').fill(mom.email);
+    await expect(other.getByRole('heading', { level: 1 })).toBeVisible();
+    await page.waitForTimeout(3_000);
+    await expect(page.getByLabel('Email')).toHaveValue(mom.email);
+    await page.getByLabel('Password', { exact: true }).fill(mom.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).tap();
+    const later = page.getByRole('button', { name: 'Not now', exact: true });
+    await expect(later.or(page.getByRole('link', { name: 'You', exact: true }))).toBeVisible();
+    if (await later.isVisible()) await later.tap();
+    await isHere(page, 'Mom');
   } finally {
     holder.stop();
   }

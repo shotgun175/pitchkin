@@ -409,7 +409,7 @@ describe('a sign-out', () => {
     // Each tab has a storage of this kind of its own, which no other can empty.
     sessionStorage.setItem('scroll', '1');
     const channel = new BroadcastChannel('pitchkin');
-    channel.postMessage({ t: 'wipe', why: 'other_tab' });
+    channel.postMessage({ t: 'wipe', why: 'other_tab', mark: null });
     await until(() => app.phase === 'ended');
     expect(sessionStorage.length).toBe(0);
     expect(app.reason).toBe('other_tab');
@@ -955,7 +955,7 @@ describe('a phone that was signed out from elsewhere', () => {
     });
     expect(app).toMatchObject({ phase: 'ended', reason: 'emptied', lost: 2 });
     const channel = new BroadcastChannel('pitchkin');
-    channel.postMessage({ t: 'wipe', why: 'revoked' });
+    channel.postMessage({ t: 'wipe', why: 'revoked', mark: null });
     await until(() => app.reason === 'revoked');
     channel.close();
     expect(app.lost).toBe(2);

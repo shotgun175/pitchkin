@@ -219,7 +219,7 @@ it('a sign-out ends what its own page has under way', async () => {
 });
 
 describe('the word that a session is over', () => {
-  it.each([{ t: 'wipe', why: 'other_tab' }, { t: 'who' }] satisfies Told[])(
+  it.each([{ t: 'wipe', why: 'other_tab', mark: null }, { t: 'who' }] satisfies Told[])(
     'does not end the request that lets somebody in: %o',
     async (told) => {
       world.session = null;
@@ -250,7 +250,7 @@ describe('the word that a session is over', () => {
     const app = world.tab(wire.page());
     const start = app.start();
     await until(() => held.hasCome);
-    says({ t: 'wipe', why: 'other_tab' });
+    says({ t: 'wipe', why: 'other_tab', mark: null });
     await start;
     await world.quiet();
     expect([app.phase, app.reason, app.pending]).toEqual(['signed_out', null, false]);
@@ -300,7 +300,7 @@ describe('the word that a session is over', () => {
     const [one, two] = [wire.hold(SIGN_OUT, first), wire.hold(SIGN_OUT)];
     const out = app.signOut(null);
     await until(() => one.hasCome);
-    if (first === null) says({ t: 'wipe', why: 'other_tab' });
+    if (first === null) says({ t: 'wipe', why: 'other_tab', mark: null });
     else one.arrive();
     await until(() => two.hasCome);
     clearMarker();
