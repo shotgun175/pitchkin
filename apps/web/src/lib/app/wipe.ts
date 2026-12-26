@@ -73,10 +73,10 @@ export function within<T>(ms: number, work: Promise<T>, limit: Limit = realLimit
 const workers = async (): Promise<readonly ServiceWorkerRegistration[]> =>
   (await (navigator.serviceWorker as ServiceWorkerContainer | undefined)?.getRegistrations()) ?? [];
 
-/** Closes the notices of the app that are shown. */
+/** Closes the notices of the app that are shown. A browser without notices has no list of them. */
 export async function closeNotices(): Promise<void> {
-  for (const worker of await workers())
-    for (const notice of await worker.getNotifications()) notice.close();
+  for (const worker of (await workers()) as readonly Partial<ServiceWorkerRegistration>[])
+    for (const notice of (await worker.getNotifications?.()) ?? []) notice.close();
 }
 
 /** Deletes a database. When something still holds it, it goes as soon as that lets go. */
