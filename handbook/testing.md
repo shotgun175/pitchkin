@@ -147,6 +147,32 @@ What the sweep does not see, and what you have to look at in the pictures or try
 - an order that only runs from right to left, such as `row-reverse`, when Tab goes through it, and something to tap that has no role;
 - movement after any control but the first, which on most screens is the arrow back. The tap follows no link, so nothing is said about the way to another screen.
 
+## The content policy
+
+The page carries a content security policy, which says what a browser may load, run and ask for, and the server adds headers to every answer. A policy that is too strict leaves a white screen, and one that is too loose protects nobody. So `npm run test:policy` starts the app as it is deployed, in Chromium, WebKit and Firefox:
+
+```bash
+npm run build
+npm run test:policy
+npm run test:policy -- --project=webkit boot
+```
+
+It takes the production build, unlike `test:e2e`, and serves it with the real Worker, the real `_headers` and databases of its own ([getting-started.md](getting-started.md#end-to-end-tests) says what has to be installed and which ports must be free). Nothing is tried a second time.
+
+| Tests in `e2e/specs-policy` | What they check                                                                                                                                                                                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boot.spec.ts`              | Each kind of address opens its screen. The policy refuses nothing, the console has no error and no warning, the address loses the secret of a link, and the title is `Pitchkin`                                                                                           |
+| `proof.spec.ts`             | `boot.spec.ts` can fail: a script, a style, a string for `innerHTML` and a request to another site are put into the page. None of them does anything, each is counted once, and the browser says so. A directive that no browser knows is heard as well                   |
+| `headers.spec.ts`           | One answer of each kind has exactly the headers written there, each of them once. The cookies of a sign-in are out of reach of scripts. A group, an invite and the start get the same page, byte for byte. In Chromium only, because the server is the same for all three |
+
+`static/tt.js` counts what the policy refuses, by directive, in `window.__pkCsp`. When `boot.spec.ts` finds something there, the message of the console says what was refused. Mend the code that needed it; the policy in `apps/web/config/csp.ts` stays as strict as it is.
+
+- **A new kind of address** gets a line in `ADDRESSES` of `boot.spec.ts`, with the heading of its finished screen.
+- **A new header** goes into `apps/web/static/_headers`, into `HEADERS` in `apps/web/config/csp.ts` and into `headers.spec.ts`. That is three times on purpose: the last one is what the server must send, whatever it makes of the file. A rule that changes a header of an earlier rule takes it away first (`! Cache-Control`), or the answer has both values.
+- **A feature in `Permissions-Policy`** that a browser does not know is heard in Chromium only; WebKit and Firefox say nothing of it.
+
+The local server stands in for Cloudflare here. What Cloudflare adds or changes on the way shows only at the real address.
+
 ## Golden cases and frozen fixtures
 
 Golden cases under `packages/engine/test/golden/cases/` are worked out by hand, with the arithmetic in each case's `why`; CONTRIBUTING.md says how to add one. If the engine and a golden case disagree, find which one breaks the rule before changing either, and never paste the engine's answer into a case.
