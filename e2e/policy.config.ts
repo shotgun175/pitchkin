@@ -11,12 +11,16 @@ export default defineConfig<PitchkinOptions>({
   testDir: './specs-policy',
   // What the policy refuses is no matter of luck, and the invite of the owner works once in a run.
   retries: 0,
+  // The first start in WebKit takes some seconds on a busy computer. boot.spec.ts gives a screen less.
+  expect: { timeout: 15_000 },
   webServer: [config.webServer ?? []].flat().map((server) => ({
     ...server,
     command: 'node scripts/e2e-stack.mjs --assets apps/web/build',
   })),
   projects: (['chromium', 'webkit', 'firefox'] as const).map((name) => ({
     name,
-    use: { browserName: name },
+    // As a desktop, the WebKit of these tests has notices, and its page breaks down when the app looks for them
+    // at a sign-out. As a phone it has none.
+    use: { browserName: name, isMobile: name === 'webkit' },
   })),
 });

@@ -3,6 +3,7 @@ import { isFault } from '../console';
 import { expect, test } from '../fixtures';
 import { axeProblems, checksIn, tabProblems, type Checks } from '../page-checks';
 import { ORIGIN } from '../people';
+import { hasSigninKey, isWholeWalk } from '../policy-walk';
 
 // The sweep is only worth something when each of its checks finds what it is for and lets good pages pass.
 // So here each gets small pages with one fault, in the two engines that sweep.
@@ -587,6 +588,12 @@ test('only the refusals of the API are no fault in the console', () => {
   expect(message('error', 'A sync failed', `${ORIGIN}/api/sync`)).toBe(true);
   expect(message('error', refused.replace('401', '404'), `${ORIGIN}/api/sync`)).toBe(false);
 
+  // A page that was left.
+  const left = 'Fetch API cannot load http: /localhost:5173/api/sync due to access control checks.';
+  expect(message('error', left, `${ORIGIN}/`)).toBe(false);
+  expect(message('error', left.replace('/api/sync', '/base.css'), `${ORIGIN}/`)).toBe(true);
+  expect(message('error', left.replace('localhost', 'example.com'), `${ORIGIN}/`)).toBe(true);
+
   // Where only the start of a phone that is not signed in is expected.
   expect(message('error', refused, `${ORIGIN}/api/sync`, true)).toBe(false);
   for (const status of ['403', '404', '500'])
@@ -603,4 +610,18 @@ test('only the refusals of the API are no fault in the console', () => {
   expect(message('warning', slow, `${ORIGIN}/`, true)).toBe(false);
   expect(message('warning', `${slow} Or else.`, `${ORIGIN}/`, true)).toBe(true);
   expect(message('warning', slow.replace('/_app/', '/ocr/'), `${ORIGIN}/`, true)).toBe(true);
+  const early =
+    '[JavaScript Warning: "Layout was forced before the page was fully loaded. If stylesheets are not yet loaded this may cause a flash of unstyled content." {file: "debugger eval code" line: 400}]';
+  expect(message('warning', early, '', true)).toBe(false);
+  expect(message('warning', early.replace('debugger eval code', `${ORIGIN}/tt.js`), '', true)).toBe(
+    true,
+  );
+});
+
+test('the whole walk of the policy is asked for by its name, and a build says whether it has a key', () => {
+  expect(['', 'chromium', 'all'].map((walk) => isWholeWalk(walk))).toEqual([false, false, true]);
+  expect(() => isWholeWalk('every')).toThrow('POLICY_WALK');
+  expect(hasSigninKey('env:`prod`,firebase:{key:``,identity:`a`}')).toBe(false);
+  expect(hasSigninKey('env:`prod`,firebase:{key:`b`,identity:`a`}')).toBe(true);
+  expect(() => hasSigninKey('env:`prod`')).toThrow('key');
 });

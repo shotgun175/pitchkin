@@ -9,6 +9,16 @@ const UNSENT = [
 /** What WebKit writes when the start of the app takes some seconds, as on a busy computer. */
 const PRELOADED =
   /^The resource http:\/\/localhost:\d+\/_app\/immutable\/[\w./-]+ was preloaded using link preload but not used within a few seconds from the window's load event\. Please make sure it wasn't preloaded for nothing\.$/;
+/** What Firefox writes when a test looks at a page that is still loading. The script that it names is Playwright's. */
+const LOOKED_AT =
+  /^\[JavaScript Warning: "Layout was forced before the page was fully loaded\. If stylesheets are not yet loaded this may cause a flash of unstyled content\." \{file: "debugger eval code" line: \d+\}\]$/;
+
+/**
+ * What WebKit writes of a request to the API that was on its way when the page was left. Of one that the policy
+ * refuses it says so, and the page counts it.
+ */
+const LEFT =
+  /^Fetch API cannot load http: \/localhost:\d+\/api\/[\w/-]+ due to access control checks\.$/;
 
 /** Where the app asks what a link is for, that of a group and that of an invite. */
 const LINKS = [`${ORIGIN}/api/join/peek`, `${ORIGIN}/api/invites/check`];
@@ -28,8 +38,9 @@ export function isFault(
   isOffline: boolean,
   isStrict = false,
 ): boolean {
-  if (message.type() === 'warning') return isStrict && !PRELOADED.test(message.text());
-  if (message.type() !== 'error') return false;
+  if (message.type() === 'warning')
+    return isStrict && ![PRELOADED, LOOKED_AT].some((harmless) => harmless.test(message.text()));
+  if (message.type() !== 'error' || LEFT.test(message.text())) return false;
   const { url } = message.location();
   if (!url.startsWith(`${ORIGIN}/api/`)) return true;
   let expected = /\bstatus of 4\d\d\b/;
@@ -49,6 +60,17 @@ export function listen(
     if (isFault(message, isOffline, isStrict)) faults.push(message.text());
   });
   context.on('weberror', (error) => faults.push(String(error.error())));
+}
+
+/** Collects what the API refuses in the pages of a context from now on, each once, as "404 /api/join/peek". */
+export function refusalsOf(context: BrowserContext): Set<string> {
+  const refusals = new Set<string>();
+  context.on('response', (answer) => {
+    const { origin, pathname } = new URL(answer.url());
+    if (origin === ORIGIN && pathname.startsWith('/api/') && answer.status() >= 400)
+      refusals.add(`${answer.status()} ${pathname}`);
+  });
+  return refusals;
 }
 
 /** What the content policy refused, by directive, as static/tt.js counts it. */
