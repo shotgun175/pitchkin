@@ -77,20 +77,27 @@ export function watchGroup(app: GroupSource, id: string, isTyping: () => boolean
     } else if (isReady && (!app.online || app.heard > before)) isTold = true;
   });
 
+  /** The same again after each news of the database, so that not each of them asks for a round. */
+  const isHere = $derived(isAll(group.value));
+
   // A notice can lead to a group that the phone has not heard of, and a load can have been cut off. One
   // round more is asked for. It comes at once, or when the wait is over that every round leaves behind: two
   // seconds, and up to minutes after one that failed. The screen does not say "Loading" for so long.
   $effect(() => {
     if (!isReady) return;
-    if (isAll(group.value)) {
+    if (isHere) {
       isTried = false;
       return;
     }
     if (untrack(() => isTried)) return;
     let isOver = false;
+    const heard = untrack(() => app.heard);
     const round = untrack(() => app.syncNow('change'));
     const end = (): void => {
-      if (!isOver) isTried = true;
+      if (isOver) return;
+      isTried = true;
+      // A round without an answer leaves only the clock to ask again, half a minute after its wait.
+      if (app.heard === heard) void app.syncNow('change');
     };
     void round.then(end, end);
     return () => (isOver = true);

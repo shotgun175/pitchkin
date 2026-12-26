@@ -56,18 +56,6 @@ const text = (): string => document.body.innerText.replace(/\s+/g, ' ');
 /** Waits for a sentence. It may come only after a round, which takes long in WebKit on Windows. */
 const says = (words: string): Promise<void> =>
   vi.waitFor(() => expect(text()).toContain(words), { timeout: 10_000 });
-/**
- * Lets time pass until a sentence is there. A round that was asked for sets its timer only once it has read the
- * database, so one step of the clock can come too early for it.
- */
-const comes = (words: string): Promise<void> =>
-  vi.waitFor(
-    async () => {
-      await world.pass(2_500);
-      expect(text()).toContain(words);
-    },
-    { timeout: 12_000 },
-  );
 /** The form of a field. A test that sends it itself goes past the button, which is off while something is saved. */
 const formOf = (of: ReturnType<typeof page.getByRole>): HTMLFormElement =>
   (of.element() as HTMLInputElement).form as HTMLFormElement;
@@ -422,7 +410,8 @@ describe('how Loading ends', () => {
     await showGroup(app);
     await says("This group couldn't be loaded yet.");
     world.before = () => null;
-    await comes('2 people');
+    await world.pass(20_000);
+    await says('2 people');
     await vi.waitFor(() => expect(text()).not.toContain("couldn't be loaded"));
     world.timers.clock.advance(60_000);
     const letGo = slow();
@@ -441,7 +430,19 @@ describe('how Loading ends', () => {
     await says("This group couldn't be loaded yet. Pitchkin keeps trying.");
     expect(world.syncs).toHaveLength(length);
     expect(text()).not.toContain("isn't on this phone");
-    await comes("This group isn't on this phone.");
+    await world.pass(5_000);
+    await says("This group isn't on this phone.");
+    expect(world.syncs).toHaveLength(length + 1);
+  });
+
+  it('with one question for one look at it, whatever the phone stores meanwhile', async () => {
+    const app = await world.started();
+    world.timers.clock.advance(60_000);
+    const { length } = world.syncs;
+    await showGroup(app, G2);
+    await says("This group isn't on this phone.");
+    // A second question would be answered once the gap after the first is over.
+    await world.pass(5_000);
     expect(world.syncs).toHaveLength(length + 1);
   });
 
@@ -454,7 +455,8 @@ describe('how Loading ends', () => {
     await world.pass(5_000);
     expect(text()).not.toContain("isn't on this phone");
     world.before = () => null;
-    await comes("This group isn't on this phone.");
+    await world.pass(20_000);
+    await says("This group isn't on this phone.");
     // Without a network there is nobody to ask, and what is said stays.
     await world.network(false);
     await world.network(true);
@@ -465,7 +467,8 @@ describe('how Loading ends', () => {
     const app = await world.started();
     await showSettings(app, G2);
     await says("This group couldn't be loaded yet.");
-    await comes("This group isn't on this phone.");
+    await world.pass(5_000);
+    await says("This group isn't on this phone.");
   });
 
   it('for somebody who is not signed in', async () => {
