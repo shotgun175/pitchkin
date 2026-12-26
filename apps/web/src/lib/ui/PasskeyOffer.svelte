@@ -17,6 +17,10 @@
   };
   const { way, ondone }: Props = $props();
 
+  /** After these the same button would only say the same again. */
+  // i18n-lint words: codes of answers
+  const OVER: readonly string[] = ['already', 'unsupported', 'fresh_signin_required'];
+
   let isBusy = $state(false);
   let problem = $state.raw<Problem | null>(null);
   /** Says that there is nothing to try again. */
@@ -32,7 +36,7 @@
       if (answer.ok) ondone();
       else {
         ({ problem } = answer);
-        isOver = answer.code === 'already' || answer.code === 'unsupported';
+        isOver = OVER.includes(answer.code);
       }
     } finally {
       isBusy = false;

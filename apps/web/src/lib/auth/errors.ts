@@ -9,6 +9,10 @@ export type PhoneCode =
   | 'long'
   | 'breached'
   | 'bad_email'
+  // A field that somebody left empty.
+  | 'no_email'
+  | 'no_password'
+  | 'no_code'
   // The steps of a sign-up with a password.
   | 'unconfirmed'
   | 'may_exist'
@@ -92,6 +96,9 @@ const TEXTS: Record<AuthCode, MessageKey> = {
   long: 'auth.password.long',
   breached: 'auth.password.breached',
   bad_email: 'auth.signup.bad_email',
+  no_email: 'auth.error.no_email',
+  no_password: 'auth.error.no_password',
+  no_code: 'auth.error.no_code',
   unconfirmed: 'auth.signup.unconfirmed',
   may_exist: 'auth.signup.may_exist',
   passkey_only: 'auth.signup.passkey_only',

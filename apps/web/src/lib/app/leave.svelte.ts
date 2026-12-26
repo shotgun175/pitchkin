@@ -78,6 +78,8 @@ export class Leave {
   /** Goes on from a screen that has done what it is for, so that there is nothing to ask and no way back to it. */
   done(path: string): void {
     this.stay();
+    // A link that is open has done its work too, such as an invite, unless this leads back to its screen.
+    if (opened.link !== null && linkPath(opened.link) !== path) opened.clear();
     void this.follow(path, true);
   }
 

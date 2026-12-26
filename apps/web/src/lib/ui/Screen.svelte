@@ -8,19 +8,25 @@
     title?: string;
     /** The route that the arrow before the title leads to. */
     back?: string;
+    /** What the arrow does instead, on a screen that is a step of another one. */
+    onback?: () => void;
     children: Snippet;
     /** For a screen above the bar of the tabs. */
     tabs?: boolean;
   };
-  const { title, back, children, tabs = false }: Props = $props();
+  const { title, back, onback, children, tabs = false }: Props = $props();
 </script>
 
 <main class:tabs>
-  {#if title !== undefined || back !== undefined}
+  {#if title !== undefined || back !== undefined || onback !== undefined}
     <header>
       {#if back !== undefined}
         <!-- ui-lint href: the caller holds it to the same rule -->
         <a href={back} aria-label={t('ui.back')}><Icon name="back" /></a>
+      {:else if onback !== undefined}
+        <button type="button" aria-label={t('ui.back')} onclick={() => onback()}
+          ><Icon name="back" /></button
+        >
       {/if}
       <!-- A new screen moves the focus here. -->
       {#if title !== undefined}<h1 tabindex="-1"><bdi>{withPairs(title)}</bdi></h1>{/if}
@@ -88,7 +94,8 @@
     outline: none;
   }
 
-  a {
+  a,
+  button {
     display: grid;
     flex: none;
     place-items: center;
@@ -97,10 +104,16 @@
     margin-inline-end: -6px;
     /* The arrow stands at the edge of the text, and its place never goes under the notch. */
     margin-inline-start: calc(-1 * max(0px, 14px - var(--sai-left)));
+    padding: 0;
+    border: 0;
     border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
   }
 
-  a:active {
+  a:active,
+  button:active {
     background: var(--tint);
   }
 </style>

@@ -38,12 +38,16 @@ export const BY_HAND = {
   'apps/web/src/lib/app/page.ts': {
     uses: [
       'location',
+      'history',
+      'activeElement',
+      'document.activeElement',
+      'document.body',
       'document.visibilityState',
       'document.addEventListener',
       'document.querySelector',
       'document.querySelectorAll',
     ],
-    why: 'loads the page again or goes to the start of the app, and hears when it is hidden or seen; it compares the path with that of a notice, gives the focus to the heading of a new screen, and reads the addresses of the files of the app from its head',
+    why: 'loads the page again or goes to the start of the app, and hears when it is hidden or seen; it compares the path with that of a notice, gives the focus to the heading of a new screen or to the field that something is wrong with, goes back by one entry, and reads the addresses of the files of the app from its head',
   },
   'apps/web/src/lib/app/typing.ts': {
     uses: ['document.documentElement'],

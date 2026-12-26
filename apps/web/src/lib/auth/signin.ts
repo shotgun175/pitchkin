@@ -61,7 +61,8 @@ const CANCELLED: SigninAnswer = { ok: false, code: 'cancelled', problem: null, n
 export class PasswordSignIn {
   private readonly p: SigninPorts;
   /** The login, since when it is there, and whether the server has said that it has no account. */
-  private now: { login: Login; since: number; isUnused: boolean } | null = null;
+  private now: { login: Omit<Login, 'refreshToken'>; since: number; isUnused: boolean } | null =
+    null;
   /** The number of the last use. An earlier one that still waits for an answer sends nothing more. */
   private latest = 0;
 
@@ -81,7 +82,9 @@ export class PasswordSignIn {
     const answer = await this.p.firebase.signIn(address, password);
     if (mine !== this.latest) return CANCELLED;
     if (!answer.ok) return failed(answer.code, 'password');
-    this.now = { login: answer.value, since: this.p.clock.now(), isUnused: false };
+    // The refresh token would be good for years, and nobody here needs it.
+    const { idToken, uid } = answer.value;
+    this.now = { login: { idToken, uid }, since: this.p.clock.now(), isUnused: false };
     return this.again();
   }
 

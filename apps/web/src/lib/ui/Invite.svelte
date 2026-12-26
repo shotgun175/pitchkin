@@ -3,7 +3,14 @@
   import type { App } from '../app/app.svelte.ts';
   import type { Leave } from '../app/leave.svelte.ts';
   import { opened } from '../app/links.ts';
-  import { focusHeading, focusWrong, isPageSeen, watchPage } from '../app/page.ts';
+  import {
+    focused,
+    focusHeading,
+    focusWrong,
+    goesNext,
+    isPageSeen,
+    watchPage,
+  } from '../app/page.ts';
   import { submits } from '../app/typing.ts';
   import { hold } from '../app/update.svelte.ts';
   import { firebaseClient } from '../auth/firebase.ts';
@@ -49,8 +56,19 @@
   const { view, running, told, wrong, question, isHere, isOwner } = $derived(registration);
 
   let password = $state('');
-  const byPasskey = submits(() => registration.passkey());
-  const byPassword = submits(() => registration.password(() => password));
+  // i18n-lint words: tells the phone what the last key of its keyboard does, which it words itself
+  const KEY = { next: 'next', go: 'go' } as const;
+  /** What had the focus when the form was sent. */
+  let since: Element | null = null;
+  const byPasskey = submits(() => {
+    since = focused();
+    return registration.passkey();
+  });
+  const byPassword = submits(async () => {
+    if (goesNext()) return false;
+    since = focused();
+    return registration.password(() => password);
+  });
 
   /** What to say at a field, if anything. */
   const errorOf = (fault: Wrong[keyof Wrong], missing: string): string | undefined =>
@@ -98,7 +116,7 @@
     if (!wasFirst) void tick().then(focusHeading);
   });
   $effect(() => {
-    if (Object.keys(wrong).length > 0) void tick().then(focusWrong);
+    if (Object.keys(wrong).length > 0) void tick().then(() => focusWrong(since));
   });
 </script>
 
@@ -136,6 +154,7 @@
         label={t('signup.name')}
         hint={t('signup.name_hint')}
         autocomplete="name"
+        enter={registration.isByPassword && registration.email === '' ? KEY.next : KEY.go}
         error={errorOf(wrong.name, t('signup.name_missing'))}
         bind:value={registration.name}
       />
@@ -144,6 +163,7 @@
           kind="email"
           label={t('signin.email')}
           autocomplete="username"
+          enter={password === '' ? KEY.next : KEY.go}
           error={errorOf(wrong.email, t('signup.email_missing'))}
           bind:value={registration.email}
         />
@@ -153,6 +173,7 @@
           hint={t('signup.password_hint')}
           showLabel={t('signin.show')}
           hideLabel={t('signin.hide')}
+          enter={KEY.go}
           error={errorOf(wrong.password, t('signup.password_missing'))}
           bind:value={password}
         />
