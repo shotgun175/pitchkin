@@ -53,15 +53,7 @@ export type Told =
 export type JoiningPorts = {
   app: Pick<
     App,
-    | 'phase'
-    | 'pending'
-    | 'online'
-    | 'asking'
-    | 'store'
-    | 'signup'
-    | 'enter'
-    | 'finishSignOut'
-    | 'askWho'
+    'phase' | 'pending' | 'online' | 'asking' | 'store' | 'enter' | 'finishSignOut' | 'askWho'
   >;
   link: Link;
   clock: Clock;
@@ -344,9 +336,6 @@ export class Joining {
       if (me.account !== null && seat !== choice.seat.id) this.place = seat;
       this.asked = null;
       this.isIn = true;
-      // A sign-up that waits holds a name, an address and the secret of an invite, and somebody else may be here
-      // now. Whoever is in is not kept waiting for it.
-      void this.p.app.signup.clear().catch(() => undefined);
       return;
     }
     if (answer.code === 'conflict') {

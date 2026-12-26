@@ -606,16 +606,47 @@ describe('the focus', () => {
   });
 });
 
-it('takes a sign-up that waited off the phone', async () => {
-  const app = await world.started();
-  const now = world.timers.clock.now();
-  await app.signup.put({ startedAt: now } as Parameters<typeof app.signup.put>[0]);
-  expect(await app.signup.get(now)).not.toBeNull();
-  await open(app);
-  await pick('Kim');
-  await press('Join as Kim');
-  await later(() => expect(rows()).toContain('Kim You'));
-  await soon(async () => expect(await app.signup.get(now)).toBeNull());
+describe('a sign-up that waits on the phone', () => {
+  const now = (): number => world.timers.clock.now();
+  /** Opens the link on a phone with such a sign-up, and joins as Kim. */
+  async function joinBeside(): Promise<{ app: App; unmount: () => Promise<void> }> {
+    const app = await world.started();
+    await app.signup.put({ startedAt: now() } as Parameters<typeof app.signup.put>[0]);
+    expect(await app.signup.get(now())).not.toBeNull();
+    const { unmount } = await open(app);
+    await pick('Kim');
+    await press('Join as Kim');
+    return { app, unmount };
+  }
+
+  it('goes when somebody joins', async () => {
+    const { app } = await joinBeside();
+    await later(() => expect(rows()).toContain('Kim You'));
+    await soon(async () => expect(await app.signup.get(now())).toBeNull());
+  });
+
+  it('goes too when the answer was lost, once a round says who is here', async () => {
+    door.before = (r) => {
+      if (r.path !== '/api/join') return null;
+      door.let(r);
+      return LOST;
+    };
+    const { app, unmount } = await joinBeside();
+    await asks('You may have joined already. Try again.');
+    expect(await app.signup.get(now())).not.toBeNull();
+    await unmount();
+    await later(() => expect(app.identity).not.toBeNull());
+    await soon(async () => expect(await app.signup.get(now())).toBeNull());
+  });
+
+  it('stays when the join is refused', async () => {
+    door.before = (r) => (r.path === '/api/join' ? refusal(409, 'busy') : null);
+    const { app, unmount } = await joinBeside();
+    await asks("That didn't go through. Try again in a moment.");
+    await unmount();
+    await world.quiet();
+    expect(await app.signup.get(now())).not.toBeNull();
+  });
 });
 
 describe('changes that a guest left on the phone', () => {
@@ -1057,7 +1088,6 @@ describe('what stands behind the screen', () => {
         online: true,
         asking: false,
         store: from.store,
-        signup: from.signup,
       },
       enter: (ask, ids) => from.enter(ask, ids),
       finishSignOut: () => from.finishSignOut(),

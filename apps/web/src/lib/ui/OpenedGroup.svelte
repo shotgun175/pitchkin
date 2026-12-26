@@ -27,7 +27,6 @@
         | 'tried'
         | 'last'
         | 'asking'
-        | 'signup'
         | 'enter'
         | 'finishSignOut'
         | 'askWho'

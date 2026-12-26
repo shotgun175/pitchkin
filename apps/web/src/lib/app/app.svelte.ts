@@ -670,6 +670,7 @@ export class App {
     const { name, clock, rng, version, diag, reload, upgrade, pause } = this.p;
     const db = openDb({ name, reload, upgrade, deleted: () => this.gone() });
     const store = new DexieStore(db);
+    const signup = new SignupStore(db);
     const client = new SyncClient({
       store: store as LocalStore,
       lock: webLock,
@@ -679,11 +680,16 @@ export class App {
       version,
       diag,
       signIns: () => this.signIns,
-      welcomed: yieldMarker,
+      welcomed: () => {
+        yieldMarker();
+        // A sign-up that waits holds a name, an address and the secret of an invite, and somebody else may be
+        // here now. Nobody is kept waiting for it.
+        void signup.clear().catch(() => undefined);
+      },
       pause,
       givenUp: { ids: () => this.gaveUp.all, decide: (me) => this.hearGivenUp(me) },
     });
-    return { db, store, settings: new SettingsStore(db), signup: new SignupStore(db), client };
+    return { db, store, settings: new SettingsStore(db), signup, client };
   }
 
   /** Sends a request, and takes note of what matters beyond the round that asked. */

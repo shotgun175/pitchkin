@@ -43,7 +43,6 @@
       | 'asking'
       | 'identity'
       | 'store'
-      | 'signup'
       | 'enter'
       | 'finishSignOut'
       | 'askWho'
