@@ -302,6 +302,26 @@ describe('an account that turns up after an answer was lost', () => {
     expect(settings.now.codesUnseen).toEqual([OWNED]);
   });
 
+  it.each(ALL)(
+    'is that of the next sign-up after %s only when that was an answer',
+    async (code) => {
+      const settings = new FakeSettings();
+      // A passkey keeps its note, because it may open an account all the same.
+      await whileUnseen(
+        settings,
+        BENS,
+        () => Promise.resolve(refusal(code)),
+        () => false,
+      );
+      expect(settings.now).toMatchObject({
+        codesUnseen: [BENS],
+        codesAsked: isLost(code) ? BENS.key : null,
+      });
+      await lose(settings, MINE);
+      expect(await claim(settings)).toBe(!isLost(code));
+    },
+  );
+
   it('comes in also when the phone can note nothing', async () => {
     const settings = new FakeSettings();
     await lose(settings, MINE);

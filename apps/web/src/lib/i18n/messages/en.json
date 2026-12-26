@@ -1339,6 +1339,10 @@
     "message": "This sign-up can't go on",
     "note": "The title when a sign-up with an email has ended without an account. The reason stands below."
   },
+  "invite.taken": {
+    "message": "You are not signed in. To make your own account, go to the other one, sign out there, and open your invite again.",
+    "note": "Below signin.taken_title, on the screen of an invite. Signing out takes the invite off the phone, so the person opens the link once more."
+  },
   "invite.title": {
     "message": "You're invited to Pitchkin",
     "note": "The title of the screen that a good invite link opens."

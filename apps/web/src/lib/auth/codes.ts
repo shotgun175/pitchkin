@@ -74,8 +74,8 @@ export async function whileUnseen<T extends SessionReply>(
   }
   if (answer.ok) await foundOwner(() => settings, signup.key, answer.body);
   else if (isNone(answer.code)) await takeBack();
-  // The phone was signed in already when this one reached the server.
-  else if (answer.code === 'already_signed_in') await isNotIt();
+  // An answer came, so nobody comes by this one any more, whatever its passkey may open.
+  else if (!isLost(answer.code)) await isNotIt();
   return answer;
 }
 
@@ -156,7 +156,9 @@ export async function claimCodes(
   try {
     if ((await settings().all()).codesAsked === null) return false;
     await settings().update(({ codesUnseen, codesAsked }) => {
-      // The tab that saw them come has not written it down yet.
+      // The tab that saw them come has not written it down yet. When that tab died first, nobody is told: the
+      // phone looks just the same when somebody signed in on one tab while the sign-up of another person was
+      // lost on the other, and the sentence must not go to them.
       if (had !== null && has !== null && codesAsked !== UNCLEAR) return {};
       const isIt = (one: UnseenCodes): boolean =>
         has !== null && one.account === null && one.key === codesAsked;

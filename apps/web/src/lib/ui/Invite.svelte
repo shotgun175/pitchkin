@@ -204,7 +204,7 @@
   />
 {:else if view.at === 'taken'}
   <Screen title={t('signin.taken_title')}>
-    <p><Msg key="signin.taken" /></p>
+    <p><Msg key="invite.taken" /></p>
     <Button onclick={() => leave.done('/you')}><Msg key="signin.taken_go" /></Button>
   </Screen>
 {:else if view.at === 'reset'}
