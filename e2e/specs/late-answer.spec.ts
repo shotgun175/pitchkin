@@ -1,9 +1,6 @@
-import { once } from 'node:events';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
-import { appPort } from '../stack';
+import { askStack, startFront } from '../front';
 
 // The answer to a request of the last person comes when the next one is in already. Its headers tell the
 // browser to delete the cookie and all that the app stores, whoever that belongs to by then.
@@ -45,41 +42,22 @@ async function startHolder(): Promise<{
   stop: () => void;
 }> {
   const holds: Hold[] = [];
-  const pass = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk as Buffer);
-    const at = holds.findIndex(({ path }) => path === req.url);
+  const front = await startFront(async (request, body, to) => {
+    const at = holds.findIndex(({ path }) => path === request.url);
     const hold = at < 0 ? undefined : holds.splice(at, 1)[0];
     if (hold !== undefined) {
-      res.on('close', () => (hold.isCut = !res.writableFinished));
+      to.on('close', () => (hold.isCut = !to.writableFinished));
       hold.here.open();
       await hold.send.wait;
     }
-    // The server takes a change only from its own origin.
-    const own = `localhost:${appPort()}`;
-    const headers: http.OutgoingHttpHeaders = { ...req.headers, host: own };
-    if (headers.origin !== undefined) headers.origin = `http://${own}`;
-    const up = http.request({
-      ...{ host: 'localhost', port: appPort(), method: req.method, path: req.url, headers },
-    });
-    up.end(Buffer.concat(chunks));
-    const [answer] = (await once(up, 'response')) as [http.IncomingMessage];
-    const body: Buffer[] = [];
-    for await (const chunk of answer) body.push(chunk as Buffer);
-    const status = answer.statusCode ?? 500;
-    hold?.answered.open({ status, isWiping: 'clear-site-data' in answer.headers });
+    const answer = await askStack(request, body);
+    const isWiping = 'clear-site-data' in answer.headers;
+    hold?.answered.open({ status: answer.status, isWiping });
     await hold?.arrive.wait;
-    const kept = { ...answer.headers };
-    delete kept['transfer-encoding'];
-    res.writeHead(status, kept).end(Buffer.concat(body));
-  };
-  const server = http.createServer((req, res) => {
-    pass(req, res).catch(() => res.destroy());
+    return answer;
   });
-  server.listen(0, 'localhost');
-  await once(server, 'listening');
   return {
-    origin: `http://localhost:${(server.address() as AddressInfo).port}`,
+    ...front,
     hold: (path) => {
       const hold: Hold = {
         ...{ path, isCut: false },
@@ -88,10 +66,6 @@ async function startHolder(): Promise<{
       };
       holds.push(hold);
       return hold;
-    },
-    stop: () => {
-      server.closeAllConnections();
-      server.close();
     },
   };
 }
