@@ -113,10 +113,12 @@ describe('a new thing', () => {
       return { kind: 'offline' };
     };
     await app.create(addBill(1));
-    await world.pass(30 * SECOND);
+    await world.pass(130 * SECOND);
     // The client itself would let the next one go after two seconds.
     const waits = tries.slice(1).map((at, n) => at - (tries[n] ?? 0));
-    expect(waits).toEqual([2_500, 5_000, 10_000]);
+    // Nothing says that the server wants to be left alone, and what others changed waits as well.
+    const calm = [30_000, 30_000, 30_000];
+    expect(waits).toEqual([2_500, 5_000, 10_000, 20_000, ...calm]);
   });
 
   it('goes again only with the clock when the server has answered that it waits', async () => {

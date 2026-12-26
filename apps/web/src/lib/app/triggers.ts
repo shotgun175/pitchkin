@@ -1,8 +1,11 @@
 import type { Clock, Rng } from '@pitchkin/engine';
 import { dueAt, waitAfter, type SyncMeta, type Trigger } from '../sync';
 
-/** How a round ended for the triggers: `busy` when another tab was at it, `failed` when no answer came. */
-export type Ended = 'done' | 'busy' | 'failed';
+/**
+ * How a round ended for the triggers: `busy` when another tab was at it, `failed` when the server took nothing,
+ * and `silent` when nothing came back at all.
+ */
+export type Ended = 'done' | 'busy' | 'failed' | 'silent';
 /** Who is here: somebody, nobody, or nobody can say before the server is asked. */
 export type Who = 'here' | 'nobody' | 'unknown';
 
@@ -165,10 +168,11 @@ export class Triggers {
         const isWanted = trigger === 'change' || this.p.hasUnsent();
         // A round of another tab says nothing of the server.
         if (ended === 'done') this.failures = 0;
-        else if (ended === 'failed' && isWanted) {
-          // It was not sent, and the clock alone would ask only after half a minute. Nor does it ask later than
-          // the clock would. The waits that the server named are in the store.
-          const wait = Math.min(waitAfter(this.failures, this.p.rng), TICK);
+        else if (ended !== 'busy' && isWanted) {
+          // It was not sent, and the clock alone would ask only after half a minute. A server that says nothing
+          // is asked no later than by the clock: the network may be back, and what others changed waits as well.
+          const step = waitAfter(this.failures, this.p.rng);
+          const wait = ended === 'silent' ? Math.min(step, TICK) : step;
           this.failures += 1;
           this.wanted = 'change';
           this.retryAt = this.p.clock.now() + wait;
