@@ -945,16 +945,21 @@ describe('a sign-up with an email and a password', () => {
       return google.answer(r) ?? ours(r.url);
     };
     says = [new Error('the body was cut off'), problem(409, 'conflict')];
+    // Whoever closes the page does so while the request is on its way.
+    const isClosed = how === 'the page is opened again';
+    const letGo = holds((url) => isClosed && /\/(signup|verify)$/.test(url));
     if (by === 'password') {
       google.confirm(EMAIL);
       await button('I tapped the link').click();
     } else await button('Create a passkey').click();
     await soon(() => expect(entries()).toHaveLength(1));
-    if (how !== 'the page is opened again') {
+    if (!isClosed) {
       if (by === 'password') await button('Try again').click();
       // They need not sign in, because they are in.
       await expect.element(heading("You're already signed in")).toBeVisible();
     } else {
+      app.close();
+      letGo();
       await world.stop(app);
       app = await world.started();
     }
