@@ -78,7 +78,8 @@ export class Triggers {
   async fire(trigger: Trigger): Promise<void> {
     if (!this.isOn || !this.mayAsk(trigger)) return;
     if (!this.isAnswered(trigger)) {
-      if ((this.wanted ?? 'tick') === 'tick') this.wanted = trigger;
+      // A change goes before the others: only for one the next round comes soon when this one fails.
+      if ((this.wanted ?? 'tick') === 'tick' || trigger === 'change') this.wanted = trigger;
       // Something new may find a server that answers again.
       this.retryAt = 0;
     }

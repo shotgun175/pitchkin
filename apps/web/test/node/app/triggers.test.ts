@@ -249,6 +249,21 @@ describe('the triggers of a sync', () => {
     expect(page.rounds).toHaveLength(2);
   });
 
+  it('send a change again soon that was made while another round had to wait', async () => {
+    for (const first of ['open', 'visible', 'online', 'push'] as const) {
+      const page = new Page();
+      page.meta = { ...EMPTY_META, nextAt: page.now + 2 * SECOND };
+      void page.triggers.fire(first);
+      await page.pass(SECOND);
+      page.fail(1);
+      void page.triggers.fire('change');
+      await page.pass(SECOND);
+      expect(page.rounds, first).toHaveLength(1);
+      await page.pass(8 * SECOND);
+      expect(page.rounds, first).toHaveLength(2);
+    }
+  });
+
   it('ask a server that never answers less often each time', async () => {
     const page = new Page();
     page.fail(100);
