@@ -907,13 +907,16 @@ export class App {
     return look;
   }
 
-  /** Follows what another tab found out about who is here. */
+  /** Follows what this tab or another one has stored about who is here. */
   private follow(): void {
     // Whichever tab got a good answer stored that nothing is asked any more.
     if (this.seen?.meta.asked === false) this.question.endByOther();
-    if (this.working > 0 || this.asking || this.isOver()) return;
-    if (this.identity !== null && this.shownPhase !== 'ready') this.show('ready');
-    else if (this.identity === null && this.shownPhase === 'ready')
+    if (this.asking || this.isOver()) return;
+    if (this.identity !== null) {
+      // Also before the round has ended that found it out. Its first answer brings the names of all groups, and
+      // then it loads one after the other, each for as long as the network takes.
+      if (this.shownPhase !== 'ready') this.show('ready');
+    } else if (this.working === 0 && this.shownPhase === 'ready')
       this.show('signed_out', 'expired');
   }
 
