@@ -17,7 +17,9 @@ describe('the skeleton of a name', () => {
     ['wide letters', '\u{FF33}\u{FF41}\u{FF4D}', 'Sam'],
     ['a joiner that nobody sees', 'S\u{200D}am', 'Sam'],
     ['a selector that nobody sees', 'Sam\u{FE0F}', 'Sam'],
+    ['a control sign, which is not kept', 'Sa\0m', 'Sam'],
     ['large Cyrillic letters', '\u{412}\u{410}\u{420}\u{422}', 'BAPT'],
+    ['the Cyrillic letter that looks like a c', '\u{421}leo', 'Cleo'],
     ['large Greek letters', '\u{39D}\u{399}\u{39A}\u{39F}', 'Niko'],
     ['an i without a dot', 'Al\u{131}', 'Ali'],
     ['a large i with a dot', '\u{130}pek', 'ipek'],
@@ -61,6 +63,8 @@ describe('the warning of a name', () => {
   it('is for a word of two alphabets that share letters', () => {
     expect(nameWarning('\u{405}\u{430}m', [])).toBe('mixed');
     expect(nameWarning('Ann \u{421}am', [])).toBe('mixed');
+    // The control sign goes before the name is kept, and then it is one word.
+    expect(nameWarning('Nor\0\u{430}', [])).toBe('mixed');
     expect(nameWarning('N\u{3BF}ra', [])).toBe('mixed');
   });
 

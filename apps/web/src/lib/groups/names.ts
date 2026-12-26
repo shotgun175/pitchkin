@@ -1,6 +1,6 @@
 // Names that look alike. One person may take the name of another to be paid in their place, and two real
 // people may share one, so the app warns and never refuses.
-import { GroupStateSchema, parseWith, SeatStateSchema } from '@pitchkin/engine';
+import { GroupStateSchema, normalizeText, parseWith, SeatStateSchema } from '@pitchkin/engine';
 
 /**
  * The code points of letters of the Cyrillic and the Greek alphabet, and some of the Latin one, that look like
@@ -46,7 +46,11 @@ const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{White_Space}]/gu;
 
 /** Gives the same text for names that a person would take for one. It is for comparing, and never shown. */
 export function skeleton(name: string): string {
-  const plain = name.normalize('NFKD').replace(UNSEEN, '').replace(EXTRA_MARKS, '');
+  // As it would be kept, which is without the signs that control something.
+  const plain = normalizeText(name, 'line')
+    .normalize('NFKD')
+    .replace(UNSEEN, '')
+    .replace(EXTRA_MARKS, '');
   // First to large letters, so that a long s, a sharp s and an i without a dot become what they look like.
   const folded = plain.toUpperCase().toLowerCase().normalize('NFKD').replace(EXTRA_MARKS, '');
   return [...folded]
@@ -60,9 +64,11 @@ const ALPHABETS = [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek
 
 /** Says whether one word has letters of two alphabets that share some. */
 const isMixed = (name: string): boolean =>
-  (name.normalize('NFKC').match(/[\p{L}\p{M}]+/gu) ?? []).some(
-    (word) => ALPHABETS.filter((alphabet) => alphabet.test(word)).length > 1,
-  );
+  (
+    normalizeText(name, 'line')
+      .normalize('NFKC')
+      .match(/[\p{L}\p{M}]+/gu) ?? []
+  ).some((word) => ALPHABETS.filter((alphabet) => alphabet.test(word)).length > 1);
 
 /** Finds the name that a new one could be taken for. */
 export function sameName(name: string, taken: readonly string[]): string | undefined {
