@@ -75,6 +75,8 @@
   });
   $effect(() => {
     const now = link;
+    // Read each time, or a round that changes nothing on the phone would go unheard.
+    const { last } = app;
     if (now === null || kept !== null || here.value === null) return;
     if (now.secret === here.value.member.link_secret) {
       opened.clear();
@@ -82,10 +84,10 @@
     }
     if (asked !== now) {
       asked = now;
-      before = untrack(() => app.last);
+      before = last;
       // i18n-lint words: the name of the trigger, the one that is content with no round from before this
       void untrack(() => app.syncNow('change'));
-    } else if (app.last !== before && app.last?.status === 'done')
+    } else if (last !== before && last?.status === 'done')
       void untrack(async () => {
         // What the screen reads comes a moment after the end of the round.
         const isIn = (await app.store.group(g).catch(() => null)) !== null;

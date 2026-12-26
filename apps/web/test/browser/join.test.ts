@@ -704,6 +704,16 @@ describe('whoever is in the group already', () => {
     expect(app.identity?.tag).toBe(GUEST.tag);
   });
 
+  it('is done with an old link too, of which the round has nothing new to say', async () => {
+    world.session = ANA;
+    const app = await world.started();
+    await open(app, { secret: OTHER });
+    await world.pass(5_000);
+    await soon(() => expect(opened.link).toBeNull());
+    expect(rows()).toContain('Ana You');
+    expect(door.asked).toEqual([]);
+  });
+
   it('keeps the new link until a round has said whether they are in', async () => {
     world.server.enter(G, `d:${GUEST.tag}`, seat(3));
     world.session = GUEST;
