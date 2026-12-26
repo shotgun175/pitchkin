@@ -2083,6 +2083,10 @@
     "message": "This browser can't show notices.",
     "note": "Shown after somebody turned you.notices on."
   },
+  "you.one_way": {
+    "message": "Only this passkey opens your account. Keep your codes safe.",
+    "note": "On the screen You, below the name of a person who has one passkey and no email. The codes are the recovery codes they saved when they made the account."
+  },
   "you.privacy": {
     "message": "Your privacy",
     "note": "A row on the screen You that leads to the page about privacy."
