@@ -52,14 +52,17 @@ export async function whileUnseen<T extends SessionReply>(
       codesAsked: isClear ? signup.key : UNCLEAR,
     };
   });
+  /** Whoever comes now came by what was open before this one. */
+  const isNotIt = (): Promise<void> =>
+    settings.update(() => ({ codesAsked: askedBefore })).catch(() => undefined);
   const takeBack = async (): Promise<void> => {
+    await isNotIt();
     // An earlier one may have made an account, and what is said of this one does not change that. With a
     // note left there the person reads one sentence too many, which harms nobody.
     if (wasThere) return;
     await settings
       .update(({ codesUnseen }) => ({
         codesUnseen: codesUnseen.filter((one) => !isSame(one, signup)),
-        codesAsked: askedBefore,
       }))
       .catch(() => undefined);
   };
@@ -72,6 +75,8 @@ export async function whileUnseen<T extends SessionReply>(
   }
   if (answer.ok) await foundOwner(() => settings, signup.key, answer.body);
   else if (isNone(answer.code)) await takeBack();
+  // The phone was signed in already when this one reached the server.
+  else if (answer.code === 'already_signed_in') await isNotIt();
   return answer;
 }
 

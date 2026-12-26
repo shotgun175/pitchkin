@@ -261,6 +261,27 @@ describe('an account that turns up after an answer was lost', () => {
     expect(await mayBeIn(settings, MINE.invite)).toBe(false);
   });
 
+  it('is that of nobody here when the phone was signed in before', async () => {
+    const settings = new FakeSettings();
+    // A passkey keeps its note, because it may open an account all the same.
+    const refuse = (note: UnseenCodes): Promise<unknown> =>
+      whileUnseen(
+        settings,
+        note,
+        () => Promise.resolve(refusal('already_signed_in')),
+        () => false,
+      );
+    await refuse(BENS);
+    expect(settings.now).toMatchObject({ codesUnseen: [BENS], codesAsked: null });
+    expect(await mayBeIn(settings, BENS.invite)).toBe(false);
+    // It was the first of two tries with this invite that signed the phone in.
+    await lose(settings, MINE);
+    await refuse({ ...MINE, key: 'passkey-3' });
+    expect(await mayBeIn(settings, MINE.invite)).toBe(true);
+    expect(await claim(settings)).toBe(true);
+    expect(settings.now.codesUnseen).toContainEqual(OWNED);
+  });
+
   it('is not missed when another tab has seen them before the note was written', async () => {
     const settings = new FakeSettings();
     await lose(settings, MINE);

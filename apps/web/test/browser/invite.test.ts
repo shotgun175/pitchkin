@@ -554,8 +554,9 @@ describe('a sign-up with a passkey', () => {
     await field('Your name').fill('Lee');
     says = [problem(409, 'already_signed_in')];
     const syncs = vi.spyOn(app, 'syncNow');
-    // Another tab did that, and this one has not heard of it.
+    // The app has not heard of it yet.
     world.session = ANA;
+    world.timers.clock.advance(MINUTE);
     await button('Create a passkey').click();
     await expect.element(heading('This phone is signed in to another account')).toHaveFocus();
     await expect.element(says_(/^You are not signed in\./)).toBeVisible();
@@ -564,7 +565,7 @@ describe('a sign-up with a passkey', () => {
     await soon(() => expect(app.identity).toEqual(ANA));
     await pause();
     await expect.element(heading('This phone is signed in to another account')).toBeVisible();
-    expect(await unseen()).toEqual([]);
+    expect(app.lostCodes).toBe(0);
     await button('Go to that account').click();
     await hasGone('/you');
   });
@@ -829,6 +830,7 @@ describe('a sign-up with an email and a password', () => {
   it('does not look by itself once somebody is in', async () => {
     await mailed();
     world.session = ANA;
+    world.timers.clock.advance(MINUTE);
     void app.syncNow('open');
     await expect.element(heading("You're already signed in")).toBeVisible();
     web.sent.length = 0;
@@ -851,8 +853,8 @@ describe('a sign-up with an email and a password', () => {
     };
     await button('I tapped the link').click();
     await codesShow();
-    expect(document.body.textContent).toContain('(Kim)');
-    expect(document.body.textContent).not.toContain('(Lee)');
+    expect(document.body.textContent).toContain('codes for Kim');
+    expect(document.body.textContent).not.toContain('codes for Lee');
     await save();
     await hasGone();
     expect(await unseen()).toEqual([]);
@@ -926,11 +928,12 @@ describe('a sign-up with an email and a password', () => {
     ['password', 'the page is opened again'],
     ['password', 'the person tries again'],
   ] as const)('has a note with a name when only the session arrived (%s, %s)', async (by, how) => {
-    if (by === 'password') await mailed();
-    else {
-      await show();
-      await field('Your name').fill('Lee');
-    }
+    const { unmount } = await show();
+    if (by === 'password') {
+      await button('Use an email and password instead').click();
+      await sends();
+      await expect.element(heading('Check your email')).toBeVisible();
+    } else await field('Your name').fill('Lee');
     web.answer = (r) => {
       // The server made the account, and its cookie came; the ten codes did not.
       if (/\/(signup|verify)$/.test(r.url)) world.session = ANA;
@@ -945,6 +948,7 @@ describe('a sign-up with an email and a password', () => {
     if (how === 'the person tries again') {
       await button('Try again').click();
       await hasGone();
+      await unmount();
     } else {
       await soon(() => expect(app.asking).toBe(true));
       await world.stop(app);
@@ -1153,7 +1157,8 @@ describe('what a guest left whose session has ended', () => {
     const waits = vi.spyOn(app, 'finishSignOut').mockReturnValueOnce(held);
     await button('Create a passkey').click();
     await soon(() => expect(waits).toHaveBeenCalled());
-    dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    for (const what of ['pagehide', 'pageshow'])
+      dispatchEvent(new PageTransitionEvent(what, { persisted: true }));
     letGo();
     await pause(300);
     expect(document.querySelector('dialog[open]')).toBeNull();
