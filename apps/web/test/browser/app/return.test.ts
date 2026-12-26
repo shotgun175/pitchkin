@@ -5,6 +5,8 @@ import type { App } from '../../../src/lib/app/app.svelte';
 import { watchReturn } from '../../../src/lib/app/page';
 import { i18n } from '../../../src/lib/i18n/index.svelte';
 import You from '../../../src/lib/ui/You.svelte';
+import { OUTBOX_LOCK } from '../../../src/lib/sync';
+import GroupsHost from '../fixtures/GroupsHost.svelte';
 import { find } from '../ui/look';
 import { MOM, World } from './tab';
 
@@ -147,6 +149,19 @@ describe('a page that comes back out of the memory of the browser', () => {
       expect(document.activeElement).toBe(sheets[1]?.querySelector('h2'));
     });
 
+    it('wherever it has gone since, when the look ends after the page was shown without it', async () => {
+      const field = find(main, 'input');
+      field.focus();
+      stop = watchReturn(() => pause(3_300));
+      turn('pagehide');
+      turn('pageshow');
+      await expect.poll(isSeen, { timeout: 3_250 }).toBe(true);
+      expect(document.activeElement).toBe(field);
+      find(main, 'h1').focus();
+      await pause(500);
+      expect(document.activeElement).toBe(find(main, 'h1'));
+    });
+
     it('nowhere when nothing had it and the screen is the same', async () => {
       await goAndCome();
       expect(document.activeElement).toBe(document.body);
@@ -203,6 +218,62 @@ describe('the app in such a page', () => {
     turn('pageshow');
     expect(await first).toBe('ended');
     expect(app.reason).toBe('other_tab');
+  });
+
+  describe('while another tab counts what a sign-out would lose', () => {
+    /** Begins a sign-out in another tab, which holds the queue until the function that it gives is called. */
+    async function count(): Promise<() => void> {
+      let letGo: () => void = () => undefined;
+      const held = new Promise<void>((done) => (letGo = done));
+      await new Promise<void>((begun) => {
+        void navigator.locks.request(OUTBOX_LOCK, () => {
+          begun();
+          return held;
+        });
+      });
+      localStorage.setItem('pending_signout', 'here:1');
+      return letGo;
+    }
+
+    it('goes on when that tab takes it back, because the person has to be asked again', async () => {
+      const app = await world.started();
+      const letGo = await count();
+      turn('pagehide');
+      turn('pageshow');
+      await pause(300);
+      expect(isSeen()).toBe(false);
+      localStorage.removeItem('pending_signout');
+      letGo();
+      await expect.poll(isSeen).toBe(true);
+      await world.quiet();
+      expect(app.phase).toBe('ready');
+    });
+
+    it('stays covered, however long that takes', async () => {
+      const app = await world.started();
+      const letGo = await count();
+      turn('pagehide');
+      turn('pageshow');
+      await pause(3_400);
+      expect(isSeen()).toBe(false);
+      letGo();
+      await expect.poll(isSeen).toBe(true);
+      expect(app.phase).toBe('ended');
+    });
+  });
+
+  it('has the focus at the heading that came while the page was covered', async () => {
+    const app = await world.started();
+    await render(GroupsHost, { app });
+    await expect.poll(() => document.querySelectorAll('main li a').length).toBe(1);
+    find(document.body, 'main li a').focus();
+    turn('pagehide');
+    localStorage.setItem('pending_signout', 'here:1');
+    turn('pageshow');
+    await expect.poll(isSeen).toBe(true);
+    await expect.poll(() => app.phase).toBe('ended');
+    await expect.poll(() => document.activeElement?.textContent).toBe("You're signed out");
+    expect(document.activeElement?.matches('main h1')).toBe(true);
   });
 
   describe('with an open sheet', () => {

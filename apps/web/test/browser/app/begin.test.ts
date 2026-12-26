@@ -14,6 +14,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   delete window.__pkFloor;
   delete window.__pkAlive;
+  delete window.__pkBack;
   update.stop();
   opened.clear();
   history.replaceState(null, '', before);
@@ -71,17 +72,16 @@ describe('the first moment of a page', () => {
     await until(() => app.phase === 'broken');
   });
 
-  it('watches for new versions with this app, and says that it does', async () => {
-    const start = vi.spyOn(update, 'start').mockImplementation(() => {
-      expect(window.__pkAlive).toBeUndefined();
-    });
+  it('watches for new versions with this app, and leaves them to floor.js until a screen is there', async () => {
+    const start = vi.spyOn(update, 'start').mockReturnValue(undefined);
     const app = open();
     await begin(
       () => undefined,
       () => app,
     );
     expect(start.mock.calls).toEqual([[app]]);
-    expect(window.__pkAlive).toBe(true);
+    // The frame of the screens may still fail, and nothing would start the app then.
+    expect(window.__pkAlive).toBeUndefined();
   });
 
   it('keeps the page for whatever is typed into a form', async () => {
@@ -110,6 +110,15 @@ describe('the first moment of a page', () => {
     await expect(begin(() => undefined, fail)).rejects.toThrow('broken');
     expect(location.pathname + location.hash).toBe(link);
     expect(window.__pkAlive).toBeUndefined();
+  });
+
+  it('gives a link back to the address also when floor.js loads the page for a newer version', async () => {
+    const link = '/g/0199f2a0-0000-7000-a000-000000000001#AbCdEfGhIjKlMnOpQrSt-_';
+    history.replaceState(null, '', link);
+    await begin(() => undefined, open);
+    expect(location.hash).toBe('');
+    window.__pkBack?.();
+    expect(location.pathname + location.hash).toBe(link);
   });
 
   it('goes no further below the floor', async () => {

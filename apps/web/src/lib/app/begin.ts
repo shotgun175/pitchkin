@@ -9,6 +9,11 @@ import { useTheme } from './theme';
 import { watchForms } from './typing';
 import { update } from './update.svelte';
 
+/** Says that a screen is there: from here on the app sees to its updates by itself, whatever else goes wrong. */
+export const takeOver = (): void => {
+  window.__pkAlive = true;
+};
+
 /**
  * Does what comes before the router. The secret of a link leaves the address first, so that nothing of the
  * app ever sees it there. A phone that is too old for the app, or blocks its storage, stays where floor.js
@@ -22,6 +27,8 @@ import { update } from './update.svelte';
 export async function begin(go: Go, app: () => App): Promise<void> {
   if (window.__pkFloor === false) await new Promise(() => undefined);
   watchLinks((path) => go(path));
+  // Until the first screen is there floor.js may load the page again, for a newer version.
+  window.__pkBack = () => giveBack();
   let running: App;
   try {
     watchForms();
@@ -35,8 +42,6 @@ export async function begin(go: Go, app: () => App): Promise<void> {
     giveBack();
     throw error;
   }
-  // From here on the app sees to its updates by itself, whatever else goes wrong.
-  window.__pkAlive = true;
   await Promise.all([
     peekSetting('theme').then(useTheme),
     peekSetting('language').then((language) => i18n.use(language)),

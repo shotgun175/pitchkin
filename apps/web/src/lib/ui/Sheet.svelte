@@ -159,8 +159,9 @@
     color: var(--text);
     overflow: hidden auto;
     overscroll-behavior: contain;
-    /* What gets the focus scrolls to a place below the cross. */
-    scroll-padding-block: calc(44px + var(--space-4)) calc(var(--space-2) + var(--sai-bottom));
+    /* What gets the focus scrolls to a place below the cross and above the shade. */
+    scroll-padding-block: calc(44px + var(--space-4))
+      calc(var(--space-2) + max(32px, var(--sai-bottom)));
   }
 
   dialog[open] {
@@ -262,7 +263,15 @@
     margin-block-start: calc(-32px - var(--space-3));
     margin-inline: calc(-1 * max(var(--space-4), var(--sai-left)))
       calc(-1 * max(var(--space-4), var(--sai-right)));
-    background: linear-gradient(transparent, color-mix(in srgb, var(--control) 45%, transparent));
+    background: linear-gradient(transparent, color-mix(in srgb, var(--control) 22%, transparent));
     pointer-events: none;
+  }
+
+  /* Whoever chooses the colors for all pages gets no shade from the browser. */
+  @media (forced-colors: active) {
+    .below {
+      box-sizing: border-box;
+      border-block-end: 2px solid;
+    }
   }
 </style>

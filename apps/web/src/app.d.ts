@@ -31,5 +31,7 @@ declare global {
     __pkFloor?: false;
     /** True once the app sees to its updates by itself; before that floor.js does. */
     __pkAlive?: true;
+    /** Gives the link that is open back to the address; floor.js calls it before it loads the page again. */
+    __pkBack?: () => void;
   }
 }

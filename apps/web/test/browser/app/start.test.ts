@@ -205,6 +205,28 @@ describe('a phone with a cookie and an empty store', () => {
     expect(app).toMatchObject({ phase: 'signed_out', reason: 'expired', identity: null });
   });
 
+  it('says that nobody is here only when no round is under way that may know better', async () => {
+    const app = await world.started();
+    let letGo: () => void = () => undefined;
+    world.before = ({ path }) =>
+      path === '/api/sync' ? new Promise((done) => (letGo = () => done(null))) : null;
+    const { length } = world.requests;
+    world.timers.clock.advance(60 * SECOND);
+    void app.syncNow('push');
+    await until(() => world.requests.length > length);
+    // Another tab has emptied the store, as after an answer that this one has not heard yet.
+    const db = new PitchkinDb(world.name);
+    await new DexieStore(db).commit({ meta: { identity: null } });
+    db.close();
+    await expect.poll(() => app.identity).toBeNull();
+    await moment();
+    expect(app).toMatchObject({ phase: 'ready', reason: null });
+    world.before = () => null;
+    letGo();
+    await world.quiet();
+    expect(app).toMatchObject({ phase: 'ready', identity: ANA });
+  });
+
   it('shows nothing of the cookie while somebody else is coming in', async () => {
     const { letGo, isHeld } = holdLoad();
     let answer: () => void = () => undefined;

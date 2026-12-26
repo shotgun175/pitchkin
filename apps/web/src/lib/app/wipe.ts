@@ -26,6 +26,8 @@ type From = 'here' | 'elsewhere';
 
 /** The marker of the sign-out that was begun; null when there is none. */
 export const marker = (): string | null => localStorage.getItem(PENDING);
+/** Says whether the marker is of a tab that has heard of a sign-out elsewhere. */
+export const isFromElsewhere = (): boolean => marker()?.startsWith('elsewhere:') === true;
 /** Says that a sign-out was begun on this phone. */
 export const hasMarker = (): boolean => marker() !== null;
 /**
@@ -51,7 +53,7 @@ export const clearMarker = (): void => localStorage.removeItem(PENDING);
  * the tab that is about to empty it leaves it to them. What a person asked for here stays.
  */
 export function yieldMarker(): void {
-  if (marker()?.startsWith('elsewhere:') === true) clearMarker();
+  if (isFromElsewhere()) clearMarker();
 }
 /**
  * Says that the marker by which a sign-out was begun is gone. A phone that had no room for one had none, and
