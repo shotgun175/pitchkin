@@ -106,6 +106,15 @@ function screen(
     },
   });
 }
+/** The steps in the history, as the route gives them. */
+const steps = {
+  get at() {
+    return address.state.signin ?? null;
+  },
+  open: (signin: NonNullable<App.PageState['signin']>) => pushState('', { signin }),
+  back: () => history.back(),
+};
+const isPlaced = (): boolean => 'signin' in ((history.state ?? {}) as object);
 const button = (name: string) => page.getByRole('button', { name, exact: true });
 const heading = (name: string) => page.getByRole('heading', { level: 1, name });
 const field = (name: string) => page.getByRole('textbox', { name });
@@ -558,14 +567,6 @@ describe('a login without an account', () => {
 
 describe('a login without an account in the history', () => {
   const none: Answer = { status: 403, json: { code: 'no_account' } };
-  const steps = {
-    get at() {
-      return address.state.signin ?? null;
-    },
-    open: (signin: NonNullable<App.PageState['signin']>) => pushState('', { signin }),
-    back: () => history.back(),
-  };
-  const isPlaced = (): boolean => 'signin' in ((history.state ?? {}) as object);
   beforeEach(async () => {
     app = await world.started();
     await screen('/g/one', undefined, steps);
@@ -1437,6 +1438,21 @@ describe('somebody who is in already', () => {
       await hasGone('/you');
     },
   );
+
+  it('is not led back to the form by the step that they came with', async () => {
+    app = await world.started();
+    await screen('/g/one', undefined, steps);
+    says = [{ status: 409, json: { code: 'already_signed_in' } }];
+    world.session = ANA;
+    await button('Use a recovery code').click();
+    await soon(() => expect(isPlaced()).toBe(true));
+    await field('Recovery code').fill('ABCD-EFGH-JKLM-NPQR');
+    await button('Sign in').click();
+    await expect.element(heading('This phone is signed in to another account')).toHaveFocus();
+    await soon(() => expect(isPlaced()).toBe(false));
+    await expect.element(heading('This phone is signed in to another account')).toBeVisible();
+    address.state = {};
+  });
 
   it('sees no screen to sign in', async () => {
     world.session = ANA;
