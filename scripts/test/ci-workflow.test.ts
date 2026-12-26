@@ -102,7 +102,10 @@ const SUITES: Record<string, string[]> = {
     'run: npx --no-install vitest run --project "app-browser ($BROWSER)" --shard="$SHARD"',
   ],
   'e2e-parts': [
-    'run: npm run build:e2e',
+    `env:
+          BUILDS: \${{ matrix.builds }}
+        run: |
+          if [ "$BUILDS" = all ]; then npm run build:e2e; else node scripts/app-build.mjs --env e2e; fi`,
     `env:
           PROJECTS: \${{ join(matrix.projects, ' ') }}
           TESTS: \${{ matrix.tests }}
@@ -286,7 +289,7 @@ describe('ci.yml (spec 12.8)', () => {
       const times = name === 'check:build' ? 3 : 2;
       expect(text.split(`npm run ${name}\n`), name).toHaveLength(times);
     }
-    // The other build that people make; each part of e2e makes it for itself.
+    // The other builds that people make; each part of e2e makes for itself what it needs.
     expect(block).toContain('      - run: npm run build:e2e');
     const steps = stepsOf(block);
     const at = (part: string): number => steps.findIndex((step) => step.includes(part));
@@ -317,7 +320,7 @@ describe('ci.yml (spec 12.8)', () => {
     const at = (part: string): number => steps.findIndex((step) => step.includes(part));
     const packages = at('run: npm ci --ignore-scripts\n');
     const emulator = at('run: npm ci --ignore-scripts --prefix tools/firebase-emulator');
-    const build = at('run: npm run build:e2e');
+    const build = at('BUILDS: ${{ matrix.builds }}');
     const suite = at('npm run test:e2e -- "${projects[@]/#/--project=}" "$TESTS" --shard="$SHARD"');
     expect(packages).toBeGreaterThanOrEqual(0);
     expect(emulator).toBeGreaterThan(packages);
@@ -353,6 +356,15 @@ describe('ci.yml (spec 12.8)', () => {
       expect(new Set(listOf(part['browsers'])), part['part']).toEqual(
         new Set(listOf(part['projects']).map((name) => engineOf.get(name))),
       );
+  });
+
+  it('makes the builds for an update where the tests of an update run', () => {
+    const spec = readFileSync('e2e/specs/service-worker.spec.ts', 'utf8');
+    const project = /project\.name !== '([^']+)'/.exec(spec)?.[1] ?? '';
+    const parts = partsOf(jobs.get('e2e-parts') ?? []);
+    const needs = parts.filter(({ projects }) => listOf(projects).includes(project));
+    expect(needs).not.toEqual([]);
+    expect(needs.map(({ builds }) => builds)).toEqual(needs.map(() => 'all'));
   });
 
   it('runs every test of the app in one part', () => {

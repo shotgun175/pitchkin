@@ -17,6 +17,8 @@ export type TriggerPorts = {
   round: () => Promise<Ended>;
   isOnline: () => boolean;
   isVisible: () => boolean;
+  /** Says whether something waits on this phone that a round would send. */
+  hasUnsent: () => boolean;
   who: () => Who;
 };
 
@@ -45,7 +47,7 @@ export class Triggers {
   /** When the last round ended, and until when none may start. */
   private endedAt: number | null = null;
   private restUntil = 0;
-  /** How many rounds in a row for a change brought no answer, and until when the next one waits by itself. */
+  /** How many rounds in a row brought no answer to what waited, and until when the next one waits by itself. */
   private failures = 0;
   private retryAt = 0;
 
@@ -78,7 +80,8 @@ export class Triggers {
   async fire(trigger: Trigger): Promise<void> {
     if (!this.isOn || !this.mayAsk(trigger)) return;
     if (!this.isAnswered(trigger)) {
-      if ((this.wanted ?? 'tick') === 'tick') this.wanted = trigger;
+      // A change goes before the others: only for one the next round comes soon when another tab is at it.
+      if ((this.wanted ?? 'tick') === 'tick' || trigger === 'change') this.wanted = trigger;
       // Something new may find a server that answers again.
       this.retryAt = 0;
     }
@@ -158,10 +161,12 @@ export class Triggers {
       let rest = 0;
       try {
         const ended = await this.p.round();
-        this.failures = ended === 'failed' && trigger === 'change' ? this.failures + 1 : 0;
+        // What waits may be from before the network was gone, or from before this page.
+        const isWanted = trigger === 'change' || this.p.hasUnsent();
+        this.failures = ended === 'failed' && isWanted ? this.failures + 1 : 0;
         if (this.failures > 0) {
           // It was not sent, and the clock alone would ask only after half a minute.
-          this.wanted = trigger;
+          this.wanted = 'change';
           this.retryAt = this.p.clock.now() + waitAfter(this.failures - 1, this.p.rng);
         }
         if (ended === 'busy' && (trigger === 'change' || this.p.who() === 'unknown')) {

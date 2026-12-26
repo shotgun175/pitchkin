@@ -74,6 +74,35 @@ describe('a new thing', () => {
     expect(world.sent).toHaveLength(2);
   });
 
+  it('goes again soon when it was made without a network and the first round after that fails', async () => {
+    const app = await world.started();
+    await world.pass(3 * SECOND);
+    await world.network(false);
+    await app.create(addBill(1));
+    // The browser says that there is a network before anything comes through.
+    world.before = () => ({ kind: 'offline' });
+    await world.network(true);
+    expect(world.sent).toHaveLength(1);
+    world.before = () => null;
+    await world.pass(8 * SECOND);
+    expect(world.server.head(G, uuid('thing', 1))?.op_id).toBe(uuid('op', 1));
+  });
+
+  it('goes again soon when the first round after a start fails', async () => {
+    const app = await world.started();
+    await world.network(false);
+    await app.create(addBill(1));
+    await world.stop(app);
+    await world.network(true);
+    world.before = () => ({ kind: 'offline' });
+    await world.started();
+    await world.pass(3 * SECOND);
+    expect(world.sent.length).toBeGreaterThan(0);
+    world.before = () => null;
+    await world.pass(15 * SECOND);
+    expect(world.server.head(G, uuid('thing', 1))?.op_id).toBe(uuid('op', 1));
+  });
+
   it('is tried less and less often while the server cannot be reached', async () => {
     // Without chance each wait is the shortest of its kind.
     const app = await world.started({ rng: { fill: (bytes) => bytes.fill(0) } });

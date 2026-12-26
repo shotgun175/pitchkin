@@ -402,6 +402,7 @@ jobs:
     strategy:
       fail-fast: false
       # The sweep has a part of its own, so all the pictures of the phone are in one download.
+      # Only the tests of an update, in iphone-chromium, need more than one build of the app.
       matrix:
         include:
           - part: phone-sweep
@@ -422,6 +423,7 @@ jobs:
           - part: chromium
             projects: [iphone-chromium, android-chromium, reflow-320, desktop-keyboard]
             browsers: [chromium]
+            builds: all
             tests: --grep=.
             shard: 1/1
           - part: standalone-firefox
@@ -464,7 +466,10 @@ jobs:
           read -ra browsers <<< "$BROWSERS"
           deps() { sudo timeout -k 10 180 "$(command -v node)" node_modules/playwright/cli.js install-deps "${browsers[@]}"; }
           deps || { sudo timeout -k 10 60 dpkg --configure -a || true; deps; }
-      - run: npm run build:e2e
+      - env:
+          BUILDS: ${{ matrix.builds }}
+        run: |
+          if [ "$BUILDS" = all ]; then npm run build:e2e; else node scripts/app-build.mjs --env e2e; fi
       - env:
           PROJECTS: ${{ join(matrix.projects, ' ') }}
           TESTS: ${{ matrix.tests }}
