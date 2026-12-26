@@ -4,6 +4,7 @@ import { randomText } from './people';
 import { clock } from './ports/clock';
 import { rng } from './ports/rng';
 import { hasWorker, queueComments } from './queue';
+import { heading } from './texts';
 import { NAMES, type World } from './world';
 
 /** A screen of the app in one of its states. handbook/testing.md says how to add one. */
@@ -21,8 +22,6 @@ export type Screen = {
   open(w: World): Promise<Page>;
 };
 
-/** Waits for the heading of a screen, whatever the language. */
-const heading = (page: Page): Promise<void> => expect(page.locator('main h1')).toBeVisible();
 /** Opens the list of groups of a phone, and waits until the trip is in it. */
 async function openGroups(page: Page, name: string): Promise<Page> {
   await page.goto('/');
@@ -39,10 +38,10 @@ async function openSignin(page: Page): Promise<Page> {
   return page;
 }
 
-/** Opens a page with fixed texts, and waits for its title. */
-async function openPage(page: Page, path: string): Promise<Page> {
+/** Opens a page, and waits for its title, which is the text of a key. */
+async function openPage(page: Page, path: string, title: string): Promise<Page> {
   await page.goto(path);
-  await heading(page);
+  await heading(page, title);
   return page;
 }
 /** Opens the screen You, and waits until it has read the settings. */
@@ -166,7 +165,7 @@ export const SCREENS: readonly Screen[] = [
       await page.locator('main .link').first().click();
       await page.locator('main form button').click();
       await expect(page.locator('main form')).toBeHidden();
-      await heading(page);
+      await heading(page, 'reset.sent_title');
       return page;
     },
   },
@@ -298,7 +297,7 @@ export const SCREENS: readonly Screen[] = [
     open: async (w) => {
       const page = await w.visitor();
       await page.goto('/nowhere');
-      await heading(page);
+      await heading(page, 'error.nothing');
       return page;
     },
   },
@@ -316,7 +315,7 @@ export const SCREENS: readonly Screen[] = [
       await context.addCookies(cookies);
       await page.evaluate(() => dispatchEvent(new Event('online')));
       await expect(page.locator('main h2')).toBeHidden();
-      await heading(page);
+      await heading(page, 'ended.title');
       return page;
     },
   },
@@ -350,7 +349,7 @@ export const SCREENS: readonly Screen[] = [
     id: 'about',
     route: '/you/about',
     open: async (w) => {
-      const page = await openPage(await w.robin(), '/you/about');
+      const page = await openPage(await w.robin(), '/you/about', 'about.title');
       await expect(page.locator('.pk-diagnostics li').first()).toBeVisible();
       return page;
     },
@@ -388,12 +387,20 @@ export const SCREENS: readonly Screen[] = [
       return page;
     },
   },
-  { id: 'friends', route: '/friends', open: async (w) => openPage(await w.robin(), '/friends') },
-  { id: 'privacy', route: '/privacy', open: async (w) => openPage(await w.visitor(), '/privacy') },
+  {
+    id: 'friends',
+    route: '/friends',
+    open: async (w) => openPage(await w.robin(), '/friends', 'tab.friends'),
+  },
+  {
+    id: 'privacy',
+    route: '/privacy',
+    open: async (w) => openPage(await w.visitor(), '/privacy', 'privacy.title'),
+  },
   {
     id: 'safety',
     route: '/help/safety',
-    open: async (w) => openPage(await w.visitor(), '/help/safety'),
+    open: async (w) => openPage(await w.visitor(), '/help/safety', 'safety.title'),
   },
   {
     id: 'floor',
@@ -402,7 +409,7 @@ export const SCREENS: readonly Screen[] = [
       const page = await w.visitor();
       await page.addInitScript(() => Reflect.deleteProperty(window, 'CompressionStream'));
       await page.goto('/');
-      await heading(page);
+      await heading(page, 'floor.title');
       return page;
     },
   },

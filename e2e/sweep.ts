@@ -3,6 +3,7 @@ import type { JSHandle, Page } from '@playwright/test';
 import { listen } from './console';
 import { axeProblems, checksIn, tabProblems, type Checks } from './page-checks';
 import type { Screen } from './screens';
+import { errorOn } from './texts';
 import type { World } from './world';
 
 // The checks that every screen has to pass (spec 12.6). To open a screen takes longer than to look at it, so
@@ -31,6 +32,10 @@ export async function openScreen(screen: Screen, worldIn: WorldIn, locale: strin
     listen(context, faults, screen.isOffline === true),
   );
   const page = await screen.open(world);
+  // The app keeps the error itself out of the console, and the screen for it passes every check.
+  const error = screen.id === 'error' ? null : await errorOn(page);
+  if (error !== null)
+    throw new Error(`the screen ${screen.id} shows the error screen: ${JSON.stringify(error)}`);
   await page.evaluate(() => document.fonts.ready);
   return { page, checks: await checksIn(page), faults };
 }

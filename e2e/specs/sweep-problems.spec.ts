@@ -180,3 +180,22 @@ test('the tap stays on the page, or says that it did not', async ({ worldIn }) =
     '/faulty',
   ]);
 });
+
+test('the error screen passes for no other screen, in any language', async ({ worldIn }) => {
+  const nowhere = (id: string): Screen => ({
+    id,
+    route: '/',
+    open: async (w) => {
+      const page = await w.visitor();
+      await page.goto('/nowhere');
+      await expect(page.locator('main h1')).toBeVisible();
+      return page;
+    },
+  });
+  for (const locale of ['en-US', 'en-XA']) {
+    await expect(openScreen(nowhere('privacy'), worldIn, locale)).rejects.toThrow(
+      'the screen privacy shows the error screen',
+    );
+    await openScreen(nowhere('error'), worldIn, locale);
+  }
+});
