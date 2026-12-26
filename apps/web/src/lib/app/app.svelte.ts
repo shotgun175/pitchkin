@@ -50,7 +50,7 @@ import { leave } from './leave.svelte';
 import { opened } from './links';
 import { hasLocks, realLimit, webLock, type Limit } from './lock';
 import { keepGone, readLook, type Look } from './look';
-import { goHome, isPageSeen, watchPage, type PageEvent } from './page';
+import { goHome, isPageSeen, watchPage, watchReturn, type PageEvent } from './page';
 import { Pending } from './pending.svelte';
 import { Question, type Entry } from './question.svelte';
 import { server, watchScreens } from './ask';
@@ -792,6 +792,7 @@ export class App {
   private listen(): void {
     this.letGoOf.push(
       watchPage((what) => this.hear(what)),
+      watchReturn(() => this.hearWho()),
       watchScreens(() => {
         const { signIns } = this;
         const tag = this.identity?.tag ?? null;
@@ -854,13 +855,16 @@ export class App {
     else if (what === 'seen') this.triggers.hidden();
   }
 
-  /** Takes note that somebody came or went in another tab. */
+  /** Takes note that somebody came or went in another tab, or may have while this page was put away. */
   private async hearWho(): Promise<void> {
     if (this.isOver()) return;
     if (this.pending) {
       await this.pendingOut.resume();
       return;
     }
+    // Another tab has begun to sign the phone out, and may not have been able to delete what this one holds.
+    if (await isCertain(this.p.limit)) this.gone();
+    if (this.isOver()) return;
     // The tab with the sign-in may be closed before it has looked at the notices of the phone.
     this.push.isDue = true;
     this.isSignedOut = false;

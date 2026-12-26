@@ -59,6 +59,7 @@ const APP_START = `<!doctype html>
     <meta name="robots" content="noindex, nofollow" />
     <meta property="og:title" content="Pitchkin" />
     <meta property="og:description" content="Share costs with friends." />
+    <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
     `;
 /** What follows the policy: the two scripts, links and named meta tags, and nothing around the app. */
 const APP_REST = [

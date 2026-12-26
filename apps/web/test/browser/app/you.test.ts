@@ -406,6 +406,8 @@ describe('signing out', () => {
   const SHUT = { ...OPEN, link_secret: null };
   const GONE = { ...OPEN, deleted_at: 1 };
   const EVERYTHING = 'This removes everything Pitchkin keeps on this phone.';
+  const PASSKEY =
+    "A passkey you made on this phone stays in the phone's own passwords. If the phone isn't yours, remove it there.";
 
   it.each([
     ['no group', [], `${EVERYTHING}`],
@@ -434,6 +436,7 @@ describe('signing out', () => {
     world.session = GUEST;
     await show(holding(await world.started(), groups));
     await ask('Remove from this phone');
+    // A guest has no passkey.
     await expect.poll(sheet).toContain(`${words} Your browser's history`);
   });
 
@@ -471,9 +474,17 @@ describe('signing out', () => {
   ])('tells an account with %s what is true of them', async (_what, groups, words) => {
     await show(holding(await world.started(), groups));
     await ask('Sign out');
-    await expect
-      .poll(sheet)
-      .toContain([EVERYTHING, words, "Your browser's history"].filter(Boolean).join(' '));
+    await expect.poll(sheet).toContain([EVERYTHING, words, PASSKEY].filter(Boolean).join(' '));
+  });
+
+  it('tells what holds for the phone before what holds for one that is not theirs', async () => {
+    await show(await world.started(), true);
+    await ask('Sign out');
+    const [shared, passkey] = ['Pitchkin in Safari and on your', PASSKEY].map((words) =>
+      sheet().indexOf(words),
+    );
+    expect(shared).toBeGreaterThan(0);
+    expect(passkey).toBeGreaterThan(shared ?? 0);
   });
 
   it('says nothing of the groups before the phone has read them', async () => {
@@ -501,11 +512,11 @@ describe('signing out', () => {
     await expect.element(button('Remove from this phone')).toHaveFocus();
   });
 
-  it('says what becomes of the other Pitchkin where the two are signed in together', async () => {
+  it('says what becomes of the other Pitchkin where the two may be signed in together', async () => {
     await show(await world.started(), true);
     await ask('Sign out');
     expect(sheet()).toContain(
-      "This also signs out Pitchkin in Safari and on your Home Screen. What the other one hasn't sent is lost. It removes the rest once you open it online.",
+      "Pitchkin in Safari and on your Home Screen can be signed in separately. Open the other one afterwards: if it still shows your groups, do the same there. If they are signed in together, what the other one hasn't sent is lost.",
     );
   });
 });

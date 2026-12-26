@@ -360,7 +360,7 @@
     "note": "The button on banner.only_here."
   },
   "banner.signing_out": {
-    "message": "Signing out finishes when you're online.",
+    "message": "Signing out finishes when you open Pitchkin on this phone while you're online.",
     "note": "A banner: the person signed out without a network, and the server does not know of it yet. Also on the screen after that."
   },
   "banner.signing_out_tab": {
@@ -1216,7 +1216,7 @@
     "note": "The button on the screen of offer.title. The phone then asks for a face, a finger or a PIN."
   },
   "offer.body": {
-    "message": "Then you need no password on this device.",
+    "message": "Then you need no password on this phone. Do this only on your own phone: whoever can unlock it can then sign in as you, even after you sign out.",
     "note": "Below offer.title."
   },
   "offer.device": {
@@ -1259,13 +1259,17 @@
     "message": "For an account: its sign-ins and changes of the last 400 days, the public part of its passkeys, and its recovery codes in scrambled form.",
     "note": "A paragraph of the page about privacy. It goes on from privacy.phones. The public part is what a passkey is checked with; it opens nothing."
   },
+  "privacy.address": {
+    "message": "Cloudflare sees your internet address whenever you use Pitchkin. Google sees it when you sign in or sign up with an email. Pitchkin doesn't keep it.",
+    "note": "A paragraph of the page about privacy, below privacy.others_title. The internet address is the IP address."
+  },
   "privacy.ads": {
     "message": "There are no ads and no trackers.",
     "note": "A paragraph of the page about privacy. "
   },
   "privacy.both": {
-    "message": "In Safari and on the Home Screen of an iPhone or iPad, Pitchkin shares one sign-in, so this signs out both. What the other one hasn't sent is lost. It removes the rest once you open it online.",
-    "note": "Below privacy.out on the page about privacy, and below safety.leave on the page about harassment. In Safari and on the Home Screen the app is signed in together, but each keeps its own copy of the groups."
+    "message": "On an iPhone or iPad, Pitchkin in Safari and on the Home Screen can be signed in separately. Open the other one afterwards: if it still shows your groups, do the same there. If they are signed in together, what the other one hasn't sent is lost.",
+    "note": "Below privacy.out on the page about privacy, and below safety.leave on the page about harassment. The same as signout.shared."
   },
   "privacy.changes": {
     "message": "Who changed what and when, and whether it was on a guest phone.",
@@ -1290,6 +1294,10 @@
   "privacy.google": {
     "message": "If you sign in with an email, Google checks your password, sends the emails for it, and keeps your email and a scrambled form of the password. Pitchkin's own server never gets your password.",
     "note": "A paragraph of the page about privacy."
+  },
+  "privacy.keeper": {
+    "message": "A passkey is kept by your phone's password keeper, such as Apple's or Google's. It may copy the passkey to your other devices.",
+    "note": "A paragraph of the page about privacy. It goes on from privacy.google."
   },
   "privacy.kept": {
     "message": "The names you type, bills, and your email if you sign up with one.",
@@ -1320,7 +1328,7 @@
     "note": "A heading of the page about privacy."
   },
   "privacy.out": {
-    "message": "On the screen You, tap \"Sign out\", or \"Remove from this phone\" if you are a guest. That removes everything Pitchkin keeps on this phone. Without a network, the cookie and one of the marks go once you are online again.",
+    "message": "On the screen You, tap \"Sign out\", or \"Remove from this phone\" if you are a guest. That removes everything Pitchkin keeps on this phone. Without a network, the cookie and one of the marks stay until you open Pitchkin on this phone again while you're online.",
     "note": "A paragraph of the page about privacy. \"You\" is tab.you, \"Sign out\" is signout.account and \"Remove from this phone\" is signout.guest: use the same words."
   },
   "privacy.out_title": {
@@ -1555,6 +1563,18 @@
     "message": "Show",
     "note": "A button in the field of a password: shows what was typed. Keep it short."
   },
+  "signin.taken": {
+    "message": "You are not signed in. To use your own account, go to the other one, sign out there, and sign in again here.",
+    "note": "Below signin.taken_title."
+  },
+  "signin.taken_go": {
+    "message": "Go to that account",
+    "note": "The button below signin.taken: opens the screen You of the account that this phone is signed in to, with the button signout.account."
+  },
+  "signin.taken_title": {
+    "message": "This phone is signed in to another account",
+    "note": "The title of a screen after somebody tried to sign in: the server says that this phone is signed in already, to an account that is not theirs. They are not signed in."
+  },
   "signin.title": {
     "message": "Sign in",
     "note": "The heading of the screen for signing in."
@@ -1603,6 +1623,10 @@
     "message": "{all, select, yes {{n, plural, one {You can come back to it with its link.} other {You can come back to them with their links.}}} other {{n, plural, one {You can come back to # of them with its link.} other {You can come back to # of them with their links.}}}}",
     "note": "In the sheet that asks about signing out. After signout.groups, signout.yours or signout.joined, about the groups that were entered by a link. n is how many of these have a link now; all says whether that is each of them."
   },
+  "signout.passkey": {
+    "message": "A passkey you made on this phone stays in the phone's own passwords. If the phone isn't yours, remove it there.",
+    "note": "In the sheet that asks about signing out, for somebody with an account, and on the pages about privacy and harassment. With the passkey, whoever can unlock the phone can sign in again. The phone's own passwords are what Apple calls Passwords and Google calls Google Password Manager."
+  },
   "signout.refused": {
     "message": "{n, plural, one {# change couldn't be sent and will be lost.} other {# changes couldn't be sent and will be lost.}} Sign out anyway?",
     "note": "The question before somebody signs out whose phone holds changes that the server did not take. n is how many."
@@ -1612,8 +1636,8 @@
     "note": "In the sheet that asks about signing out. For somebody with an account, and for a guest without a group. For an account with groups signout.yours or signout.joined follows."
   },
   "signout.shared": {
-    "message": "This also signs out Pitchkin in Safari and on your Home Screen. What the other one hasn't sent is lost. It removes the rest once you open it online.",
-    "note": "In the sheet that asks about signing out. On an iPhone or iPad only, in Safari and in the app on the Home Screen: the two are signed in together, but each keeps its own copy of the groups. \"The other one\" is the one of the two that the person is not using now."
+    "message": "Pitchkin in Safari and on your Home Screen can be signed in separately. Open the other one afterwards: if it still shows your groups, do the same there. If they are signed in together, what the other one hasn't sent is lost.",
+    "note": "In the sheet that asks about signing out. On an iPhone or iPad only, in Safari and in the app on the Home Screen. Nobody can tell the person whether the two share one sign-in: it is copied at most once, when Pitchkin is put on the Home Screen. \"The other one\" is the one of the two that the person is not using now."
   },
   "signout.shut": {
     "message": "{all, select, yes {{n, plural, one {It has no link now. To come back, you need a new one from someone in the group.} other {They have no link now. To come back, you need new ones from someone in the groups.}}} other {{n, plural, one {# of them has no link now. To come back, you need a new one from someone in the group.} other {# of them have no link now. To come back, you need new ones from someone in the groups.}}}}",

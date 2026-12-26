@@ -1,10 +1,11 @@
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { watchForms } from '../../../src/lib/app/typing';
 import { isHeld } from '../../../src/lib/app/update.svelte';
 import { until } from '../db/names';
 import BillForm from '../fixtures/BillForm.svelte';
+import SecretForm from '../fixtures/SecretForm.svelte';
 
 let stop: () => void = () => undefined;
 beforeEach(() => (stop = watchForms()));
@@ -84,6 +85,51 @@ describe('a form', () => {
     expect(isTyping()).toBe(true);
     await screens[0].unmount();
     await until(() => !isTyping());
+  });
+
+  it('keeps no copy of a password or a code, and knows all the same when one is typed', async () => {
+    const texts: unknown[] = [];
+    // The tools of the test read the fields too, and keep what they read.
+    const set: (this: Map<unknown, unknown>, ...what: [unknown, unknown]) => unknown =
+      Map.prototype.set;
+    const spy = vi.spyOn(Map.prototype, 'set').mockImplementation(function (
+      this: Map<unknown, unknown>,
+      ...what
+    ) {
+      if (/lib\/app\/typing/.test(new Error().stack ?? '')) texts.push(what[1]);
+      return set.apply(this, what) as Map<unknown, unknown>;
+    });
+    try {
+      let save = later();
+      const screen = await render(SecretForm, { save: () => save.save() });
+      const password = screen.getByLabelText('Password', { exact: true });
+      const code = screen.getByLabelText('Code');
+      // The phone fills in the password before anybody touches the form.
+      await userEvent.click(code);
+      expect(isTyping()).toBe(false);
+      await userEvent.type(password, 'x');
+      expect(isTyping()).toBe(true);
+      // Also while its text can be read.
+      await userEvent.click(screen.getByRole('button', { name: 'Show' }));
+      await userEvent.type(password, 'y');
+      await userEvent.type(code, 'ABCD');
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+      // What is typed while the form is sent is not saved with it.
+      await userEvent.type(password, 'z');
+      save.end();
+      await calm();
+      expect(isTyping()).toBe(true);
+      save = later();
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+      save.end();
+      await until(() => !isTyping());
+      expect(texts.filter((one) => /filled|AB?C?D?/.test(String(one)) && one !== 'Ana')).toEqual(
+        [],
+      );
+      expect(texts).toContain('Ana');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('says nothing of a field that belongs to no form', async () => {

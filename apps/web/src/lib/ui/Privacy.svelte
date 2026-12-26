@@ -32,8 +32,10 @@
     <p><Msg key="privacy.copies_made" /></p>
   </Card>
   <Card title={t('privacy.others_title')}>
+    <p><Msg key="privacy.address" /></p>
     <p><Msg key="privacy.google" /></p>
     <p><Msg key="privacy.pwned" /></p>
+    <p><Msg key="privacy.keeper" /></p>
     <p><Msg key="privacy.push" /></p>
     <p><Msg key="privacy.ads" /></p>
   </Card>
@@ -51,6 +53,7 @@
   <Card title={t('privacy.out_title')}>
     <p><Msg key="privacy.out" /></p>
     <p><Msg key="privacy.both" /></p>
+    <p><Msg key="signout.passkey" /></p>
     <p><Msg key="ended.history" /></p>
     <p><Msg key="privacy.stays" /></p>
   </Card>

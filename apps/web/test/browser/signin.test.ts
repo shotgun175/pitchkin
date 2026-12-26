@@ -106,6 +106,15 @@ function screen(
     },
   });
 }
+/** The steps in the history, as the route gives them. */
+const steps = {
+  get at() {
+    return address.state.signin ?? null;
+  },
+  open: (signin: NonNullable<App.PageState['signin']>) => pushState('', { signin }),
+  back: () => history.back(),
+};
+const isPlaced = (): boolean => 'signin' in ((history.state ?? {}) as object);
 const button = (name: string) => page.getByRole('button', { name, exact: true });
 const heading = (name: string) => page.getByRole('heading', { level: 1, name });
 const field = (name: string) => page.getByRole('textbox', { name });
@@ -558,14 +567,6 @@ describe('a login without an account', () => {
 
 describe('a login without an account in the history', () => {
   const none: Answer = { status: 403, json: { code: 'no_account' } };
-  const steps = {
-    get at() {
-      return address.state.signin ?? null;
-    },
-    open: (signin: NonNullable<App.PageState['signin']>) => pushState('', { signin }),
-    back: () => history.back(),
-  };
-  const isPlaced = (): boolean => 'signin' in ((history.state ?? {}) as object);
   beforeEach(async () => {
     app = await world.started();
     await screen('/g/one', undefined, steps);
@@ -981,6 +982,11 @@ describe('a passkey', () => {
         await expectNoAxe(container);
       }
       expect(smallTargets(container)).toEqual([]);
+    });
+
+    it('is for a phone of the own only, which it says', async () => {
+      const words = /Do this only on your own phone: whoever can unlock it can then sign in as you/;
+      await expect.element(page.getByText(words)).toBeVisible();
     });
 
     it('is added, and gets the name of the device', async () => {
@@ -1405,14 +1411,47 @@ describe('a guest who is still in a group', () => {
 });
 
 describe('somebody who is in already', () => {
-  it('goes to the start when another tab was faster', async () => {
-    await show('/');
+  // The server says so only of another account: a second sign-in to the same one gets a new session.
+  it.each(['password', 'passkey', 'code'])(
+    'is told that it is another account when they come with a %s',
+    async (way) => {
+      const prompts = new FakePrompts();
+      prompts.answers = [() => PASSKEY];
+      await show();
+      says = [{ status: 409, json: { code: 'already_signed_in' } }];
+      // The phone has the cookie of Ana, and the app hears of her now.
+      world.session = ANA;
+      if (way === 'password') await signIn();
+      else if (way === 'passkey') await button('Use a passkey').click();
+      else {
+        await button('Use a recovery code').click();
+        await field('Recovery code').fill('ABCD-EFGH-JKLM-NPQR');
+        await button('Sign in').click();
+      }
+      await expect.element(heading('This phone is signed in to another account')).toHaveFocus();
+      await soon(() => expect(app.identity?.account).toBe(ANA.account));
+      await pause();
+      expect(go).not.toHaveBeenCalled();
+      expect(document.querySelector('main input')).toBeNull();
+      expect([...document.querySelectorAll('input')].map(({ value }) => value).join('')).toBe('');
+      await button('Go to that account').click();
+      await hasGone('/you');
+    },
+  );
+
+  it('is not led back to the form by the step that they came with', async () => {
+    app = await world.started();
+    await screen('/g/one', undefined, steps);
     says = [{ status: 409, json: { code: 'already_signed_in' } }];
-    const { length } = world.syncs;
-    await signIn();
-    await hasGone('/');
-    await world.quiet();
-    expect(world.syncs.length).toBeGreaterThan(length);
+    world.session = ANA;
+    await button('Use a recovery code').click();
+    await soon(() => expect(isPlaced()).toBe(true));
+    await field('Recovery code').fill('ABCD-EFGH-JKLM-NPQR');
+    await button('Sign in').click();
+    await expect.element(heading('This phone is signed in to another account')).toHaveFocus();
+    await soon(() => expect(isPlaced()).toBe(false));
+    await expect.element(heading('This phone is signed in to another account')).toBeVisible();
+    address.state = {};
   });
 
   it('sees no screen to sign in', async () => {

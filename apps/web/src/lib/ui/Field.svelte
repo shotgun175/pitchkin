@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isPageSeen } from '../app/page.ts';
   import Icon from './Icon.svelte';
 
   type Shared = {
@@ -45,6 +46,8 @@
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
   let shown = $state(false);
+  /** Says that no copy of it may be kept; the forms of the app keep what was typed, to see what is unsaved. */
+  const isUncopied = $derived(kind === 'code' || kind === 'password' || kind === 'new-password');
   const secret = $derived(kind === 'password' || kind === 'new-password');
   const described = $derived(
     [hint === undefined ? '' : hintId, error === undefined ? '' : errorId].join(' ').trim(),
@@ -64,9 +67,15 @@
   function sent({ target }: SubmitEvent): void {
     if (target instanceof HTMLFormElement && target.elements.namedItem(id) !== null) shown = false;
   }
+
+  /** Hides it too when nobody sees the page any more: whoever comes back may be somebody else. */
+  function left(): void {
+    if (!isPageSeen()) shown = false;
+  }
 </script>
 
 <svelte:window onsubmitcapture={sent} />
+<svelte:document onvisibilitychange={left} />
 
 <div class="field">
   <!-- ui-lint id: made by Svelte -->
@@ -79,6 +88,7 @@
       {type}
       {value}
       {maxlength}
+      data-secret={isUncopied ? '' : undefined}
       autocomplete={(autocomplete ?? FILL[kind]) as 'off'}
       autocapitalize={kind === 'text' ? undefined : kind === 'code' ? 'characters' : 'none'}
       enterkeyhint={enter}

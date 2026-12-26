@@ -38,6 +38,36 @@ const cross = (dialog: Element): HTMLElement =>
 const tapBehind = (): Promise<void> =>
   userEvent.click(root, { position: { x: 20, y: 20 }, force: true });
 
+type Color = [red: number, green: number, blue: number];
+/** Takes a picture of an element, and gives the colors down one line of it, x px from its left edge. */
+async function colors(element: Element, x: number): Promise<Color[]> {
+  const base64 = await page.elementLocator(element).screenshot({ save: false });
+  const picture = new Image();
+  picture.src = `data:image/png;base64,${base64}`;
+  await picture.decode();
+  const box = element.getBoundingClientRect();
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [Math.round(box.width), Math.round(box.height)];
+  const paint = canvas.getContext('2d');
+  if (paint === null) throw new Error('there is no canvas');
+  paint.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  const { data } = paint.getImageData(x, 0, 1, canvas.height);
+  return Array.from({ length: canvas.height }, (_, y) => [
+    ...data.slice(4 * y, 4 * y + 3),
+  ]) as Color[];
+}
+/** How far two colors stand apart, as WCAG counts it. */
+function contrast(one: Color | undefined, other: Color | undefined): number {
+  const light = (color: Color = [0, 0, 0]): number => {
+    const [red = 0, green = 0, blue = 0] = color.map((part) =>
+      part <= 10 ? part / 3294.6 : ((part / 255 + 0.055) / 1.055) ** 2.4,
+    );
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue + 0.05;
+  };
+  const [a, b] = [light(one), light(other)];
+  return Math.max(a, b) / Math.min(a, b);
+}
+
 describe('Sheet', () => {
   it.each(THEMES)('can be used by everybody in the %s theme', async (theme) => {
     useTheme(theme);
@@ -376,6 +406,62 @@ describe('Sheet', () => {
     expect(red).toBeLessThan(60);
     expect(alpha).toBeGreaterThan(100);
     expect(alpha).toBeLessThan(200);
+  });
+
+  describe('that is longer than the phone', () => {
+    const shade = (dialog: Element): Element | null =>
+      dialog.querySelector(':scope > .inside > .below');
+
+    it.each(THEMES)(
+      'shows in the %s theme that it goes on, until its end is there',
+      async (theme) => {
+        useTheme(theme);
+        const { container, dialog } = await openSheet({ long: true });
+        await expect.poll(() => shade(dialog)).not.toBeNull();
+        const { bottom, width, height } = find(
+          dialog,
+          ':scope > .inside > .below',
+        ).getBoundingClientRect();
+        expect([bottom, width]).toEqual([innerHeight, dialog.clientWidth]);
+        expect(height).toBeGreaterThan(20);
+        // The empty strip beside the text. The last px may be mixed with what is around the picture.
+        const strip = await colors(dialog, 6);
+        expect(contrast(strip.at(-4), strip.at(-60))).toBeGreaterThan(1.4);
+        await expectNoAxe(container);
+
+        dialog.scrollTop = dialog.scrollHeight;
+        await expect.poll(() => shade(dialog)).toBeNull();
+        const end = await colors(dialog, 6);
+        expect(contrast(end.at(-4), end.at(-60))).toBeLessThan(1.02);
+        dialog.scrollTop = 0;
+        await expect.poll(() => shade(dialog)).not.toBeNull();
+      },
+    );
+
+    it('can be tapped also under the shade, which takes no room', async () => {
+      const { dialog } = await openSheet({ long: true });
+      await expect.poll(() => shade(dialog)).not.toBeNull();
+      const { scrollHeight } = dialog;
+      const hit = document.elementFromPoint(innerWidth / 2, innerHeight - 4);
+      expect(dialog.contains(hit)).toBe(true);
+      expect(hit).not.toBe(shade(dialog));
+      dialog.scrollTop = scrollHeight;
+      await expect.poll(() => shade(dialog)).toBeNull();
+      expect(dialog.scrollHeight).toBe(scrollHeight);
+      // Nor does the mark at the end, which stays: below the last button there is only the edge.
+      const inside = find(dialog, ':scope > .inside');
+      const last = find(inside, ':scope > .actions button:last-child').getBoundingClientRect();
+      const edge = Number.parseFloat(getComputedStyle(inside).paddingBottom);
+      expect(inside.getBoundingClientRect().bottom - last.bottom).toBeCloseTo(edge, 0);
+    });
+
+    it('may have become so while it was open', async () => {
+      const { dialog, rerender } = await openSheet();
+      await pause(100);
+      expect(shade(dialog)).toBeNull();
+      await rerender({ long: true });
+      await expect.poll(() => shade(dialog)).not.toBeNull();
+    });
   });
 
   it('keeps clear of what the phone covers', async () => {

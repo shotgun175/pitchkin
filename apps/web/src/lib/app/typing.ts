@@ -3,9 +3,11 @@
 import { tick } from 'svelte';
 import { hold } from './update.svelte';
 
-/** What the fields of a form held, by field. */
+/** What the fields of a form held, by field. Of a password or a code only which change was the last. */
 type Values = Map<Element, string>;
 
+/** How often somebody has changed a field that holds a password or a code. */
+const changes = new WeakMap<Element, number>();
 /** What each form held when somebody first touched it, or when it was saved last. */
 const firsts = new WeakMap<HTMLFormElement, Values>();
 /** The forms that hold something else than that, each with what lets go of its hold. */
@@ -20,6 +22,8 @@ function valueOf(field: Element): string | null {
   if (field instanceof HTMLInputElement) {
     if (['button', 'submit', 'reset', 'image', 'hidden'].includes(field.type)) return null;
     if (field.type === 'checkbox' || field.type === 'radio') return field.checked ? 'on' : '';
+    if (field.dataset['secret'] !== undefined && field.value !== '')
+      return String(changes.get(field) ?? 0);
     return field.value;
   }
   if (field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement)
@@ -84,6 +88,13 @@ export function watchForms(): () => void {
     listen(what, (form) => {
       if (!firsts.has(form)) firsts.set(form, valuesOf(form));
     });
+  addEventListener(
+    'input',
+    ({ target }) => {
+      if (target instanceof HTMLInputElement) changes.set(target, (changes.get(target) ?? 0) + 1);
+    },
+    { signal: over.signal, capture: true, passive: true },
+  );
   for (const what of ['input', 'change'])
     listen(what, (form) => {
       typedInto.add(form);

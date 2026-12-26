@@ -95,7 +95,7 @@
   // Each of them is told once when it turns true, whatever else changes in the app meanwhile.
   const canOffer = $derived(entrance.canOffer);
   const isDone = $derived(entrance.done);
-  const isIn = $derived(isDone || step === 'in');
+  const isIn = $derived(isDone || step === 'in' || step === 'taken');
   $effect(() => {
     if (canOffer) untrack(() => void entrance.offer());
   });
@@ -227,6 +227,11 @@
     >
     {@render failure('login')}
     <div class="more">{@render other()}</div>
+  </Screen>
+{:else if step === 'taken'}
+  <Screen title={t('signin.taken_title')}>
+    <p><Msg key="signin.taken" /></p>
+    <Button onclick={() => leave.done('/you')}><Msg key="signin.taken_go" /></Button>
   </Screen>
 {:else}
   <Screen title={t('signin.in')}>

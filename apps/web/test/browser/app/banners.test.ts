@@ -119,7 +119,7 @@ describe('the banners say', () => {
   it('what a sign-out waits for', async () => {
     Object.assign(app, { phase: 'signed_out', reason: 'offline', pending: true });
     await show();
-    await say("Signing out finishes when you're online.");
+    await say("Signing out finishes when you open Pitchkin on this phone while you're online.");
     app.reason = 'other_tab';
     await say('Signing out finishes when you close the other tabs with Pitchkin.');
   });

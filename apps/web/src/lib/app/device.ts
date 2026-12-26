@@ -19,8 +19,8 @@ export function deviceName({ userAgent, maxTouchPoints }: Device = navigator): s
 }
 
 /**
- * Says whether a sign-out here also signs out the app on the Home Screen, or the one in Safari: on an iPhone the
- * two have one cookie. Other browsers there have their own, and say who they are. One that does not is taken
+ * Says whether a sign-out here may also sign out the app on the Home Screen, or the one in Safari: on an iPhone
+ * the first may have begun with a copy of the cookie of the second. Other browsers there have their own, and say who they are. One that does not is taken
  * for Safari: a warning too many costs nothing, and one that is missing costs somebody their changes.
  */
 export const sharesSignIn = (device: Device = navigator): boolean =>
