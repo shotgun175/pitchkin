@@ -168,6 +168,8 @@
   );
   /** Whether the last answer is about a new name: then it stands with the field, and else in a sheet. */
   let isOfNew = $state(false);
+  /** What to say beside the field: nothing once another name stands in it, or while a question is open. */
+  const toldOfNew = $derived(isOfNew && !isAsked && joining.isTyped(name) ? told : null);
 
   const send = submits(async () => {
     const typed = name;
@@ -211,11 +213,9 @@
   <Card>
     <form onsubmit={send}>
       <Field label={t('join.name')} {error} bind:value={() => name, typeName} />
-      <JoinTold told={isOfNew && !isAsked ? told : null} {isSignedIn} />
+      <JoinTold told={toldOfNew} {isSignedIn} />
       <Button type="submit" busy={joining.busy && !isAsked}>
-        {#if isOfNew && isWorthATry(told) && !isAsked && joining.isTyped(name)}<Msg
-            key="join.again"
-          />{:else}<Msg key="join.go" />{/if}
+        {#if isWorthATry(toldOfNew)}<Msg key="join.again" />{:else}<Msg key="join.go" />{/if}
       </Button>
     </form>
   </Card>

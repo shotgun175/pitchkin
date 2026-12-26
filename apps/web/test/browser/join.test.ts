@@ -488,6 +488,8 @@ describe('an answer that was lost', () => {
     await field().fill('Noor');
     await expect.element(button('Join')).toBeVisible();
     expect(button('Try again').query()).toBeNull();
+    // What was said is of the other name, for which there is no such button any more.
+    expect(text()).not.toContain('You may have joined already.');
     await button('Join').click();
     await asks("There's already a Noor on the list. Is that you?");
     expect(door.asked.map(({ path }) => path)).toEqual([
