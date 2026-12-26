@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { LANGUAGES, MADE_UP } from '../../apps/web/test/node/i18n/languages.ts';
 import { i18nProblems, sourceProblems } from '../i18n-lint.mjs';
 
 /** Texts by key, with the arguments that each takes. */
@@ -690,7 +691,8 @@ describe('the whole app', () => {
   it('prints how many keys and languages the app has', () => {
     const run = spawnSync(process.execPath, ['scripts/i18n-lint.mjs'], { encoding: 'utf8' });
     expect(run.stderr).toBe('');
-    expect(run.stdout).toMatch(/^i18n: ok \([1-9]\d* keys?, 1 language\)\n$/);
+    const [, count] = /^i18n: ok \([1-9]\d* keys?, (\d+) languages?\)\n$/.exec(run.stdout) ?? [];
+    expect(Number(count)).toBe(LANGUAGES.filter((name) => name !== MADE_UP).length);
     expect(run.status).toBe(0);
   });
 });
