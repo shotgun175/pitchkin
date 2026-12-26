@@ -663,7 +663,8 @@ describe('the running app', () => {
     await until(() => app.phase === 'ending');
     await expect(other.create(addBill(1))).rejects.toThrow('signing_out');
     await world.pass(31_000);
-    expect(other.phase).toBe('ended');
+    // It waits half a second before it believes a sign-out that it only heard of.
+    await until(() => other.phase === 'ended');
     hangs.mockRestore();
     await until(() => app.phase === 'ended' && other.reason === 'revoked', 10_000);
     expect([app.reason, app.lost, other.lost]).toEqual(['revoked', 0, 0]);
