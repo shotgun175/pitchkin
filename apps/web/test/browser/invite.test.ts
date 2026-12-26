@@ -601,11 +601,15 @@ describe('a sign-up with a passkey', () => {
   });
 
   it('has the app ask who is here when the person leaves after an answer that was lost', async () => {
-    says = [LOST];
     const { unmount } = await show();
-    await field('Your name').fill('Lee');
-    await button('Create a passkey').click();
-    await expect.element(heading('Sign in to go on')).toBeVisible();
+    await button('Use an email and password instead').click();
+    await sends();
+    await expect.element(heading('Check your email')).toBeVisible();
+    google.confirm(EMAIL);
+    says = [LOST];
+    await button('I tapped the link').click();
+    // The same request can still be sent again from here.
+    await expect.element(button('Try again')).toBeVisible();
     expect(app.asking).toBe(true);
     await unmount();
     expect(app.asking).toBe(false);
@@ -924,11 +928,12 @@ describe('a sign-up with an email and a password', () => {
   );
 
   it.each([
+    ['passkey', 'the person stays'],
     ['passkey', 'the page is opened again'],
     ['password', 'the page is opened again'],
     ['password', 'the person tries again'],
   ] as const)('has a note with a name when only the session arrived (%s, %s)', async (by, how) => {
-    const { unmount } = await show();
+    await show();
     if (by === 'password') {
       await button('Use an email and password instead').click();
       await sends();
@@ -939,18 +944,17 @@ describe('a sign-up with an email and a password', () => {
       if (/\/(signup|verify)$/.test(r.url)) world.session = ANA;
       return google.answer(r) ?? ours(r.url);
     };
-    says = [new Error('the body was cut off'), problem(409, 'already_signed_in')];
+    says = [new Error('the body was cut off'), problem(409, 'conflict')];
     if (by === 'password') {
       google.confirm(EMAIL);
       await button('I tapped the link').click();
     } else await button('Create a passkey').click();
     await soon(() => expect(entries()).toHaveLength(1));
-    if (how === 'the person tries again') {
-      await button('Try again').click();
-      await hasGone();
-      await unmount();
+    if (how !== 'the page is opened again') {
+      if (by === 'password') await button('Try again').click();
+      // They need not sign in, because they are in.
+      await expect.element(heading("You're already signed in")).toBeVisible();
     } else {
-      await soon(() => expect(app.asking).toBe(true));
       await world.stop(app);
       app = await world.started();
     }

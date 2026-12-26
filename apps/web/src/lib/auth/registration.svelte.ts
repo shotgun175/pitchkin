@@ -571,8 +571,7 @@ export class Registration {
     }
     if (problem === null) return false;
     if (unsure !== false) {
-      this.shown = { at: 'signin', problem };
-      return false;
+      return this.signsIn(problem);
     }
     if (code === 'unsupported' && this.isOwner) return this.tell(problemOf('owner_unsupported'));
     return this.tell(
@@ -590,8 +589,7 @@ export class Registration {
     const { problem } = step;
     if (step.go === 'home') return this.isIn();
     if (step.go === 'signin') {
-      this.shown = { at: 'signin', problem };
-      return false;
+      return this.signsIn(problem);
     }
     if (this.tried === 'password') {
       if (step.go === 'reset') return this.tell(problem, null, true);
@@ -632,6 +630,15 @@ export class Registration {
   private tell(problem: Problem, again: Told['again'] = null, canReset = false): false {
     const at = this.tried;
     if (at !== null) this.said = { at, problem, again, canReset };
+    return false;
+  }
+
+  /** Leads to the sign-in, because there may be an account by now. */
+  private signsIn(problem: Problem): false {
+    this.shown = { at: 'signin', problem };
+    // Nothing is sent again from there, so the app may ask at once. The session of an answer that was lost
+    // may have come, and then the person is in and has to hear of their codes.
+    if (this.p.app.asking) this.p.app.askWho();
     return false;
   }
 

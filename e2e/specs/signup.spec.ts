@@ -213,10 +213,13 @@ for (const how of ['tries again', 'opens the page again'])
     await loseBody(page, '/api/auth/signup');
     await button(page, 'I tapped the link').tap();
     await expect(button(page, 'Try again')).toBeVisible();
-    if (how === 'tries again') await button(page, 'Try again').tap();
-    else await page.goto('/');
-    await isIn(page);
+    if (how === 'tries again') {
+      await button(page, 'Try again').tap();
+      await expect(heading(page, "You're already signed in")).toBeVisible();
+    } else await page.goto('/');
     await expect(page.getByText(/^You may not have your recovery codes/)).toBeVisible();
+    if (how === 'tries again') await button(page, 'Go to your groups').tap();
+    await isIn(page);
   });
 
 test('a password that is short or has leaked makes no login', async ({ invite, open }) => {
@@ -431,10 +434,10 @@ test.describe('a passkey', () => {
     await withPhone(page);
     await loseBody(page, '/api/auth/passkey/verify');
     await make(page, await invite());
-    await expect(heading(page, 'Sign in to go on')).toBeVisible();
+    await expect(heading(page, "You're already signed in")).toBeVisible();
+    await expect(page.getByText(/^You may not have your recovery codes/)).toBeVisible();
     await page.goto('/');
     await isIn(page);
-    await expect(page.getByText(/^You may not have your recovery codes/)).toBeVisible();
   });
 
   test('makes an account, and whoever closes the page before the codes are saved hears of it', async ({
