@@ -48,8 +48,8 @@
     "note": "Shown once to a person who made an account with a passkey, when the answer with the recovery codes was lost, or when they left before they said that they saved them."
   },
   "auth.codes.unseen_password": {
-    "message": "You may not have your recovery codes. Making new ones comes in a later version. Add a passkey as your second way in.",
-    "note": "Shown once to a person who made an account with an email and a password, when the answer with the recovery codes was lost, or when they left before they said that they saved them."
+    "message": "You may not have your recovery codes. Making new ones comes in a later version. Next time you sign in with your password, say yes to a passkey.",
+    "note": "Shown once to a person who made an account with an email and a password, when the answer with the recovery codes was lost, or when they left before they said that they saved them. The app offers a passkey right after a sign-in with a password."
   },
   "auth.error.again": {
     "message": "That didn't go through. Try again in a moment.",
@@ -292,8 +292,8 @@
     "note": "Takes the place of banner.install in the browser inside another app on an iPhone, such as Instagram, which has no way to the Home Screen."
   },
   "banner.later": {
-    "message": "Your changes are saved on this phone and will be sent within a day.",
-    "note": "A banner: the server has used up what it may do today."
+    "message": "Your changes are saved on this phone. Pitchkin sends them while it's open, so look in again later.",
+    "note": "A banner: the server takes nothing for some time, for hours perhaps. A closed app sends nothing."
   },
   "banner.later_long": {
     "message": "Changes haven't been sent for over a day. Pitchkin keeps trying.",
@@ -318,6 +318,10 @@
   "banner.offline_kept": {
     "message": "Changes are saved on this phone and sent later.",
     "note": "Follows banner.offline on the same banner, but not where nothing can be saved, such as on a full phone."
+  },
+  "banner.offline_off": {
+    "message": "Nothing can be saved until you've been online for a moment.",
+    "note": "Follows banner.offline on the same banner, when the app was closed before it heard whether a sign-in worked."
   },
   "banner.only_here": {
     "message": "{n, plural, one {# change is saved only in this browser. Keep this page open until it is sent.} other {# changes are saved only in this browser. Keep this page open until they are sent.}}",
@@ -396,8 +400,8 @@
     "note": "A banner, whatever the number of changes."
   },
   "banner.unsure": {
-    "message": "Your sign-in may have gone through. Sign in again to go on.",
-    "note": "A banner: the answer to a sign-in never came, the app was started again, and nobody is signed in."
+    "message": "Your last try may have worked. Sign in again, or open your group's link again.",
+    "note": "A banner: the answer to a sign-in, or to joining a group by its link, never came, the app was started again, and nobody is signed in."
   },
   "banner.update": {
     "message": "A new version is ready.",
@@ -2024,7 +2028,7 @@
     "note": "Below the heading signin.forgot."
   },
   "reset.sent": {
-    "message": "If that email has an account, a reset link is on its way. It can take a few minutes; check your junk folder. Resetting signs out your other phones.",
+    "message": "If that email has an account, a reset link is on its way. It can take a few minutes; check your junk folder. After you reset it, sign in with the new password: that signs out your other phones.",
     "note": "Below reset.sent_title. It must not say whether the email is known."
   },
   "reset.sent_title": {
@@ -2408,8 +2412,8 @@
     "note": "Below the buttons of the first screen. The link leads to a group, the invite to an account."
   },
   "welcome.paste": {
-    "message": "Paste a group link",
-    "note": "A button on the first screen and in an empty list of groups. It takes the link of a group that the person copied, such as from a chat."
+    "message": "Paste a link",
+    "note": "A button on the first screen and in an empty list of groups. It takes the link of a group, or an invite, that the person copied, such as from a chat."
   },
   "welcome.privacy": {
     "message": "Your privacy",

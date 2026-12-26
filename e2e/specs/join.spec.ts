@@ -214,7 +214,7 @@ test('a link is pasted into the app on the Home Screen', async ({ page, account,
   );
   const { path, secret } = await group(await account('Ana'), TRIP);
   await page.goto('/');
-  await button(page, 'Paste a group link').tap();
+  await button(page, 'Paste a link').tap();
   const field = page.getByRole('dialog').getByRole('textbox');
   await field.fill(`Join Lakeside trip on Pitchkin: ${ORIGIN}${path}`);
   await field.press('Enter');

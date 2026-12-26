@@ -352,7 +352,7 @@ test('the way back from the codes asks first', async ({ invite, mailLink, open }
   const { page, context } = await open();
   // A link that is pasted opens inside the page, so there is a way back.
   await page.goto('/');
-  await button(page, 'Paste a group link').tap();
+  await button(page, 'Paste a link').tap();
   await paste(page, await invite());
   await type(page, email);
   await expect(heading(page, 'Check your email')).toBeVisible();

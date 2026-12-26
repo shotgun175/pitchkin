@@ -123,7 +123,7 @@ const AGREED: Record<string, string> = {
   codes_unseen_passkey:
     'You may not have your recovery codes. Making new ones comes in a later version. Keep this passkey safe.',
   codes_unseen_password:
-    'You may not have your recovery codes. Making new ones comes in a later version. Add a passkey as your second way in.',
+    'You may not have your recovery codes. Making new ones comes in a later version. Next time you sign in with your password, say yes to a passkey.',
 };
 const ALL = [...(Object.keys(ERROR_STATUS) as ErrorCode[]), ...OTHERS];
 

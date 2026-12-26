@@ -473,7 +473,7 @@ describe('a link', () => {
     await render(OpenedGroup, { app, leave, g: G, hint: 'none' });
     await says("This group isn't on this phone.");
     expect(text()).toContain('its last part is missing');
-    await expect.element(button('Paste a group link')).toBeVisible();
+    await expect.element(button('Paste a link')).toBeVisible();
     expect(door.asked).toEqual([]);
   });
 });

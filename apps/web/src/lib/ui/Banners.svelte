@@ -31,6 +31,7 @@
       | 'discarded'
       | 'undropped'
       | 'full'
+      | 'canSave'
       | 'config'
       | 'time'
       | 'identity'
@@ -96,7 +97,9 @@
   );
 
   /** Says that what is added now is kept, to be sent later. */
-  const isKeeping = $derived(app.phase === 'ready' && !app.full);
+  const isKeeping = $derived(app.canSave && !app.full);
+  /** Says that somebody was here, and that only the server can say whether they still are. */
+  const isUnsure = $derived(app.phase === 'ready' && !app.canSave);
   /** Says that the server takes nothing from this version. No tap changes that, and no wait. */
   const isTooOld = $derived(app.last?.status === 'refresh');
   /** How long nothing is sent, because the server or the last failure says so. A tap changes nothing then. */
@@ -272,7 +275,8 @@
     {#if isKeeping}<Msg key="banner.maintenance_kept" />{/if}
   {:else}
     <Msg key="banner.offline" />
-    {#if isKeeping}<Msg key="banner.offline_kept" />{/if}
+    {#if isKeeping}<Msg key="banner.offline_kept" />
+    {:else if isUnsure}<Msg key="banner.offline_off" />{/if}
   {/if}
 {/snippet}
 

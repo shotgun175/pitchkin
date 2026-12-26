@@ -157,7 +157,7 @@ describe('the frame', () => {
     vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('');
     app.phase = 'signed_out';
     await show('/new', realUpdate);
-    await button('Paste a group link').click();
+    await button('Paste a link').click();
     await page.getByRole('textbox', { name: 'Link' }).fill('no link');
     app.reason = 'expired';
     await wait(100);
@@ -229,7 +229,7 @@ describe('the welcome screen', () => {
   it('opens a link that was copied with a whole message', async () => {
     copied(`Join us here: ${url} see you`);
     await show();
-    await button('Paste a group link').click();
+    await button('Paste a link').click();
     await vi.waitFor(() => expect(open.mock.calls).toEqual([[GROUP]]));
     expect(page.getByRole('dialog').elements()).toEqual([]);
   });
@@ -237,7 +237,7 @@ describe('the welcome screen', () => {
   it('asks for the link when the browser gives nothing', async () => {
     copied(new DOMException('no', 'NotAllowedError'));
     await show();
-    await button('Paste a group link').click();
+    await button('Paste a link').click();
     const field = page.getByRole('textbox', { name: 'Link' });
     await expect.element(field).toBeVisible();
     expect(text()).not.toContain("That isn't a Pitchkin link.");
@@ -254,7 +254,7 @@ describe('the welcome screen', () => {
   it('says that something else was copied, and never shows it', async () => {
     copied('my secret note');
     await show();
-    await button('Paste a group link').click();
+    await button('Paste a link').click();
     await expect.element(page.getByText("That isn't a Pitchkin link.")).toBeVisible();
     await expect.element(page.getByRole('textbox', { name: 'Link' })).toHaveValue('');
     expect(text()).not.toContain('my secret note');
@@ -264,26 +264,26 @@ describe('the welcome screen', () => {
     app.unsent = { ...app.unsent, kept: 2, keptGuest: 2 };
     await show();
     await expect.element(button("Open the group's link again")).toBeVisible();
-    expect(text()).not.toContain('Paste a group link');
+    expect(text()).not.toContain('Paste a link');
   });
 
   it('asks an account whose changes are still here to sign in, before anything else', async () => {
     app.unsent = { ...app.unsent, kept: 2, keptGuest: 0 };
     await show();
-    await expect.element(button('Paste a group link')).toBeVisible();
+    await expect.element(button('Paste a link')).toBeVisible();
     expect(text()).not.toContain("Open the group's link again");
   });
 
   it('forgets the text of last time when the link is asked for again', async () => {
     copied('');
     await show();
-    await button('Paste a group link').click();
+    await button('Paste a link').click();
     const field = page.getByRole('textbox', { name: 'Link' });
     await field.fill('https://example.com/g/1');
     await wait(450);
     await button('Close').click();
     await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
-    await button('Paste a group link').click();
+    await button('Paste a link').click();
     await expect.element(field).toHaveValue('');
   });
 });
