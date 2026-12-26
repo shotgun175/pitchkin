@@ -198,6 +198,11 @@ describe('the pages with fixed texts', () => {
       expect(container.innerText).toContain(
         "A passkey you made on this phone stays in the phone's",
       );
+      // The sentence about both holds for everybody, the one about a phone of somebody else's for few.
+      const [both, passkey] = ['Pitchkin in Safari and on the', 'A passkey you made'].map((words) =>
+        container.innerText.indexOf(words),
+      );
+      expect(passkey).toBeGreaterThan(both ?? Infinity);
       await unmount();
     }
   });

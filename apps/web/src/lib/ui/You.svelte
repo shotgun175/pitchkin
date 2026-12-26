@@ -33,7 +33,7 @@
       | 'turnOnNotices'
       | 'turnOffNotices'
     >;
-    /** Whether this browser and the Home Screen are signed in together. */
+    /** Whether this browser and the Home Screen may be signed in together. */
     isShared?: boolean;
   };
   const { app, isShared }: Props = $props();

@@ -18,7 +18,7 @@
   <Card title={t('safety.link_title')}><p><Msg key="safety.link" /></p></Card>
   <Card title={t('safety.leave_title')}>
     <p><Msg key="safety.leave" /></p>
-    <p><Msg key="signout.passkey" /></p>
     <p><Msg key="privacy.both" /></p>
+    <p><Msg key="signout.passkey" /></p>
   </Card>
 </Screen>

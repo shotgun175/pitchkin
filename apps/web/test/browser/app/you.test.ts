@@ -477,6 +477,16 @@ describe('signing out', () => {
     await expect.poll(sheet).toContain([EVERYTHING, words, PASSKEY].filter(Boolean).join(' '));
   });
 
+  it('tells what holds for the phone before what holds for one that is not theirs', async () => {
+    await show(await world.started(), true);
+    await ask('Sign out');
+    const [shared, passkey] = ['Pitchkin in Safari and on your', PASSKEY].map((words) =>
+      sheet().indexOf(words),
+    );
+    expect(shared).toBeGreaterThan(0);
+    expect(passkey).toBeGreaterThan(shared ?? 0);
+  });
+
   it('says nothing of the groups before the phone has read them', async () => {
     world.session = GUEST;
     const app = await world.started();
