@@ -259,6 +259,29 @@ test('a group made while only the server is away goes out by itself, later each 
   await expect(other.getByRole('link', { name: 'Lakeside trip' })).toBeVisible();
 });
 
+test('what was made without a network goes again soon when the first try after it fails', async ({
+  account,
+}) => {
+  const ana = await account('Ana');
+  const { page, context } = ana;
+  await openApp(ana);
+  const connect = await cutOff(context);
+  await makeGroup(page, 'Lakeside trip');
+  // The browser says that there is a network before anything comes through, as after a tunnel.
+  const tries: number[] = [];
+  await context.route('**/api/sync', async (route) => {
+    if ((route.request().postDataJSON() as SyncRequest).ops.length > 0) tries.push(clock.now());
+    if (tries.length <= 1) await route.abort();
+    else await route.fallback();
+  });
+  await connect();
+  await expect.poll(() => tries.length, { timeout: 20_000 }).toBe(2);
+  const [first = 0, next = 0] = tries;
+  expect(next - first).toBeGreaterThanOrEqual(2_400);
+  expect(next - first).toBeLessThan(10_000);
+  await expect(page.getByText('Not sent yet', { exact: true })).toBeHidden(ROUND);
+});
+
 test('a change that is being sent when the person signs out is given up at once', async ({
   account,
   group,

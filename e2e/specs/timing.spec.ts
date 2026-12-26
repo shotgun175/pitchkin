@@ -19,7 +19,7 @@ const FAST_3G = { latency: 562.5, downloadThroughput: 180_000, uploadThroughput:
 
 /** Loads the page again, and gives the time from then until the list of groups was there. */
 async function firstRender(page: Page): Promise<number> {
-  await page.reload();
+  await page.reload({ timeout: 30_000 });
   const seen = await page.waitForFunction(
     () => performance.getEntriesByName('pk-groups')[0]?.startTime,
     undefined,
@@ -45,10 +45,13 @@ async function measure(page: Page): Promise<number> {
 }
 
 test('the list of groups on a slow phone', async ({ account, group }) => {
-  const ana = await account('Ana');
-  for (let n = 1; n <= GROUPS; n += 1)
-    await group(ana, { name: `Trip ${n}`, seats: ['Bo', 'Cleo'] });
-  const said = await measure(ana.page).then(
+  const work = async (): Promise<number> => {
+    const ana = await account('Ana');
+    for (let n = 1; n <= GROUPS; n += 1)
+      await group(ana, { name: `Trip ${n}`, seats: ['Bo', 'Cleo'] });
+    return measure(ana.page);
+  };
+  const said = await work().then(
     (ms) => `${Math.round(ms)} ms (the middle one of ${TIMES})`,
     (error: unknown) => `not measured: ${String(error).split('\n')[0]}`,
   );

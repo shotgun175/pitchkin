@@ -229,7 +229,7 @@ test('a version that the server refuses goes at once, and what waits stays on th
   const loads = loadsOf(page);
   await page.evaluate(() => void dispatchEvent(new Event('online')));
   await isFrom(page, 'b');
-  await expect(people(page)).toHaveCount(2);
+  await expect(people(page)).toHaveText([/Ana/, /Kim.*Not sent yet/]);
   await expect.poll(() => cacheNames(page), TURN).toEqual([`shell-${BUILD_IDS.b}`]);
   // The new one is refused as well. It says so, and does not load again and again.
   await page.waitForTimeout(3_000);
@@ -240,11 +240,19 @@ test('a version that the server refuses goes at once, and what waits stays on th
 
 test('a half-filled form in another tab keeps its text, and that tab follows after it is sent', async ({
   account,
+  group,
   site,
 }) => {
   const ana = await account('Ana');
   const { page, context } = ana;
-  await openApp(page, site, '/new');
+  await group(ana, { name: 'Book club', seats: [] });
+  await openApp(page, site);
+  // Now the tab has all files of the screen that it goes to. Without one the router would load the new version
+  // by itself, and nobody could see whether the app does.
+  await page.getByRole('link', { name: 'Book club' }).tap();
+  await expect(heading(page, 'Book club')).toBeVisible();
+  await page.getByRole('link', { name: 'Back', exact: true }).tap();
+  await page.getByRole('link', { name: 'New group' }).tap();
   const field = page.getByRole('textbox', { name: 'Name of the group' });
   await field.fill('Lakeside trip');
   const loads = loadsOf(page);
@@ -301,7 +309,7 @@ test('the kill switch takes the offline app off the phone and leaves what the pe
   const { page } = ana;
   const { id } = await group(ana, { name: 'Lakeside trip', seats: [] });
   await withUnsent(ana, id, site);
-  /** Every row of the phone, but for what the sync writes at each round. */
+  /** Every row of the phone, but of the table that the sync writes at each round only who is here. */
   const rows = (): Promise<Record<string, unknown[]>> =>
     page.evaluate(
       () =>
@@ -309,7 +317,7 @@ test('the kill switch takes the offline app off the phone and leaves what the pe
           const open = indexedDB.open('pitchkin');
           open.onerror = () => failed(new Error('no database'));
           open.onsuccess = () => {
-            const names = [...open.result.objectStoreNames].filter((name) => name !== 'meta');
+            const names = [...open.result.objectStoreNames];
             const tx = open.result.transaction(names);
             const all = names.map((name) => [name, tx.objectStore(name).getAll()] as const);
             tx.oncomplete = () => {
@@ -321,8 +329,10 @@ test('the kill switch takes the offline app off the phone and leaves what the pe
     );
   /** How often the change was tried says how many rounds there were. */
   const still = async (): Promise<unknown> => {
-    const { outbox = [], ...others } = await rows();
-    return { ...others, outbox: outbox.map((item) => ({ ...(item as object), tries: 0 })) };
+    const { outbox = [], meta = [], ...others } = await rows();
+    const who = (meta as { value: { identity?: unknown } }[]).map(({ value }) => value.identity);
+    expect(who.filter(Boolean)).toHaveLength(1);
+    return { ...others, who, outbox: outbox.map((item) => ({ ...(item as object), tries: 0 })) };
   };
   const before = await still();
   const loads = loadsOf(page);

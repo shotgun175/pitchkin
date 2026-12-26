@@ -156,7 +156,8 @@ test('an open window asks the server once after a message', async ({ account }) 
   await page.waitForTimeout(500);
   expect(rounds).toBe(1);
   await push('');
-  await expect.poll(() => rounds).toBe(2);
+  // That begins two seconds after the last one is stored, and a slow disk takes its time for that.
+  await expect.poll(() => rounds, { timeout: 10_000 }).toBe(2);
   await page.waitForTimeout(6_000);
   expect(rounds).toBe(2);
 });
