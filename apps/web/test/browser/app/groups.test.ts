@@ -50,6 +50,19 @@ describe('the list of groups', () => {
     await expectNoAxe(container);
   });
 
+  it('marks once when the groups are there, for the tests that measure how long that takes', async () => {
+    const marks = (): number => performance.getEntriesByName('pk-groups').length;
+    performance.clearMarks('pk-groups');
+    const app = await world.started();
+    await show(app);
+    expect(marks()).toBe(0);
+    await vi.waitFor(() => expect(rows()).toHaveLength(1));
+    expect(marks()).toBe(1);
+    await app.create(createGroup(1, G2));
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    expect(marks()).toBe(1);
+  });
+
   it('shows at once what is made without a network, and that it waits', async () => {
     const app = await world.started();
     await show(app);

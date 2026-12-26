@@ -38,6 +38,16 @@
   /** Only the server can say that there are none. Until it has, an answer may be on its way, or not. */
   const isUnknown = $derived(isEmpty && !read.value.isListed);
 
+  /** Says that the browser took note of when the groups were first there. */
+  let isMarked = false;
+  $effect(() => {
+    if (!isRead || isEmpty || isMarked) return;
+    isMarked = true;
+    // Nothing in the app reads it: the end-to-end tests measure with it how long a slow phone takes.
+    // i18n-lint words: the name of the mark
+    performance.mark('pk-groups');
+  });
+
   /** What stands below the name of a group. */
   function noteOf({ people, isAway }: GroupRow): string | undefined {
     if (isAway) return t('groups.away');
