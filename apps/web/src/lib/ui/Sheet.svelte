@@ -33,6 +33,10 @@
   });
 
   let dialog: HTMLDialogElement | undefined = $state();
+  /** Lies on the lower edge of the last thing in the sheet. */
+  let end: HTMLElement | undefined = $state();
+  /** Whether there is more below what can be seen. */
+  let goesOn = $state(false);
   let hears = false;
   /** When it opened, by the clock of the events. */
   let openedAt = 0;
@@ -63,6 +67,20 @@
       // A caller may take the sheet off the page while it is open, and then the browser gives nothing back.
       if (!shown?.isConnected && opener instanceof HTMLElement)
         opener.focus({ preventScroll: true });
+    };
+  });
+
+  // The browser tells it for each reason there is: a scroll, a turn of the phone, larger text, more words.
+  $effect(() => {
+    if (!visible || dialog === undefined || end === undefined) return;
+    const watch = new IntersectionObserver(
+      (all) => (goesOn = all.at(-1)?.isIntersecting === false),
+      { root: dialog },
+    );
+    watch.observe(end);
+    return () => {
+      watch.disconnect();
+      goesOn = false;
     };
   });
 
@@ -113,6 +131,8 @@
     >
     <div class="content">{@render children()}</div>
     {#if actions}<div class="actions">{@render actions()}</div>{/if}
+    <span class="end" bind:this={end}></span>
+    {#if goesOn}<span class="below"></span>{/if}
   </div>
 </dialog>
 
@@ -219,5 +239,25 @@
     flex-direction: column;
     gap: var(--space-3);
     margin-block-start: var(--space-2);
+  }
+
+  /* Neither of the two takes any room. */
+  .end {
+    flex: none;
+    height: 1px;
+    margin-block-start: calc(-1px - var(--space-3));
+  }
+
+  /* A sheet that is cut between two lines would look as if it ended there. */
+  .below {
+    position: sticky;
+    inset-block-end: 0;
+    flex: none;
+    height: 32px;
+    margin-block-start: calc(-32px - var(--space-3));
+    margin-inline: calc(-1 * max(var(--space-4), var(--sai-left)))
+      calc(-1 * max(var(--space-4), var(--sai-right)));
+    background: linear-gradient(transparent, color-mix(in srgb, var(--control) 45%, transparent));
+    pointer-events: none;
   }
 </style>
