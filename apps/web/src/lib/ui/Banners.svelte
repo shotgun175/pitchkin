@@ -84,9 +84,8 @@
       update: update.state,
       isKept,
       isInstalled: isOnHomeScreen,
-      // Whoever is on the way in has something else to do.
-      // i18n-lint words: the hint that there is none
-      hint: path.startsWith('/i/') ? 'none' : hint,
+      hint,
+      isHome: path === '/',
       hasSignup: signup !== null,
       lacksCodes: (word?.codes ?? null) !== null,
       settings: settings.value,

@@ -48,7 +48,7 @@ const pages: Record<ListCheck, { good: Record<string, string>; bad: [string, str
         'one large label of two for a file that nobody sees':
           '<label for="file">A file</label><label class="control" for="file">Pick</label><input id="file" type="file" hidden>',
         'a file that a button picks':
-          '<input type="file" hidden><button class="control">Pick</button>',
+          '<label for="file" hidden>A file</label><input id="file" type="file" hidden><button class="control">Pick</button>',
         'a place that only tells something': '<p role="status">Saved</p>',
       },
       bad: [
@@ -94,6 +94,7 @@ const pages: Record<ListCheck, { good: Record<string, string>; bad: [string, str
       good: {
         'buttons in a card': `<section style="overflow: hidden">${'<button class="control">Go</button>'.repeat(3)}</section>`,
         'a list that scrolls': `<div style="height: 90px; overflow-y: auto">${'<button class="control">Go</button>'.repeat(9)}</div>`,
+        'a list that scrolls in a box that hides': `<div style="overflow: hidden; height: 90px"><div style="height: 90px; overflow-y: auto">${'<button class="control">Go</button>'.repeat(9)}</div></div>`,
         'a strip that goes sideways': `<div style="display: flex; overflow-x: auto">${'<button class="control" style="flex: none">Go</button>'.repeat(9)}</div>`,
         'a link in low lines':
           '<h1 style="line-height: 1; overflow: hidden">Going <a href="#a">home</a></h1>',
@@ -134,6 +135,16 @@ const pages: Record<ListCheck, { good: Record<string, string>; bad: [string, str
           'a button below the window that stays there',
           '<button class="control" style="position: fixed; bottom: -20px">Save</button>',
           'button "Save" is higher than its place, the page',
+        ],
+        [
+          'a button above the window that stays there while the page scrolls',
+          `<button class="control" style="position: fixed; top: -20px">Save</button>${'<p>word</p>'.repeat(60)}<script>scrollTo(0, 500)</script>`,
+          'button "Save" is higher than its place, the page',
+        ],
+        [
+          'the label of a box that nobody sees',
+          `<div style="height: 20px; overflow: hidden"><label class="control"><input type="checkbox" ${ONE_PIXEL}> On</label></div>`,
+          'label "On" is higher than its place, div',
         ],
         [
           'a button above the start of a list that scrolls',
@@ -361,6 +372,13 @@ test('tabProblems finds what Tab misses, leads astray or does not show', async (
     ),
   ).toBe('');
 
+  // A list that has scrolled already lies no lower for that.
+  expect(
+    await walk(
+      `<div style="display: flex; flex-direction: column-reverse">${button('One')}
+        <div style="height: 200px; overflow: auto; scroll-padding: 16px"><p style="height: 400px"></p>${button('Two')}</div></div>`,
+    ),
+  ).toContain('button "Two" comes after button "One", which is below it');
   const walkDialog = async (body: string): Promise<string> => {
     await show(page, body);
     await page.evaluate(() => document.querySelector('dialog')?.showModal());
@@ -411,7 +429,7 @@ test('movement finds what moves by itself and what a tap sets going', async ({ p
       requestAnimationFrame(() => two?.animate({ opacity: 0 }, 9_000));
     }),
   );
-  await (await tapped.evaluateHandle((all) => all.toTap())).asElement()?.tap();
+  await (await tapped.evaluateHandle((all) => all.toTap(0))).asElement()?.tap();
   expect(await tapped.evaluate((all) => all.movement())).toEqual([
     'p "One" moves',
     'p "Two" moves',
@@ -427,7 +445,7 @@ test('the tap leads to no new document', async ({ page }) => {
   );
   await page.goto('/');
   const checks = await checksIn(page);
-  await (await checks.evaluateHandle((all) => all.toTap())).asElement()?.tap();
+  await (await checks.evaluateHandle((all) => all.toTap(0))).asElement()?.tap();
   expect(await checks.evaluate((all) => all.movement())).toEqual([]);
   expect(new URL(page.url()).pathname).toBe('/');
   // What the app answers itself, as its router does, goes on.
@@ -437,7 +455,7 @@ test('the tap leads to no new document', async ({ page }) => {
       document.body.animate({ opacity: 0 }, 9_000);
     }),
   );
-  await (await checks.evaluateHandle((all) => all.toTap())).asElement()?.tap();
+  await (await checks.evaluateHandle((all) => all.toTap(0))).asElement()?.tap();
   expect(await checks.evaluate((all) => all.movement())).toEqual(['the page moves']);
 });
 
@@ -459,6 +477,9 @@ test('axe also tells of a contrast that it is not sure of, but in what is listed
   await show(page, pale('card'));
   expect(await axeProblems(page)).toEqual(['color-contrast, not sure (bgGradient): b']);
   expect(await axeProblems(page, ['color-contrast'])).toEqual([]);
+  // Of other rules only what is wrong for certain counts.
+  await show(page, '<main><input aria-label="Name" aria-describedby="nobody"></main>');
+  expect(await axeProblems(page)).toEqual([]);
   await show(page, pale('tile'));
   expect(await axeProblems(page)).toEqual([]);
 
@@ -475,7 +496,43 @@ test('axe also tells of a contrast that it is not sure of, but in what is listed
   };
   expect(await dialog('')).toEqual([]);
   expect(await dialog(pale('card'))).toEqual(['color-contrast, not sure (bgGradient): b']);
-  await expect(page.getByText('Behind')).toBeVisible();
+});
+
+test('axe leaves the page as it was, also when it fails', async ({ page }) => {
+  await show(
+    page,
+    `<p>Behind</p><dialog style="visibility: inherit;"><button class="control">Done</button></dialog>`,
+  );
+  await page.evaluate(() => {
+    document.body.style.visibility = 'visible';
+    document.querySelector('dialog')?.showModal();
+  });
+  const styles = (): Promise<(string | null)[]> =>
+    page.evaluate(() =>
+      [document.body, document.querySelector('dialog')].map(
+        (element) => element?.getAttribute('style') ?? null,
+      ),
+    );
+  const before = await styles();
+  const texts = async (): Promise<string[]> =>
+    (await checksIn(page)).evaluate((all) => all.untranslated());
+  const seen = await texts();
+  expect(seen).toHaveLength(2);
+
+  expect(await axeProblems(page)).toEqual([]);
+  expect(await styles()).toEqual(before);
+  expect(await texts()).toEqual(seen);
+  // Hidden while axe looks, and there again after it failed.
+  await page.evaluate(() =>
+    Object.assign(window, {
+      axe: {
+        run: () => Promise.reject(new Error(getComputedStyle(document.body).visibility)),
+      },
+    }),
+  );
+  await expect(axeProblems(page)).rejects.toThrow('hidden');
+  expect(await styles()).toEqual(before);
+  expect(await texts()).toEqual(seen);
 });
 
 test('only a screen without a network may say that the API was not reached', async ({

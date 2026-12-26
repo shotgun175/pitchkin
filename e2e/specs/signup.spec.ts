@@ -25,9 +25,8 @@ const isIn = (page: Page): Promise<void> =>
   expect(page.getByRole('link', { name: 'Friends', exact: true })).toBeVisible();
 const newEmail = (): string => `new-${newShortId(rng).toLowerCase()}@example.com`;
 
-/** Waits until the server has said that the invite is good; the first request of a run may take its time. */
-const opensInvite = (page: Page): Promise<void> =>
-  expect(heading(page, TITLE)).toBeVisible({ timeout: 15_000 });
+/** Waits until the server has said that the invite is good. */
+const opensInvite = (page: Page): Promise<void> => expect(heading(page, TITLE)).toBeVisible();
 
 /** Fills in the form for an email and a password, and sends it. */
 async function type(page: Page, email: string, password = PASSWORD): Promise<void> {
@@ -291,9 +290,7 @@ test('what a guest left goes only with a yes, and only when there is an account'
   const { id, path } = await group(ana, { name: 'Lakeside trip', seats: ['Bo'] });
   const { page, context } = await guest(path, 'Bo');
   await page.goto('/');
-  // The first list comes after three requests, which takes its time on a busy computer.
-  const trip = page.getByRole('link', { name: 'Lakeside trip' });
-  await expect(trip).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('link', { name: 'Lakeside trip' })).toBeVisible();
   await leaveUnsent(page, id, 'Kim Kowalski');
   await context.clearCookies();
   await page.reload();

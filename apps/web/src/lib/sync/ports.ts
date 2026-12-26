@@ -24,7 +24,9 @@ export type Reply =
     }
   /** An error page that is not ours, such as Cloudflare's. */
   | { kind: 'blocked'; status: number }
-  | { kind: 'offline' };
+  | { kind: 'offline' }
+  /** This page ended the request, because the session is over for which it was sent. */
+  | { kind: 'ended' };
 
 /** Sends one request to the API. It never throws. */
 export interface Transport {

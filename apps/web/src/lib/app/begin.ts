@@ -5,6 +5,7 @@ import { leave, type Go } from './leave.svelte';
 import { watchInstall } from './install.svelte';
 import { giveBack, watchLinks } from './links';
 import { watchTaps } from './page';
+import { useTheme } from './theme';
 import { watchForms } from './typing';
 import { update } from './update.svelte';
 
@@ -35,6 +36,9 @@ export async function begin(go: Go, app: () => App): Promise<void> {
   }
   // From here on the app sees to its updates by itself, whatever else goes wrong.
   window.__pkAlive = true;
-  await i18n.use(await peekSetting('language'));
+  await Promise.all([
+    peekSetting('theme').then(useTheme),
+    peekSetting('language').then((language) => i18n.use(language)),
+  ]);
   void running.start();
 }

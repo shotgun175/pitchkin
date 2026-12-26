@@ -4,7 +4,7 @@ import { opened } from '../../../src/lib/app/links';
 import { webLock } from '../../../src/lib/app/lock';
 import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
 import { DexieStore } from '../../../src/lib/db/store';
-import { SYNC_LOCK, type Reply } from '../../../src/lib/sync';
+import { OUTBOX_LOCK, SYNC_LOCK, type Reply } from '../../../src/lib/sync';
 import { addBill, G, queued } from '../../node/sync/helpers/make';
 import { ANA, BRUNO } from '../../node/sync/helpers/phone';
 import { deleteDatabase, until } from '../db/names';
@@ -47,6 +47,14 @@ async function typed(app: App, count: number): Promise<void> {
   await world.network(false);
   for (let n = 1; n <= count; n += 1) await app.create(addBill(n));
 }
+
+/** Lets localStorage take nothing, until the function that this gives is called. */
+const full = (): (() => void) => {
+  const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('full', 'QuotaExceededError');
+  });
+  return () => spy.mockRestore();
+};
 
 describe('a sign-out', () => {
   it('asks first when something was not sent, and does nothing', async () => {
@@ -340,14 +348,6 @@ describe('a sign-out', () => {
     expect(outs()).toBe(1);
     expect(await leftovers(world.name)).toEqual([]);
   });
-
-  /** Lets localStorage take nothing, until the function that this gives is called. */
-  const full = (): (() => void) => {
-    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new DOMException('full', 'QuotaExceededError');
-    });
-    return () => spy.mockRestore();
-  };
 
   it('says that it is not finished when the phone cannot even remember that', async () => {
     const app = await world.started();
@@ -784,6 +784,54 @@ describe('a sign-out that could not delete everything', () => {
     },
   );
 
+  it.each(['while the first one is at it', 'as both of them begin'])(
+    'is finished for two tabs though a screen of the second reads the settings %s',
+    async (when) => {
+      setMarker();
+      const [one, two] = [world.tab(), world.tab()];
+      const reads = (): Promise<unknown> => two.settings.all().catch(() => undefined);
+      let read = false;
+      world.before = async (r) => {
+        if (r.path !== SIGN_OUT) return null;
+        if (!read) await reads();
+        read = true;
+        await deleteDatabase(world.name);
+        return signsOut(r);
+      };
+      const starts = [one.start(), two.start()];
+      if (when === 'as both of them begin') {
+        read = true;
+        await reads();
+      }
+      await Promise.all(starts);
+      await world.quiet();
+      await world.pass(3 * SECOND);
+      expect([one, two].map(({ phase, reason }) => [phase, reason])).toEqual([
+        ['signed_out', null],
+        ['signed_out', null],
+      ]);
+      expect(await two.settings.all()).toMatchObject({ language: 'auto' });
+    },
+  );
+
+  it('is no matter for a screen that reads the settings while another tab empties the phone', async () => {
+    setMarker();
+    world.before = signsOut;
+    // The start waits for its turn at the queue before it looks at the marker again.
+    let letGo = (): void => undefined;
+    const held = webLock.run(OUTBOX_LOCK, () => new Promise<void>((done) => (letGo = done)));
+    const app = world.tab();
+    const start = app.start();
+    await until(async () => ((await navigator.locks.query()).pending ?? []).length > 0);
+    await app.settings.all().catch(() => undefined);
+    await deleteDatabase(world.name);
+    letGo();
+    await Promise.all([held, start]);
+    await world.quiet();
+    expect([app.phase, app.reason, app.pending]).toEqual(['signed_out', null, false]);
+    expect(await app.settings.all()).toMatchObject({ language: 'auto' });
+  });
+
   it('opens nothing on a page that is closed while it finishes', async () => {
     setMarker();
     const app = world.tab();
@@ -797,21 +845,28 @@ describe('a sign-out that could not delete everything', () => {
     expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(world.name);
   });
 
-  it('is finished at the next start also when the phone was signed out from elsewhere', async () => {
-    const app = await world.started();
-    await caches.open('receipts');
-    world.before = () => problem(401, 'device_revoked');
-    vi.spyOn(CacheStorage.prototype, 'delete').mockRejectedValue(new Error('no'));
-    await world.pass(31 * SECOND);
-    await until(() => app.phase === 'ended');
-    expect(hasMarker()).toBe(true);
-    vi.restoreAllMocks();
-    await world.stop(app);
-    world.before = () => problem(401, 'signed_out');
-    const next = await world.started();
-    expect(next).toMatchObject({ phase: 'signed_out', pending: false });
-    expect(await leftovers(world.name)).toEqual([`database:${world.name}`]);
-  });
+  it.each(['', ' and had no room to remember it before the wipe'])(
+    'is finished at the next start also when the phone was signed out from elsewhere%s',
+    async (more) => {
+      const app = await world.started();
+      await caches.open('receipts');
+      world.before = () => problem(401, 'device_revoked');
+      const hasRoom = more === '' ? null : full();
+      vi.spyOn(CacheStorage.prototype, 'delete').mockImplementation(() => {
+        hasRoom?.();
+        return Promise.reject(new Error('no'));
+      });
+      await world.pass(31 * SECOND);
+      await until(() => app.phase === 'ended');
+      expect(hasMarker()).toBe(true);
+      vi.restoreAllMocks();
+      await world.stop(app);
+      world.before = () => problem(401, 'signed_out');
+      const next = await world.started();
+      expect(next).toMatchObject({ phase: 'signed_out', pending: false });
+      expect(await leftovers(world.name)).toEqual([`database:${world.name}`]);
+    },
+  );
 });
 
 describe('a phone that was signed out from elsewhere', () => {

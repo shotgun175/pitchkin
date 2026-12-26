@@ -52,14 +52,7 @@ export class World {
       rng: seededRng(this.tabs.size + 1),
       version: '1.0.0',
       transport: {
-        send: async (r) => {
-          const request = JSON.parse(JSON.stringify(r)) as Request;
-          this.requests.push(request);
-          const instead = await this.before(request);
-          if (instead !== null) return instead;
-          if (!this.isOnline) return { kind: 'offline' };
-          return this.server.handle(this.session, request, this.timers.clock.now());
-        },
+        send: (r) => this.ask(r),
       },
       isOnline: () => this.isOnline,
       isVisible: () => this.isVisible,
@@ -69,6 +62,16 @@ export class World {
     });
     this.tabs.add(app);
     return app;
+  }
+
+  /** Asks the server, as the browser does for any tab. */
+  async ask(r: Request): Promise<Reply> {
+    const request = JSON.parse(JSON.stringify(r)) as Request;
+    this.requests.push(request);
+    const instead = await this.before(request);
+    if (instead !== null) return instead;
+    if (!this.isOnline) return { kind: 'offline' };
+    return this.server.handle(this.session, request, this.timers.clock.now());
   }
 
   /** Opens the app in a new tab and waits until it knows who is here and its first round is over. */

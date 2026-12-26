@@ -24,6 +24,7 @@ const HEED = 120_000;
 export const LOST: readonly string[] = [
   'offline',
   'blocked',
+  'ended',
   'internal',
   'unknown',
   'quota_exhausted',

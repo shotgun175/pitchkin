@@ -156,7 +156,12 @@ function checkLanded(w: World, book: Book, op: LogOp, typed: Typed): void {
         seat_id === op.actor_seat_id &&
         carriers.some(({ id }) => id === device_id),
     );
-    const isTheirs = claimer !== null || op.actor_seat_id === seat || isJoined;
+    // It may have joined once more in the same step. The log tells by which name it was there until then.
+    const joined = book.ops.findLast(
+      ({ kind: k, device_id }) => k === 'device.join' && device_id === op.device_id,
+    );
+    const wasJoined = joined?.actor_seat_id === op.actor_seat_id;
+    const isTheirs = claimer !== null || op.actor_seat_id === seat || isJoined || wasJoined;
     must(isTheirs, 'in the name of who typed it', () => story);
   } else {
     // A phone hears only with its next round that a restore gave it the name before its last join back.
@@ -232,6 +237,9 @@ function readOps(w: World, isOldLedger: boolean): void {
     if (typed !== undefined && op.kind === 'group.create') started.push([book, typed]);
     else if (typed !== undefined && !(isOldLedger && w.landed.has(row.op_id)))
       checkLanded(w, book, op, typed);
+    const isNew = book.last(op.entity_id) === undefined;
+    if (isNew && !isOldLedger && w.everMade.has(op.entity_id)) w.cameBack.add(op.entity_id);
+    w.everMade.add(op.entity_id);
     book.add(op);
     if (typed === undefined) continue;
     const place = w.landed.get(row.op_id);
@@ -598,7 +606,7 @@ async function checkUpToDate(w: World, phone: SimPhone, except: string | null): 
 
 /** Checks a round that nothing else happened beside. */
 async function checkRound(w: World, round: RoundSeen, hasMishap: boolean): Promise<void> {
-  const { phone, outcome, requests, at } = round;
+  const { phone, outcome, requests, at, asked } = round;
   const { status } = outcome;
   const trouble = w.trouble.get(phone.name);
   const { nextAt } = await phone.memory.meta();
@@ -609,6 +617,8 @@ async function checkRound(w: World, round: RoundSeen, hasMishap: boolean): Promi
   if (status === 'done') must(waits === GAP, 'after a good round comes the gap', () => waits);
   if (status === 'waiting' || status === 'offline')
     must(waits >= GAP, 'a phone never asks again at once', () => [status, waits]);
+  // In a step of several acts somebody may have changed something after the round.
+  if (w.net.exchanges.length > asked) return;
   if (status === 'done' && trouble === undefined) await checkUpToDate(w, phone, null);
   // One thing that cannot be done keeps nothing else from the phone.
   if (trouble === undefined || trouble.rounds < USED_TO_IT || hasMishap) return;
@@ -812,8 +822,8 @@ export async function checkInvariants(w: World): Promise<void> {
 }
 
 /** Says whether a thing never was, or was deleted at some time. */
-const isOrWasGone = (book: Book | undefined, id: string): boolean =>
-  book?.things.get(id)?.some(({ state }) => isGone(state)) !== false;
+const isOrWasGone = (w: World, book: Book | undefined, id: string): boolean =>
+  w.cameBack.has(id) || book?.things.get(id)?.some(({ state }) => isGone(state)) !== false;
 
 /** What an older ledger may have changed since somebody typed: names, bills and groups come and go. */
 const isFromBefore = (w: World, typed: Typed | undefined): boolean =>
@@ -833,11 +843,13 @@ function isRightReason(
   if (isFromBefore(w, typed)) return true;
   const book = w.books.get(g);
   const wasIn = w.everIn.get(phone.name)?.has(g) === true;
-  const onBill = (): (Json | undefined)[] =>
-    op.k === 'expense.put'
-      ? namesOn(op.s as unknown as Json).map((id) => book?.last(id)?.state)
-      : [];
+  const named = (): string[] => (op.k === 'expense.put' ? namesOn(op.s as unknown as Json) : []);
+  const onBill = (): (Json | undefined)[] => named().map((id) => book?.last(id)?.state);
   const isOut = wasIn && places?.has(g) !== true;
+  // Somebody may take a new group back in one tab while they type in it in another.
+  const isTakenBack = [...w.typed.values()].some(
+    (each) => each.op.k === 'group.create' && each.op.g === g && w.letGo.has(each.op.id),
+  );
   // The reason is that of the phone, which may have had another name since the change was typed. A log that
   // was erased says nothing.
   const names = [...(w.lastAs.get(`${phone.name}/${g}`) ?? [])];
@@ -854,6 +866,7 @@ function isRightReason(
       return op.k === 'group.create' && op.create.seat.name === ' ';
     // A group that never was, or in which the phone is, is not one that it left.
     case 'not_found':
+      return isOut || (isTakenBack && places?.has(g) !== true);
     case 'unknown':
     case 'link_reset':
     case 'signed_out':
@@ -869,11 +882,11 @@ function isRightReason(
     case 'removed':
       return isOut && was(({ state }) => state['st'] !== 'active');
     case 'seat_unknown':
-      return onBill().includes(undefined);
+      return onBill().includes(undefined) || named().some((id) => w.cameBack.has(id));
     case 'seat_inactive':
       return onBill().some((state) => state !== undefined && state['st'] !== 'active');
     case 'target_missing':
-      return op.k === 'comment.add' && isOrWasGone(book, String((op.s as { on: unknown }).on));
+      return op.k === 'comment.add' && isOrWasGone(w, book, String((op.s as { on: unknown }).on));
     case 'group_deleted':
       return book === undefined || book.ops.some(({ kind }) => kind === 'group.delete');
     default:

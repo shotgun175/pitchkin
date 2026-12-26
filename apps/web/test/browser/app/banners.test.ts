@@ -342,6 +342,14 @@ describe('the banners say', () => {
     await say(INSTALL);
   });
 
+  it('how to get to the Home Screen only above the list of groups', async () => {
+    const props = { app: app.asApp, update, leave: { to }, device: ANDROID };
+    const { rerender } = await render(Banners, { ...props, path: '/' });
+    await say(INSTALL);
+    await rerender({ path: '/new' });
+    await say();
+  });
+
   it('what the owner has to say, as text, until it was read', async () => {
     const text = '<img src=x onerror=alert(1)> <a href="https://example.com">Back at 6</a>';
     app.notices({ id: 'one', code: 'info', since: NOW, text });

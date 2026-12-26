@@ -128,7 +128,7 @@ To add a screen:
 
 1. Add an entry to `SCREENS`: an `id` of small letters and hyphens, the `route` as the folder of its `+page.svelte` says it (`/g/[id]`), `core: true` for the few that every pull request checks, and `open`. A page without an entry fails `screens-complete.spec.ts`.
 2. `open` gets a world (`e2e/world.ts`): `visitor()`, `robin()` and `bo()` give a new phone with an empty page, and `trip()` the link to the group they share. Go to the screen, wait for something that only the finished screen shows, and return the page. Never wait for a time. A screen whose phone has no network says `isOffline: true`; only there may the browser write that a request to the API did not arrive.
-3. Robin, Bo and the trip are shared by all the screens of a run. A screen that changes them makes people of its own with `w.people`. The sweep taps the first link or button of the screen, or of the dialog in front, so that counts as a change too.
+3. Robin, Bo and the trip are shared by all the screens of a run. A screen that changes them makes people of its own with `w.people`. The sweep taps the first link or button of the screen, or of the dialog in front, so that counts as a change too. It holds links back. When that control loads a new page on purpose, as "Continue" does after a sign-out, `loadsAnew` says why, and the next one is tapped instead.
 4. Run `npm run build:e2e`, then `npm run test:e2e -- sweep screens-complete`, and look at the pictures.
 
 A text that is no message of ours, such as a name, an amount or a date, needs `data-raw` around it. When axe is wrong about a screen, `e2e/a11y-exceptions.ts` can let one rule pass there, with a reason and a date; the other checks have no exceptions. What axe is not sure of about contrast, such as text on a picture or a gradient, counts as a fault, but for the elements that `UNSURE` in the same file names with the test that holds them. `e2e/specs/page-checks.spec.ts` shows for each check what it finds and what it lets pass, and `sweep-problems.spec.ts` that the sweep makes all of them.
@@ -145,7 +145,7 @@ What the sweep does not see, and what you have to look at in the pictures or try
 - the value of a field, the options of a `select`, words from the `content` of a style, and text that stands directly in an element with `display: contents`;
 - anything in a shadow root, except by axe;
 - an order that only runs from right to left, such as `row-reverse`, when Tab goes through it, and something to tap that has no role;
-- movement after any control but the first, which on most screens is the arrow back. The tap does not follow a link that loads a new document.
+- movement after any control but the first, which on most screens is the arrow back. The tap follows no link, so nothing is said about the way to another screen.
 
 ## Golden cases and frozen fixtures
 
@@ -212,6 +212,25 @@ A longer `MAY_SHOW` changes what the privacy notice promises, and a longer `MAY_
 `npm run check:bundle` builds the Worker as a deploy to production would, with wrangler's dry run, into a temporary folder. A deploy uploads the built app too, so run `npm run build` first. It needs no Cloudflare account and sends nothing. It compares the size of the upload, and the size after gzip, with `workerUpload` and `workerGzip` in `size-budgets.json`, in bytes. It also fails when the bundle holds code that only tests or the local sign-in emulator use.
 
 When a size is above its budget, first look at what made it grow: `npx wrangler deploy --dry-run --env="" --outdir=<a folder> --metafile=<a file>` in `apps/worker` writes the size of every module. A budget rises only in a pull request that says why. Cloudflare's free plan takes at most 3 MiB after gzip.
+
+## The size of the app
+
+`npm run check:size` measures the app that `npm run build` made and compares it with `size-budgets.json`. It prints one line for each figure:
+
+- `shellJsGzip`: the scripts that a phone loads before it shows the first page. These are the ones that `index.html` names, the root layout, the error page and the page `/`, and every script that one of them imports. A script that they load later, with `import()`, does not count.
+- `routeChunkGzip`: what a route adds to that. The line shows the route that adds most.
+- `cssGzip`: every style sheet of the build together.
+- `serviceWorkerGzip`: the service worker.
+- `precache`: every file that the service worker keeps on the phone, not compressed.
+- `fontFiles` and `fontFile`: how many font files there are, and the bytes of the largest.
+
+The names that end in `Gzip` are bytes after gzip at its highest level, each file by itself. When a figure is above its budget, look in `apps/web/.svelte-kit/output/client/.vite/manifest.json` which script a page imports, and load what the first page does not need with `import()`. A budget rises only in a pull request that says why.
+
+## The texts of the licenses
+
+Every build of the app writes `licenses.txt` (`scripts/licenses-txt.mjs`): our own license, the license and notice texts of each package whose code ships, the font, and the note that the name and the icon are not covered. Nobody keeps that list by hand. Vite writes down which files the app is made of (`apps/web/config/modules-plugin.ts`), and wrangler's dry run does so for the Worker. The versions come from `package-lock.json`. Vite and Rolldown are in the list when they put code of their own into the app, such as the helper that loads a script later.
+
+Every file at the top of a package counts whose name says license, copying, notice or third party. The build stops when a package that ships has no license text, is not in the lockfile, has another version there than in `node_modules`, or is there as a tool of development. In the first case ask its author for the text or use another package; in the last one move it from `devDependencies` to `dependencies`. `npm run check:build` compares the file with the packages of the build once more. Which ones these are is in `apps/web/.svelte-kit/shipped/`, which is not part of the build. So `check:build` works only in the clone that made the build: a workflow builds and checks in one job, and only then hands the build on.
 
 ## Vectors across runtimes
 

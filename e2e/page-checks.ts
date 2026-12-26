@@ -494,23 +494,29 @@ function inThePage(target: number) {
   }
 
   /**
-   * The first link or button, which a tap changes no setting with. The tabs come last. A link that the app
-   * does not answer itself leads nowhere from now on: a new document would take the checks away.
+   * Finds the first link or button, or the second, which a tap changes no setting with. The tabs come last.
+   * From now on no link leads anywhere: a new page would take the checks away. It is held back before the
+   * router of the app hears of the tap, which lets such a tap be.
    */
-  const toTap = (): HTMLElement | null => {
-    addEventListener('click', (event) => {
-      if (event.target instanceof Element && event.target.closest('a') !== null)
-        event.preventDefault();
-    });
+  function toTap(at: number): HTMLElement | null {
+    addEventListener(
+      'click',
+      (event) => {
+        if (event.target instanceof Element && event.target.closest('a') !== null)
+          event.preventDefault();
+      },
+      true,
+    );
     const all = controls(front()).filter(
       (element) => element.matches('a, button') && !element.matches(':disabled, [role="switch"]'),
     );
-    return all.find((element) => element.closest('nav') === null) ?? all[0] ?? null;
-  };
+    const tabs = all.filter((element) => element.closest('nav') !== null);
+    return [...all.filter((element) => !tabs.includes(element)), ...tabs][at] ?? null;
+  }
 
   return {
     ...{ widths, wholeHeight, smallTargets, cutControls, cutTexts, untranslated, covered },
-    ...{ beforeTheFirst, stop, neverReached, movement, toTap },
+    ...{ beforeTheFirst, stop, neverReached, movement, toTap, nameOf },
   };
 }
 
@@ -554,20 +560,18 @@ export async function axeProblems(page: Page, allowed: readonly string[] = []): 
   const found = await page.evaluate(
     async ({ values, unsure }) => {
       const dialog = [...document.querySelectorAll<HTMLElement>('dialog:modal')].at(-1);
-      if (dialog !== undefined) {
-        document.body.style.visibility = 'hidden';
-        dialog.style.visibility = 'visible';
-      }
-      const { violations, incomplete } = await (window as unknown as Required<Window>).axe.run(
-        document,
-        {
+      const parts = dialog === undefined ? [] : [document.body, dialog];
+      const before = parts.map(({ style }) => style.visibility);
+      parts.forEach(({ style }, at) => (style.visibility = at === 0 ? 'hidden' : 'visible'));
+      const { violations, incomplete } = await (window as unknown as Required<Window>).axe
+        .run(document, {
           runOnly: { type: 'tag', values },
           resultTypes: ['violations', 'incomplete'],
           elementRef: true,
-        },
-      );
-      document.body.style.visibility = '';
-      if (dialog !== undefined) dialog.style.visibility = '';
+        })
+        .finally(() => {
+          parts.forEach(({ style }, at) => (style.visibility = before[at] ?? ''));
+        });
       const list = (results: axe.Result[], more: string) =>
         results.flatMap(({ id, nodes }) =>
           nodes.map(({ target, element, any }) => {

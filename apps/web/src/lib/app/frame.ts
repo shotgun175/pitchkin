@@ -40,3 +40,6 @@ export function tabOf(path: string): string | null {
   if (/^\/g\/[^/]+$/.test(path)) return '/';
   return TABS.includes(path) ? path : null;
 }
+
+/** Where the arrow of a screen leads that everybody can read: to You, or to the start for who has no You. */
+export const backFrom = (phase: Phase): string => (phase === 'ready' ? '/you' : '/');

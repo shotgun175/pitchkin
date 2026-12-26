@@ -92,7 +92,7 @@ async function fingerprintOf(subscription: PushSubscription | null): Promise<str
 /** Says whether a browser refused because nobody has just tapped. */
 const wantsTap = (error: unknown): boolean => (error as Error).name === 'NotAllowedError';
 
-/** How a request ended: `down` when the server could not say, `left` when somebody else came before it was sent. */
+/** How a request ended: `down` when the server could not say, `left` when somebody else came. */
 type Sent = 'ok' | 'offline' | 'down' | 'invalid' | 'left';
 
 /** Says whether the server has to be asked again: it never heard of it, or could do nothing with it. */
@@ -357,6 +357,7 @@ export class PushNotices {
       ...(body === undefined ? {} : { body }),
     });
     if (reply.kind === 'offline') return 'offline';
+    if (reply.kind === 'ended') return 'left';
     if (reply.kind === 'blocked') return 'down';
     if (reply.kind === 'ok') return 'ok';
     const { code } = reply;

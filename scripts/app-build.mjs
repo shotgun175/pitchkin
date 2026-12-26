@@ -15,6 +15,7 @@ import { STAMP } from '../apps/web/src/lib/sw/stamp.ts';
 import { checkBuild, workerStamp } from './check-build.mjs';
 import { isMain } from './lib/cli.mjs';
 import { git, ownRoot } from './lib/git.mjs';
+import { writeLicenses } from './licenses-txt.mjs';
 
 /** @typedef {import('../apps/web/config/flavor.ts').Flavor} Flavor */
 /** @typedef {import('../apps/web/config/flavor.ts').FlavorName} FlavorName */
@@ -178,13 +179,20 @@ function runVite(root, flavor) {
  * Builds the app.
  *
  * @param {string[]} argv The arguments.
- * @param {{ root?: string, print?: (line: string) => void, warn?: (line: string) => void, check?: typeof checkBuild }} [parts]
- *   Another repository, what writes a line or a warning, and what checks the build, for a test.
+ * @param {{ root?: string, print?: (line: string) => void, warn?: (line: string) => void, check?: typeof checkBuild, licenses?: (root: string, flavor: FlavorName, folder: string) => Promise<void> }} [parts]
+ *   Another repository, what writes a line or a warning, what checks the build, and what writes the texts of
+ *   the licenses, for a test.
  * @returns {Promise<number>} The exit code.
  */
 export async function appBuild(
   argv,
-  { root = ownRoot(), print = console.log, warn = console.error, check = checkBuild } = {},
+  {
+    root = ownRoot(),
+    print = console.log,
+    warn = console.error,
+    check = checkBuild,
+    licenses = writeLicenses,
+  } = {},
 ) {
   const wanted = readArgs(argv);
   if (wanted === null) {
@@ -209,6 +217,7 @@ export async function appBuild(
     }
     const floor = join(folder, 'floor.js');
     writeFileSync(floor, withFloorTexts(readFileSync(floor, 'utf8'), texts));
+    await licenses(root, flavor.name, folder);
     // Last of all files, because it says what the others hold.
     const worker = join(folder, 'service-worker.js');
     if (!flavor.killSwitch)

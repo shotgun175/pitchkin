@@ -1,6 +1,9 @@
 import { expect, type Page } from '@playwright/test';
-import { newShortId } from '@pitchkin/engine';
+import { newEntityId, newShortId } from '@pitchkin/engine';
+import { randomText } from './people';
+import { clock } from './ports/clock';
 import { rng } from './ports/rng';
+import { hasWorker, queueComments } from './queue';
 import { NAMES, type World } from './world';
 
 /** A screen of the app in one of its states. handbook/testing.md says how to add one. */
@@ -12,14 +15,14 @@ export type Screen = {
   core?: true;
   /** Its phone has no network, so the browser may say that a request to the API did not arrive. */
   isOffline?: true;
+  /** Why its first control loads a new page. The sweep taps the next one instead, if there is one. */
+  loadsAnew?: string;
   /** Opens it on a phone of the world, and comes back when all of it is there. */
   open(w: World): Promise<Page>;
 };
 
 /** Waits for the heading of a screen, whatever the language. */
 const heading = (page: Page): Promise<void> => expect(page.locator('main h1')).toBeVisible();
-/** An invite asks the server one thing more than the other screens before there is anything to see. */
-const CHECKED = { timeout: 15_000 };
 /** Opens the list of groups of a phone, and waits until the trip is in it. */
 async function openGroups(page: Page, name: string): Promise<Page> {
   await page.goto('/');
@@ -40,7 +43,7 @@ async function openSignin(page: Page): Promise<Page> {
 async function openInvite(w: World): Promise<Page> {
   const page = await w.visitor();
   await page.goto((await w.people.invite()).path);
-  await expect(page.locator('main form')).toBeVisible(CHECKED);
+  await expect(page.locator('main form')).toBeVisible();
   return page;
 }
 
@@ -57,6 +60,66 @@ async function openVerify(w: World): Promise<{ page: Page; email: string }> {
   await expect(fields).toHaveCount(0);
   await expect(page.locator('main form button')).toBeVisible();
   return { page, email };
+}
+/** Opens a page with fixed texts, and waits for its title. */
+async function openPage(page: Page, path: string): Promise<Page> {
+  await page.goto(path);
+  await heading(page);
+  return page;
+}
+/** Opens the screen You, and waits until it has read the settings. */
+async function openYou(page: Page): Promise<Page> {
+  await page.goto('/you');
+  // The language decides the words, so it looks for what everybody has: how the app is to look.
+  await expect(page.getByRole('radio').first()).toBeVisible();
+  return page;
+}
+
+/**
+ * How long a group may take to be there the first time. In the WebKit of these tests every request to the
+ * database of the phone takes a tick of the clock of Windows, about 15 ms, to read as well as to write, and a
+ * group takes hundreds. That says nothing of a real phone. The server of the tests can be slow as well.
+ */
+const FIRST_TIME = { timeout: 15_000 };
+
+/** Makes a group for a screen that changes it, and opens it on the phone of its maker. */
+async function openOwnGroup(w: World): Promise<{ page: Page; g: string }> {
+  const owner = await w.people.account(NAMES.robin);
+  const { id } = await w.people.group(owner, { name: NAMES.trip, seats: [NAMES.bo] });
+  await owner.page.goto(`/g/${id}`);
+  await expect(owner.page.locator('main li')).toHaveCount(2, FIRST_TIME);
+  return { page: owner.page, g: id };
+}
+/** Adds a person on the screen of a group. */
+async function addPerson(page: Page, name: string): Promise<void> {
+  const before = await page.locator('main li').count();
+  await page.locator('main button[data-kind="spark"]').click();
+  // A sheet that has just opened is deaf to a tap, but not to a key.
+  await page.locator('dialog[open] input').fill(name);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main li')).toHaveCount(before + 1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+}
+
+/** A guest who has added somebody to a group without a network, which the phone then still has not. */
+async function openUnsent(w: World): Promise<Page> {
+  const owner = await w.people.account(NAMES.robin);
+  const { id, path } = await w.people.group(owner, { name: NAMES.trip, seats: [NAMES.bo] });
+  const { page } = await w.people.guest(path, NAMES.bo);
+  await page.goto(`/g/${id}`);
+  await expect(page.locator('main li')).toHaveCount(2, FIRST_TIME);
+  await page.context().setOffline(true);
+  await addPerson(page, 'Kim');
+  return page;
+}
+/** Signs in on the screen that is open, which leads to a question before the password is sent. */
+async function askAtSignin(page: Page): Promise<void> {
+  await page.locator('main input[type="email"]').fill('nobody@example.com');
+  await page.locator('main input[type="password"]').fill('four words for nobody');
+  await page.keyboard.press('Enter');
+  // The first question holds another sheet, which is closed.
+  await expect(page.locator('dialog[open] h2').first()).toBeVisible();
 }
 
 /** Every screen of the app. The sweep looks at each of them. */
@@ -137,7 +200,7 @@ export const SCREENS: readonly Screen[] = [
       const page = await w.visitor();
       const { path } = await w.people.invite();
       await page.goto(`${path.slice(0, -4)}AAAA`);
-      await expect(page.locator('main h1')).toBeVisible(CHECKED);
+      await expect(page.locator('main h1')).toBeVisible();
       return page;
     },
   },
@@ -157,6 +220,128 @@ export const SCREENS: readonly Screen[] = [
     },
   },
   {
+    id: 'signin-kept',
+    route: '/signin',
+    open: async (w) => {
+      const page = await openUnsent(w);
+      // The session of the guest ends, and what they made stays.
+      await page.context().clearCookies();
+      await page.context().setOffline(false);
+      await page.goto('/');
+      await expect(page.locator('main a[href="/signin"]')).toBeVisible();
+      await askAtSignin(await openSignin(page));
+      return page;
+    },
+  },
+  {
+    id: 'signin-unsent',
+    route: '/signin',
+    isOffline: true,
+    open: async (w) => {
+      const page = await openUnsent(w);
+      // The network is back, but what the guest made does not get through. Playwright's own way to stop a request
+      // does not work in WebKit once the service worker has the page.
+      await page.addInitScript(() => {
+        const { fetch: send } = window;
+        window.fetch = (url, init) =>
+          url === '/api/sync' ? Promise.reject(new TypeError('no network')) : send(url, init);
+      });
+      await page.context().setOffline(false);
+      await askAtSignin(await openSignin(page));
+      return page;
+    },
+  },
+  {
+    id: 'new-group',
+    route: '/new',
+    open: async (w) => {
+      const page = await w.robin();
+      await page.goto('/new');
+      await expect(page.locator('main form button[type="submit"]')).toBeEnabled();
+      return page;
+    },
+  },
+  {
+    id: 'group',
+    route: '/g/[id]',
+    core: true,
+    open: async (w) => {
+      const page = await w.robin();
+      await page.goto(`/g/${(await w.trip()).id}`);
+      await expect(page.locator('main li')).toHaveCount(4, FIRST_TIME);
+      return page;
+    },
+  },
+  {
+    id: 'group-pending',
+    route: '/g/[id]',
+    isOffline: true,
+    open: async (w) => {
+      const { page } = await openOwnGroup(w);
+      await page.context().setOffline(true);
+      await expect(page.locator('[data-banner="offline"]')).toBeVisible();
+      await addPerson(page, 'Kim');
+      return page;
+    },
+  },
+  {
+    id: 'group-refused',
+    route: '/g/[id]',
+    isOffline: true,
+    open: async (w) => {
+      const { page, g } = await openOwnGroup(w);
+      await page.context().setOffline(true);
+      await addPerson(page, 'Kim');
+      // Meanwhile somebody deletes the group, and brings it back once the server has refused Kim.
+      const life = (k: 'group.delete' | 'group.restore', b: number): Promise<unknown> =>
+        w.people.sendOps(page.context(), [
+          { id: newEntityId(clock, rng), g, at: clock.now(), k, b, ep: 1 },
+        ]);
+      await life('group.delete', 1);
+      await page.context().setOffline(false);
+      await expect(page.locator('main li button')).toHaveCount(2);
+      await life('group.restore', 2);
+      await page.evaluate(() => dispatchEvent(new Event('online')));
+      await expect(page.locator('main button[data-kind="spark"]')).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'group-deleted',
+    route: '/g/[id]',
+    open: async (w) => {
+      const { page, g } = await openOwnGroup(w);
+      await w.people.sendOps(page.context(), [
+        { id: newEntityId(clock, rng), g, at: clock.now(), k: 'group.delete', b: 1, ep: 1 },
+      ]);
+      await page.reload();
+      // At first the phone shows what it had; the banner comes with the first answer of the server.
+      await expect(page.locator('main [data-tone="warn"]')).toBeVisible();
+      await expect(page.locator('main button[data-kind="spark"]')).toBeHidden();
+      return page;
+    },
+  },
+  {
+    id: 'group-gone',
+    route: '/g/[id]',
+    open: async (w) => {
+      const page = await w.robin();
+      await page.goto(`/g/${newEntityId(clock, rng)}`);
+      await expect(page.locator('main > button[data-kind="main"]')).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'settings',
+    route: '/g/[id]/settings',
+    open: async (w) => {
+      const { page, g } = await openOwnGroup(w);
+      await page.goto(`/g/${g}/settings`);
+      await expect(page.locator('main button[data-kind="danger"]')).toBeEnabled();
+      return page;
+    },
+  },
+  {
     id: 'error',
     route: '/',
     open: async (w) => {
@@ -169,6 +354,7 @@ export const SCREENS: readonly Screen[] = [
   {
     id: 'ended',
     route: '/',
+    loadsAnew: 'Continue starts the app again without the account that ended',
     open: async (w) => {
       const { page, context } = await w.people.account('Sam');
       await page.goto('/');
@@ -182,6 +368,81 @@ export const SCREENS: readonly Screen[] = [
       await heading(page);
       return page;
     },
+  },
+  {
+    id: 'you',
+    route: '/you',
+    core: true,
+    open: async (w) => openYou(await w.robin()),
+  },
+  { id: 'you-guest', route: '/you', open: async (w) => openYou(await w.bo()) },
+  {
+    id: 'you-signout-ask',
+    route: '/you',
+    isOffline: true,
+    open: async (w) => {
+      const { page, context } = await w.people.account('Sam');
+      const { path } = await w.people.group({ context }, { name: 'Book club', seats: ['Kim'] });
+      await page.goto('/');
+      await expect(page.locator('main li small')).toBeVisible();
+      await hasWorker(page);
+      await context.setOffline(true);
+      await queueComments(page, path.slice('/g/'.length, path.indexOf('#')), 3);
+      await openYou(page);
+      // The phone of some projects has no touch.
+      await page.locator('main > button').last().click();
+      await expect(page.locator('dialog[open] strong')).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'about',
+    route: '/you/about',
+    open: async (w) => {
+      const page = await openPage(await w.robin(), '/you/about');
+      await expect(page.locator('.pk-diagnostics li').first()).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'activity',
+    route: '/activity',
+    open: async (w) => {
+      const page = await openGroups(await w.robin(), NAMES.trip);
+      await page.goto('/activity');
+      await expect(page.locator('main li').first()).toBeVisible();
+      return page;
+    },
+  },
+  {
+    id: 'activity-empty',
+    route: '/activity',
+    open: async (w) => {
+      // An account has its own sign-in there, so only a guest whose last place has ended sees none.
+      const { people } = w;
+      const { context } = await people.account('Sam');
+      const { id, path, secret } = await people.group(
+        { context },
+        { name: 'Book club', seats: [] },
+      );
+      const { page } = await people.guest(path, 'Kim');
+      const to = randomText(16);
+      const at = clock.now();
+      const { results } = await people.sendOps(context, [
+        { id: newEntityId(clock, rng), g: id, at, k: 'link.reset', link: { from: secret, to } },
+      ]);
+      expect(results.map(({ status }) => status)).toEqual([200]);
+      await page.goto('/activity');
+      await expect(page.locator('main h2')).toBeVisible();
+      return page;
+    },
+  },
+  { id: 'friends', route: '/friends', open: async (w) => openPage(await w.robin(), '/friends') },
+  { id: 'privacy', route: '/privacy', open: async (w) => openPage(await w.visitor(), '/privacy') },
+  {
+    id: 'safety',
+    route: '/help/safety',
+    open: async (w) => openPage(await w.visitor(), '/help/safety'),
   },
   {
     id: 'floor',

@@ -106,6 +106,8 @@
     justify-self: start;
     width: auto;
     min-width: 44px;
+    height: auto;
+    min-height: 44px;
     margin: calc(-1 * var(--space-3)) 0;
     place-items: center start;
     color: var(--accent);

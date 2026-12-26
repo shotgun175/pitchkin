@@ -1,4 +1,5 @@
 import { HOT_STATEMENTS } from '@pitchkin/db';
+import type { PhoneOp } from '@pitchkin/engine';
 import {
   Broken,
   checkInvariants,
@@ -16,6 +17,7 @@ import {
 import fc from 'fast-check';
 import { describe, expect, inject, it } from 'vitest';
 import { reviewList } from '../../../web/src/lib/sync/outbox';
+import type { OutboxItem } from '../../../web/src/lib/sync/types';
 import { DAILY } from '../../src/limits';
 import type { Db } from '../../src/ports/db';
 import { hear, PER_STORY, SEEDS, share, stories, tellAll, WIDE } from './hear';
@@ -197,6 +199,77 @@ const STORIES: Record<string, [phones: number, story: Story]> = {
       },
     ],
   ],
+  'a group that somebody uses twice at the moment in which it is put away as unused': [
+    12,
+    [
+      {
+        do: 'together',
+        steps: [
+          ...steps(['signUp', 3, 850, 343], ['dormant', 9, 850, 343]),
+          ...steps(['unclaim', 4, 850, 343], ['lose', 7, 850, 343]),
+        ],
+        order: [3, 1, 3, 1, 0, 1],
+      },
+      {
+        do: 'together',
+        steps: [
+          ...steps(['history', 5, 994, 548], ['dormant', 11, 296, 907]),
+          ...steps(['linkReset', 7, 685, 718], ['bill', 8, 40, 419]),
+        ],
+        order: [0, 3, 3, 3, 2, 3, 3, 2, 1, 3, 0, 3],
+      },
+    ],
+  ],
+  'a new group that is taken back in one tab while a bill for it is typed in another': [
+    3,
+    [
+      { do: 'group', p: 5, a: 9, b: 0 },
+      {
+        do: 'together',
+        steps: steps(['takeBack', 11, 815, 730], ['bill', 2, 815, 730]),
+        order: [],
+      },
+    ],
+  ],
+  'a bill for a name that an older ledger did not have, before the name is sent again': [
+    7,
+    [
+      ...steps(['claim', 9, 5, 728], ['rename', 8, 3, 0], ['person', 6]),
+      {
+        do: 'together',
+        steps: steps(['edit', 1, 829, 463], ['stop', 6, 829, 463]),
+        order: [3, 3, 3, 0, 0, 2, 1, 0, 2, 2, 1, 0],
+      },
+      ...steps(['travel', 0, 652, 456], ['shares', 1, 998, 788]),
+    ],
+  ],
+  'a comment on a bill that an older ledger did not have, before the bill is sent again': [
+    7,
+    [
+      ...steps(['claim', 9, 5, 728], ['rename', 8, 3, 0], ['bill', 6]),
+      {
+        do: 'together',
+        steps: steps(['edit', 1, 829, 463], ['stop', 6, 829, 463]),
+        order: [3, 3, 3, 0, 0, 2, 1, 0, 2, 2, 1, 0],
+      },
+      ...steps(['travel', 0, 652, 456], ['comment', 1, 0, 2]),
+    ],
+  ],
+  'a bill that lands under a new name nobody heard of, just before the phone joins once more': [
+    5,
+    [
+      { do: 'unheard', p: 9, a: 2, b: 0 },
+      {
+        do: 'together',
+        steps: steps(['unheard', 4, 3, 618], ['lose', 4, 3, 618], ['takeBack', 7, 3, 618]),
+        order: [2, 1],
+      },
+    ],
+  ],
+  'a group that comes back after the only round of a step, by a phone whose clock is behind': [
+    4,
+    steps(['skew', 6, 821], ['retry', 1, 0, 7]),
+  ],
   // The first number means a sign-out and then a join, the second that the answer is lost after its cookie.
   'an account that signs out and a guest who joins on its phone, and neither answer is heard': [
     3,
@@ -362,6 +435,81 @@ describe('phones against the real server', () => {
         text: answer.text.replace('"why":"link_reset"', `"why":"${why}"`),
       }));
       expect((await w.phone(5).memory.outbox()).map(({ reason }) => reason)).toEqual([why]);
+      await comeToRest(w);
+      await expect(checkQuiescent(w)).rejects.toThrow('what was refused was refused rightly');
+    },
+  );
+
+  // Only a start that was taken back, and that did not land after all, leaves a bill without a group.
+  it.each([
+    ['its start still waits', 1],
+    ['its start was on its way when it was taken back, and landed', 2],
+    ['the start that was taken back is that of another group', 2],
+  ])('a phone that takes a group for unknown though %s', async (why, p) => {
+    const w = await hear([], 3);
+    const phone = w.phone(p);
+    // The start of a guest is refused, and stays.
+    await go(w, steps(['group', p, 9]));
+    const start = (await phone.memory.outbox()).find(({ op }) => op.k === 'group.create');
+    expect(start).toBeDefined();
+    await comeToRest(w);
+    await checkQuiescent(w);
+    expect(w.landed.has(start?.id ?? '')).toBe(p === 2);
+    if (p === 2) w.letGo.add(start?.id ?? '');
+
+    const g = why.includes('another') ? w.newId() : (start?.g ?? '');
+    const head = { id: w.newId(), g, at: 0, e: w.newId(), b: 0 };
+    await w.type(phone, { ...head, k: 'expense.put', s: {} } as PhoneOp, null);
+    const item = (await phone.memory.outbox()).find(({ id }) => id === head.id) as OutboxItem;
+    await phone.memory.commit({ outboxPut: [{ ...item, reason: 'not_found' }] });
+    await expect(checkQuiescent(w)).rejects.toThrow('what was refused was refused rightly');
+  });
+
+  it('a phone that holds something else than the server after its round', async () => {
+    const w = await hear([], 3);
+    const phone = w.phone(1);
+    await doStep(w, { do: 'sync', p: 1, a: 0, b: 0 });
+    const [local] = await phone.memory.groups();
+    if (local === undefined || local.group === null) throw new Error('no group');
+    const group = { ...local, group: { ...local.group, name: 'Else' } };
+    await phone.memory.commit({ groups: [group] });
+    const rule = 'a phone that is up to date holds what the server holds';
+    await expect(checkInvariants(w)).rejects.toThrow(rule);
+  });
+
+  // The phone joined twice, and then another one did.
+  it.each([
+    ['a name that its phone had before', 3],
+    ['the name of a phone that joined later', 1],
+  ])('a bill that lands under %s', async (_, back) => {
+    const w = await hear(steps(['joinNew', 4], ['joinNew', 4], ['joinNew', 3]), 5);
+    await go(w, steps(['bill', 4]));
+    const [item] = await w.phone(4).memory.outbox();
+    const names = (w.books.get(item?.g ?? '')?.ops ?? [])
+      .filter(({ kind }) => kind === 'device.join')
+      .map(({ actor_seat_id }) => actor_seat_id);
+    expect(new Set(names.slice(-3)).size).toBe(3);
+    await doStep(w, { do: 'sync', p: 4, a: 0, b: 0 });
+    const { changes } = await w.server.ledger.run(
+      'UPDATE ops SET actor_seat_id = ?1 WHERE op_id = ?2',
+      names.at(-back) ?? null,
+      item?.id ?? '',
+    );
+    expect(changes).toBe(1);
+    await expect(checkInvariants(w)).rejects.toThrow('in the name of who typed it');
+  });
+
+  // What the older ledger holds, or what was only changed since, was there all the time.
+  it.each(['seat_unknown', 'target_missing'] as const)(
+    'a phone that is told "%s" of what an older ledger had',
+    async (reason) => {
+      const name = reason === 'seat_unknown' ? 'bill' : 'comment';
+      const w = await hear(steps(['bill', 1], ['sync', 1], ['backup'], ['travel']), 3);
+      const phone = w.phone(1);
+      await go(w, steps(['rename', 1], ['edit', 1], [name, 1]));
+      const item = (await phone.memory.outbox()).at(-1) as OutboxItem;
+      expect(item.op.k).toBe(name === 'bill' ? 'expense.put' : 'comment.add');
+      await phone.memory.commit({ outboxPut: [{ ...item, reason }] });
       await comeToRest(w);
       await expect(checkQuiescent(w)).rejects.toThrow('what was refused was refused rightly');
     },

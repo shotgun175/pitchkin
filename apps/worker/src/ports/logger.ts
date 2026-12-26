@@ -64,7 +64,7 @@ const INTERNAL_CODES = [
   'analytics_failed',
   /** The parts of a file are in a receipt database that the Worker does not have. */
   'blob_store_missing',
-  /** An unused group could not be put away, and was left out until the next week. */
+  /** The rows of an unused group kept it from being put away, and it was left out until the next week. */
   'dormant_skipped',
   /** The balances of a group are not what its log says; one line for each such group. */
   'refold_mismatch',

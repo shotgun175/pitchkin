@@ -140,10 +140,38 @@ export async function languageProblems(swept: Swept): Promise<Problems> {
   });
 }
 
-/** Taps the first link or button, which nothing may answer with a movement. It may lead to another screen. */
-export async function tapProblems({ checks }: Swept): Promise<Problems> {
-  await (await checks.evaluateHandle((all) => all.toTap())).asElement()?.tap();
-  return only({ 'what moves after a tap': await checks.evaluate((all) => all.movement()) });
+/**
+ * Taps the first link or button, which nothing may answer with a movement. A link leads nowhere here. When
+ * something else loads a new page, nobody can look for movement any more, and that is a problem too.
+ *
+ * @param swept The open screen, which the tap may change.
+ * @param screen What the list says of it. When its first control loads a new page, the next one is tapped.
+ * @returns What moved.
+ */
+export async function tapProblems(
+  { page, checks }: Swept,
+  { loadsAnew }: Screen,
+): Promise<Problems> {
+  const what = 'what moves after a tap';
+  const control = (
+    await checks.evaluateHandle((all, at) => all.toTap(at), loadsAnew === undefined ? 0 : 1)
+  ).asElement();
+  if (control === null) return only({ [what]: await checks.evaluate((all) => all.movement()) });
+  const name = await checks.evaluate((all, element) => all.nameOf(element), control);
+  let isLeft = false;
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) isLeft = true;
+  });
+  try {
+    await control.tap();
+    return only({ [what]: await checks.evaluate((all) => all.movement()) });
+  } catch (error) {
+    // The checks went away with the page that they were in.
+    if (!isLeft) throw error;
+    return {
+      [what]: [`${name} loads a new page. If it is meant to, say so with loadsAnew in screens.ts`],
+    };
+  }
 }
 
 /** Fails with everything that is wrong, and lets the test go on. */

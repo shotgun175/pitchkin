@@ -474,7 +474,7 @@ describe('while a sign-out waits', () => {
 });
 
 describe('a sign-out that is finished by the tap', () => {
-  beforeEach(setMarker);
+  beforeEach(() => void setMarker());
   afterEach(clearMarker);
   const here = {
     ...way,

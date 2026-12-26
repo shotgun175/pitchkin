@@ -59,6 +59,7 @@ export class Phone {
     ops: (g, o) => this.memory.ops(g, o),
     opsOf: (g, id) => this.memory.opsOf(g, id),
     outbox: () => this.memory.outbox(),
+    events: (o) => this.memory.events(o),
     commit: async (c: Commit) => {
       if (this.commitsLeft === 0) throw new Killed();
       const { identity } = await this.memory.meta();

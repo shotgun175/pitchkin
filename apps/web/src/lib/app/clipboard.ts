@@ -12,7 +12,7 @@ export async function readCopied(): Promise<string> {
   }
 }
 
-/** Copies a text, which only a tap may do. It says whether the browser took it. */
+/** Puts a text where the person can paste it from. It has to come from a tap. Says whether the browser did it. */
 export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);

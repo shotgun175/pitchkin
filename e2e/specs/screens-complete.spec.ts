@@ -78,7 +78,7 @@ test.describe('what a run sweeps', () => {
     ['the layout of everything', [file('+layout.svelte')], ids(all.filter(({ core }) => !core))],
     [
       'what every screen is made of',
-      ['apps/web/src/lib/ui/Row.svelte'],
+      ['apps/web/src/lib/i18n/messages/en.json'],
       ids(all.filter(({ core }) => !core)),
     ],
   ] as const)
