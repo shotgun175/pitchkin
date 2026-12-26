@@ -119,6 +119,12 @@ export type AppPorts = {
 const MINUTE = 60_000;
 /** How long another tab may be at the first round before this one stops waiting for it. */
 const OTHERS = 30_000;
+/** The ends of a round that can mean that the server took nothing. Whether it answered says the count. */
+const UNANSWERED: ReadonlySet<SyncOutcome['status']> = new Set([
+  'offline',
+  'waiting',
+  'maintenance',
+]);
 const isSame = (a: Identity | null, b: Identity | null): boolean =>
   a?.tag === b?.tag && a?.account === b?.account;
 
@@ -223,11 +229,12 @@ export class App {
   /** Creates the app; it does nothing before `start`. */
   constructor(ports: Partial<AppPorts> = {}) {
     this.p = { ...realPorts(), ...ports };
-    const { clock, after, isVisible } = this.p;
+    const { clock, rng, after, isVisible } = this.p;
     this.isOnline = this.p.isOnline();
     this.opened = this.connect();
     this.triggers = new Triggers({
       clock,
+      rng,
       after,
       isVisible,
       isOnline: () => this.p.isOnline(),
@@ -1033,7 +1040,8 @@ export class App {
         if (!isBusy) this.hasTried = true;
       }
       if (outcome === null) throw new AppError('busy');
-      return isBusy ? 'busy' : 'done';
+      if (isBusy) return 'busy';
+      return this.answers === answers && UNANSWERED.has(outcome.status) ? 'failed' : 'done';
     });
   }
 

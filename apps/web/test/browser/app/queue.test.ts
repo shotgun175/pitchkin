@@ -16,7 +16,7 @@ import {
 } from '../../node/sync/helpers/make';
 import { addShared, ANA, BRUNO } from '../../node/sync/helpers/phone';
 import { until } from '../db/names';
-import { asks, GUEST, MOM, World } from './tab';
+import { asks, GUEST, MOM, problem, World } from './tab';
 
 const SECOND = 1_000;
 const DAY = 86_400_000;
@@ -56,6 +56,38 @@ describe('a new thing', () => {
     expect(world.requests).toHaveLength(length);
     await world.network(true);
     await until(() => world.sent.length === 1);
+  });
+
+  it.each([
+    ['fails', problem(500, 'internal')],
+    ['cannot be reached', { kind: 'offline' } as const],
+  ])('goes again soon after the server %s, and not after half a minute', async (_, reply) => {
+    const app = await world.started();
+    await world.pass(3 * SECOND);
+    world.before = () => reply;
+    await app.create(addBill(1));
+    await world.quiet();
+    expect(world.sent).toHaveLength(1);
+    world.before = () => null;
+    await world.pass(8 * SECOND);
+    expect(world.server.head(G, uuid('thing', 1))?.op_id).toBe(uuid('op', 1));
+    expect(world.sent).toHaveLength(2);
+  });
+
+  it('is tried less and less often while the server cannot be reached', async () => {
+    // Without chance each wait is the shortest of its kind.
+    const app = await world.started({ rng: { fill: (bytes) => bytes.fill(0) } });
+    await world.pass(3 * SECOND);
+    const tries: number[] = [];
+    world.before = () => {
+      if (world.sent.length > tries.length) tries.push(world.timers.clock.now());
+      return { kind: 'offline' };
+    };
+    await app.create(addBill(1));
+    await world.pass(30 * SECOND);
+    // The client itself would let the next one go after two seconds.
+    const waits = tries.slice(1).map((at, n) => at - (tries[n] ?? 0));
+    expect(waits).toEqual([2_500, 5_000, 10_000]);
   });
 
   it('is typed in one round after another, and none is forgotten', async () => {
