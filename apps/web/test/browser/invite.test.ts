@@ -612,6 +612,28 @@ describe('a sign-up with an email and a password', () => {
     expect(document.querySelector('.banner')).toBeNull();
   });
 
+  it('goes from field to field with the last key of the keyboard, and sends only at the end', async () => {
+    await show();
+    await button('Use an email and password instead').click();
+    const keys: string[] = [];
+    for (const [name, text] of [
+      ['Your name', 'Lee'],
+      ['Email', EMAIL],
+      ['Password', PASSWORD],
+    ] as const) {
+      const input = field(name).element() as HTMLInputElement;
+      if (keys.length === 0) input.focus();
+      expect(document.activeElement).toBe(input);
+      keys.push(input.enterKeyHint || (input.getAttribute('enterkeyhint') ?? ''));
+      expect(google.mails).toEqual([]);
+      await userEvent.keyboard(`${text}{Enter}`);
+      expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+    }
+    expect(keys).toEqual(['next', 'next', 'go']);
+    await expect.element(heading('Check your email')).toBeVisible();
+    expect(google.mails).toHaveLength(1);
+  });
+
   it('leads to a new password when the email has a login with another one', async () => {
     google.add(EMAIL, 'some other password', true);
     await show();
