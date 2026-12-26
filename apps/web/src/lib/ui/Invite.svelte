@@ -58,15 +58,11 @@
   let password = $state('');
   // i18n-lint words: tells the phone what the last key of its keyboard does, which it words itself
   const KEY = { next: 'next', go: 'go' } as const;
-  /** What had the focus when the form was sent. */
+  /** What had the focus when a form was sent, whichever it was. */
   let since: Element | null = null;
-  const byPasskey = submits(() => {
-    since = focused();
-    return registration.passkey();
-  });
+  const byPasskey = submits(() => registration.passkey());
   const byPassword = submits(async () => {
     if (goesNext()) return false;
-    since = focused();
     return registration.password(() => password);
   });
 
@@ -120,7 +116,7 @@
   });
 </script>
 
-<svelte:window onpagehide={hide} />
+<svelte:window onpagehide={hide} onsubmitcapture={() => (since = focused())} />
 
 {#snippet failure()}
   {#if told !== null}
