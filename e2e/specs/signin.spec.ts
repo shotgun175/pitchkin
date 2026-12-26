@@ -279,7 +279,12 @@ test('a login without an account can be removed', async ({ page }) => {
   const email = `nobody-${newShortId(rng)}@example.com`;
   const password = 'four words for nothing';
   await makeLogin(email, password);
-  await page.goto('/signin');
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Sign in' }).tap();
+  await type(page, email, password);
+  await expect(heading(page, 'No account yet')).toBeFocused();
+  await page.goBack();
+  await expect(heading(page, 'Sign in')).toBeFocused();
   await type(page, email, password);
   await expect(heading(page, 'No account yet')).toBeFocused();
   await expect(button(page, 'I have an invite link')).toBeVisible();
@@ -287,6 +292,9 @@ test('a login without an account can be removed', async ({ page }) => {
   await expect(page.getByText('The login is removed.')).toBeVisible();
   await type(page, email, password);
   await expect(page.getByText(WRONG)).toBeVisible();
+  // One entry was the login's, and it is gone.
+  await page.goBack();
+  await expect(heading(page, 'Pitchkin')).toBeVisible();
 });
 
 test('a guest who signs in to an account with a name in the group has the group under that name', async ({

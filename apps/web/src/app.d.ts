@@ -10,7 +10,7 @@ declare global {
     /** What an entry of the history stands for beside its address. */
     interface PageState {
       /** The step of the screen for signing in. */
-      signin?: 'forgot' | 'code';
+      signin?: 'forgot' | 'code' | 'unfinished';
     }
   }
   /** Where this build runs. */

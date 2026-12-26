@@ -36,7 +36,7 @@
     {#if waiting > 0}
       <Button {busy} onclick={onagain}><Msg key="unsent.again" args={{ n: waiting }} /></Button>
     {/if}
-    <Button kind="danger" onclick={onanyway}><Msg key="unsent.anyway" /></Button>
+    <Button kind="danger" disabled={busy} onclick={onanyway}><Msg key="unsent.anyway" /></Button>
   {/snippet}
 </Sheet>
 

@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -16,6 +17,8 @@ import { addBill, addComment, addSeat, G, seat, uuid } from '../node/sync/helper
 import { ANA } from '../node/sync/helpers/phone';
 import { GUEST, signedIn, syncsGet, World } from './app/tab';
 import { until } from './db/names';
+import { pushState } from './fixtures/navigation';
+import { page as address } from './fixtures/state.svelte';
 import { expectNoAxe } from './ui/axe';
 import { expectNoOverflow, find, resetPage, smallTargets, THEMES, useTheme } from './ui/look';
 
@@ -86,6 +89,7 @@ async function show(from = '/g/one'): Promise<ReturnType<typeof render>> {
 function screen(
   from = '/g/one',
   keeps = (): Promise<boolean> => Promise.resolve(hasPasskey),
+  steps?: ComponentProps<typeof SignIn>['steps'],
 ): ReturnType<typeof render> {
   const leave = new Leave();
   leave.start(go);
@@ -94,6 +98,7 @@ function screen(
     app,
     leave,
     from,
+    ...(steps && { steps }),
     ports: {
       firebase: firebaseClient(CONFIG, web.fetch),
       clock: world.timers.clock,
@@ -548,6 +553,64 @@ describe('a login without an account', () => {
     );
     await button('I have an invite link').click();
     await soon(() => expect(go.mock.calls).toEqual([['/i/owner']]));
+  });
+});
+
+describe('a login without an account in the history', () => {
+  const none: Answer = { status: 403, json: { code: 'no_account' } };
+  const steps = {
+    get at() {
+      return address.state.signin ?? null;
+    },
+    open: (signin: NonNullable<App.PageState['signin']>) => pushState('', { signin }),
+    back: () => history.back(),
+  };
+  const isPlaced = (): boolean => 'signin' in ((history.state ?? {}) as object);
+  beforeEach(async () => {
+    app = await world.started();
+    await screen('/g/one', undefined, steps);
+    says = [none, none];
+    await signIn();
+    await expect.element(heading('No account yet')).toHaveFocus();
+    await soon(() => expect(isPlaced()).toBe(true));
+  });
+  afterEach(() => (address.state = {}));
+
+  it.each<[string, () => unknown]>([
+    ['the arrow', () => button('Back').click()],
+    ["the phone's Back", () => history.back()],
+  ])('is left with %s, and nothing leads forward to it', async (_how, goBack) => {
+    await goBack();
+    await expect.element(heading('Sign in')).toHaveFocus();
+    expect(isPlaced()).toBe(false);
+    history.forward();
+    await pause();
+    await expect.element(heading('Sign in')).toBeVisible();
+    await soon(() => expect(isPlaced()).toBe(false));
+    // Nothing is lost by it: the same login leads there again.
+    says = [none];
+    await signIn();
+    await expect.element(heading('No account yet')).toBeVisible();
+    await button('Back').click();
+    await soon(() => expect(isPlaced()).toBe(false));
+  });
+
+  it('stays while it is being removed, and its entry goes with it', async () => {
+    const { held, letGo } = gate();
+    const { answer } = web;
+    web.answer = async (r) => {
+      await held;
+      return answer(r);
+    };
+    await button('Remove the login').click();
+    history.back();
+    await pause();
+    await expect.element(heading('No account yet')).toBeVisible();
+    await soon(() => expect(isPlaced()).toBe(true));
+    letGo();
+    await expect.element(page.getByText('The login is removed.')).toBeVisible();
+    await soon(() => expect(isPlaced()).toBe(false));
+    await expect.element(page.getByText('The login is removed.')).toBeVisible();
   });
 });
 
@@ -1249,6 +1312,8 @@ describe('a guest who is still in a group', () => {
     world.timers.clock.advance(20 * MINUTE);
     await button('Try sending them again').click();
     await soon(() => expect(world.syncs.length).toBeGreaterThan(before));
+    // It would do nothing now.
+    await expect.element(button('Sign in anyway')).toBeDisabled();
     await page.getByRole('button', { name: 'Close' }).click();
     letGo();
     await expect.element(button('Sign in')).toBeEnabled();

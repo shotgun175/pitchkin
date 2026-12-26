@@ -18,7 +18,7 @@
     get at() {
       return page.state.signin ?? null;
     },
-    open: (signin: 'forgot' | 'code') => pushState('', { signin }),
+    open: (signin: 'forgot' | 'code' | 'unfinished') => pushState('', { signin }),
     back: goBack,
   };
 </script>

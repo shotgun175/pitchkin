@@ -23,7 +23,7 @@
   import Screen from './Screen.svelte';
   import UnsentQuestion from './UnsentQuestion.svelte';
 
-  type Placed = 'forgot' | 'code';
+  type Placed = 'forgot' | 'code' | 'unfinished';
   type Props = {
     app: App;
     leave: Pick<Leave, 'open' | 'done'>;
@@ -79,7 +79,7 @@
     return password === '' ? entrance.lacks('password') : entrance.password(take);
   });
   const goOn = (): void => leave.done(from);
-  function open(next: Placed): void {
+  function open(next: Exclude<Placed, 'unfinished'>): void {
     entrance.open(next);
     if (at !== next) steps?.open(next);
   }
@@ -106,16 +106,31 @@
   $effect(() => {
     if (isDone && at === null) untrack(goOn);
   });
+  /** Goes to the step that the history has gone to. */
+  function follow(): void {
+    if (isIn || step === (at ?? 'ways')) return;
+    // The login is forgotten, so the way forward leads to nothing that could be finished.
+    if (at === 'unfinished') return back();
+    entrance.open(at ?? 'ways');
+    // The login is being removed, and the answer to that belongs to this step.
+    if (entrance.step === 'unfinished') steps?.open('unfinished');
+  }
   let placed: Placed | null = null;
   $effect(() => {
     if (at === placed) return;
     placed = at;
-    if (!untrack(() => isIn)) untrack(() => entrance.open(at ?? 'ways'));
+    untrack(follow);
   });
+  /** Gives the step an entry in the history to which an answer led, and takes it away with the step. */
+  function place(): void {
+    if (step === 'unfinished') steps?.open('unfinished');
+    else if (at === 'unfinished') back();
+  }
   let shown = untrack(() => entrance.step);
   $effect(() => {
     if (step === shown) return;
     shown = step;
+    untrack(place);
     password = '';
     // The buttons of the last step are gone, and the focus with them.
     void tick().then(focusHeading);
@@ -204,7 +219,7 @@
     <div class="more">{@render other()}</div>
   </Screen>
 {:else if step === 'unfinished'}
-  <Screen title={t('signin.unfinished')}>
+  <Screen title={t('signin.unfinished')} onback={back}>
     <p><Msg key="auth.error.no_account" /></p>
     <PasteLink {leave} kind="main"><Msg key="signin.invite" /></PasteLink>
     <Button kind="quiet" busy={running === 'login'} onclick={() => void entrance.removeLogin()}
