@@ -711,6 +711,72 @@ describe('the settings of a group', () => {
     expect(new Set(ids).size).toBe(1);
   });
 
+  /** Has the server take the next change while its answer gets lost. */
+  function loseAnswer(): void {
+    world.before = (r) => {
+      world.before = () => null;
+      world.server.handle(world.session, r, world.timers.clock.now());
+      return { kind: 'offline' };
+    };
+  }
+  /** Has the phone hear what is new. */
+  async function hear(app: App): Promise<void> {
+    world.timers.clock.advance(60_000);
+    await app.syncNow('change');
+    await world.quiet();
+  }
+
+  it('say nothing of a lost answer once the phone knows that the change arrived', async () => {
+    const app = await openSettings();
+    await field().fill('Film club');
+    loseAnswer();
+    await button('Save').click();
+    await says("This didn't work. Try again in a moment.");
+    // There is a network, so nobody is told that there is none.
+    expect(text()).not.toContain('You need a connection');
+    await hear(app);
+    await vi.waitFor(() => expect(text()).not.toContain("didn't work"));
+    await expect.element(field()).toHaveValue('Film club');
+    await expect.element(button('Save')).toBeDisabled();
+  });
+
+  it('take the question back once the phone knows that the group is deleted', async () => {
+    const app = await openSettings();
+    await button('Delete the group').click();
+    await rest();
+    loseAnswer();
+    const sheet = page.getByRole('dialog');
+    await sheet.getByRole('button', { name: 'Delete the group' }).click();
+    await vi.waitFor(() => expect(sheet.element().textContent).toContain("didn't work"));
+    await hear(app);
+    await says('This group was deleted.');
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).toBeNull());
+    expect(text()).not.toContain("didn't work");
+  });
+
+  it('say nothing when somebody else did the same a moment before', async () => {
+    const app = await openSettings();
+    const state = world.server.head(G, G)?.state as object;
+    const write = (n: number, kind: 'group.delete' | 'group.restore', more: object): void =>
+      void world.server.write(G, {
+        ...{ id: uuid('op', n), kind, entityKind: 'group', entityId: G },
+        ...{ state: { ...state, ...more } },
+      });
+    await button('Delete the group').click();
+    write(70, 'group.delete', { del: 1 });
+    await rest();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete the group' }).click();
+    await says('This group was deleted.');
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).toBeNull());
+    expect(text()).not.toContain('Someone changed this');
+    write(71, 'group.restore', {});
+    await button('Bring it back').click();
+    await expect.element(button('Delete the group')).toBeVisible();
+    await world.quiet();
+    expect(text()).not.toContain('Someone changed this');
+    expect(app.phase).toBe('ready');
+  });
+
   it('delete the group and bring it back', async () => {
     await openSettings();
     await button('Delete the group').click();
@@ -812,6 +878,15 @@ describe('the settings of a group', () => {
     await app.store.commit({ groups: [{ ...local, loading: uuid('thing', 1) }] });
     await showSettings(app);
     await says('This group is still loading. Try again in a moment.');
+    await expect.element(button('Delete the group')).toBeDisabled();
+  });
+
+  it('say why a group that the server refused cannot be changed', async () => {
+    const app = await holding(createGroup(1, G2));
+    await refuse(app, 1, 'name_invalid');
+    await showSettings(app, G2);
+    await says("This name can't be used.");
+    expect(text()).not.toContain('You can change it once it has');
     await expect.element(button('Delete the group')).toBeDisabled();
   });
 

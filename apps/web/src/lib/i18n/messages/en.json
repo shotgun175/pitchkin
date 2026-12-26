@@ -741,7 +741,7 @@
   },
   "groups.off.unsent": {
     "message": "This group hasn't been sent yet. You can change it once it has.",
-    "note": "In the settings of a group that is only on this phone, where everything is off."
+    "note": "In the settings of a group that is only on this phone, where everything is off. One that the server refused has a sentence of groups.refused there."
   },
   "groups.people": {
     "message": "{n, plural, one {# person} other {# people}}",
