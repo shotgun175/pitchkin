@@ -381,6 +381,9 @@ describe('a sign-up with a passkey', () => {
     await field('Your name').fill('x'.repeat(500));
     await button('Create a passkey').click();
     await expect.element(says_(/^That name can't be used/)).toBeVisible();
+    // In the other form nobody has sent anything yet.
+    await button('Use an email and password instead').click();
+    expect(document.querySelector('[aria-invalid]')).toBeNull();
     expect(prompts.count).toBe(0);
     expect(sentTo('/passkey/options')).toEqual([]);
   });
@@ -699,6 +702,27 @@ describe('a sign-up with an email and a password', () => {
     expect(document.querySelector('.banner')).toBeNull();
     google.confirm(EMAIL);
     seen();
+    await codesShow();
+  });
+
+  it('does not look beside a try, whose codes a second answer would take from the screen', async () => {
+    await mailed();
+    google.confirm(EMAIL);
+    let goOn: () => void = () => undefined;
+    const waits = new Promise<void>((done) => (goOn = done));
+    const { answer } = web;
+    web.answer = async (r) => {
+      const first = await answer(r);
+      if (r.url.endsWith('/api/auth/signup') && entries().length === 1) await waits;
+      return first;
+    };
+    await button('I tapped the link').click();
+    await soon(() => expect(entries()).toHaveLength(1));
+    says = [problem(409, 'conflict')];
+    document.dispatchEvent(new Event('visibilitychange'));
+    await pause(500);
+    expect(entries()).toHaveLength(1);
+    goOn();
     await codesShow();
   });
 
