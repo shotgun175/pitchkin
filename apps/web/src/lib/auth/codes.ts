@@ -141,22 +141,24 @@ export async function otherAsks(settings: () => CodesSettings): Promise<() => Pr
  * sign-up is theirs.
  *
  * @param settings Gives the settings of now.
- * @param account Who came, or null when nobody did.
+ * @param who The account that the phone knew before, and the one that it knows now.
  * @returns Whether there is something to tell them.
  */
 export async function claimCodes(
   settings: () => CodesSettings,
-  account: string | null,
+  { had, has }: { had: string | null; has: string | null },
 ): Promise<boolean> {
   let isTheirs = false;
   try {
     if ((await settings().all()).codesAsked === null) return false;
     await settings().update(({ codesUnseen, codesAsked }) => {
+      // The tab that saw them come has not written it down yet.
+      if (had !== null && has !== null && codesAsked !== UNCLEAR) return {};
       const isIt = (one: UnseenCodes): boolean =>
-        account !== null && one.account === null && one.key === codesAsked;
+        had === null && has !== null && one.account === null && one.key === codesAsked;
       isTheirs = codesUnseen.some(isIt);
       return {
-        codesUnseen: codesUnseen.map((one) => (isIt(one) ? { ...one, account } : one)),
+        codesUnseen: codesUnseen.map((one) => (isIt(one) ? { ...one, account: has } : one)),
         codesAsked: null,
       };
     });

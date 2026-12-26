@@ -192,7 +192,7 @@ describe('an account that turns up after an answer was lost', () => {
     await whileUnseen(settings, note, () => Promise.resolve(refusal(code as 'offline')));
   };
   const claim = (settings: FakeSettings, account: string | null = 'a'): Promise<boolean> =>
-    claimCodes(() => settings, account);
+    claimCodes(() => settings, { had: null, has: account });
 
   it('is that of the sign-up, and is told so once', async () => {
     const settings = new FakeSettings({ codesUnseen: [BENS] });
@@ -241,6 +241,18 @@ describe('an account that turns up after an answer was lost', () => {
     expect(await claim(settings, null)).toBe(false);
     expect(await claim(settings)).toBe(false);
     expect(settings.now.codesUnseen).toEqual([MINE]);
+  });
+
+  it('is not missed when another tab has seen them before the note was written', async () => {
+    const settings = new FakeSettings();
+    await lose(settings, MINE);
+    const seen = { had: 'a', has: 'a' };
+    expect(await claimCodes(() => settings, seen)).toBe(false);
+    expect(await claim(settings)).toBe(true);
+    // What another kind of request left there goes once somebody is known to be in.
+    await otherAsks(() => settings);
+    await claimCodes(() => settings, seen);
+    expect(settings.now.codesAsked).toBeNull();
   });
 
   it('is that of the first when the second was refused', async () => {

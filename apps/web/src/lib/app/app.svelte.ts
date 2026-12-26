@@ -1022,11 +1022,11 @@ export class App {
 
   /** Notes whose recovery codes were lost when the answer to a sign-up was, but not the session. */
   private async claim(before: Look, after: Look): Promise<void> {
-    const [had, has] = [before, after].map(({ meta }) => meta.identity?.account ?? null);
     // Nobody has said yet who is here.
     if (after.meta.asked) return;
-    const came = had === null ? (has ?? null) : null;
-    if (await claimCodes(() => this.settings, came)) this.claimed += 1;
+    const accountOf = ({ meta }: Look): string | null => meta.identity?.account ?? null;
+    const who = { had: accountOf(before), has: accountOf(after) };
+    if (await claimCodes(() => this.settings, who)) this.claimed += 1;
   }
 
   /** Remembers the groups that left the phone, for whoever is here. */
