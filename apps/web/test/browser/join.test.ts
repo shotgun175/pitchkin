@@ -12,7 +12,7 @@ import { Joining, type JoiningPorts } from '../../src/lib/groups/join.svelte';
 import { i18n } from '../../src/lib/i18n/index.svelte';
 import { systemRng } from '../../src/lib/ports/rng';
 import OpenedGroup from '../../src/lib/ui/OpenedGroup.svelte';
-import { addSeat, G, G2, seat } from '../node/sync/helpers/make';
+import { addBill, addSeat, G, G2, seat } from '../node/sync/helpers/make';
 import { addShared, ANA } from '../node/sync/helpers/phone';
 import type { Answer } from '../node/auth/web';
 import { Door, later as laterIn, refusal } from './app/door';
@@ -593,6 +593,27 @@ describe('changes that a guest left on the phone', () => {
     await press('Copy as text');
     await asks('Copied.');
     expect(copy.mock.calls).toEqual([['Book club, as Kim:\nNew person: Cleo\nNew person: Dario']]);
+  });
+
+  it('are copied with who paid, also when the name they were made under is gone', async () => {
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    const app = await kept(addBill(1, [seat(4), seat(3)], { d: 'Lunch' }));
+    const { unmount } = await open(app);
+    await pick('Bo');
+    await press('Copy as text');
+    await asks('Copied.');
+    await userEvent.keyboard('{Escape}');
+    await soon(() => expect(sheet()).toBeNull());
+    await unmount();
+    world.server.enter(G, 'a:one', seat(3));
+    await open(app);
+    await says("made under isn't free anymore.");
+    await button('Copy as text').click();
+    await soon(() => expect(copy).toHaveBeenCalledTimes(2));
+    expect(copy.mock.calls).toEqual([
+      ['Book club, as Kim:\nNew bill: Lunch, $10.00, paid by Bo'],
+      ['Book club:\nNew bill: Lunch, $10.00, paid by Bo'],
+    ]);
   });
 
   it('stay when the join fails, or when its answer is lost', async () => {

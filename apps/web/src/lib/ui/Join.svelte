@@ -126,8 +126,9 @@
   });
   let isAll = $state(false);
   const shown = $derived(isAll || seats.length <= MANY ? seats : seats.slice(0, FEW));
+  const nameOf = (seat: string): string | null => joining.nameOf(seat);
   /** What was made under names that nobody can pick any more. */
-  const stuck = $derived(kept.filter(({ seat }) => joining.nameOf(seat) === null));
+  const stuck = $derived(kept.filter(({ seat }) => nameOf(seat) === null));
   const stuckCount = $derived(stuck.reduce((sum, { items }) => sum + items.length, 0));
   const waitingFor = (id: string): number =>
     kept.find(({ seat }) => seat === id)?.items.length ?? 0;
@@ -248,7 +249,7 @@
     {#if stuckCount > 0}
       <Card>
         <p><Msg key="join.kept_gone" args={{ n: stuckCount }} /></p>
-        <CopyText text={stuck.map((each) => keptText(each, null, peek.name)).join('\n\n')} />
+        <CopyText text={stuck.map((each) => keptText(each, nameOf, peek.name)).join('\n\n')} />
       </Card>
     {/if}
 

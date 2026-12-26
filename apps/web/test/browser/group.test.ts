@@ -592,6 +592,8 @@ describe('a group that left the phone', () => {
 
   it('that the phone knows nothing of may be a link that was cut off', async () => {
     await showGroup(await world.started(), G2);
+    // One round more has to say so, and it waits its two seconds.
+    await world.pass(3_000);
     await says('If a link brought you here, its last part is missing.');
     await expect.element(button('Paste a group link')).toBeVisible();
   });

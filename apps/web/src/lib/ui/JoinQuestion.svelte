@@ -76,7 +76,9 @@
         >
       {/if}
       <CopyText
-        text={lost.map((each) => keptText(each, joining.nameOf(each.seat), group)).join('\n\n')}
+        text={lost
+          .map((each) => keptText(each, (seat) => joining.nameOf(seat), group))
+          .join('\n\n')}
       />
       <Button kind="danger" busy={joining.busy} onclick={() => void joining.join()}
         ><span><Msg key="join.kept_go" args={{ n: count, name: { raw: name } }} /></span></Button

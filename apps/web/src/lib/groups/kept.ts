@@ -1,7 +1,8 @@
 // What a guest typed that was not sent before their session ended. Only the link of the group, and the name
 // they had there, brings it on its way.
-import { isObject } from '@pitchkin/engine';
-import { t } from '../i18n/index.svelte.ts';
+import { ExpenseStateSchema, isObject, parseWith } from '@pitchkin/engine';
+import { i18n, t } from '../i18n/index.svelte.ts';
+import { formatMoney } from '../i18n/intl.ts';
 import { withoutTurns } from '../i18n/format.ts';
 import type { OutboxItem } from '../sync';
 
@@ -35,15 +36,34 @@ function lineOf(state: unknown, name: 'name' | 'd' | 'text'): { raw: string } | 
   return typeof text === 'string' ? { raw: text.replace(/\s+/g, ' ').trim() } : null;
 }
 
+/** Gives the name of somebody in the group; null when nobody knows it any more. */
+type NameOf = (seat: string) => string | null;
+
+/** Says in one line what a bill is: its title, the amount and who paid, as far as that can be told. */
+function describeBill(state: unknown, nameOf: NameOf): string | null {
+  const name = lineOf(state, 'd');
+  if (name === null) return null;
+  const read = parseWith(ExpenseStateSchema, state);
+  if (!read.ok) return t('kept.text.bill', { name });
+  const { tot, cur, pay } = read.value;
+  const money = (minor: number): string => formatMoney(BigInt(minor), cur, i18n.region);
+  const amount = { raw: money(tot) };
+  const names = pay.map(({ s }) => nameOf(s));
+  if (names.length === 0 || names.includes(null))
+    return t('kept.text.bill_amount', { name, amount });
+  const each = pay.map(({ a }, i) => (pay.length === 1 ? names[i] : `${names[i]} ${money(a)}`));
+  return t('kept.text.bill_paid', { name, amount, who: { raw: each.join(', ') } });
+}
+
 /** Says in one line what a change is. */
-function describe({ op }: OutboxItem): string {
+function describe({ op }: OutboxItem, nameOf: NameOf): string {
   if (op.k === 'seat.add') {
     const name = lineOf(op.s, 'name');
     if (name !== null) return t('kept.text.person', { name });
   }
   if (op.k === 'expense.put') {
-    const name = lineOf(op.s, 'd');
-    if (name !== null) return t('kept.text.bill', { name });
+    const text = describeBill(op.s, nameOf);
+    if (text !== null) return text;
   }
   if (op.k === 'comment.add') {
     const text = lineOf(op.s, 'text');
@@ -57,15 +77,16 @@ function describe({ op }: OutboxItem): string {
  * holds names and no id. Only somebody who opened the link of the group may see it.
  *
  * @param k The changes.
- * @param seatName The name they were made under; null when nobody knows it any more.
+ * @param nameOf Gives the names of those in the group, also of whom the changes were made under.
  * @param group The name of the group; null when nobody knows it any more.
  */
-export function keptText(k: Kept, seatName: string | null, group: string | null): string {
+export function keptText(k: Kept, nameOf: NameOf, group: string | null): string {
+  const seatName = nameOf(k.seat);
   const of = group === null ? t('groups.nameless') : { raw: group };
   const head =
     seatName === null
       ? t('kept.text.group', { group: of })
       : t('kept.text.group_as', { group: of, name: { raw: seatName } });
   // The signs around a name that hold its direction are for the screen, not for a chat.
-  return [head, ...k.items.map(describe)].map(withoutTurns).join('\n');
+  return [head, ...k.items.map((item) => describe(item, nameOf))].map(withoutTurns).join('\n');
 }
