@@ -209,6 +209,12 @@ describe('check-build', () => {
 
   const CUT = 'app.html: must begin as APP_START in scripts/check-build.mjs does, or the policy';
   it.each<[string, string, string, string]>([
+    [
+      'nothing against the links that a phone makes of numbers and dates',
+      '<meta name="format-detection" content="telephone=no',
+      '<meta name="format-detection" content="telephone=yes',
+      CUT,
+    ],
     ['a tag that ends the head', '<meta name="robots"', '<p hidden></p><meta name="robots"', CUT],
     ['a script before the policy', '<title>', '<script>alert(1)</script><title>', CUT],
     [
@@ -428,16 +434,16 @@ describe('check-build', () => {
 
   it.each<[string, () => void, string]>([
     // The policy.
-    ['no policy', change(META, ''), `${HAS} 10: has "<link href=`],
+    ['no policy', change(META, ''), `${HAS} 11: has "<link href=`],
     [
       'two policies',
       change(META, (tag) => `${tag}\n\t\t${tag}`),
-      `${HAS} 11: has "<meta http-equiv=`,
+      `${HAS} 12: has "<meta http-equiv=`,
     ],
     [
       'a policy in the body',
       movePolicy('<body>', (tag) => `<body>${tag}`),
-      `${HAS} 10: has "<link href=`,
+      `${HAS} 11: has "<link href=`,
     ],
     [
       'a tag that ends the head before the policy',
@@ -447,27 +453,27 @@ describe('check-build', () => {
     [
       'a policy in a comment',
       change(META, (tag) => `<!-- ${tag} -->`),
-      `${HAS} 10: has "<!-- <meta`,
+      `${HAS} 11: has "<!-- <meta`,
     ],
     [
       'a policy in <noscript>',
       change(META, (tag) => `<noscript>${tag}</noscript>`),
-      `${HAS} 10: has "<noscript>`,
+      `${HAS} 11: has "<noscript>`,
     ],
     [
       'a policy in <template>',
       change(META, (tag) => `<template>${tag}</template>`),
-      `${HAS} 10: has "<template>`,
+      `${HAS} 11: has "<template>`,
     ],
     [
       'a policy that only reports',
       change('"content-security-policy"', '"content-security-policy-report-only"'),
-      `${HAS} 10: has "<meta http-equiv=\\"content-security-policy-report-only`,
+      `${HAS} 11: has "<meta http-equiv=\\"content-security-policy-report-only`,
     ],
     [
       'a policy under another name',
       change('<meta http-equiv=', '<meta data-http-equiv='),
-      `${HAS} 10: has "<meta data-http-equiv=`,
+      `${HAS} 11: has "<meta data-http-equiv=`,
     ],
     [
       'a directive too few',
@@ -517,7 +523,7 @@ describe('check-build', () => {
     [
       'another start script',
       change('const element', 'const elemenT'),
-      `${HAS} 35: has "const elemenT`,
+      `${HAS} 36: has "const elemenT`,
     ],
 
     // What else the page may not hold.
