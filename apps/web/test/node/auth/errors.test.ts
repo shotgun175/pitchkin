@@ -21,8 +21,9 @@ const OTHERS: AuthCode[] = [
   ...(['weak_password', 'too_many', 'mail_paused', 'disabled', 'login_gone'] as const),
   ...(['firebase_off', 'firebase_offline', 'firebase_other', 'short', 'long'] as const),
   ...(['breached', 'bad_email', 'unconfirmed', 'may_exist', 'over'] as const),
-  ...(['passkey_only', 'bound', 'already', 'unsupported', 'signin_unsure'] as const),
+  ...(['passkey_only', 'bound', 'already', 'unsupported', 'owner_unsupported'] as const),
   ...([
+    'signin_unsure',
     'password_unsure',
     'recovery_unsure',
     'signed_out_now',
@@ -110,6 +111,8 @@ const AGREED: Record<string, string> = {
   over: 'This sign-up is over. Open your invite link again, or sign in.',
   already: 'This phone has a passkey for your account. You can sign in with it.',
   unsupported: "This phone or browser can't use a passkey here. Use an email and password instead.",
+  owner_unsupported:
+    "This phone or browser can't use a passkey here. Open the link on another phone or computer.",
   signin_unsure: 'Your sign-in may have gone through. Try again.',
   recovery_unsure:
     'Your sign-in may have gone through. Try again, and use another code if this one is refused.',
@@ -118,9 +121,9 @@ const AGREED: Record<string, string> = {
     'Your account may be ready. Sign in with the email and password you used the first time.',
   add_unsure: 'The passkey may have been added. Try again to be sure.',
   codes_unseen_passkey:
-    'Your recovery codes were never shown. Making new ones comes in a later version. Keep this passkey safe.',
+    'You may not have your recovery codes. Making new ones comes in a later version. Keep this passkey safe.',
   codes_unseen_password:
-    'Your recovery codes were never shown. Making new ones comes in a later version. Add a passkey as your second way in.',
+    'You may not have your recovery codes. Making new ones comes in a later version. Add a passkey as your second way in.',
 };
 const ALL = [...(Object.keys(ERROR_STATUS) as ErrorCode[]), ...OTHERS];
 

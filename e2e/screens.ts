@@ -38,6 +38,28 @@ async function openSignin(page: Page): Promise<Page> {
   return page;
 }
 
+/** Opens an invite on a phone that nobody has signed in on. */
+async function openInvite(w: World): Promise<Page> {
+  const page = await w.visitor();
+  await page.goto((await w.people.invite()).path);
+  await heading(page, 'invite.title');
+  return page;
+}
+
+/** Goes on with an email and a password, as far as the email that has to be confirmed. */
+async function openVerify(w: World): Promise<{ page: Page; email: string }> {
+  const page = await openInvite(w);
+  const email = `sam-${newShortId(rng).toLowerCase()}@example.com`;
+  await page.locator('main .link').first().click();
+  const fields = page.locator('main form input');
+  await expect(fields).toHaveCount(3);
+  for (const [at, text] of ['Sam', email, 'four words nobody knows'].entries())
+    await fields.nth(at).fill(text);
+  await page.locator('main form button[type="submit"]').click();
+  await heading(page, 'verify.title');
+  return { page, email };
+}
+
 /** Opens a page, and waits for its title, which is the text of a key. */
 async function openPage(page: Page, path: string, title: string): Promise<Page> {
   await page.goto(path);
@@ -166,6 +188,34 @@ export const SCREENS: readonly Screen[] = [
       await page.locator('main form button').click();
       await expect(page.locator('main form')).toBeHidden();
       await heading(page, 'reset.sent_title');
+      return page;
+    },
+  },
+  { id: 'invite', route: '/i/[id]', core: true, open: openInvite },
+  {
+    id: 'invite-invalid',
+    route: '/i/[id]',
+    open: async (w) => {
+      const page = await w.visitor();
+      const { path } = await w.people.invite();
+      await page.goto(`${path.slice(0, -4)}AAAA`);
+      await heading(page, 'invite.invalid_title');
+      return page;
+    },
+  },
+  { id: 'invite-verify', route: '/i/[id]', open: async (w) => (await openVerify(w)).page },
+  {
+    id: 'codes',
+    route: '/i/[id]',
+    core: true,
+    open: async (w) => {
+      const { page, email } = await openVerify(w);
+      const mail = await page.context().newPage();
+      await mail.goto(await w.people.mailLink(email, 'VERIFY_EMAIL'));
+      await mail.close();
+      await page.locator('main form button').click();
+      await heading(page, 'codes.title');
+      await expect(page.locator('main ol li')).toHaveCount(10);
       return page;
     },
   },

@@ -21,7 +21,7 @@ const PLACE = 600_000;
  */
 const HEED = 120_000;
 /** After these answers nobody can say whether the request did its work. */
-const LOST: readonly string[] = [
+export const LOST: readonly string[] = [
   'offline',
   'blocked',
   'ended',

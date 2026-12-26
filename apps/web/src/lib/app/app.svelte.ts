@@ -2,6 +2,7 @@ import type { AccountSet, Clock, PhoneOp, Rng, SyncConfig } from '@pitchkin/engi
 import { liveQuery } from 'dexie';
 import { DB_NAME, openDb, type PitchkinDb } from '../db/schema';
 import { peekUnsent } from '../db/peek';
+import { claimCodes, otherAsks } from '../auth/codes';
 import { SettingsStore, SignupStore, type Settings } from '../db/settings';
 import { isFullError } from '../db/errors';
 import { DexieStore } from '../db/store';
@@ -52,7 +53,7 @@ import { hasLocks, realLimit, webLock, type Limit } from './lock';
 import { keepGone, readLook, type Look } from './look';
 import { goHome, isPageSeen, watchPage, watchReturn, type PageEvent } from './page';
 import { Pending } from './pending.svelte';
-import { Question, type Entry } from './question.svelte';
+import { LOST, Question, type Entry } from './question.svelte';
 import { server, watchScreens } from './ask';
 import { Triggers, type Ended } from './triggers';
 import { dropItem, dropNobodys, unsentOf, type Taken, type Unsent } from './unsent';
@@ -176,6 +177,8 @@ export class App {
   private undroppedCount = $state(0);
   /** Says that the server has answered since somebody came, so what is nobody's by now stays so. */
   private isSettled = $state(false);
+  /** How often a round found somebody whose sign-up had lost its answer, and the recovery codes with it. */
+  private claimed = $state(0);
   /** Says that the first round has ended since somebody came or since the start, whatever came of it. */
   private hasTried = $state(false);
   /** Says that the last round found another tab at it, whose answer is still to come. */
@@ -391,6 +394,11 @@ export class App {
   get store(): DexieStore {
     return this.now.store;
   }
+
+  /** Counts the people whose recovery codes were lost as far as the app knows; the frame looks for the word then. */
+  get lostCodes(): number {
+    return this.claimed;
+  }
   /** The settings of the app on this phone. */
   get settings(): SettingsStore {
     return this.now.settings;
@@ -576,14 +584,22 @@ export class App {
    * @param givenUp The ids of the changes that the person gives up if it works. They are deleted before
    *   anything is sent; when that fails, `undropped` says so. After an answer that was lost they wait until
    *   the server says who is here.
+   * @param isSignup Says that an account is made, whose recovery codes may be lost with the answer.
    */
-  async enter<R extends Entry>(ask: () => Promise<R>, givenUp: readonly string[] = []): Promise<R> {
+  async enter<R extends Entry>(
+    ask: () => Promise<R>,
+    givenUp: readonly string[] = [],
+    isSignup = false,
+  ): Promise<R> {
     if (!['booting', 'signed_out', 'ready'].includes(this.shownPhase))
       throw new AppError('not_ready');
     // A sign-out that was begun comes before anybody new.
     if (this.pending && !(await this.finishSignOut()))
       return { ok: false, code: 'signing_out' } as R;
-    return this.question.enter(ask, givenUp);
+    const takeBack = isSignup ? null : await otherAsks(() => this.settings);
+    const answer = await this.question.enter(ask, givenUp);
+    if (!answer.ok && !LOST.includes(answer.code)) await takeBack?.();
+    return answer;
   }
 
   /**
@@ -1088,6 +1104,7 @@ export class App {
       const now = await this.look();
       await this.keepList(before, now, gone);
       await this.keepPush(before, now);
+      await this.claim(before, now);
     } catch {
       // The store is gone or full, and what it held last is shown on.
     }
@@ -1095,6 +1112,15 @@ export class App {
     if (status === 'refresh') void this.p.forceUpdate().catch(() => log('update_failed'));
     // Another tab is at it, and will know who is here.
     if (status !== 'busy' || this.shownPhase !== 'booting') this.showWho(status);
+  }
+
+  /** Notes whose recovery codes were lost when the answer to a sign-up was, but not the session. */
+  private async claim(before: Look, after: Look): Promise<void> {
+    // Nobody has said yet who is here.
+    if (after.meta.asked) return;
+    const accountOf = ({ meta }: Look): string | null => meta.identity?.account ?? null;
+    const who = { had: accountOf(before), has: accountOf(after) };
+    if (await claimCodes(() => this.settings, who)) this.claimed += 1;
   }
 
   /** Remembers the groups that left the phone, for whoever is here. */

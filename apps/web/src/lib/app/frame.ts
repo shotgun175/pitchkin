@@ -24,8 +24,11 @@ const needsSomebody = (path: string): boolean =>
  * @param phase The phase of the app.
  * @param path The path of the address.
  * @param isKept Whether the session ended while somebody typed into the screen, which then stays.
+ * @param hasCodes Whether the screen has recovery codes, which nobody can show again: it stays until the
+ *   person is done with them, also when the phone was signed out from elsewhere at that moment.
  */
-export function viewOf(phase: Phase, path: string, isKept: boolean): View {
+export function viewOf(phase: Phase, path: string, isKept: boolean, hasCodes = false): View {
+  if (hasCodes) return 'route';
   if (phase === 'signed_out') return needsSomebody(path) && !isKept ? 'welcome' : 'route';
   if (phase === 'booting' && FIXED.includes(path)) return 'route';
   return phase === 'ready' ? 'route' : phase;

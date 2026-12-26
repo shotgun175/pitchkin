@@ -14,6 +14,8 @@ export type Shown =
         | 'typed'
         | 'unsure'
         | 'expired'
+        | 'signup'
+        | 'codes'
         | 'full'
         | 'undropped'
         | 'discarded'
@@ -51,6 +53,10 @@ export type Facts = {
   /** Says that the app was opened from the Home Screen. */
   isInstalled: boolean;
   hint: InstallHint;
+  /** Says that a sign-up waits on this phone for the person to go on with it, on another screen. */
+  hasSignup: boolean;
+  /** Says that the person may not have their recovery codes. */
+  lacksCodes: boolean;
   /** Says that the list of groups is the screen below. */
   isHome: boolean;
   /** What the person put away; null until it was read. */
@@ -71,7 +77,7 @@ const NOTICE_LIFE = 90 * DAY;
 
 /** Says what there is to say, the most important first, and no more than fits. */
 export function bannersFor(facts: Facts): Shown[] {
-  const { app, update, isKept, isInstalled, hint, isHome, settings } = facts;
+  const { app, update, isKept, isInstalled, hint, isHome, hasSignup, lacksCodes, settings } = facts;
   // Of an app that cannot start, only a newer version is worth a word.
   if (app.phase === 'broken') return update === 'none' ? [] : [{ kind: 'update' }];
 
@@ -92,6 +98,8 @@ export function bannersFor(facts: Facts): Shown[] {
     isOut && isKept && { kind: 'typed' },
     isOut && !app.pending && !isKept && reason === 'unsure' && { kind: 'unsure' },
     isOut && !isKept && reason === 'expired' && { kind: 'expired' },
+    hasSignup && { kind: 'signup' },
+    isReady && lacksCodes && { kind: 'codes' },
     app.full && { kind: 'full' },
     app.undropped > 0 && { kind: 'undropped' },
     app.discarded > 0 && { kind: 'discarded' },

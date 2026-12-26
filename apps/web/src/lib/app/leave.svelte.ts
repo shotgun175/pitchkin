@@ -26,6 +26,8 @@ export class Leave {
   private wanted = $state<string | null>(null);
   /** Lets a new version load the page again, which would forget the question. */
   private letGo: (() => void) | null = null;
+  /** Counts the ways that it is taking now. */
+  private going = 0;
 
   /**
    * Takes how to go to a path, which only the router knows.
@@ -41,6 +43,11 @@ export class Leave {
     return this.wanted !== null;
   }
 
+  /** Says that it is on its way to another screen, about which nobody has to be asked any more. */
+  get isGoing(): boolean {
+    return this.going > 0;
+  }
+
   /** Goes to a path of the app, unless the screen holds something that would be lost: then it asks. */
   to(path: string): void {
     if (!this.isRouted) {
@@ -52,9 +59,17 @@ export class Leave {
     // The secret of an invite is in no address any more, so nothing leads back to its screen. The link of a
     // group is lost as well, but nobody has done anything with it until something is held.
     else if (this.asks || opened.link?.kind === 'invite' || HOLDS.some(isHeld)) {
-      this.letGo ??= hold('leaving');
-      this.wanted = path;
+      this.ask(path);
     } else void this.follow(path);
+  }
+
+  /**
+   * Asks before a way that the browser was about to take, such as the way back. It has been stopped already,
+   * whatever the address says at this moment.
+   */
+  ask(path: string): void {
+    this.letGo ??= hold('leaving');
+    this.wanted = path;
   }
 
   /** Opens a link that the person gave to the app, which is what they want now: nothing is asked. */
@@ -72,12 +87,12 @@ export class Leave {
     void this.follow(path, true);
   }
 
-  /** Goes, because the person agreed. A link that is open is given up with its screen. */
+  /** Goes, because the person agreed. A link that is open is given up with its screen, unless it is what they want. */
   agree(): void {
     const { wanted } = this;
     this.stay();
     if (wanted === null) return;
-    opened.clear();
+    if (opened.link === null || linkPath(opened.link) !== wanted) opened.clear();
     void this.follow(wanted);
   }
 
@@ -110,9 +125,11 @@ export class Leave {
   /** Goes to a path. Until its screen is there no new version loads the page again at the old one. */
   private async follow(path: string, ...how: [] | [true]): Promise<void> {
     const letGo = hold('leaving');
+    this.going += 1;
     try {
       await this.go(path, ...how);
     } finally {
+      this.going -= 1;
       letGo();
     }
   }

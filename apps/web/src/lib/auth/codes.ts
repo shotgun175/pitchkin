@@ -1,16 +1,21 @@
 import type { SessionReply } from '@pitchkin/engine';
 import { INVITE_LIFE, type SettingsStore, type UnseenCodes } from '../db/settings';
 import { isLost, type Api, type Trouble } from './api';
-import { problemOf, type Problem } from './errors';
 
 /** The settings of the app, as far as the recovery codes need them. */
 export type CodesSettings = Pick<SettingsStore, 'all' | 'update'>;
+
+/** The lock of the tab that has recovery codes, from before it asks for them until the person is done with them. */
+export const CODES_LOCK = 'pitchkin-codes';
+
+/** What is noted when more than one request, or another kind than a sign-up, may bring somebody here. */
+const UNCLEAR = '';
 
 const isSame = (one: UnseenCodes, other: UnseenCodes): boolean =>
   one.key === other.key && one.invite === other.invite;
 
 /** Those whose invite can still be good. Nobody needs to hear of an older one, whoever it belonged to. */
-const alive = (codesUnseen: UnseenCodes[], now: number): UnseenCodes[] =>
+export const alive = (codesUnseen: UnseenCodes[], now: number): UnseenCodes[] =>
   codesUnseen.filter(({ at }) => now - at < INVITE_LIFE);
 
 /**
@@ -31,12 +36,26 @@ export async function whileUnseen<T extends SessionReply>(
   isNone = (code: Trouble): boolean => !isLost(code),
 ): Promise<Api<T>> {
   let wasThere = false;
-  await settings.update(({ codesUnseen }) => {
+  let askedBefore: string | null = null;
+  await settings.update(({ codesUnseen, codesAsked }) => {
     const all = alive(codesUnseen, signup.at);
     wasThere = all.some((one) => isSame(one, signup));
-    return { codesUnseen: wasThere ? all : [...all, signup] };
+    askedBefore = codesAsked;
+    // With another one open nobody can tell which of the two brings somebody here.
+    const isClear =
+      codesAsked === null ||
+      codesAsked === signup.key ||
+      all.some((one) => one.key === codesAsked && one.invite === signup.invite);
+    return {
+      codesUnseen: wasThere ? all : [...all, signup],
+      codesAsked: isClear ? signup.key : UNCLEAR,
+    };
   });
+  /** Whoever comes now came by what was open before this one. */
+  const isNotIt = (): Promise<void> =>
+    settings.update(() => ({ codesAsked: askedBefore })).catch(() => undefined);
   const takeBack = async (): Promise<void> => {
+    await isNotIt();
     // An earlier one may have made an account, and what is said of this one does not change that. With a
     // note left there the person reads one sentence too many, which harms nobody.
     if (wasThere) return;
@@ -55,6 +74,8 @@ export async function whileUnseen<T extends SessionReply>(
   }
   if (answer.ok) await foundOwner(() => settings, signup.key, answer.body);
   else if (isNone(answer.code)) await takeBack();
+  // The phone was signed in already when this one reached the server.
+  else if (answer.code === 'already_signed_in') await isNotIt();
   return answer;
 }
 
@@ -89,12 +110,73 @@ export async function foundOwner(
 ): Promise<void> {
   try {
     const account = reply.account.id;
-    await settings().update(({ codesUnseen }) => ({
+    await settings().update(({ codesUnseen, codesAsked }) => ({
       codesUnseen: codesUnseen.map((one) => (one.key === key ? { ...one, account } : one)),
+      codesAsked: codesAsked === key ? null : codesAsked,
     }));
   } catch {
     // The person is in all the same. The note stays as it was, and says nothing.
   }
+}
+
+/**
+ * Takes note that a request leaves which can bring somebody here and is no sign-up. As long as its answer
+ * is open, an account that turns up says nothing of an earlier sign-up. It never throws.
+ *
+ * @param settings Gives the settings of now.
+ * @returns Takes the note back, for a request that brought nobody.
+ */
+export async function otherAsks(settings: () => CodesSettings): Promise<() => Promise<void>> {
+  let before: string | null = null;
+  const put = (make: (asked: string | null) => string | null): Promise<void> =>
+    settings()
+      .update(({ codesAsked }) => ({ codesAsked: make(codesAsked) }))
+      .catch(() => undefined);
+  await put((asked) => {
+    before = asked;
+    return UNCLEAR;
+  });
+  return () => put(() => before);
+}
+
+/**
+ * Does what is to be done once it is known who is here. When a phone that had no account has one now, and
+ * the only request that can have brought it is a sign-up whose answer was lost, then the note of that
+ * sign-up is theirs.
+ *
+ * @param settings Gives the settings of now.
+ * @param who The account that the phone knew before, and the one that it knows now.
+ * @returns Whether there is something to tell them.
+ */
+export async function claimCodes(
+  settings: () => CodesSettings,
+  { had, has }: { had: string | null; has: string | null },
+): Promise<boolean> {
+  let isTheirs = false;
+  try {
+    if ((await settings().all()).codesAsked === null) return false;
+    await settings().update(({ codesUnseen, codesAsked }) => {
+      // The tab that saw them come has not written it down yet.
+      if (had !== null && has !== null && codesAsked !== UNCLEAR) return {};
+      const isIt = (one: UnseenCodes): boolean =>
+        has !== null && one.account === null && one.key === codesAsked;
+      isTheirs = codesUnseen.some(isIt);
+      return {
+        codesUnseen: codesUnseen.map((one) => (isIt(one) ? { ...one, account: has } : one)),
+        codesAsked: null,
+      };
+    });
+  } catch {
+    // The note stays as it was, and a sign-in with that login finds it.
+    return false;
+  }
+  return isTheirs;
+}
+
+/** Says whether whoever is signed in here may have come by a sign-up with this invite, whose answer was lost. */
+export async function mayBeIn(settings: CodesSettings, invite: string): Promise<boolean> {
+  const { codesUnseen, codesAsked } = await settings.all();
+  return codesUnseen.some((one) => one.key === codesAsked && one.invite === invite);
 }
 
 /** Forgets a sign-up whose codes the person has seen, with whatever was tried before with its invite. */
@@ -106,26 +188,10 @@ export const codesSeen = (
     codesUnseen: codesUnseen.filter((one) => one.by !== by || one.invite !== invite),
   }));
 
-/**
- * Gives the sentence for a person whose recovery codes were never shown, once. As long as nobody can tell
- * whose sign-up it was, it says nothing and keeps the note.
- *
- * @param settings The settings of the app.
- * @param account Who is signed in.
- * @param now The time.
- * @returns The sentence, or null when there is nothing to say to this person.
- */
-export async function unseenCodes(
-  settings: CodesSettings,
-  account: string,
-  now: number,
-): Promise<Problem | null> {
-  let found: UnseenCodes | undefined;
-  // In one step, so that two tabs do not both say it.
-  await settings.update(({ codesUnseen }) => {
-    const all = alive(codesUnseen, now);
-    found = all.findLast((one) => one.account === account);
-    return { codesUnseen: all.filter((one) => one.account !== account) };
-  });
-  return found === undefined ? null : problemOf(`codes_unseen_${found.by}`);
-}
+/** Forgets the notes of a person who has read the sentence of `unseenCodes`. With one that stays they read it again. */
+export const unseenHeard = (settings: CodesSettings, account: string): Promise<void> =>
+  settings
+    .update(({ codesUnseen }) => ({
+      codesUnseen: codesUnseen.filter((one) => one.account !== account),
+    }))
+    .catch(() => undefined);

@@ -107,6 +107,52 @@ describe('the frame', () => {
     await expect.element(heading('Pitchkin')).toBeVisible();
   });
 
+  it('keeps the recovery codes on the screen when the phone is signed out from elsewhere', async () => {
+    update.hasCodes = true;
+    await show('/i/owner');
+    for (const phase of ['signed_out', 'ending', 'ended'] as const) {
+      app.phase = phase;
+      await wait(100);
+      await expect.element(heading('The screen')).toBeVisible();
+    }
+    // Once the person is done with them the frame says what has happened.
+    update.hasCodes = false;
+    await expect.element(heading('The screen')).not.toBeInTheDocument();
+  });
+
+  it('says once at the start to an account that it may have no codes', async () => {
+    const at = app.time;
+    const note = { by: 'passkey', invite: 'one', key: 'key', account: 'someone', at } as const;
+    await app.settings.set({ codesUnseen: [note] });
+    app.phase = 'booting';
+    await show('/');
+    app.phase = 'ready';
+    await expect.element(page.getByText(/^You may not have your recovery codes/)).toBeVisible();
+    await button('Dismiss').click();
+    await expect.element(page.getByText(/^You may not have your/)).not.toBeInTheDocument();
+  });
+
+  it('says nothing else beside the codes', async () => {
+    app.online = false;
+    app.phase = 'ready';
+    await show('/');
+    await vi.waitFor(() => expect(document.querySelector('.banner')).not.toBeNull());
+    update.hasCodes = true;
+    await vi.waitFor(() => expect(document.querySelector('.banner')).toBeNull());
+  });
+
+  it('says it also to somebody whose sign-up is found later', async () => {
+    app.phase = 'ready';
+    await show('/');
+    await expect.element(heading('The screen')).toBeVisible();
+    await wait(100);
+    const at = app.time;
+    const note = { by: 'passkey', invite: 'one', key: 'key', account: 'someone', at } as const;
+    await app.settings.set({ codesUnseen: [note] });
+    app.lostCodes = 1;
+    await expect.element(page.getByText(/^You may not have your recovery codes/)).toBeVisible();
+  });
+
   it('does not take what is typed into the welcome screen for such a form', async () => {
     vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('');
     app.phase = 'signed_out';

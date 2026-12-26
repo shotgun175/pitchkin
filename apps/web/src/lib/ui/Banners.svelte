@@ -6,7 +6,10 @@
   import type { Leave } from '../app/leave.svelte.ts';
   import { live } from '../app/live.svelte.ts';
   import type { Updates } from '../app/update.svelte.ts';
+  import type { Unseen } from '../auth/unseen.svelte.ts';
+  import { problemText } from '../auth/text.ts';
   import type { Settings } from '../db/defaults.ts';
+  import type { SignupState } from '../db/settings.ts';
   import { i18n, t } from '../i18n/index.svelte.ts';
   import { formatDayOf } from '../i18n/intl.ts';
   import Banner from './Banner.svelte';
@@ -33,6 +36,7 @@
       | 'identity'
       | 'refusedIn'
       | 'settings'
+      | 'signup'
       | 'nextTry'
       | 'syncNow'
       | 'watchTime'
@@ -45,16 +49,27 @@
     path: string;
     /** Says that a form stays on the screen although nobody is here any more. */
     isKept?: boolean;
+    /** The word for a person who may not have their recovery codes. */
+    word?: Pick<Unseen, 'codes' | 'dismiss'> | undefined;
     /** The phone that this runs on. */
     device?: { hint: InstallHint; isInstalled: boolean; isApple: boolean };
   };
-  const { app, update, leave, path, isKept = false, device }: Props = $props();
+  const { app, update, leave, path, isKept = false, word, device }: Props = $props();
 
   /** While a sign-out waits, the app has no database to read. */
   const canRead = $derived(app.phase === 'ready' || (app.phase === 'signed_out' && !app.pending));
   const settings = $derived(
     canRead ? live<Settings | null>(() => app.settings.all(), null) : { value: null },
   );
+  const begun = $derived(
+    canRead ? live<SignupState | null>(() => app.signup.peek(app.time), null) : { value: null },
+  );
+  /** The screen on which a sign-up goes on, for who has no account here and is somewhere else. */
+  const signup = $derived.by(() => {
+    if (begun.value === null || (app.identity?.account ?? null) !== null) return null;
+    const there = `/i/${begun.value.invite.id}`;
+    return path === there ? null : there;
+  });
   // Worked out anew once the app was installed from this tab.
   const {
     hint,
@@ -71,6 +86,8 @@
       isInstalled: isOnHomeScreen,
       hint,
       isHome: path === '/',
+      hasSignup: signup !== null,
+      lacksCodes: (word?.codes ?? null) !== null,
       settings: settings.value,
     }),
   );
@@ -138,6 +155,8 @@
     typed: 'danger',
     unsure: 'warn',
     expired: 'warn',
+    signup: 'info',
+    codes: 'warn',
     full: 'danger',
     undropped: 'warn',
     discarded: 'warn',
@@ -156,6 +175,7 @@
   /** What a banner can be put away with. */
   function dismissOf(shown: Shown): (() => void) | undefined {
     if (shown.kind === 'discarded') return () => void app.dismissDiscarded();
+    if (shown.kind === 'codes') return () => word?.dismiss();
     if (shown.kind === 'install') return () => void app.settings.set({ installHiddenAt: app.time });
     if (shown.kind === 'notice') return () => void hideNotice(shown.notice.id);
     return undefined;
@@ -165,6 +185,8 @@
   function actionOf({
     kind,
   }: Shown): { label: string; run: () => void; busy?: boolean; isLink?: boolean } | undefined {
+    if (kind === 'signup' && signup !== null)
+      return { label: t('banner.signup_go'), run: () => leave.to(signup) };
     if (kind === 'nobodys')
       return {
         label: t('banner.remove'),
@@ -218,6 +240,8 @@
   {:else if shown.kind === 'typed'}<Msg key="banner.typed" />
   {:else if shown.kind === 'unsure'}<Msg key="banner.unsure" />
   {:else if shown.kind === 'expired'}{@render expired()}
+  {:else if shown.kind === 'signup'}<Msg key="banner.signup" />
+  {:else if shown.kind === 'codes'}{#if word?.codes}{problemText(word.codes)}{/if}
   {:else if shown.kind === 'full'}<Msg key="banner.full" />
   {:else if shown.kind === 'undropped'}
     <Msg key="banner.undropped" args={{ n: app.undropped }} />

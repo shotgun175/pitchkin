@@ -46,6 +46,18 @@
     return live(() => all.all(), DEFAULTS);
   });
 
+  /** The other ways into the account, as far as the phone knows: the server says of no passkey that it is there. */
+  const passkeys = $derived.by(() => {
+    const { store } = app;
+    const added = async (): Promise<number> =>
+      (await store.events({ limit: Infinity })).filter(({ kind }) => kind === 'passkey.added')
+        .length;
+    return live(added, 0);
+  });
+  const hasOneWay = $derived(
+    app.profile !== null && app.profile.email === null && passkeys.ready && passkeys.value === 0,
+  );
+
   // i18n-lint words: the kinds of look
   const looksOf = (): ChoiceOf<Settings['theme']>[] => [
     { value: 'system', label: t('you.look.system') },
@@ -141,6 +153,7 @@
           {#if email !== null}<small data-raw>{email}</small>{/if}
         </div>
       </div>
+      {#if hasOneWay}<p><Msg key="you.one_way" /></p>{/if}
     </Card>
   {/if}
 

@@ -90,7 +90,7 @@ describe('while a sign-out waits', () => {
     expect(hasMarker()).toBe(false);
     expect(google.deleted).toEqual([]);
     google.confirm(EMAIL);
-    expect(await signup.tapped()).toEqual({ at: 'done', codes: CODES });
+    expect(await signup.tapped()).toMatchObject({ at: 'done', codes: CODES });
     await world.quiet();
     expect(app.phase).toBe('ready');
   });
@@ -311,7 +311,7 @@ describe('two tabs', () => {
       goOn();
       await new Promise((done) => setTimeout(done, 500));
       letGo();
-      expect(await step).toEqual({ at: 'done', codes: CODES });
+      expect(await step).toMatchObject({ at: 'done', codes: CODES });
       await until(() => one.phase === 'ended');
       await world.quiet();
       // The page still shows its screens, and knows of the codes that nobody has seen.

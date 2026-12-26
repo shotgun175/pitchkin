@@ -1474,10 +1474,12 @@ describe('somebody who is in already', () => {
       codesUnseen: [{ ...note, at: world.timers.clock.now() }],
     }));
     await signIn();
-    await expect.element(page.getByText(/^Your recovery codes were never shown/)).toBeVisible();
+    await expect.element(page.getByText(/^You may not have your recovery codes/)).toBeVisible();
+    // Whoever closes the page now hears it at the next start.
+    expect((await app.settings.all()).codesUnseen).toHaveLength(1);
     await button('Continue').click();
     await hasGone();
-    expect((await app.settings.all()).codesUnseen).toEqual([]);
+    await soon(async () => expect((await app.settings.all()).codesUnseen).toEqual([]));
   });
 
   it('has no sign-up waiting on the phone any more', async () => {

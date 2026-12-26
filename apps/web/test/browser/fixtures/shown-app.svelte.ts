@@ -1,7 +1,7 @@
 import type { SyncConfig } from '@pitchkin/engine';
 import type { App } from '../../../src/lib/app/app.svelte';
-import type { Updates, UpdateState } from '../../../src/lib/app/update.svelte';
-import type { SettingsStore } from '../../../src/lib/db/settings';
+import type { HoldReason, Updates, UpdateState } from '../../../src/lib/app/update.svelte';
+import type { SettingsStore, SignupState } from '../../../src/lib/db/settings';
 
 /** What a test sets, and what it is asked. */
 type Told = Pick<
@@ -24,6 +24,7 @@ type Told = Pick<
   | 'answered'
   | 'nextTry'
   | 'tried'
+  | 'lostCodes'
 >;
 
 /** The time of an app that a test sets. */
@@ -52,6 +53,13 @@ export class ShownApp implements Told {
   answered = $state(true);
   nextTry = $state(0);
   tried = $state(true);
+  lostCodes = $state(0);
+  /** The sign-up that waits on the phone. */
+  begun: SignupState | null = null;
+  readonly signup = {
+    get: () => Promise.resolve(this.begun),
+    peek: () => Promise.resolve(this.begun),
+  };
   readonly settings: SettingsStore;
 
   constructor(settings: SettingsStore) {
@@ -80,8 +88,9 @@ export class ShownUpdate implements Pick<Updates, 'state' | 'asked' | 'isBusy'> 
   asked = $state(false);
   isBusy = $state(false);
   isTyping = $state(false);
-  isHeld(): boolean {
-    return this.isTyping;
+  hasCodes = $state(false);
+  isHeld(reason: HoldReason): boolean {
+    return reason === 'codes' ? this.hasCodes : this.isTyping;
   }
   apply(): Promise<void> {
     this.asked = true;

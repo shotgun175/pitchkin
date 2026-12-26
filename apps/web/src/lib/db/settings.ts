@@ -69,6 +69,12 @@ export class SignupStore {
     this.db = db;
   }
 
+  /** The sign-up that is under way, for a banner: it only reads, as a question must that is asked again and again. */
+  async peek(now: number): Promise<SignupState | null> {
+    const state = (await this.db.signup.get(KEY))?.value ?? null;
+    return state !== null && now - state.startedAt < INVITE_LIFE ? state : null;
+  }
+
   /** The sign-up that is under way; one whose invite has run out by now is deleted. */
   async get(now: number): Promise<SignupState | null> {
     const row = await askTwice(this.db, () => this.db.signup.get(KEY));

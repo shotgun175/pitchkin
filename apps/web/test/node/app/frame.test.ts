@@ -27,6 +27,11 @@ describe('what the frame shows', () => {
     expect(viewOf('signed_out', '/new', true)).toBe('route');
   });
 
+  it('is the screen with the recovery codes, whatever becomes of the session', () => {
+    const phases: Phase[] = ['ready', 'signed_out', 'ending', 'ended', 'broken', 'booting'];
+    for (const phase of phases) expect(viewOf(phase, '/i/owner', false, true)).toBe('route');
+  });
+
   it('is a screen of its own in every other phase, wherever the person is', () => {
     const phases: Phase[] = ['booting', 'ending', 'ended', 'broken'];
     for (const phase of phases)

@@ -68,6 +68,32 @@ async function ask(name: string): Promise<void> {
   await new Promise((done) => setTimeout(done, 450));
 }
 
+describe('an account that one passkey opens', () => {
+  const ONLY = 'Only this passkey opens your account. Keep your codes safe.';
+  const added = { seq: 7, kind: 'passkey.added', payload: null, at: 1 } as const;
+
+  it('reads so, until another passkey is added', async () => {
+    const app = await world.started();
+    await show(but(app, { profile: { name: 'Ana', email: null } }));
+    await expect.element(page.getByText(ONLY)).toBeVisible();
+    await app.store.commit({ events: [added] });
+    await expect.element(page.getByText(ONLY)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['an email', { name: 'Ana', email: 'ana@example.com' }, false],
+    ['another passkey', { name: 'Ana', email: null }, true],
+  ])('does not read so with %s', async (_what, profile, hasOther) => {
+    const app = await world.started();
+    if (hasOther) await app.store.commit({ events: [added] });
+    await show(but(app, { profile }));
+    await expect.element(page.getByText('Ana', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('Notices')).toBeVisible();
+    await new Promise((done) => setTimeout(done, 200));
+    expect(document.body.textContent).not.toContain(ONLY);
+  });
+});
+
 describe('who is here', () => {
   it('is the name and the email of the account', async () => {
     const profile = { name: 'Ana', email: 'ana@example.com' };
