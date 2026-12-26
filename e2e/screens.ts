@@ -172,6 +172,7 @@ export const SCREENS: readonly Screen[] = [
   {
     id: 'signin-kept',
     route: '/signin',
+    isOffline: true,
     open: async (w) => {
       const page = await openUnsent(w);
       // The session of the guest ends, and what they made stays.
