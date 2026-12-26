@@ -191,7 +191,9 @@ export function licensesProblems(folder, root) {
   const file = join(folder, 'licenses.txt');
   if (!existsSync(file)) return ['licenses.txt: is missing; build again'];
   if (!existsSync(listFile(folder)))
-    return ['licenses.txt: nothing says which packages are in this build; build again'];
+    return [
+      'licenses.txt: nothing says which packages are in this build; check a build in the clone that made it',
+    ];
   const text = readFileSync(file, 'utf8');
   /** @type {string[]} */
   const keys = JSON.parse(readFileSync(listFile(folder), 'utf8'));

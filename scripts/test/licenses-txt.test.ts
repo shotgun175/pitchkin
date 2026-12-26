@@ -275,7 +275,7 @@ describe('the check of licenses.txt', () => {
     writeFileSync(join(folder, 'licenses.txt'), '');
     rmSync(join(root, 'apps/web/.svelte-kit/shipped'), { recursive: true });
     expect(licensesProblems(folder, root)).toEqual([
-      'licenses.txt: nothing says which packages are in this build; build again',
+      'licenses.txt: nothing says which packages are in this build; check a build in the clone that made it',
     ]);
   });
 
