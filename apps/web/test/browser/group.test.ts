@@ -53,7 +53,7 @@ const rows = (): string[] =>
     (each as HTMLElement).innerText.replace(/\s+/g, ' ').trim(),
   );
 const text = (): string => document.body.innerText.replace(/\s+/g, ' ');
-/** Waits for a sentence. It may come only after a round, which writes slowly in WebKit on Windows. */
+/** Waits for a sentence. It may come only after a round, which takes long in WebKit on Windows. */
 const says = (words: string): Promise<void> =>
   vi.waitFor(() => expect(text()).toContain(words), { timeout: 10_000 });
 /** The form of a field. A test that sends it itself goes past the button, which is off while something is saved. */

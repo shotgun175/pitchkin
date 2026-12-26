@@ -124,10 +124,12 @@ The list of groups (`lib/ui/GroupList.svelte`) says "No groups yet" only once th
 
 ## The screens of a group
 
-`watchGroup` in `lib/groups/watch.svelte.ts` follows one group for a screen. It says whether to wait, to show the group, or to say that the phone does not have it, and it ends every "Loading": when something is missing it asks for one round, and after that round the screen says what is so. All that a screen shows comes from `readGroup` in `lib/groups/view.ts`, read in one transaction.
+`watchGroup` in `lib/groups/watch.svelte.ts` follows one group for a screen. It says whether to wait, to show the group, or to say that the phone does not have it, and it ends every "Loading": when something is missing it asks for one round more. That one comes at once, or when the wait is over that the last round left behind: two seconds, and up to minutes while the server fails. Until then the screen says that the group could not be loaded yet. That the phone does not have a group is said only after an answer of the server (`app.heard`), or when there is no network to ask it. All that a screen shows comes from `readGroup` in `lib/groups/view.ts`, read in one transaction.
 
 - **Offline:** a new group and a new person go into the queue with `App.create`, and the screen marks them until the server has them. Everything in the settings needs the server, and goes through `App.change`.
 - **A change of the settings is made on what the person saw.** `groupBase(view)` takes the revision and the epoch from one view, when the field is filled or the question is asked. Never take them from `view.member`, which moves before the rows do. A newer state is taken over only while nothing is typed, or after the person was told of it.
+- **What is typed is never taken away.** The fields stay on while a change is on its way, so an answer may only replace the text that was sent. "Saved." is said only while the field holds what was saved.
+- **The focus never gets lost.** A button that goes away with what it did leaves it nowhere, and a screen reader starts from the top. Call `keepFocus()` of `lib/app/page.ts` after such a change: it leads to the heading of the screen. `Sheet` does so itself when the button that opened it is gone.
 - **Every refusal has a sentence.** `refusalKey` and `goneKey` are complete tables, so a new reason does not compile until it has one.
 - **Names of people** are shown by `Name`, `Tile` or `Msg` with `{ raw }`. A title that is a name says so with the property `raw` of `Screen` and `Sheet`.
 

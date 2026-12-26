@@ -2,6 +2,7 @@ import type { Page, Request } from '@playwright/test';
 import type { SyncRequest } from '@pitchkin/engine';
 import { expect, test } from '../fixtures';
 import type { Phone } from '../people';
+import { clock } from '../ports/clock';
 
 // Making a group and changing it, on two phones with the real server between them.
 
@@ -100,7 +101,7 @@ test.describe('in the settings', () => {
       page.getByRole('textbox', { name: 'Name of the group' });
     for (const page of [ana.page, other]) {
       await page.goto(`/g/${id}/settings`);
-      // The first time the phone has to load the group, which WebKit on Windows does slowly.
+      // The first time the phone has to load the group, with many slow requests in WebKit on Windows.
       await expect(field(page)).toHaveValue('Lakeside trip', { timeout: 15_000 });
     }
     await field(ana.page).fill('Mountain trip');
@@ -129,10 +130,22 @@ test.describe('in the settings', () => {
     await button(page, 'Delete the group').tap();
     const sheet = page.getByRole('dialog');
     await expect(sheet.getByText('Anyone in it can bring it back for 90 days.')).toBeVisible();
+    /** The last day for that, as the phone writes it. */
+    const lastDay = (): Promise<string> =>
+      page.evaluate(
+        (at) => new Intl.DateTimeFormat(navigator.language, { dateStyle: 'long' }).format(at),
+        clock.now() + 90 * 86_400_000,
+      );
+    // Midnight may come in between.
+    const days = [await lastDay()];
     await sheet.getByRole('button', { name: 'Delete the group' }).press('Enter');
-    await expect(
-      page.getByText(/^This group was deleted\. Anyone in it can bring it back until/),
-    ).toBeVisible();
+    const until = page.getByText(/^This group was deleted\. Anyone in it can bring it back until/);
+    await expect(until).toBeVisible();
+    days.push(await lastDay());
+    const words = (await until.innerText()).replace(/[\u2066-\u2069]/g, '').trim();
+    expect(
+      days.map((day) => `This group was deleted. Anyone in it can bring it back until ${day}.`),
+    ).toContain(words);
     await page.getByRole('link', { name: 'Back' }).tap();
     await expect(heading(page, 'Lakeside trip')).toBeVisible();
     await expect(button(page, 'Add someone')).toBeHidden();
