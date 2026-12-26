@@ -29,9 +29,13 @@ export class Unseen {
     return found !== null && found.account === this.p.app.identity?.account ? found.problem : null;
   }
 
-  /** Looks, the first time that it is called. */
-  async look(): Promise<void> {
-    if (this.hasLooked) return;
+  /**
+   * Looks, the first time that it is called.
+   *
+   * @param isNews Says that a round has just found somebody whose codes were lost, so it looks again.
+   */
+  async look(isNews = false): Promise<void> {
+    if (this.hasLooked && !isNews) return;
     this.hasLooked = true;
     const { app } = this.p;
     // One whose invite has run out is of no use to anybody, and it holds a name and an email.

@@ -23,6 +23,7 @@ type Told = Pick<
   | 'time'
   | 'nextTry'
   | 'tried'
+  | 'lostCodes'
 >;
 
 /** The time of an app that a test sets. */
@@ -50,6 +51,7 @@ export class ShownApp implements Told {
   time = $state(NOW);
   nextTry = $state(0);
   tried = $state(true);
+  lostCodes = $state(0);
   /** The sign-up that waits on the phone. */
   begun: SignupState | null = null;
   readonly signup = {

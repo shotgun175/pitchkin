@@ -788,6 +788,39 @@ describe('a sign-up with an email and a password', () => {
     },
   );
 
+  it.each([
+    ['passkey', 'the page is opened again'],
+    ['password', 'the page is opened again'],
+    ['password', 'the person tries again'],
+  ] as const)('has a note with a name when only the session arrived (%s, %s)', async (by, how) => {
+    if (by === 'password') await mailed();
+    else {
+      await show();
+      await field('Your name').fill('Lee');
+    }
+    web.answer = (r) => {
+      // The server made the account, and its cookie came; the ten codes did not.
+      if (/\/(signup|verify)$/.test(r.url)) world.session = ANA;
+      return google.answer(r) ?? ours(r.url);
+    };
+    says = [new Error('the body was cut off'), problem(409, 'already_signed_in')];
+    if (by === 'password') {
+      google.confirm(EMAIL);
+      await button('I tapped the link').click();
+    } else await button('Create a passkey').click();
+    await soon(() => expect(entries()).toHaveLength(1));
+    if (how === 'the person tries again') {
+      await button('Try again').click();
+      await hasGone();
+    } else {
+      await soon(() => expect(app.asking).toBe(true));
+      await world.stop(app);
+      app = await world.started();
+    }
+    await soon(() => expect(app.lostCodes).toBe(1));
+    expect(await unseen()).toMatchObject([{ by, invite: ID, account: ANA.account }]);
+  });
+
   it.each(['without its secret', 'whole'])(
     'is shown to nobody who comes with another invite (%s)',
     async (how) => {

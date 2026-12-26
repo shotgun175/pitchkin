@@ -91,6 +91,18 @@ const loseAnswer = (page: Page, path: string): Promise<unknown> =>
     { times: 1 },
   );
 
+/** Lets the server do its work and set the cookie, and loses the rest of the answer, once. */
+const loseBody = (page: Page, path: string): Promise<unknown> =>
+  page.route(
+    `**${path}`,
+    async (route) => {
+      // The cookies of this answer go to the browser.
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.abort();
+    },
+    { times: 1 },
+  );
+
 test('somebody who was invited makes an account with an email and saves the codes @core', async ({
   invite,
   mailLink,
@@ -187,6 +199,25 @@ test('after an answer that was lost the same email and password sign in', async 
   await isIn(page);
   await expect(page.getByText(/^You may not have/)).toBeHidden();
 });
+
+for (const how of ['tries again', 'opens the page again'])
+  test(`who is in without having seen the codes hears of it at once (${how})`, async ({
+    invite,
+    mailLink,
+    open,
+  }) => {
+    const email = newEmail();
+    const { page, context } = await open();
+    await begin(page, await invite(), email);
+    await confirm(context, await mailLink(email, 'VERIFY_EMAIL'));
+    await loseBody(page, '/api/auth/signup');
+    await button(page, 'I tapped the link').tap();
+    await expect(button(page, 'Try again')).toBeVisible();
+    if (how === 'tries again') await button(page, 'Try again').tap();
+    else await page.goto('/');
+    await isIn(page);
+    await expect(page.getByText(/^You may not have your recovery codes/)).toBeVisible();
+  });
 
 test('a password that is short or has leaked makes no login', async ({ invite, open }) => {
   const email = newEmail();
@@ -390,6 +421,20 @@ test.describe('a passkey', () => {
     await page.reload();
     await isIn(page);
     await expect(page.getByText(/^You may not have/)).toBeHidden();
+  });
+
+  test('that was made says at once that nobody saw the codes when only the session arrived', async ({
+    invite,
+    open,
+  }) => {
+    const { page } = await open();
+    await withPhone(page);
+    await loseBody(page, '/api/auth/passkey/verify');
+    await make(page, await invite());
+    await expect(heading(page, 'Sign in to go on')).toBeVisible();
+    await page.goto('/');
+    await isIn(page);
+    await expect(page.getByText(/^You may not have your recovery codes/)).toBeVisible();
   });
 
   test('makes an account, and whoever closes the page before the codes are saved hears of it', async ({

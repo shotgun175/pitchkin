@@ -2,7 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { ERROR_STATUS, type ErrorCode, type SessionReply } from '@pitchkin/engine';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { isLost, refusal, type Api } from '../../../src/lib/auth/api';
-import { codesSeen, foundOwner, unseenCodes, whileUnseen } from '../../../src/lib/auth/codes';
+import {
+  claimCodes,
+  codesSeen,
+  foundOwner,
+  otherAsks,
+  unseenCodes,
+  whileUnseen,
+} from '../../../src/lib/auth/codes';
 import type { UnseenCodes } from '../../../src/lib/db/settings';
 import { errorKey } from '../../../src/lib/auth/errors';
 import { FakeSettings } from './fakes';
@@ -167,5 +174,82 @@ describe('codes that nobody saw', () => {
     };
     await foundOwner(gone, MINE.key, HERE);
     expect(settings.now.codesUnseen).toEqual([MINE]);
+  });
+});
+
+describe('an account that turns up after an answer was lost', () => {
+  const lose = async (
+    settings: FakeSettings,
+    note: UnseenCodes,
+    code = 'offline',
+  ): Promise<void> => {
+    await whileUnseen(settings, note, () => Promise.resolve(refusal(code as 'offline')));
+  };
+  const claim = (settings: FakeSettings, account: string | null = 'a'): Promise<boolean> =>
+    claimCodes(() => settings, account);
+
+  it('is that of the sign-up, and is told so once', async () => {
+    const settings = new FakeSettings({ codesUnseen: [BENS] });
+    await lose(settings, MINE);
+    expect(await claim(settings)).toBe(true);
+    expect(settings.now).toMatchObject({ codesUnseen: [BENS, OWNED], codesAsked: null });
+    expect(await claim(settings, 'b')).toBe(false);
+    expect(settings.now.codesUnseen).toEqual([BENS, OWNED]);
+  });
+
+  it('is that of the last of two with one invite', async () => {
+    const settings = new FakeSettings();
+    const again = { ...MINE, key: 'uid-2' };
+    await lose(settings, MINE);
+    await lose(settings, again);
+    expect(await claim(settings)).toBe(true);
+    expect(settings.now.codesUnseen).toEqual([MINE, { ...again, account: 'a' }]);
+  });
+
+  it('is nobody known when there are two sign-ups with two invites, until somebody says who is here', async () => {
+    const settings = new FakeSettings();
+    await lose(settings, BENS);
+    await lose(settings, MINE);
+    // Also when the first of them is sent again.
+    await lose(settings, BENS);
+    expect(await claim(settings)).toBe(false);
+    expect(settings.now.codesUnseen).toEqual([BENS, MINE]);
+    await lose(settings, MINE);
+    expect(await claim(settings)).toBe(true);
+  });
+
+  it('is nobody known after another kind of request, but for one that brought nobody', async () => {
+    const settings = new FakeSettings();
+    await lose(settings, MINE);
+    const takeBack = await otherAsks(() => settings);
+    await takeBack();
+    expect(settings.now.codesAsked).toBe(MINE.key);
+    await otherAsks(() => settings);
+    expect(await claim(settings)).toBe(false);
+    expect(settings.now).toMatchObject({ codesUnseen: [MINE], codesAsked: null });
+  });
+
+  it('is not looked for once it is known that nobody came', async () => {
+    const settings = new FakeSettings();
+    await lose(settings, MINE);
+    expect(await claim(settings, null)).toBe(false);
+    expect(await claim(settings)).toBe(false);
+    expect(settings.now.codesUnseen).toEqual([MINE]);
+  });
+
+  it('is that of the first when the second was refused', async () => {
+    const settings = new FakeSettings();
+    await lose(settings, MINE);
+    await lose(settings, BENS, 'busy');
+    expect(await claim(settings)).toBe(true);
+    expect(settings.now.codesUnseen).toEqual([OWNED]);
+  });
+
+  it('comes in also when the phone can note nothing', async () => {
+    const settings = new FakeSettings();
+    await lose(settings, MINE);
+    settings.isFull = true;
+    expect(await claim(settings)).toBe(false);
+    await expect((await otherAsks(() => settings))()).resolves.toBeUndefined();
   });
 });

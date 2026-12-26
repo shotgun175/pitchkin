@@ -510,7 +510,7 @@ export class Registration {
       this.found = await this.unasked();
       if (this.isLeft || this.found !== null) return refusal('busy') as R;
       await this.keep();
-      return app.enter(ask, this.agreed);
+      return app.enter(ask, this.agreed, true);
     };
     return {
       enter: enter as Enter,

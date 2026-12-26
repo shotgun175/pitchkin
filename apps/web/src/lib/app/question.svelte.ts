@@ -21,7 +21,13 @@ const PLACE = 600_000;
  */
 const HEED = 120_000;
 /** After these answers nobody can say whether the request did its work. */
-const LOST: readonly string[] = ['offline', 'blocked', 'internal', 'unknown', 'quota_exhausted'];
+export const LOST: readonly string[] = [
+  'offline',
+  'blocked',
+  'internal',
+  'unknown',
+  'quota_exhausted',
+];
 
 /** What the question of who is here needs of the app. */
 export type QuestionPorts = Pick<AppPorts, 'after' | 'clock' | 'hold' | 'limit'> & {

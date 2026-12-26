@@ -40,6 +40,9 @@
   $effect(() => {
     if (app.phase !== 'booting') untrack(() => void word.look());
   });
+  $effect(() => {
+    if (app.lostCodes > 0) untrack(() => void word.look(true));
+  });
 
   // A session can end while somebody types. What they typed is nowhere else, so its screen stays until it
   // is left. What is typed into the welcome screen itself, such as a link, does not count.

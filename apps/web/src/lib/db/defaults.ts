@@ -37,6 +37,8 @@ export type Settings = {
   /** Whom the notices were switched on for: an account, or a guest as `guest:` and the tag of the device. */
   pushFor: string | null;
   codesUnseen: UnseenCodes[];
+  /** The key of the sign-up whose answer is open; empty when it could be more than one request, or another kind. */
+  codesAsked: string | null;
   /** Says that the browser was asked to keep what the app stores. */
   keepAsked: boolean;
 };
@@ -52,5 +54,6 @@ export const DEFAULTS: Settings = {
   goneOf: null,
   pushFor: null,
   codesUnseen: [],
+  codesAsked: null,
   keepAsked: false,
 };
