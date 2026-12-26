@@ -2,6 +2,7 @@
   import { Activity } from '../activity/activity.svelte.ts';
   import type { App } from '../app/app.svelte.ts';
   import { opened } from '../app/links.ts';
+  import { keepFocus } from '../app/page.ts';
   import { i18n, t } from '../i18n/index.svelte.ts';
   import { formatWhen } from '../i18n/intl.ts';
   import Busy from './Busy.svelte';
@@ -20,6 +21,11 @@
   const activity = $derived(new Activity(app));
   $effect(() => activity.watch());
   const page = $derived(activity.page);
+  /** Shows more. With the last of it the button goes. */
+  async function more(): Promise<void> {
+    await activity.more();
+    keepFocus();
+  }
   const isEmpty = $derived(page !== null && page.lines.length === 0 && !page.hasMore);
 
   // Every notice about the account leads here. A link that was open is given up with its screen, or it would
@@ -64,9 +70,7 @@
       >
     {/if}
     {#if page.hasMore}
-      <Button kind="quiet" busy={activity.isBusy} onclick={() => void activity.more()}
-        ><Msg key="feed.more" /></Button
-      >
+      <Button kind="quiet" busy={activity.isBusy} onclick={more}><Msg key="feed.more" /></Button>
     {/if}
   {/if}
 </Screen>

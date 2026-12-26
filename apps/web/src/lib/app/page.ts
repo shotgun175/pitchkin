@@ -37,6 +37,14 @@ function focusShown(one: HTMLElement | null): void {
 /** Moves the focus to the heading of the screen, so that a screen reader reads what has changed. */
 export const focusHeading = (): void => focusShown(document.querySelector<HTMLElement>('main h1'));
 
+/** Moves the focus to the title of the open sheet, or to the heading of the screen when there is none. */
+function focusFront(): void {
+  // An open sheet lets nothing outside it have the focus. The inner one of two comes last.
+  const sheet = [...document.querySelectorAll<HTMLElement>('dialog[open] h2')].at(-1);
+  if (sheet === undefined) focusHeading();
+  else focusShown(sheet);
+}
+
 /** Moves the focus to the first thing on the screen that a selector finds, where that is what comes next. */
 export const focusOn = (selector: string): void =>
   document.querySelector<HTMLElement>(`main ${selector}`)?.focus();
@@ -64,6 +72,9 @@ export function goesNext(): boolean {
   return next !== undefined;
 }
 
+/** The heading that got the focus because the button that was pressed went: nobody has chosen that. */
+let kept: Element | null = null;
+
 /**
  * Moves the focus to the field that something is wrong with, unless the person has gone on to something else.
  *
@@ -71,12 +82,13 @@ export function goesNext(): boolean {
  */
 export function focusWrong(since: Element | null): void {
   const now = focused();
-  if (now !== null && now !== document.body && now !== since) return;
+  const isNowhere = now === null || now === document.body;
+  if (!isNowhere && now !== since && now !== kept) return;
   document.querySelector<HTMLElement>('main [aria-invalid="true"]')?.focus();
 }
 
 /**
- * Moves the focus to the heading when what has it now goes off the page, or when nothing has it. Browsers do
+ * Moves the focus to the heading in front when what has it now goes off the page, or when nothing has it. Browsers do
  * neither, and then a screen reader starts from the top without a word. It looks until the focus has moved, or
  * until the function that it gives is called.
  */
@@ -95,7 +107,10 @@ export function keepFocus(): () => void {
     const now = document.activeElement;
     if (isOver || (now === holder && !isLost(now))) return;
     stop();
-    if ((now === holder || isNowhere(now)) && isLost(holder)) focusHeading();
+    if ((now === holder || isNowhere(now)) && isLost(holder)) {
+      focusFront();
+      kept = focused();
+    }
   };
   const watch = new MutationObserver(look);
   watch.observe(document.body, { childList: true, subtree: true });
@@ -168,10 +183,7 @@ export function watchReturn(
       focusShown(had);
       if (focused() === had) return;
     } else if (title === null || title.isConnected) return;
-    // An open sheet lets nothing outside it have the focus. The inner one of two comes last.
-    const sheet = [...document.querySelectorAll<HTMLElement>('dialog[open] h2')].at(-1);
-    if (sheet === undefined) focusHeading();
-    else focusShown(sheet);
+    focusFront();
   }
   addEventListener(
     'pagehide',

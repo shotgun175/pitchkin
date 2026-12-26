@@ -3,6 +3,7 @@
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import Live from './Live.svelte';
+  import { keepFocus } from '../app/page.ts';
   import { takeFocus } from './press.ts';
 
   type Props = {
@@ -18,9 +19,20 @@
   /** The sign tells the tones apart for a person who does not see the colors. */
   const ICON = { info: 'info', warn: 'warning', danger: 'error' } as const;
 
-  function dismiss(event: MouseEvent & { currentTarget: HTMLElement }): void {
+  type Tap = MouseEvent & { currentTarget: HTMLElement };
+  function dismiss(event: Tap): void {
     takeFocus(event);
+    keepFocus();
     ondismiss?.();
+  }
+  /** What the button does may take the banner away, and the button with it. */
+  function act(): void {
+    keepFocus();
+    action?.run();
+  }
+  function actOnLink(event: Tap): void {
+    takeFocus(event);
+    act();
   }
 </script>
 
@@ -31,10 +43,10 @@
     <button type="button" aria-label={dismissLabel} onclick={dismiss}><Icon name="close" /></button>
   {/if}
   {#if action?.isLink}
-    <button type="button" class="link" onclick={action.run}>{action.label}</button>
+    <button type="button" class="link" onclick={actOnLink}>{action.label}</button>
   {:else if action}
     <div class="action">
-      <Button kind="quiet" busy={action.busy ?? false} onclick={action.run}>{action.label}</Button>
+      <Button kind="quiet" busy={action.busy ?? false} onclick={act}>{action.label}</Button>
     </div>
   {/if}
 </div>
