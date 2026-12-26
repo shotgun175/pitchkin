@@ -448,8 +448,8 @@
     "note": "The heading of the screen when the app cannot use this browser."
   },
   "codes.copied": {
-    "message": "Copied. Now paste the codes somewhere safe.",
-    "note": "After a tap on codes.copy."
+    "message": "Copied. Now paste the codes somewhere safe. They stay in the clipboard, where your other devices may see them.",
+    "note": "After a tap on codes.copy. Many phones and computers share what was copied with the other devices of the same person."
   },
   "codes.copy": {
     "message": "Copy",

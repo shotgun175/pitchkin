@@ -75,9 +75,12 @@ describe('the screen with the recovery codes', () => {
     await show();
     await button('Copy').click();
     expect(copied.mock.calls).toEqual([[TEXT]]);
+    // It is read out, too: each code opens the account by itself.
     await expect
-      .element(page.getByText('Copied. Now paste the codes somewhere safe.'))
-      .toBeVisible();
+      .element(page.getByRole('status').filter({ hasText: 'Copied' }))
+      .toHaveTextContent(
+        'Copied. Now paste the codes somewhere safe. They stay in the clipboard, where your other devices may see them.',
+      );
     // Nothing that only touches the codes counts as having saved them.
     await expect.element(button('Done')).toBeDisabled();
   });
