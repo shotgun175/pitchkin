@@ -155,7 +155,7 @@ export async function claimCodes(
       // The tab that saw them come has not written it down yet.
       if (had !== null && has !== null && codesAsked !== UNCLEAR) return {};
       const isIt = (one: UnseenCodes): boolean =>
-        had === null && has !== null && one.account === null && one.key === codesAsked;
+        has !== null && one.account === null && one.key === codesAsked;
       isTheirs = codesUnseen.some(isIt);
       return {
         codesUnseen: codesUnseen.map((one) => (isIt(one) ? { ...one, account: has } : one)),

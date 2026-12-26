@@ -6,6 +6,7 @@ import {
   claimCodes,
   codesSeen,
   foundOwner,
+  mayBeIn,
   otherAsks,
   unseenCodes,
   unseenHeard,
@@ -47,7 +48,7 @@ describe('a sign-up that is on its way', () => {
     });
     expect(answer).toEqual(DONE);
     // Until the person has seen them, which the screen knows. By now it is known whose they are.
-    expect(settings.now.codesUnseen).toEqual([OWNED]);
+    expect(settings.now).toMatchObject({ codesUnseen: [OWNED], codesAsked: null });
   });
 
   it.each(ALL)('takes that back after %s only when nothing was made', async (code) => {
@@ -241,6 +242,23 @@ describe('an account that turns up after an answer was lost', () => {
     expect(await claim(settings, null)).toBe(false);
     expect(await claim(settings)).toBe(false);
     expect(settings.now.codesUnseen).toEqual([MINE]);
+  });
+
+  it('takes no note from the person whom it belongs to', async () => {
+    const settings = new FakeSettings({ codesUnseen: [OWNED] });
+    await lose(settings, MINE);
+    expect(await claim(settings, 'b')).toBe(false);
+    expect(settings.now.codesUnseen).toEqual([OWNED]);
+  });
+
+  it('may be that of the sign-up with the same invite only', async () => {
+    const settings = new FakeSettings();
+    expect(await mayBeIn(settings, MINE.invite)).toBe(false);
+    await lose(settings, MINE);
+    expect(await mayBeIn(settings, MINE.invite)).toBe(true);
+    expect(await mayBeIn(settings, BENS.invite)).toBe(false);
+    await otherAsks(() => settings);
+    expect(await mayBeIn(settings, MINE.invite)).toBe(false);
   });
 
   it('is not missed when another tab has seen them before the note was written', async () => {
