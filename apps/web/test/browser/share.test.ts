@@ -3,6 +3,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { PhoneOp, SyncReply } from '@pitchkin/engine';
 import type { App } from '../../src/lib/app/app.svelte';
+import { openDb } from '../../src/lib/db/schema';
 import { i18n } from '../../src/lib/i18n/index.svelte';
 import type { Reply } from '../../src/lib/sync';
 import ShareGroup from '../../src/lib/ui/ShareGroup.svelte';
@@ -10,7 +11,7 @@ import { createGroup, G, G2, uuid } from '../node/sync/helpers/make';
 import { ANA } from '../node/sync/helpers/phone';
 import type { Request } from '../node/sync/helpers/phone';
 import { later as laterIn, takesLinks } from './app/door';
-import { asks, World } from './app/tab';
+import { asks, problem, World } from './app/tab';
 import { expectNoAxe } from './ui/axe';
 import { expectNoOverflow, resetPage, smallTargets, THEMES, useTheme } from './ui/look';
 
@@ -200,6 +201,17 @@ describe('giving the link away', () => {
   });
 });
 
+it('ends "Loading" when the server only fails', async () => {
+  await world.stop(await world.started());
+  const db = openDb({ name: world.name });
+  await db.groups.delete(G);
+  db.close();
+  world.before = () => problem(500, 'internal');
+  await render(ShareGroup, { app: await world.started(), leave, g: G });
+  await saysLater("This group couldn't be loaded yet.");
+  expect(text()).not.toContain('Loading');
+});
+
 it('sends no name that a chat would make a link of, before the real one', async () => {
   const state = { name: 'some-site.example/join', t: 'trip', cur: 'USD', simp: 0 };
   world.server.write(G, {
@@ -236,8 +248,13 @@ describe('a group that was put away because nobody used it', () => {
     // The server would refuse a new one.
     expect(button('Make a new link').query()).toBeNull();
     await button('Turn off the link').click();
+    // The server would refuse to turn it on again.
+    const sheet = document.querySelector('dialog[open]')?.textContent ?? '';
+    expect(sheet).toContain('first bring the group back in its Settings.');
+    expect(sheet).not.toContain('turning it on makes a new one');
     await answer('Turn off the link');
     await says('This group was put away because nobody used it, and its link is off.');
+    await says('To turn the link on again, first bring the group back in its Settings.');
     expect(linkNow()).toBeNull();
     await soon(() => expect(document.activeElement).toBe(document.querySelector('main h1')));
   });
@@ -247,6 +264,7 @@ describe('a group that was put away because nobody used it', () => {
     putAway('dormant_nolink');
     await show(await world.started());
     await says('This group was put away because nobody used it, and its link is off.');
+    await says('To turn the link on again, first bring the group back in its Settings.');
     expect(button('Copy').query()).toBeNull();
     expect(button('Turn it on with a new link').query()).toBeNull();
   });

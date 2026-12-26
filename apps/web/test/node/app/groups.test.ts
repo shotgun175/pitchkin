@@ -31,7 +31,7 @@ async function change({ memory }: Phone, g: string, more: Partial<MembershipRow>
 describe('the list of groups', () => {
   it('has a row for each, with how many people are in it', async () => {
     const { phone } = await two();
-    const row = { name: 'Book club', mark: null, isAway: false };
+    const row = { name: 'Book club', mark: null, away: null };
     const rows = await rowsOf(phone);
     expect(rows).toHaveLength(2);
     expect(rows).toContainEqual({ ...row, id: G, people: 2 });
@@ -65,7 +65,7 @@ describe('the list of groups', () => {
     const { phone } = await two();
     await type(phone, createGroup(1, G3));
     expect((await rowsOf(phone)).find(({ id }) => id === G3)).toEqual({
-      ...{ id: G3, name: 'Book club', people: 1, mark: 'waiting', isAway: false },
+      ...{ id: G3, name: 'Book club', people: 1, mark: 'waiting', away: null },
     });
   });
 
@@ -88,9 +88,9 @@ describe('the list of groups', () => {
     const { phone } = await two();
     const at = TEST_EPOCH + MINUTE;
     await change(phone, G, { deleted_at: at, purge_after: at + MINUTE });
-    expect((await rowsOf(phone)).map(({ id, isAway }) => [id, isAway])).toEqual([
-      [G2, false],
-      [G, true],
+    expect((await rowsOf(phone)).map(({ id, away }) => [id, away])).toEqual([
+      [G2, null],
+      [G, 'deleted'],
     ]);
   });
 

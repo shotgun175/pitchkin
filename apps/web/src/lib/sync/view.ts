@@ -11,6 +11,13 @@ import { bareMember, foldFromRows, typedEntity, typedSeats } from './apply';
 import { isShown, readSeen, type Seen } from './outbox';
 import type { LocalEntity, LocalGroup, LocalStore, OutboxItem, OutboxReason } from './types';
 
+/** Why a group is not in use: somebody deleted it, or the server put it away by itself because nobody used it. */
+export type Away = 'deleted' | 'dormant' | 'dormant_nolink';
+
+/** Says why a group is not in use, or null while it is. */
+export const awayOf = ({ member, group }: Pick<GroupView, 'member' | 'group'>): Away | null =>
+  member.deleted_at !== null || group?.del === 1 ? (group?.why ?? 'deleted') : null;
+
 /** What a view says of a row that is only in the queue: that it waits, or why it was refused. */
 type Mark = {
   pending?: true;

@@ -867,6 +867,10 @@
     "message": "Deleted",
     "note": "Below the name of a group in the list that was deleted. It can be brought back for 90 days."
   },
+  "groups.away_unused": {
+    "message": "Put away",
+    "note": "Below the name of a group in the list that Pitchkin put away by itself because nobody used it. It can be brought back for 90 days."
+  },
   "groups.bills": {
     "message": "Bills are coming in the next version.",
     "note": "Below the people of a group: this version of the app has no bills yet."
@@ -921,7 +925,7 @@
   },
   "groups.deleted.where": {
     "message": "To bring it back, go to Settings.",
-    "note": "After groups.deleted or groups.deleted.until at the top of the group. Settings is the button groups.settings below."
+    "note": "After groups.deleted, groups.unused or one of the two with a day, at the top of the group. Settings is the button groups.settings below."
   },
   "groups.empty": {
     "message": "No groups yet",
@@ -1202,6 +1206,14 @@
   "groups.unsent": {
     "message": "Couldn't be sent",
     "note": "Beside a person or a group with a warning sign: the server refused it."
+  },
+  "groups.unused": {
+    "message": "Pitchkin put this group away because nobody used it.",
+    "note": "Takes the place of groups.deleted for a group that the app put away by itself after a long time without a change."
+  },
+  "groups.unused.until": {
+    "message": "Pitchkin put this group away because nobody used it. Anyone in it can bring it back until {day}.",
+    "note": "The same as groups.unused, when the last day is known. day is a date."
   },
   "groups.waiting": {
     "message": "Not sent yet",
@@ -1632,8 +1644,8 @@
     "note": "The title of a question to somebody who signs in, on a phone where a person without an account made changes that were not sent. It may be another person, so nothing else is said of the changes."
   },
   "link.away_off": {
-    "message": "This group was put away because nobody used it, and its link is off.",
-    "note": "On the screen for sharing the link of a group that the app put away by itself after a long time without a change. While the link is off nobody can come back by it."
+    "message": "This group was put away because nobody used it, and its link is off. To turn the link on again, first bring the group back in its Settings.",
+    "note": "On the screen for sharing the link of a group that the app put away by itself after a long time without a change. While the link is off nobody can come back by it. Settings is groups.settings."
   },
   "link.change": {
     "message": "Make a new link",
@@ -1703,6 +1715,10 @@
     "message": "You can also turn the link off. Then nobody new can join until you turn it on again.",
     "note": "Above the button that turns the link of a group off."
   },
+  "link.off.away": {
+    "message": "The link you sent never works again. To turn the link on again, first bring the group back in its Settings. Without an account nobody can come back on another phone while it is off.",
+    "note": "Takes the place of link.off.more for a group that the app put away by itself because nobody used it. Settings is groups.settings."
+  },
   "link.off.body": {
     "message": "Nobody new can join until you turn it on again.",
     "note": "What the button link.off does."
@@ -1753,11 +1769,11 @@
   },
   "link.unsent": {
     "message": "This group hasn't been sent yet. Its link works once it has.",
-    "note": "On the screen for sharing the link of a group that was made without a network."
+    "note": "Below the button groups.share, which is off, and on the screen for sharing the link of a group that was made without a network."
   },
   "link.unsure": {
     "message": "Nobody can say yet whether that worked. Try again in a moment.",
-    "note": "Shown when the answer to a change of the link of a group was lost. To try again does no harm."
+    "note": "Shown when the answer to a change of a group, such as its name or its link, was lost. To try again does no harm."
   },
   "offer.add": {
     "message": "Add a passkey",

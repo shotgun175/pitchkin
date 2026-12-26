@@ -9,15 +9,15 @@
   import { groupBase, groupLifeOp, setGroupOp, type Base } from '../groups/ops.ts';
   import { refusalKey } from '../groups/view.ts';
   import { watchGroup, type GroupSource } from '../groups/watch.svelte.ts';
-  import { i18n, t, type MessageKey } from '../i18n/index.svelte.ts';
-  import { formatDayOf } from '../i18n/intl.ts';
+  import { t, type MessageKey } from '../i18n/index.svelte.ts';
   import { systemClock } from '../ports/clock.ts';
   import { systemRng } from '../ports/rng.ts';
-  import { viewGroup, type GroupView } from '../sync';
+  import { awayOf, viewGroup, type GroupView } from '../sync';
   import Busy from './Busy.svelte';
   import Button from './Button.svelte';
   import Card from './Card.svelte';
   import Field from './Field.svelte';
+  import GroupAway from './GroupAway.svelte';
   import GroupGone from './GroupGone.svelte';
   import Live from './Live.svelte';
   import Msg from './Msg.svelte';
@@ -43,9 +43,7 @@
   );
   const { view } = $derived(group);
   const saysDeleted = (group: GroupView['group']): boolean => group?.del === 1;
-  const isDeleted = $derived(
-    view !== null && (view.member.deleted_at !== null || saysDeleted(view.group)),
-  );
+  const isDeleted = $derived(view !== null && awayOf(view) !== null);
 
   /** The latest state that this screen has heard of. */
   let heard: Base | null = null;
@@ -115,9 +113,9 @@
   type Why = Exclude<Extract<ChangeAnswer, { ok: false }>['why'], 'gone'>;
   const SAYS: Record<Why | 'saved', MessageKey> = {
     saved: 'groups.saved',
-    // Without a network nothing can be tapped here, so this is an answer that was lost.
-    offline: 'groups.change.later',
-    later: 'groups.change.later',
+    // Without a network nothing can be tapped here, so the answer was lost, and the change may be made.
+    offline: 'link.unsure',
+    later: 'link.unsure',
     conflict: 'groups.conflict',
     limit: 'groups.change.limit',
     refused: 'groups.change.refused',
@@ -226,13 +224,7 @@
       {#if off !== null}<Live role="status"><p class="off"><Msg key={off} /></p></Live>{/if}
       {#if isDeleted}
         <Card>
-          <p>
-            {#if view.member.purge_after === null}<Msg key="groups.deleted" />
-            {:else}<Msg
-                key="groups.deleted.until"
-                args={{ day: formatDayOf(view.member.purge_after, i18n.region) }}
-              />{/if}
-          </p>
+          <p><GroupAway {view} /></p>
           {@render answer('life')}
           <Button
             busy={busy === 'life'}
@@ -246,7 +238,8 @@
           <form onsubmit={rename}>
             <Field label={t('groups.name')} {error} bind:value={name} />
             {@render answer('name')}
-            <Button type="submit" busy={busy === 'name'} disabled={off !== null || !isChanged}
+            <!-- It stays on when the name is saved, or the focus would go with it. It does nothing then. -->
+            <Button type="submit" busy={busy === 'name'} disabled={off !== null}
               ><Msg key="groups.save" /></Button
             >
           </form>

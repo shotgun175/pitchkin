@@ -189,6 +189,8 @@ describe('the screen of a group', () => {
     await refuse(app, 1, 'name_invalid');
     await showGroup(app, G2);
     await says('This name can\u{2019}t be used'.replace('\u{2019}', "'"));
+    // It will never be sent, so nobody is told to wait for its link.
+    expect(text()).not.toContain('Its link works once it has');
     await button('Remove').click();
     await says('1 other change waits');
     await rest();
@@ -209,6 +211,9 @@ describe('the screen of a group', () => {
     await rest();
     await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
     await says('One may have been sent already. It will come back if it was.');
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(document.querySelector('dialog[open] h2')),
+    );
     expect(went).toEqual([]);
     await button('OK').click();
     expect(went).toEqual(['/']);
@@ -310,15 +315,39 @@ describe('the screen of a group', () => {
     },
   );
 
+  it.each([
+    ['its own screen', 'dormant', true],
+    ['its settings', 'dormant_nolink', true],
+    ['its settings', 'dormant', false],
+  ] as const)('says who put it away when nobody used it: %s, %s', async (where, why, hasDay) => {
+    const app = await holding();
+    const local = await app.store.group(G);
+    if (local?.group == null) throw new Error('there is no such group');
+    const { member, group } = local;
+    const at = { deleted_at: Date.UTC(2031, 0, 5, 8), purge_after: Date.UTC(2031, 3, 5, 8) };
+    const next = {
+      ...local,
+      member: hasDay ? { ...member, ...at } : member,
+      group: { ...group, del: 1 as const, why },
+    };
+    await app.store.commit({ groups: [next] });
+    await (where === 'its settings' ? showSettings(app) : showGroup(app));
+    await says('Pitchkin put this group away because nobody used it.');
+    if (hasDay) await says('Anyone in it can bring it back until April 5, 2031.');
+    expect(text()).not.toContain('deleted');
+  });
+
   it('has no link to share before it was sent', async () => {
     const app = await holding(createGroup(1, G2));
     const share = page.getByRole('link', { name: 'Share the link' });
     const { unmount } = await showGroup(app, G2);
     await expect.element(share).toHaveAttribute('aria-disabled', 'true');
     expect(share.element().hasAttribute('href')).toBe(false);
+    await says("This group hasn't been sent yet. Its link works once it has.");
     await unmount();
     await showGroup(app);
     await expect.element(share).toHaveAttribute('href', `/g/${G}/share`);
+    expect(text()).not.toContain("hasn't been sent yet");
   });
 });
 
@@ -362,7 +391,7 @@ describe('how Loading ends', () => {
     world.timers.clock.advance(60_000);
     await showGroup(app, G2);
     await says("This group isn't on this phone.");
-    await expect.element(button('Paste a group link')).toBeVisible();
+    await expect.element(button('Paste a link')).toBeVisible();
     expect(button('Remove from the list').elements()).toHaveLength(0);
   });
 
@@ -595,7 +624,7 @@ describe('a group that left the phone', () => {
     // One round more has to say so, and it waits its two seconds.
     await world.pass(3_000);
     await says('If a link brought you here, its last part is missing.');
-    await expect.element(button('Paste a group link')).toBeVisible();
+    await expect.element(button('Paste a link')).toBeVisible();
   });
 
   it('takes nothing out when the group came back meanwhile', async () => {
@@ -885,13 +914,19 @@ describe('the settings of a group', () => {
   }
 
   it('save a new name, and only a new one', async () => {
-    await openSettings();
-    await expect.element(button('Save')).toBeDisabled();
+    const app = await openSettings();
+    const change = vi.spyOn(app, 'change');
+    await button('Save').click();
+    expect(change).not.toHaveBeenCalled();
     await field().fill('Film club');
     await button('Save').click();
     await says('Saved.');
     expect(nameThere()).toBe('Film club');
-    await expect.element(button('Save')).toBeDisabled();
+    // It stays on, or the focus would go with it.
+    await expect.element(button('Save')).toBeEnabled();
+    await expect.element(button('Save')).toHaveFocus();
+    await button('Save').click();
+    expect(change).toHaveBeenCalledOnce();
     await field().fill('Game club');
     await button('Save').click();
     await vi.waitFor(() => expect(nameThere()).toBe('Game club'));
@@ -961,7 +996,6 @@ describe('the settings of a group', () => {
     world.timers.clock.advance(60_000);
     await app.syncNow('change');
     await expect.element(field()).toHaveValue('Chess club');
-    await expect.element(button('Save')).toBeDisabled();
   });
 
   it('send the same change again when nobody knows whether it arrived', async () => {
@@ -974,7 +1008,7 @@ describe('the settings of a group', () => {
       return ids.length === 1 ? { kind: 'offline' } : null;
     };
     await button('Save').click();
-    await vi.waitFor(() => expect(text()).toMatch(/You need a connection|didn't work/));
+    await vi.waitFor(() => expect(text()).toMatch(/You need a connection|Nobody can say/));
     await expect.element(field()).toHaveValue('Film club');
     expect(text()).not.toContain('Saved.');
     world.timers.clock.advance(60_000);
@@ -1003,13 +1037,12 @@ describe('the settings of a group', () => {
     await field().fill('Film club');
     loseAnswer();
     await button('Save').click();
-    await says("This didn't work. Try again in a moment.");
+    await says('Nobody can say yet whether that worked. Try again in a moment.');
     // There is a network, so nobody is told that there is none.
     expect(text()).not.toContain('You need a connection');
     await hear(app);
-    await vi.waitFor(() => expect(text()).not.toContain("didn't work"));
+    await vi.waitFor(() => expect(text()).not.toContain('Nobody can say'));
     await expect.element(field()).toHaveValue('Film club');
-    await expect.element(button('Save')).toBeDisabled();
   });
 
   it('go on saying "Saved." when the screen hears of that state later, or of a new person', async () => {
@@ -1044,11 +1077,11 @@ describe('the settings of a group', () => {
     loseAnswer();
     const sheet = page.getByRole('dialog');
     await sheet.getByRole('button', { name: 'Delete the group' }).click();
-    await vi.waitFor(() => expect(sheet.element().textContent).toContain("didn't work"));
+    await vi.waitFor(() => expect(sheet.element().textContent).toContain('Nobody can say'));
     await hear(app);
     await says('This group was deleted.');
     await vi.waitFor(() => expect(document.querySelector('dialog[open]')).toBeNull());
-    expect(text()).not.toContain("didn't work");
+    expect(text()).not.toContain('Nobody can say');
   });
 
   it.each([
@@ -1074,7 +1107,7 @@ describe('the settings of a group', () => {
     await rest();
     const sheet = page.getByRole('dialog');
     await sheet.getByRole('button', { name: 'Delete the group' }).click();
-    await vi.waitFor(() => expect(sheet.element().textContent).toContain("didn't work"));
+    await vi.waitFor(() => expect(sheet.element().textContent).toContain('Nobody can say'));
     world.timers.clock.advance(60_000);
     await sheet.getByRole('button', { name: 'Delete the group' }).click();
     await says('This group was deleted.');

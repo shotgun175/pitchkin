@@ -30,7 +30,14 @@ const KEY = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]+)+$/;
 const FIRST = {
   groups: 'app banner broken ended error frame install paste tab time ui welcome'.split(' '),
   keys: [
-    ...['groups.away', 'groups.empty', 'groups.empty_guest', 'groups.gone', 'groups.keeps_trying'],
+    ...[
+      'groups.away',
+      'groups.away_unused',
+      'groups.empty',
+      'groups.empty_guest',
+      'groups.gone',
+      'groups.keeps_trying',
+    ],
     ...[
       'groups.left_purged',
       'groups.left_unsent',

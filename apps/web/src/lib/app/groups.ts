@@ -1,5 +1,12 @@
 // The list of groups as the first screen shows it.
-import { reviewList, viewGroups, type GroupView, type LocalStore } from '../sync';
+import {
+  awayOf,
+  reviewList,
+  viewGroups,
+  type Away,
+  type GroupView,
+  type LocalStore,
+} from '../sync';
 
 /** One group of the list. */
 export type GroupRow = {
@@ -9,8 +16,8 @@ export type GroupRow = {
   people: number | null;
   /** Says that something of it waits to be sent, or that the server refused something. */
   mark: 'waiting' | 'refused' | null;
-  /** Says that it was deleted, and may still be brought back. */
-  isAway: boolean;
+  /** Why it is not in use, although it may still be brought back; null while it is. */
+  away: Away | null;
 };
 
 /** What the first screen shows of the groups. */
@@ -48,14 +55,14 @@ export async function groupRows(store: LocalStore): Promise<GroupRow[]> {
           : items.length > 0
             ? 'waiting'
             : null,
-        isAway: member.deleted_at !== null || group?.del === 1,
+        away: awayOf(view),
       };
       const queued = Math.max(0, ...items.map(({ queuedAt }) => queuedAt));
       return { row, last: await lastIn(store, view, queued) };
     }),
   );
   return rows
-    .sort((a, b) => Number(a.row.isAway) - Number(b.row.isAway) || b.last - a.last)
+    .sort((a, b) => Number(a.row.away !== null) - Number(b.row.away !== null) || b.last - a.last)
     .map(({ row }) => row);
 }
 
