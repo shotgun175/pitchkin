@@ -10,9 +10,9 @@ function browser(
   userAgent: string,
   how: 'tab' | 'installed' | 'standalone',
   ready: Promise<unknown> = new Promise(() => undefined),
-  shown: { close: () => void }[] = [],
+  shown: { close: () => void }[] | null = [],
 ): void {
-  const registration = { getNotifications: () => Promise.resolve(shown) };
+  const registration = shown === null ? {} : { getNotifications: () => Promise.resolve(shown) };
   vi.stubGlobal('navigator', {
     userAgent,
     maxTouchPoints: 5,
@@ -48,6 +48,12 @@ describe('the browser that the app runs in', () => {
     const pushManager = {};
     browser(ANDROID, 'tab', Promise.resolve({ pushManager }));
     expect(await realBrowser.manager()).toBe(pushManager);
+  });
+
+  it('has no notices to close where the browser cannot show any', async () => {
+    // As the WebKit of the end-to-end tests when it plays a phone.
+    browser(IPHONE, 'tab', undefined, null);
+    await expect(realBrowser.clear()).resolves.toBeUndefined();
   });
 
   it('gives none when no worker comes in time, or never can', async () => {

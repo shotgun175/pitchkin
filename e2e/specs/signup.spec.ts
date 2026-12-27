@@ -1,6 +1,7 @@
-import type { BrowserContext, CDPSession, Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { newEntityId, newShortId } from '@pitchkin/engine';
 import { expect, test } from '../fixtures';
+import { withPasskeys } from '../passkey';
 import { ORIGIN, PWNED_RANGE } from '../people';
 import { clock } from '../ports/clock';
 import { rng } from '../ports/rng';
@@ -377,22 +378,6 @@ test('the way back from the codes asks first', async ({ invite, mailLink, open }
 test.describe('a passkey', () => {
   test.skip(({ browserName }) => browserName !== 'chromium', 'only Chromium can play the phone');
 
-  /** Gives the browser a phone's place for passkeys, which answers by itself, but never below a field. */
-  async function withPhone(page: Page): Promise<CDPSession> {
-    await page.addInitScript(() => {
-      PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
-    });
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('WebAuthn.enable');
-    await cdp.send('WebAuthn.addVirtualAuthenticator', {
-      options: {
-        ...({ protocol: 'ctap2', transport: 'internal' } as const),
-        ...{ hasResidentKey: true, hasUserVerification: true, isUserVerified: true },
-        automaticPresenceSimulation: true,
-      },
-    });
-    return cdp;
-  }
   const make = async (page: Page, { path }: Link): Promise<void> => {
     await page.goto(path);
     await page.getByLabel('Your name').fill('Lee');
@@ -404,7 +389,7 @@ test.describe('a passkey', () => {
     open,
   }) => {
     const { page } = await open();
-    await withPhone(page);
+    await withPasskeys(page);
     const link = await invite();
     await loseAnswer(page, '/api/auth/passkey/verify');
     await make(page, link);
@@ -428,7 +413,7 @@ test.describe('a passkey', () => {
     open,
   }) => {
     const { page } = await open();
-    await withPhone(page);
+    await withPasskeys(page);
     await loseBody(page, '/api/auth/passkey/verify');
     await make(page, await invite());
     await expect(heading(page, "You're already signed in")).toBeVisible();
@@ -442,7 +427,7 @@ test.describe('a passkey', () => {
     open,
   }) => {
     const { page, context } = await open();
-    await withPhone(page);
+    await withPasskeys(page);
     await make(page, await invite());
     await codesOf(page);
     // Another tab opens while they are on the screen, and says nothing yet.
@@ -460,7 +445,7 @@ test.describe('a passkey', () => {
 
     test('makes the first account', async ({ open }) => {
       const { page } = await open();
-      await withPhone(page);
+      await withPasskeys(page);
       await page.goto(OWNER_INVITE.path);
       await opensInvite(page);
       await expect(button(page, 'Use an email and password instead')).toBeHidden();

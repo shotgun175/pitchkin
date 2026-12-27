@@ -8,6 +8,7 @@ import type { Identity, Reply } from '../../src/lib/sync';
 import { ANA } from '../node/sync/helpers/phone';
 import { addBill } from '../node/sync/helpers/make';
 import { deleteDatabase, until } from './db/names';
+import { fakeBadge } from './fixtures/badge';
 import { FakePush, KEY, NEXT_KEY } from './fixtures/fake-push';
 import { asks, GUEST, joined, MOM, problem, World } from './app/tab';
 
@@ -712,10 +713,8 @@ describe('the running app', () => {
     const other = await start();
     await settled();
     world.before = ({ path }) => problem(401, path === PATH ? 'device_revoked' : 'signed_out');
-    // The first steps of the wipe hang, before any tab is told of it.
-    const hangs = vi
-      .spyOn(navigator.serviceWorker, 'getRegistrations')
-      .mockReturnValue(new Promise(() => undefined));
+    // The first step of the wipe hangs, before any tab is told of it.
+    const badgeAsBefore = fakeBadge(() => new Promise(() => undefined));
     world.takes = (ms) => (ms === 3_000 ? 1_500 : ms);
     void app.turnOffNotices().catch(() => undefined);
     await until(() => app.phase === 'ending');
@@ -723,7 +722,7 @@ describe('the running app', () => {
     await world.pass(31_000);
     // It waits half a second before it believes a sign-out that it only heard of.
     await until(() => other.phase === 'ended');
-    hangs.mockRestore();
+    badgeAsBefore();
     await until(() => app.phase === 'ended' && other.reason === 'revoked', 10_000);
     expect([app.reason, app.lost, other.lost]).toEqual(['revoked', 0, 0]);
     expect(await leftovers(world.name)).toEqual([]);

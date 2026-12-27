@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { listen, refusedIn } from '../console';
+import { hearRefusals, listen, refusedIn } from '../console';
 import { expect, test } from '../fixtures';
 
 // What boot.spec.ts finds nothing of, put into the page on purpose: were it not found here, that test would
@@ -81,6 +81,27 @@ test('the policy stops what it must stop, and each is counted once', async ({
   await expect.poll(named).toEqual(['script-src', 'style-src', 'connect-src']);
   // The policy came first: the proxy never heard of the request, and neither did the guard on the page.
   expect(offsite).toEqual({ urls: [], hosts: [] });
+});
+
+test('a string that was refused is heard, though the app says nothing and the page is gone', async ({
+  page,
+  context,
+}) => {
+  const said: string[] = [];
+  listen(context, said, false, true);
+  await hearRefusals(context);
+  await openChanged(page, (answer) => answer);
+  await page.evaluate(() => {
+    for (const text of ['<b>one</b>', '<b>two</b>'])
+      try {
+        document.createElement('div').innerHTML = text;
+      } catch {
+        // As an app that goes on without it.
+      }
+    location.href = '/robots.txt';
+  });
+  await page.waitForURL('/robots.txt');
+  await expect.poll(() => said).toEqual(['the content policy refused require-trusted-types-for']);
 });
 
 test('a directive that the browser does not know is heard', async ({ page, context }) => {

@@ -11,9 +11,14 @@ import { realLimit, type Limit } from './lock';
  */
 export const PENDING = 'pending_signout';
 
-/** What a wipe empties, in this order. */
+/**
+ * What a wipe empties, in this order. The bills and the pictures of receipts go before the browser is asked
+ * about notices: there is one whose page breaks down over that question, and every new start would come to it
+ * again. The notices that are shown go after the push, which could bring one more, and the worker, which has
+ * both, after them.
+ */
 export type WipeStep =
-  'push' | 'notices' | 'badge' | 'tabs' | 'database' | 'caches' | 'worker' | 'storage';
+  'badge' | 'tabs' | 'database' | 'caches' | 'push' | 'notices' | 'worker' | 'storage';
 
 /** How long one step may take: a browser that hangs must not keep the others from being done. */
 const PATIENCE = 3_000;
@@ -73,10 +78,10 @@ export function within<T>(ms: number, work: Promise<T>, limit: Limit = realLimit
 const workers = async (): Promise<readonly ServiceWorkerRegistration[]> =>
   (await (navigator.serviceWorker as ServiceWorkerContainer | undefined)?.getRegistrations()) ?? [];
 
-/** Closes the notices of the app that are shown. */
+/** Closes the notices of the app that are shown. A browser without notices has no list of them. */
 export async function closeNotices(): Promise<void> {
-  for (const worker of await workers())
-    for (const notice of await worker.getNotifications()) notice.close();
+  for (const worker of (await workers()) as readonly Partial<ServiceWorkerRegistration>[])
+    for (const notice of (await worker.getNotifications?.()) ?? []) notice.close();
 }
 
 /** Deletes a database. When something still holds it, it goes as soon as that lets go. */
@@ -95,14 +100,6 @@ const stepsFor = (
   begun: string | null,
   isOver: () => boolean,
 ): Record<WipeStep, () => Promise<unknown>> => ({
-  push: async () => {
-    for (const { pushManager } of await workers()) {
-      const subscription = await (pushManager as PushManager | undefined)?.getSubscription();
-      // The page may have stood still meanwhile, and then this may be somebody else's.
-      if (!isOver()) await subscription?.unsubscribe();
-    }
-  },
-  notices: closeNotices,
   badge: async () => {
     await (navigator as { clearAppBadge?: () => Promise<void> }).clearAppBadge?.();
   },
@@ -116,6 +113,14 @@ const stepsFor = (
   caches: async () => {
     for (const key of await caches.keys()) await caches.delete(key);
   },
+  push: async () => {
+    for (const { pushManager } of await workers()) {
+      const subscription = await (pushManager as PushManager | undefined)?.getSubscription();
+      // The page may have stood still meanwhile, and then this may be somebody else's.
+      if (!isOver()) await subscription?.unsubscribe();
+    }
+  },
+  notices: closeNotices,
   worker: async () => {
     for (const worker of await workers()) await worker.unregister();
   },

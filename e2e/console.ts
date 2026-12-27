@@ -9,6 +9,9 @@ const UNSENT = [
 /** What WebKit writes when the start of the app takes some seconds, as on a busy computer. */
 const PRELOADED =
   /^The resource http:\/\/localhost:\d+\/_app\/immutable\/[\w./-]+ was preloaded using link preload but not used within a few seconds from the window's load event\. Please make sure it wasn't preloaded for nothing\.$/;
+/** What Firefox writes when a test looks at a page that is still loading. The script that it names is Playwright's. */
+const LOOKED_AT =
+  /^\[JavaScript Warning: "Layout was forced before the page was fully loaded\. If stylesheets are not yet loaded this may cause a flash of unstyled content\." \{file: "debugger eval code" line: \d+\}\]$/;
 
 /**
  * What WebKit writes when a page begins to ask for a sync while it is being put away for another page. A
@@ -35,7 +38,8 @@ export function isFault(
   isOffline: boolean,
   isStrict = false,
 ): boolean {
-  if (message.type() === 'warning') return isStrict && !PRELOADED.test(message.text());
+  if (message.type() === 'warning')
+    return isStrict && ![PRELOADED, LOOKED_AT].some((harmless) => harmless.test(message.text()));
   if (message.type() !== 'error') return false;
   const { url } = message.location();
   if (!url.startsWith(`${ORIGIN}/api/`)) return true;
@@ -76,8 +80,50 @@ export function listen(
   });
 }
 
+/** Collects what the API refuses in the pages of a context from now on, each once, as "404 /api/join/peek". */
+export function refusalsOf(context: BrowserContext): Set<string> {
+  const refusals = new Set<string>();
+  context.on('response', (answer) => {
+    const { origin, pathname } = new URL(answer.url());
+    if (origin === ORIGIN && pathname.startsWith('/api/') && answer.status() >= 400)
+      refusals.add(`${answer.status()} ${pathname}`);
+  });
+  return refusals;
+}
+
 /** What the content policy refused, by directive, as static/tt.js counts it. */
 export const refusedIn = (page: Page): Promise<Record<string, number>> =>
   page.evaluate(
     () => (window as { __pkCsp?: Record<string, number> }).__pkCsp ?? { 'nobody counts': 1 },
   );
+
+/**
+ * Has every page of a context write to its console what it counts for the first time, so that `listen` hears of
+ * it. The count goes with its page, and when the app catches the error of a string that was refused, no browser
+ * says a word about it.
+ */
+export async function hearRefusals(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const speaks = new Proxy(
+      {},
+      {
+        set: (_, name, value: unknown, counts: object) => {
+          // eslint-disable-next-line no-console -- the console of the page is where the tests listen
+          console.error(`the content policy refused ${String(name)}`);
+          return Reflect.defineProperty(counts, name, {
+            value,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+        },
+      },
+    );
+    // An object asks what it comes from before it takes a name that it does not have yet.
+    Object.defineProperty(window, '__pkCsp', {
+      configurable: true,
+      set: (counts: object) =>
+        Object.defineProperty(window, '__pkCsp', { value: Object.setPrototypeOf(counts, speaks) }),
+    });
+  });
+}

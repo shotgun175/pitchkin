@@ -13,6 +13,7 @@ import { openDb, type PitchkinDb } from '../../../src/lib/db/schema';
 import { DexieStore } from '../../../src/lib/db/store';
 import { G, local } from '../../node/sync/helpers/make';
 import { deleteDatabase, newName } from '../db/names';
+import { fakeBadge } from '../fixtures/badge';
 
 const MARK = `storage:${PENDING}`;
 
@@ -163,39 +164,86 @@ describe('the wipe', () => {
     held.close();
   });
 
-  it('ends the notices, the badge, the push and the worker', async () => {
-    const seen: string[] = [];
-    const note = { close: () => seen.push('notice') };
-    const registration = {
-      scope: `${location.origin}/`,
-      getNotifications: () => Promise.resolve([note, note]),
-      pushManager: {
-        getSubscription: () =>
-          Promise.resolve({
-            unsubscribe: () => {
-              seen.push('push');
-              return Promise.resolve(true);
-            },
-          }),
-      },
-      unregister: () => {
-        seen.push('worker');
-        return Promise.resolve(true);
-      },
-    };
+  /** Has the browser show one worker with these parts. */
+  const workerWith = (parts: Record<string, unknown>): void => {
+    const registration = { scope: `${location.origin}/`, ...parts };
     vi.spyOn(navigator.serviceWorker, 'getRegistrations').mockResolvedValue([
       registration as unknown as ServiceWorkerRegistration,
     ]);
-    const clearAppBadge = vi.fn(() => {
-      seen.push('badge');
-      return Promise.resolve();
+  };
+
+  it('ends the badge, the push, then the notices that came until then, and the worker', async () => {
+    const seen: string[] = [];
+    const sees = <T>(what: string, answer: T): Promise<T> => {
+      seen.push(what);
+      return Promise.resolve(answer);
+    };
+    const note = { close: () => seen.push('notice') };
+    workerWith({
+      getNotifications: () => Promise.resolve([note, note]),
+      pushManager: {
+        getSubscription: () => Promise.resolve({ unsubscribe: () => sees('push', true) }),
+      },
+      unregister: () => sees('worker', true),
     });
-    Object.defineProperty(navigator, 'clearAppBadge', { value: clearAppBadge, configurable: true });
+    const badgeAsBefore = fakeBadge(() => sees('badge', undefined));
     try {
       expect(await wipePhone(name)).toEqual([]);
     } finally {
-      Reflect.deleteProperty(navigator, 'clearAppBadge');
+      badgeAsBefore();
     }
-    expect(seen).toEqual(['push', 'notice', 'notice', 'badge', 'worker']);
+    expect(seen).toEqual(['badge', 'push', 'notice', 'notice', 'worker']);
   });
+
+  it.each(['pushManager', 'getNotifications'])(
+    'has deleted what the person made before it asks for %s, by which a page may break down',
+    async (which) => {
+      let left: string[] | null = null;
+      const asked = async (): Promise<null> => {
+        const names = (await indexedDB.databases()).map((each) => each.name ?? '');
+        left ??= [...names.filter((each) => each === name), ...(await caches.keys())];
+        return null;
+      };
+      workerWith({
+        ...(which === 'pushManager'
+          ? { pushManager: { getSubscription: asked } }
+          : { getNotifications: asked }),
+        unregister: () => Promise.resolve(true),
+      });
+      await wipePhone(name);
+      expect(left).toEqual([]);
+    },
+  );
+
+  it('ends no notices of somebody who came while the browser looked for them', async () => {
+    const unsubscribe = vi.fn(() => Promise.resolve(true));
+    const mark = localStorage.getItem(PENDING);
+    workerWith({
+      pushManager: {
+        getSubscription: () => {
+          localStorage.removeItem(PENDING);
+          return Promise.resolve({ unsubscribe });
+        },
+      },
+    });
+    expect(await wipePhone(name, { mark })).toEqual([]);
+    expect(unsubscribe).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['refuses', () => Promise.reject(new Error('no'))],
+    ['never answers', () => new Promise(() => undefined)],
+  ])(
+    'says so when the browser %s to list the notices, and goes on',
+    async (_, getNotifications) => {
+      const unregister = vi.fn(() => Promise.resolve(true));
+      workerWith({ getNotifications, unregister });
+      const said = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      // What a notice says names nobody, so one that stays keeps no sign-out open.
+      expect(await wipePhone(name, { limit })).toEqual([]);
+      expect(said.mock.calls.map(([event]) => event as unknown)).toEqual(['wipe_failed_notices']);
+      expect(unregister).toHaveBeenCalledOnce();
+      expect(localStorage.getItem('other')).toBeNull();
+    },
+  );
 });
