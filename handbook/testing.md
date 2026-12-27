@@ -205,6 +205,14 @@ The local server stands in for Cloudflare here. What Cloudflare adds or changes 
 
 `e2e/specs/timing.spec.ts` measures how long a slow phone takes to show 20 groups. It runs only with `E2E_SCOPE=full`, writes a line to the summary of the job, and never fails a run.
 
+## What is left on a phone, and names that mean harm
+
+`e2e/specs/wipes.spec.ts` holds what a sign-out leaves, however it came about. `storedOn` in `e2e/stored.ts` reads every place where a page can keep something: the tables, the caches, the service workers, both kinds of storage and the address for messages. After a sign-out the app starts again at once and fills some of them anew, so the first look has to come before that: the test then gets an empty page in the place of the app, from a server of its own (`withSite`), which works in WebKit too. A new place where the app keeps something belongs into `storedOn`.
+
+`e2e/specs/comes-back.spec.ts` lets Chromium keep a page in its memory, which Playwright turns off, and holds that such a page is covered until it has looked who is here, and shows nothing of before after a sign-out in another tab. It has a file of its own because only the whole Chromium has such a memory, not the smaller one of the other tests. That one asks Google for things of its own, which the proxy refuses as always; this file alone does not count them.
+
+`e2e/specs/hostile.spec.ts` opens every screen of `e2e/screens.ts` twice, with plain names and with names made of markup and code, and holds both to the same elements. A new screen that shows the name of a person or a group fails there until it stands in `WITH_NAMES`. For that a screen takes its names from the world (`w.names`), never from a text of its own. One more test takes each entry of `HOSTILE_TEXT` through a group, its settings, its link, the message with the link and the screen for joining.
+
 A journey that proves something of `tests/parity/features.json` with the layer `e2e` ends its title in the id, as in `[group.create]`.
 
 ## Golden cases and frozen fixtures
