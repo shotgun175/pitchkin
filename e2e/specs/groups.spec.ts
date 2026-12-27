@@ -93,7 +93,11 @@ test(
 test.describe('in the settings', () => {
   test.skip(() => project() !== 'iphone-webkit', 'one browser is enough');
 
-  test('a new name never goes over a newer one', async ({ account, group, open }) => {
+  test('a new name never goes over a newer one [group.rename]', async ({
+    account,
+    group,
+    open,
+  }) => {
     const ana = await account('Ana');
     const { id } = await group(ana, { name: 'Lakeside trip', seats: ['Bo'] });
     const other = await second(ana, open);
@@ -121,7 +125,10 @@ test.describe('in the settings', () => {
     await expect(field(ana.page)).toHaveValue('Seaside trip');
   });
 
-  test('a group is deleted and brought back', async ({ account, group }) => {
+  test('a group is deleted and brought back [group.restore_deleted]', async ({
+    account,
+    group,
+  }) => {
     const ana = await account('Ana');
     const { page } = ana;
     const { id } = await group(ana, { name: 'Lakeside trip', seats: ['Bo'] });

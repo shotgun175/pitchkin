@@ -49,7 +49,7 @@ async function signIn(page: Page, who: { email: string; password: string }): Pro
   await isIn(page);
 }
 
-test('a person signs in with their password, and nothing of it stays on the phone', async ({
+test('a person signs in with their password, and nothing of it stays on the phone [account.signin]', async ({
   account,
   open,
 }) => {

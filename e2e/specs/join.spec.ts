@@ -35,7 +35,7 @@ const addSeat = (g: string, name: string): PhoneOp => ({
 });
 
 test(
-  'a link leads into the group, and its secret is nowhere afterwards',
+  'a link leads into the group, and its secret is nowhere afterwards [group.join_by_link]',
   { tag: '@core' },
   async ({ page, account, group }) => {
     test.skip(!['iphone-webkit', 'firefox-policy'].includes(project()), 'two browsers are enough');
