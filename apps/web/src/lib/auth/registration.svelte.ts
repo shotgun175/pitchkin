@@ -457,6 +457,8 @@ export class Registration {
   ): Promise<boolean> {
     if (this.tried !== null || this.isLeft) return false;
     this.tried = at;
+    // Somebody may be at a prompt for longer than the page would wait. A look comes by itself, again and again.
+    const letGo = at === 'look' ? undefined : hold('session');
     if (at !== 'look') this.clear();
     // A look by itself says nothing, and whoever taps wants to hear something.
     const again = (): Promise<boolean> =>
@@ -474,6 +476,7 @@ export class Registration {
       return this.tell(problemOf('busy'), again);
     } finally {
       if (this.shown.at !== 'codes' || this.isLeft) this.release();
+      letGo?.();
       this.tried = null;
     }
   }

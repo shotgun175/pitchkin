@@ -4,6 +4,7 @@
 // PasswordSignIn.
 import type { Clock, SessionReply } from '@pitchkin/engine';
 import type { App } from '../app/app.svelte';
+import { hold } from '../app/update.svelte';
 import { within } from '../app/wipe';
 import { reviewList, type OutboxItem } from '../sync';
 import { isLost, refusal, type Enter, type Trouble, type Way } from './api';
@@ -121,6 +122,8 @@ export class Entrance {
   private found: Question | null = null;
   /** Counts what ends the wait for a passkey below the field from here. */
   private cuts = 0;
+  /** Lets the page load again, which it must not do while somebody is at a prompt. */
+  private letGo: (() => void) | null = null;
   private isLeft = false;
 
   /** Creates it; nothing is asked yet. */
@@ -331,6 +334,7 @@ export class Entrance {
   private begins(at: Tried): boolean {
     if (this.tried !== null || this.isLeft) return false;
     this.tried = at;
+    this.letGo = hold('session');
     this.said = null;
     this.wasRemoved = false;
     return true;
@@ -344,6 +348,8 @@ export class Entrance {
 
   /** Ends a try. */
   private ends(): void {
+    this.letGo?.();
+    this.letGo = null;
     this.tried = null;
     this.isTired = false;
   }

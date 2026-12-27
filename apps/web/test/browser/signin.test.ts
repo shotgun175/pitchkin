@@ -851,6 +851,37 @@ describe('a passkey', () => {
     expect(ondone).not.toHaveBeenCalled();
   });
 
+  it('has the page stay until its prompt has an answer, though a sign-out was finished just now', async () => {
+    let end = (): void => undefined;
+    const slow = new Promise<void>((done) => (end = done));
+    world.before = async ({ path }) => {
+      if (path !== '/api/auth/signout') return null;
+      await slow;
+      return { kind: 'ok', body: {} };
+    };
+    setMarker();
+    const reload = vi.fn();
+    app = world.tab({ reload });
+    const started = app.start();
+    await screen();
+    let loads = -1;
+    prompts.answers = [
+      async () => {
+        // Longer than the page rests after the last thing that held it.
+        await new Promise((done) => setTimeout(done, 2_000));
+        loads = reload.mock.calls.length;
+        return PASSKEY;
+      },
+    ];
+    await button('Use a passkey').click();
+    end();
+    await started;
+    await hasGone();
+    expect(taps()).toBe(1);
+    expect(loads).toBe(0);
+    await soon(() => expect(reload).toHaveBeenCalledOnce());
+  });
+
   it('signs in, and asks nothing more', async () => {
     hasPasskey = true;
     await show();

@@ -448,8 +448,17 @@ describe('a sign-up with a passkey', () => {
     await expect.element(field('Your name')).toHaveValue('Lee');
     await soon(() => expect(isHeld('codes')).toBe(false));
     expect(await isLocked(CODES_LOCK)).toBe(false);
+    let stays = false;
+    prompts.answers = [
+      () => {
+        stays = isHeld('session');
+        return PASSKEY;
+      },
+    ];
     await button('Try again').click();
     await codesShow();
+    // This button sends no form, which would hold the page.
+    expect(stays).toBe(true);
   });
 
   it('starts over by itself when the prompt was open for too long, but once', async () => {
