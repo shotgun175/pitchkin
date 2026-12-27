@@ -221,6 +221,8 @@ export class App {
   /** The marker of the sign-out for which another tab has emptied the phone; null when none has said so. */
   private toldMark: string | null = null;
   private isClosed = false;
+  /** Says that the page is to load again as soon as there is a network. */
+  private isLoadDue = false;
   private readonly counted = $derived.by((): Unsent => {
     const { seen } = this;
     const isIn = seen !== null && seen.meta.identity !== null;
@@ -277,13 +279,7 @@ export class App {
         this.now.db.close();
         this.show('signed_out', why);
       },
-      // Only a page that loads brings the service worker back. Without it the next person would have no app
-      // when there is no network, and no notices.
-      cleaned: () => {
-        void this.p.upgrade().then(() => {
-          if (!this.isClosed) this.p.reload();
-        });
-      },
+      cleaned: () => void this.loadAnew(),
       restart: async () => {
         this.show('signed_out');
         await this.open();
@@ -618,9 +614,16 @@ export class App {
    * @returns Whether none waits any more.
    */
   async finishSignOut(): Promise<boolean> {
-    // The start may still be finding out whether there is one.
-    await this.started;
-    return this.pendingOut.resume();
+    // The page loads again once that is done, and must not cut off what follows the tap.
+    const letGo =
+      this.pending || this.shownPhase === 'booting' ? this.p.hold('session') : undefined;
+    try {
+      // The start may still be finding out whether there is one.
+      await this.started;
+      return await this.pendingOut.resume();
+    } finally {
+      letGo?.();
+    }
   }
 
   /**
@@ -877,9 +880,26 @@ export class App {
     };
   }
 
+  /**
+   * Loads the page again after a sign-out that waited, as soon as nobody would lose what they type. Only a page
+   * that loads brings the service worker back, without which the next person has no app when there is no
+   * network, and no notices. Until then its files are gone, so it waits for the network.
+   */
+  private async loadAnew(): Promise<void> {
+    await this.p.upgrade();
+    // What an app that has ended says would go with it.
+    if (this.isOver()) return;
+    if (this.p.isOnline()) this.p.reload();
+    else this.isLoadDue = true;
+  }
+
   /** Does what an event of the page asks for. */
   private hear(what: PageEvent): void {
     this.isOnline = this.p.isOnline();
+    if (this.isLoadDue && this.isOnline) {
+      this.isLoadDue = false;
+      void this.loadAnew();
+    }
     if (this.pending) {
       if (!this.p.isVisible()) this.pendingOut.rest();
       else if (what !== 'offline') void this.pendingOut.resume();
