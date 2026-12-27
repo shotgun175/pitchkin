@@ -47,7 +47,8 @@ const ADDRESSES: readonly Address[] = [
 
 /**
  * Loads the page and waits for the screen, and for the first answer to a sync: two of the pages show before the
- * app has asked. The screen has its time from the load, so that one which comes late is a fault.
+ * app has asked. The screen has its time from the load, so that one which comes late is a fault. The WebKit of
+ * these tests now and then holds a page for three seconds and more at the first look into its storage.
  */
 async function start(
   page: Page,
@@ -57,7 +58,7 @@ async function start(
   const [answer] = await Promise.all([
     load().then(async (loaded) => {
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading, {
-        timeout: 5_000,
+        timeout: page.context().browser()?.browserType().name() === 'webkit' ? 8_000 : 5_000,
       });
       return loaded;
     }),
