@@ -244,6 +244,7 @@ describe('the list of groups', () => {
       return letGo;
     }
 
+    // Over a minute of the app's clock passes here, which alone takes WebKit on Windows more than 10 seconds.
     it('waits while another tab loads them, but not without an end', async () => {
       world.session = null;
       const app = await world.started();
@@ -259,7 +260,7 @@ describe('the list of groups', () => {
       letGo();
       await world.pass(35 * SECOND);
       await vi.waitFor(() => expect(text()).toContain(NONE));
-    });
+    }, 30_000);
 
     it.each([
       ['an older round', true],
