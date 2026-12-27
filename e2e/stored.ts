@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test';
 
 /** What a phone keeps at the address of a page. */
 export type Stored = {
+  /** The names of all databases. */
+  databases: string[];
   /** The rows of each table; null when there is no database. */
   tables: Record<string, unknown[]> | null;
   /** The addresses in each cache. */
@@ -21,7 +23,15 @@ export type Stored = {
 
 /** A phone on which nothing is left. */
 export const NOTHING: Stored = {
-  ...{ tables: null, caches: {}, workers: 0, local: [], session: [], hasPush: false },
+  ...{
+    databases: [],
+    tables: null,
+    caches: {},
+    workers: 0,
+    local: [],
+    session: [],
+    hasPush: false,
+  },
 };
 
 /** Reads all that a phone keeps, and makes nothing by that. */
@@ -45,7 +55,7 @@ export function storedOn(page: Page): Promise<Stored> {
           };
         };
       });
-    const has = (await indexedDB.databases()).some(({ name }) => name === 'pitchkin');
+    const databases = (await indexedDB.databases()).map(({ name }) => name ?? '');
     const files: Record<string, string[]> = {};
     for (const name of await caches.keys())
       if (await caches.has(name))
@@ -58,7 +68,8 @@ export function storedOn(page: Page): Promise<Stored> {
       ),
     );
     return {
-      tables: has ? await read() : null,
+      databases,
+      tables: databases.includes('pitchkin') ? await read() : null,
       caches: files,
       workers: workers.length,
       local: Object.keys(localStorage),

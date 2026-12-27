@@ -40,7 +40,7 @@
     {
       "id": "group.join_by_link",
       "layer": "e2e",
-      "name": "Join a group by its link, as a name on the list or a new one"
+      "name": "Join a group by its link, as a name on the list"
     },
     {
       "id": "group.add_person",

@@ -12,12 +12,21 @@ export type Shared = {
   bo?: Promise<Session>;
 };
 
-/** What the people and the trip of a world are called. */
-export type Names = { robin: string; trip: string; bo: string; others: readonly [string, string] };
+/** What everybody and every group of a world is called. A screen takes all names from here. */
+export type Names = {
+  robin: string;
+  trip: string;
+  bo: string;
+  others: readonly [string, string];
+  /** An account that one screen makes for itself, and a group of it. */
+  sam: string;
+  club: string;
+};
 /** The names that a world gives them. */
 export const NAMES: Names = {
   ...{ robin: 'Robin', trip: 'Lakeside trip', bo: 'Bo' },
   others: ['Kim', 'Alex'],
+  ...{ sam: 'Sam', club: 'Book club' },
 };
 
 /**

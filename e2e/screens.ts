@@ -53,7 +53,7 @@ async function openVerify(w: World): Promise<{ page: Page; email: string }> {
   await page.locator('main .link').first().click();
   const fields = page.locator('main form input');
   await expect(fields).toHaveCount(3);
-  for (const [at, text] of ['Sam', email, 'four words nobody knows'].entries())
+  for (const [at, text] of [w.names.sam, email, 'four words nobody knows'].entries())
     await fields.nth(at).fill(text);
   await page.locator('main form button[type="submit"]').click();
   await heading(page, 'verify.title');
@@ -144,7 +144,7 @@ export const SCREENS: readonly Screen[] = [
     id: 'groups-empty',
     route: '/',
     open: async (w) => {
-      const { page } = await w.people.account('Sam');
+      const { page } = await w.people.account(w.names.sam);
       await page.goto('/');
       await expect(page.locator('main h2')).toBeVisible();
       return page;
@@ -376,7 +376,7 @@ export const SCREENS: readonly Screen[] = [
       await page.goto(`/g/${id}`);
       await expect(page.locator('main li')).toHaveCount(4);
       await context.setOffline(true);
-      await addPerson(page, 'Sam');
+      await addPerson(page, w.names.sam);
       // The server forgets the phone, and then the link is opened once more.
       const cookies = await context.cookies();
       await context.clearCookies();
@@ -437,7 +437,7 @@ export const SCREENS: readonly Screen[] = [
     route: '/',
     loadsAnew: 'Continue starts the app again without the account that ended',
     open: async (w) => {
-      const { page, context } = await w.people.account('Sam');
+      const { page, context } = await w.people.account(w.names.sam);
       await page.goto('/');
       await expect(page.locator('main h2')).toBeVisible();
       // Somebody signs this phone out from elsewhere, and it hears of it at its next sync.
@@ -462,8 +462,11 @@ export const SCREENS: readonly Screen[] = [
     route: '/you',
     isOffline: true,
     open: async (w) => {
-      const { page, context } = await w.people.account('Sam');
-      const { path } = await w.people.group({ context }, { name: 'Book club', seats: ['Kim'] });
+      const { page, context } = await w.people.account(w.names.sam);
+      const { path } = await w.people.group(
+        { context },
+        { name: w.names.club, seats: [w.names.others[0]] },
+      );
       await page.goto('/');
       await expect(page.locator('main li small')).toBeVisible();
       await hasWorker(page);
@@ -501,12 +504,12 @@ export const SCREENS: readonly Screen[] = [
     open: async (w) => {
       // An account has its own sign-in there, so only a guest whose last place has ended sees none.
       const { people } = w;
-      const { context } = await people.account('Sam');
+      const { context } = await people.account(w.names.sam);
       const { id, path, secret } = await people.group(
         { context },
-        { name: 'Book club', seats: [] },
+        { name: w.names.club, seats: [] },
       );
-      const { page } = await people.guest(path, 'Kim');
+      const { page } = await people.guest(path, w.names.others[0]);
       const to = randomText(16);
       const at = clock.now();
       const { results } = await people.sendOps(context, [

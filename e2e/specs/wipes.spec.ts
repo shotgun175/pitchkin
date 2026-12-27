@@ -183,25 +183,25 @@ const isServed = (page: Page): Promise<boolean> =>
  *   though it has one that serves it.
  */
 async function isAsNew(page: Page, words: readonly string[], isFirst = false): Promise<void> {
-  await expect
-    .poll(async () => {
-      const { workers, caches } = await storedOn(page).catch(() => NOTHING);
-      return [isFirst ? Number(await isServed(page)) : workers, Object.keys(caches)];
-    }, OUT)
-    .toEqual([1, ['shell-e2e-a']]);
-  await expect(link(page, 'Sign in')).toBeVisible(OUT);
-  const { tables, ...rest } = await storedOn(page);
-  const { meta = [], settings = [], ...others } = tables ?? {};
-  expect(Object.values(others).flat()).toEqual([]);
-  expect(meta).toHaveLength(1);
-  // The two times say when the next round may be, and a table that is new has no more than it needs.
-  const [{ value }] = meta as [{ value: object }];
-  expect({ ...EMPTY, ...value, nextAt: 0, backoff: 0 }).toEqual({ ...EMPTY, wiped: true });
-  // A setting that nobody changed has no row.
-  expect(settings).toEqual([]);
-  expect(rest).toMatchObject({ local: [], hasPush: false });
-  const all = JSON.stringify([tables, rest]);
-  for (const word of words) expect(all).not.toContain(word);
+  // All of it in one look, and again when it is not so yet: the start that finishes a sign-out still has the old
+  // worker and files at first, and loads the page once more at its end.
+  await expect(async () => {
+    const { tables, ...rest } = await storedOn(page);
+    expect(isFirst ? Number(await isServed(page)) : rest.workers).toBe(1);
+    expect(Object.keys(rest.caches)).toEqual(['shell-e2e-a']);
+    expect(rest).toMatchObject({ databases: ['pitchkin'], local: [], hasPush: false });
+    const { meta = [], settings = [], ...others } = tables ?? {};
+    expect(Object.values(others).flat()).toEqual([]);
+    expect(meta).toHaveLength(1);
+    // The two times say when the next round may be, and a table that is new has no more than it needs.
+    const [{ value }] = meta as [{ value: object }];
+    expect({ ...EMPTY, ...value, nextAt: 0, backoff: 0 }).toEqual({ ...EMPTY, wiped: true });
+    // A setting that nobody changed has no row.
+    expect(settings).toEqual([]);
+    const all = JSON.stringify([tables, rest]);
+    for (const word of words) expect(all).not.toContain(word);
+  }).toPass(OUT);
+  await expect(link(page, 'Sign in')).toBeVisible();
 }
 
 for (const isSilent of [false, true])
@@ -225,7 +225,8 @@ for (const isSilent of [false, true])
       await signOut(page);
       await expect(page).toHaveTitle('Bare', OUT);
       await expect.poll(() => storedOn(page), OUT).toEqual(NOTHING);
-      expect(await sessionOf(context)).toBeNull();
+      // Neither the session nor a passkey that was begun.
+      expect(await context.cookies()).toEqual([]);
       expect(await oldSession({ api, open }, cookies)).toBe(401);
       expect(site.asked.filter(({ what }) => what === 'POST /api/auth/signout')).toHaveLength(1);
 
@@ -275,7 +276,7 @@ test('a page that is closed in the middle of a sign-out ends clean at the next s
     const { ana, trip } = await anaAt(site, { account, group });
     const { page, context } = ana;
     const cookies = await context.cookies();
-    // The server signs the phone out, but the page never hears of it.
+    // Whatever the server does with it, the page never hears of it.
     site.held = '/api/auth/signout';
     await signOut(page);
     await expect
@@ -287,6 +288,33 @@ test('a page that is closed in the middle of a sign-out ends clean at the next s
     const next = await context.newPage();
     await next.goto(site.origin);
     await isAsNew(next, [TRIP, trip.secret, ana.id]);
+    expect(await sessionOf(context)).toBeNull();
+    expect(await oldSession({ api, open }, cookies)).toBe(401);
+  }));
+
+test('a page that is closed right after Sign out anyway ends clean, and nothing is sent', async ({
+  account,
+  group,
+  api,
+  open,
+}) =>
+  withSite(async (site) => {
+    const { ana, trip } = await anaAt(site, { account, group });
+    const { page, context } = ana;
+    const cookies = await context.cookies();
+    await context.setOffline(true);
+    await add(page, 'Kim');
+    await signOut(page);
+    // Before this note nothing has been done yet, and the person is still signed in.
+    await page.waitForFunction((name) => localStorage.getItem(name) !== null, MARKER);
+    await page.close();
+    site.asked.length = 0;
+    await context.setOffline(false);
+
+    const next = await context.newPage();
+    await next.goto(site.origin);
+    await isAsNew(next, [TRIP, trip.secret, 'Kim', ana.id]);
+    expect(site.asked.filter(({ ops }) => ops > 0)).toEqual([]);
     expect(await sessionOf(context)).toBeNull();
     expect(await oldSession({ api, open }, cookies)).toBe(401);
   }));
@@ -339,9 +367,15 @@ test('a session that has run out takes everything but what was not sent', async 
       await expect(page.locator('[data-banner="expired"]')).toBeVisible();
       const left = await storedOn(page);
       expect({ ...countsOf(left), settings: 0 }).toEqual({ meta: 1, outbox: 1, settings: 0 });
+      // The group of the change stays known, so that it can be found, but without its name and whose it was.
+      const rows = (left.tables?.['settings'] ?? []) as { key: string; value: unknown }[];
+      expect(Object.fromEntries(rows.map(({ key, value }) => [key, value]))).toEqual({
+        ...{ keepAsked: true, goneOf: null },
+        goneGroups: [{ id: trip.id, name: null, why: expect.any(String), at: expect.any(Number) }],
+      });
       const all = JSON.stringify(left.tables);
       expect(all).toContain('Kim');
-      for (const word of [trip.secret, ana.email, 'Bo']) expect(all).not.toContain(word);
+      for (const word of [TRIP, trip.secret, ana.email, 'Bo']) expect(all).not.toContain(word);
     }
   }));
 

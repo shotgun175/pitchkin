@@ -73,11 +73,13 @@ const HOSTILE: Names = {
   trip: '</script><script>alert(1)</script><b>x',
   bo: '" onfocus=a() autofocus x="',
   others: ['{{a()}}${a()}<%= a() %>', '<svg/onload=a()><a href=//x>y'],
+  ...{ sam: '<b onclick=a()>&lt;s&gt;</b>', club: '<iframe srcdoc="<script>a()</script>">' },
 };
 /** The screens of the inventory with a name of a person or of a group. */
 const WITH_NAMES = [
   ...['groups', 'offline', 'group', 'group-pending', 'group-refused', 'group-deleted'],
   ...['settings', 'share', 'join', 'join-kept', 'join-restore', 'you', 'activity'],
+  ...['codes', 'you-signout-ask'],
 ];
 
 /** Says whether a name stands in a text, and not as a part of a word, as in the name of a currency. */
@@ -116,7 +118,7 @@ for (const screen of SCREENS)
       );
       const page = await screen.open(world);
       const words = await wordsOf(page);
-      const all = [names.robin, names.trip, names.bo, ...names.others];
+      const all = Object.values(names).flat();
       return { page, shown: all.map((name) => String(has(words, name))), heard };
     };
     const clean = await look(NAMES);
