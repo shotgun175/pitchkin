@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { App } from '../../src/lib/app/app.svelte';
+import type { InstallHint } from '../../src/lib/app/install.svelte';
 import { Leave, type Go } from '../../src/lib/app/leave.svelte';
 import { opened, type Link } from '../../src/lib/app/links';
 import { isHeld as isLocked } from '../../src/lib/app/lock';
@@ -111,7 +112,11 @@ async function show(link: Link | null = linkOf(), id = link?.id ?? ID): Promise<
   return screen(link, id);
 }
 type Shown = Awaited<ReturnType<typeof render<typeof Invite>>>;
-function screen(link: Link | null = linkOf(), id = link?.id ?? ID): Promise<Shown> {
+function screen(
+  link: Link | null = linkOf(),
+  id = link?.id ?? ID,
+  hint: InstallHint = 'none',
+): Promise<Shown> {
   if (link !== null) opened.put(link);
   const leave = new Leave();
   leave.start(go);
@@ -120,6 +125,7 @@ function screen(link: Link | null = linkOf(), id = link?.id ?? ID): Promise<Show
     app,
     leave,
     id,
+    hint,
     ports: { firebase: firebaseClient(CONFIG, web.fetch), clock: world.timers.clock },
   });
 }
@@ -299,6 +305,44 @@ describe('the invite', () => {
     await show();
     await form();
     await expect.element(says_('The groups on this phone stay.')).not.toBeInTheDocument();
+  });
+
+  it('leaves the focus on the page when the button for the other form goes', async () => {
+    await show();
+    await form();
+    for (const name of ['Use an email and password instead', 'Use a passkey instead']) {
+      await button(name).click();
+      await expect.element(button(name)).not.toBeInTheDocument();
+      await expect.element(heading("You're invited to Pitchkin")).toHaveFocus();
+    }
+  });
+
+  it.each([
+    ['safari', 'open it in Safari'],
+    ['chrome', 'open it in Chrome'],
+  ] as const)(
+    'is copied for %s inside another app, where a passkey may fail',
+    async (hint, words) => {
+      const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+      app = await world.started();
+      await screen(linkOf(), ID, hint);
+      await form();
+      await expect.element(says_(words)).toBeVisible();
+      await button('Copy the link').click();
+      await expect.element(says_('Copied. Now paste it in your browser.')).toBeVisible();
+      expect(copy.mock.calls).toEqual([[`${__PK_CONFIG__.origin}/i/${ID}#${SECRET}`]]);
+      expect(document.body.innerHTML).not.toContain(SECRET);
+      copy.mockRejectedValue(new Error('no'));
+      await button('Copy the link').click();
+      await button('Show the link').click();
+      await expect.element(says_(SECRET)).toBeVisible();
+    },
+  );
+
+  it('has no word of another app in a browser', async () => {
+    await show();
+    await form();
+    await expect.element(button('Copy the link')).not.toBeInTheDocument();
   });
 
   it('is gone from memory when the screen is left, unless another link came', async () => {
@@ -787,6 +831,7 @@ describe('a sign-up with an email and a password', () => {
     google.confirm(EMAIL);
     seen();
     await codesShow();
+    await expect.element(says_(/too late to cancel/)).not.toBeInTheDocument();
   });
 
   it('does not look beside a try, whose codes a second answer would take from the screen', async () => {
@@ -832,6 +877,52 @@ describe('a sign-up with an email and a password', () => {
     await expect.element(says_(AGAIN)).not.toBeInTheDocument();
     await soon(() => expect(document.querySelector('.banner')).not.toBeNull());
   });
+
+  describe.each(['Cancel the sign-up', 'Use another email'])(
+    'heeds a tap on "%s" that comes while it looks by itself',
+    (name) => {
+      /** Comes back to the page, taps while the look has no answer yet, and lets the answer come. */
+      const tapsMeanwhile = async (): Promise<void> => {
+        const letGo = holds((url) => url.includes('/token'));
+        const before = web.sent.length;
+        const seen = (): boolean => document.dispatchEvent(new Event('visibilitychange'));
+        try {
+          seen();
+          await soon(() => expect(web.sent.length).toBeGreaterThan(before));
+          // A second look, which has nothing to do, must not pass for the end of the first.
+          seen();
+          await button(name).click();
+          // The tap shows.
+          await expect.element(button(name)).toBeDisabled();
+          expect(await stored()).not.toBeNull();
+        } finally {
+          // A look that never ends keeps the lock of the sign-up from every test after this one.
+          letGo();
+        }
+      };
+
+      it('once the look is over', async () => {
+        await mailed();
+        await tapsMeanwhile();
+        if (name === 'Use another email') await form();
+        else await hasGone();
+        expect(await stored()).toBeNull();
+        expect(entries()).toEqual([]);
+        expect(google.deleted).toEqual(['uid-1']);
+      });
+
+      it('and says so when the look has made the account', async () => {
+        await mailed();
+        google.confirm(EMAIL);
+        await tapsMeanwhile();
+        await codesShow();
+        await expect.element(says_(/^It was too late to cancel/)).toBeVisible();
+        expect(go).not.toHaveBeenCalled();
+        await save();
+        await hasGone();
+      });
+    },
+  );
 
   it('does not look by itself once somebody is in', async () => {
     await mailed();
@@ -881,6 +972,25 @@ describe('a sign-up with an email and a password', () => {
     await sends(PASSWORD, 'other@example.com');
     await expect.element(says_(/^We sent a link to/)).toHaveTextContent('other@example.com');
   });
+
+  it.each(['at once', 'after the page was closed'])(
+    'is gone from the phone when the person changed their mind: %s',
+    async (when) => {
+      app = await world.started();
+      const shown = await screen();
+      await button('Use an email and password instead').click();
+      await sends();
+      await expect.element(heading('Check your email')).toBeVisible();
+      if (when !== 'at once') await reopened(shown);
+      await expect.element(heading('Check your email')).toBeVisible();
+      // It is no matter of the network.
+      await world.network(false);
+      await button('Cancel the sign-up').click();
+      await hasGone();
+      expect(await stored()).toBeNull();
+      expect(opened.link).toBeNull();
+    },
+  );
 
   it.each(['with the link', 'without it'])(
     'goes on after the page was closed, and asks for the password once: %s',

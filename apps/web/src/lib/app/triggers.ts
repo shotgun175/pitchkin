@@ -1,8 +1,11 @@
 import type { Clock, Rng } from '@pitchkin/engine';
 import { dueAt, waitAfter, type SyncMeta, type Trigger } from '../sync';
 
-/** How a round ended for the triggers: `busy` when another tab was at it, `failed` when no answer came. */
-export type Ended = 'done' | 'busy' | 'failed';
+/**
+ * How a round ended for the triggers: `busy` when another tab was at it, `failed` when the server took nothing,
+ * and `silent` when nothing came back at all.
+ */
+export type Ended = 'done' | 'busy' | 'failed' | 'silent';
 /** Who is here: somebody, nobody, or nobody can say before the server is asked. */
 export type Who = 'here' | 'nobody' | 'unknown';
 
@@ -47,7 +50,7 @@ export class Triggers {
   /** When the last round ended, and until when none may start. */
   private endedAt: number | null = null;
   private restUntil = 0;
-  /** How many rounds in a row brought no answer to what waited, and until when the next one waits by itself. */
+  /** How many rounds since the last answer left something unsent, and until when the next one waits by itself. */
   private failures = 0;
   private retryAt = 0;
 
@@ -163,11 +166,16 @@ export class Triggers {
         const ended = await this.p.round();
         // What waits may be from before the network was gone, or from before this page.
         const isWanted = trigger === 'change' || this.p.hasUnsent();
-        this.failures = ended === 'failed' && isWanted ? this.failures + 1 : 0;
-        if (this.failures > 0) {
-          // It was not sent, and the clock alone would ask only after half a minute.
+        // A round of another tab says nothing of the server.
+        if (ended === 'done') this.failures = 0;
+        else if (ended !== 'busy' && isWanted) {
+          // It was not sent, and the clock alone would ask only after half a minute. A server that says nothing
+          // is asked no later than by the clock: the network may be back, and what others changed waits as well.
+          const step = waitAfter(this.failures, this.p.rng);
+          const wait = ended === 'silent' ? Math.min(step, TICK) : step;
+          this.failures += 1;
           this.wanted = 'change';
-          this.retryAt = this.p.clock.now() + waitAfter(this.failures - 1, this.p.rng);
+          this.retryAt = this.p.clock.now() + wait;
         }
         if (ended === 'busy' && (trigger === 'change' || this.p.who() === 'unknown')) {
           // The other tab may have looked at the queue before this change was in it, or be stopped.

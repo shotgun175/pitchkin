@@ -1080,7 +1080,8 @@ export class App {
       }
       if (outcome === null) throw new AppError('busy');
       if (isBusy) return 'busy';
-      return this.answers === answers && UNANSWERED.has(outcome.status) ? 'failed' : 'done';
+      if (this.answers > answers || !UNANSWERED.has(outcome.status)) return 'done';
+      return outcome.status === 'offline' ? 'silent' : 'failed';
     });
   }
 

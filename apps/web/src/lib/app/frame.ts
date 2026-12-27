@@ -1,5 +1,6 @@
 // What the frame of the app shows: the screen of the route, or one of its own.
 import type { Phase } from './app.svelte';
+import { linkPath, opened } from './links';
 
 /** A screen of the frame, or that of the `route`. */
 export type View = 'route' | 'welcome' | Exclude<Phase, 'ready' | 'signed_out'>;
@@ -41,5 +42,12 @@ export function tabOf(path: string): string | null {
   return TABS.includes(path) ? path : null;
 }
 
+/**
+ * Where the way out of a screen leads: to a path, or to the group whose link is open. The person has not decided
+ * about that one yet, and its secret is in no address any more, so that no other way leads back to it.
+ */
+export const outTo = (path: string): string =>
+  opened.link?.kind === 'group' ? linkPath(opened.link) : path;
+
 /** Where the arrow of a screen leads that everybody can read: to You, or to the start for who has no You. */
-export const backFrom = (phase: Phase): string => (phase === 'ready' ? '/you' : '/');
+export const backFrom = (phase: Phase): string => outTo(phase === 'ready' ? '/you' : '/');

@@ -49,8 +49,8 @@
   });
 
   /** What stands below the name of a group. */
-  function noteOf({ people, isAway }: GroupRow): string | undefined {
-    if (isAway) return t('groups.away');
+  function noteOf({ people, away }: GroupRow): string | undefined {
+    if (away !== null) return t(away === 'deleted' ? 'groups.away' : 'groups.away_unused');
     return people === null ? undefined : t('groups.people', { n: people });
   }
 

@@ -88,6 +88,12 @@
     disabled={running !== null && running !== 'look'}
     onclick={() => void registration.another()}><Msg key="verify.other" /></button
   >
+  <button
+    type="button"
+    class="link"
+    disabled={running !== null && running !== 'look'}
+    onclick={() => void registration.cancel()}><Msg key="verify.cancel" /></button
+  >
 </Screen>
 
 <style>

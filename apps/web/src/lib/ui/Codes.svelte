@@ -17,12 +17,21 @@
     codes: readonly string[];
     /** When they were made. */
     at: number;
+    /** Says that the person wanted no account any more when it was made. */
+    isLate?: boolean;
     /** Where the app is. */
     origin?: string;
     /** Called when the person says that they have saved them. */
     ondone: () => void;
   };
-  const { name, codes, at, origin = __PK_CONFIG__.origin, ondone }: Props = $props();
+  const {
+    name,
+    codes,
+    at,
+    isLate = false,
+    origin = __PK_CONFIG__.origin,
+    ondone,
+  }: Props = $props();
 
   const text = $derived(codesText(name, codes, origin, at));
   /** The file, for as long as the codes are on the screen. */
@@ -53,6 +62,7 @@
 </script>
 
 <Screen title={t('codes.title')}>
+  {#if isLate}<Banner tone="warn"><Msg key="codes.late" /></Banner>{/if}
   <p><Msg key="codes.why" /></p>
   <p class="paper"><Msg key="codes.file.title" args={{ name: { raw: name } }} /><br />{origin}</p>
   <ol>

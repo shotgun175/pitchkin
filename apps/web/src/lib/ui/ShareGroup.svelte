@@ -11,6 +11,7 @@
   import { t, type MessageKey } from '../i18n/index.svelte.ts';
   import { systemClock } from '../ports/clock.ts';
   import { systemRng } from '../ports/rng.ts';
+  import { awayOf } from '../sync';
   import Busy from './Busy.svelte';
   import Button from './Button.svelte';
   import Card from './Card.svelte';
@@ -47,15 +48,8 @@
   );
   const { view } = $derived(group);
   const name = $derived(view === null ? '' : (view.group?.name ?? view.member.name));
-  /**
-   * Why the group is not in use, or null. The server puts one away by itself that nobody used, and the link of
-   * such a group brings it back.
-   */
-  const away = $derived(
-    view !== null && (view.member.deleted_at !== null || view.group?.del === 1)
-      ? (view.group?.why ?? 'deleted')
-      : null,
-  );
+  /** The server puts a group away by itself that nobody used, and the link of such a group brings it back. */
+  const away = $derived(view === null ? null : awayOf(view));
   const isUnsent = $derived(view?.item !== undefined);
 
   // Somebody may have changed the link since the phone last asked, and a dead one would go into a chat.
@@ -174,7 +168,8 @@
 {:else}
   <Screen title={t('groups.share')} back={`/g/${view?.id ?? g}`}>
     {#if view === null}
-      <Busy label={t('ui.loading')} />
+      {#if group.isTried}<Live role="status"><p><Msg key="groups.loading.later" /></p></Live>
+      {:else}<Busy label={t('ui.loading')} />{/if}
     {:else if away === 'deleted'}
       <p><Msg key="link.deleted" /></p>
     {:else if away !== null && secret === null && !isOpen}
@@ -257,7 +252,10 @@
 >
   {#if asked === 'off'}
     <p><Msg key="link.off.body" /></p>
-    <p><Msg key="link.off.more" /></p>
+    <!-- The server gives no new link to a group that is not in use. -->
+    <p>
+      {#if away === null}<Msg key="link.off.more" />{:else}<Msg key="link.off.away" />{/if}
+    </p>
   {:else}
     <p><Msg key="link.change.body" /></p>
   {/if}

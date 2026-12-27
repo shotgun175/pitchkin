@@ -128,6 +128,16 @@ describe('Show more', () => {
     expect(document.body.innerText).not.toContain('You need a connection');
   });
 
+  it('leaves the focus on the page when there is nothing more', async () => {
+    const app = await world.started();
+    await hasOlder();
+    const history = vi.fn(() => Promise.resolve({ problem: 'not_found' as const }));
+    await render(ActivityList, { app: answering(app, history) });
+    await more.click();
+    await expect.element(more).not.toBeInTheDocument();
+    await expect.element(page.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
   const OFFLINE = 'You need a connection for this.';
   const OTHER = "That didn't work. Try again later.";
   it.each([

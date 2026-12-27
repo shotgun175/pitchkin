@@ -74,6 +74,16 @@ test.describe('a link', () => {
   test('takes in somebody who was not on the list', async ({ page, account, group }) => {
     const { path } = await group(await account('Ana'), TRIP);
     await page.goto(path);
+    // Whoever reads first comes back by the arrow, though no address has the secret any more.
+    for (const [link, title] of [
+      ['Your privacy', 'Your privacy'],
+      ['Have an account? Sign in', 'Sign in'],
+    ] as const) {
+      await page.getByRole('link', { name: link, exact: true }).tap();
+      await expect(heading(page, title)).toBeVisible();
+      await page.getByRole('link', { name: 'Back', exact: true }).tap();
+      await expect(rows(page)).toHaveText(['Bo', 'Kim']);
+    }
     await button(page, "I'm not on the list").tap();
     await page.getByRole('textbox', { name: 'Your name' }).fill('Noor');
     await button(page, 'Join').tap();
@@ -204,7 +214,7 @@ test('a link is pasted into the app on the Home Screen', async ({ page, account,
   );
   const { path, secret } = await group(await account('Ana'), TRIP);
   await page.goto('/');
-  await button(page, 'Paste a group link').tap();
+  await button(page, 'Paste a link').tap();
   const field = page.getByRole('dialog').getByRole('textbox');
   await field.fill(`Join Lakeside trip on Pitchkin: ${ORIGIN}${path}`);
   await field.press('Enter');

@@ -32,7 +32,7 @@ When the answer gets lost, the phone sends the same op again under the same id. 
 
 **What can wait** is only what makes something new: a group, a person, a bill, a comment. Bills and comments have no screen yet. Everything that changes something goes through `App.change`. It needs the network, sends at once, and gives back what came of it (`ChangeAnswer`), because what somebody else did meanwhile may matter.
 
-**When a round starts** (`lib/app/triggers.ts`): when the app opens or is seen again, when the network is back, after a change, after a push message, and by the clock while somebody looks at the app. Two seconds is the least between two rounds, and half a minute between two that only the clock asks for. After rounds that the server could not serve the waits grow from about 5 seconds to about 5 minutes.
+**When a round starts** (`lib/app/triggers.ts`): when the app opens or is seen again, when the network is back, after a change, after a push message, and by the clock while somebody looks at the app. Two seconds is the least between two rounds, and half a minute between two that only the clock asks for. After rounds that the server could not serve the waits grow from about 5 seconds to about 5 minutes. When nothing comes back at all, the next one comes after half a minute at the latest.
 
 A few screens ask the server directly, because no copy could help: joining, invites, signing in, older entries of Activity. They never call our server with a `fetch` of their own. Older entries come through `App.history`, the others through `call` in `lib/auth/api.ts`.
 

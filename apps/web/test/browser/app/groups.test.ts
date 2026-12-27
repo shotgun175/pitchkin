@@ -109,6 +109,9 @@ describe('the list of groups', () => {
     await app.store.commit({ groups: [{ ...local, group: { ...local.group, del: 1 } }] });
     await show(app);
     await vi.waitFor(() => expect(rows()).toEqual(['B Book club Deleted']));
+    const group = { ...local.group, del: 1, why: 'dormant' } as const;
+    await app.store.commit({ groups: [{ ...local, group }] });
+    await vi.waitFor(() => expect(rows()).toEqual(['B Book club Put away']));
   });
 
   it('ends with the groups that are not on the phone any more', async () => {
@@ -147,14 +150,14 @@ describe('the list of groups', () => {
     await expect
       .element(page.getByRole('heading', { name: "Open a group's link to join it again." }))
       .toBeVisible();
-    await expect.element(page.getByRole('button', { name: 'Paste a group link' })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Paste a link' })).toBeVisible();
     expect(text()).not.toContain('New group');
   });
 
   it('has a way in for the link of another group', async () => {
     // A link that is tapped in a message opens the browser and not the app on the Home Screen.
     await show(await world.started());
-    await expect.element(page.getByRole('button', { name: 'Paste a group link' })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Paste a link' })).toBeVisible();
   });
 
   it('offers a guest who has a group no other one', async () => {
@@ -164,7 +167,7 @@ describe('the list of groups', () => {
     await show(await world.started());
     await vi.waitFor(() => expect(rows()).toEqual(['B Book club 3 people']));
     expect(text()).not.toContain('New group');
-    expect(text()).toContain('Paste a group link');
+    expect(text()).toContain('Paste a link');
   });
 
   describe('that is empty', () => {
@@ -177,7 +180,7 @@ describe('the list of groups', () => {
 
     it.each([
       ['an account', ANA, NONE, 'New group'],
-      ['a guest', GUEST, "Open a group's link to join it again.", 'Paste a group link'],
+      ['a guest', GUEST, "Open a group's link to join it again.", 'Paste a link'],
     ])('says so without a network to %s that has heard it before', async (_, me, none, way) => {
       world.session = me;
       await world.stop(await world.started());
@@ -192,7 +195,7 @@ describe('the list of groups', () => {
 
     it.each([
       ['an account', ANA, 'New group'],
-      ['a guest', GUEST, 'Paste a group link'],
+      ['a guest', GUEST, 'Paste a link'],
     ])('waits for the first answer after %s came, and offers what works', async (_, me, way) => {
       world.session = null;
       const app = await world.started();

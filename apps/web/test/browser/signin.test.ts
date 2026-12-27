@@ -328,6 +328,18 @@ describe('the focus after a refusal', () => {
     await expect.element(field('Email')).toHaveFocus();
   });
 
+  it('is in the field too when the button that tries again went', async () => {
+    await show();
+    says = [LOST];
+    await signIn();
+    await expect.element(button('Try again')).toBeVisible();
+    // The server takes no proof that is so old, so the password is asked for once more.
+    world.timers.clock.advance(4 * MINUTE);
+    await button('Try again').click();
+    await expect.element(page.getByText('Type your password again to go on.')).toBeVisible();
+    await soon(() => expect(document.activeElement).toBe(passwordField()));
+  });
+
   it('stays where the person has gone meanwhile', async () => {
     await show();
     const { held, letGo } = gate();
@@ -346,6 +358,16 @@ describe('the focus after a refusal', () => {
 });
 
 describe('an email and a password', () => {
+  it('lead to the group whose link is open, also from a page beside it', async () => {
+    const link = { kind: 'group', id: 'one', secret: 'L'.repeat(22) } as const;
+    await show('/privacy');
+    opened.put(link);
+    await signIn();
+    await hasGone('/g/one');
+    expect(opened.link).toEqual(link);
+    opened.clear();
+  });
+
   it.each([
     ['too many tries', 'TOO_MANY_ATTEMPTS_TRY_LATER'],
     ['a login service without passwords', 'OPERATION_NOT_ALLOWED'],
@@ -1027,6 +1049,7 @@ describe('a passkey', () => {
     await button('Add a passkey').click();
     await expect.element(button('Continue')).toBeVisible();
     await expect.element(button('Add a passkey')).not.toBeInTheDocument();
+    await expect.element(heading("You're signed in")).toHaveFocus();
     await button('Continue').click();
     await hasGone();
   });

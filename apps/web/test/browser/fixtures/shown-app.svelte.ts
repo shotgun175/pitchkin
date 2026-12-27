@@ -25,6 +25,7 @@ type Told = Pick<
   | 'nextTry'
   | 'tried'
   | 'lostCodes'
+  | 'canSave'
 >;
 
 /** The time of an app that a test sets. */
@@ -54,6 +55,8 @@ export class ShownApp implements Told {
   nextTry = $state(0);
   tried = $state(true);
   lostCodes = $state(0);
+  /** Whether nobody can say who is here, although somebody was. */
+  isAsking = $state(false);
   /** The sign-up that waits on the phone. */
   begun: SignupState | null = null;
   readonly signup = {
@@ -66,6 +69,9 @@ export class ShownApp implements Told {
     this.settings = settings;
   }
 
+  get canSave(): boolean {
+    return this.phase === 'ready' && !this.isAsking;
+  }
   /** The app as a component takes it. */
   get asApp(): App {
     return this as unknown as App;

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { App } from '../../../src/lib/app/app.svelte';
@@ -143,7 +143,7 @@ describe('the banners say', () => {
   it('that a sign-in may have gone through', async () => {
     Object.assign(app, { phase: 'signed_out', reason: 'unsure' });
     await show();
-    await say('Your sign-in may have gone through. Sign in again to go on.');
+    await say("Your last try may have worked. Sign in again, or open your group's link again.");
   });
 
   it('what a sign-out waits for', async () => {
@@ -198,7 +198,9 @@ describe('the banners say', () => {
     wait(1, 11 * 60 * SECOND);
     app.last = { status: 'waiting', discarded: 0, newOps: 0, gone: [] };
     await show();
-    await say('Your changes are saved on this phone and will be sent within a day.');
+    await say(
+      "Your changes are saved on this phone. Pitchkin sends them while it's open, so look in again later.",
+    );
     // It was promised yesterday as well.
     wait(1, 5 * DAY);
     await say("Changes haven't been sent for over a day. Pitchkin keeps trying.");
@@ -327,6 +329,28 @@ describe('the banners say', () => {
     expect(document.body.textContent).not.toContain("That didn't work");
   });
 
+  it('something, and leaves the focus on the page when it goes', async () => {
+    const main = document.createElement('main');
+    main.innerHTML = '<h1 tabindex="-1">Groups</h1>';
+    document.body.append(main);
+    onTestFinished(() => main.remove());
+    const title = page.getByRole('heading', { level: 1 });
+    await show(IPHONE);
+    await button('Dismiss').click();
+    await expect.element(title).toHaveFocus();
+    // The button that sends goes once all is sent.
+    wait(2);
+    Object.assign(app, {
+      syncNow: () => {
+        app.unsent = { ...app.unsent, waiting: 0, oldest: null };
+        return Promise.resolve();
+      },
+    });
+    await button('Send now').click();
+    await expect.element(button('Send now')).not.toBeInTheDocument();
+    await expect.element(title).toHaveFocus();
+  });
+
   it('that things are saved only where they are', async () => {
     const calm = 'Changes are saved on this phone and sent later.';
     app.online = false;
@@ -338,6 +362,10 @@ describe('the banners say', () => {
       "You're offline.",
     );
     app.full = false;
+    // While nobody can say who is here, every form is off.
+    app.isAsking = true;
+    await say("You're offline. Nothing can be saved until you've been online for a moment.");
+    app.isAsking = false;
     app.phase = 'signed_out';
     await say("You're offline.");
     app.online = true;

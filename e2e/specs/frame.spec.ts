@@ -134,7 +134,7 @@ test('a phone with an old page, whose parts the server no longer has, is told so
 
 test('a text without a link of ours is refused', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Paste a group link' }).tap();
+  await page.getByRole('button', { name: 'Paste a link' }).tap();
   const field = page.getByRole('textbox', { name: 'Link' });
   await field.fill('Look at https://example.com/g/1');
   // A sheet that has just opened hears no tap, but a key of the keyboard.
@@ -145,7 +145,7 @@ test('a text without a link of ours is refused', async ({ page }) => {
 test('a message with a link to a group opens the group', async ({ page, account, group }) => {
   const { path, id } = await group(await account('Ana'), { name: 'Lakeside trip', seats: ['Bo'] });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Paste a group link' }).tap();
+  await page.getByRole('button', { name: 'Paste a link' }).tap();
   const field = page.getByRole('textbox', { name: 'Link' });
   await field.fill(`Join us for the trip! ${ORIGIN}${path} See you there`);
   await field.press('Enter');

@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import type { Link } from '../../../src/lib/app/links';
+import { opened, type Link } from '../../../src/lib/app/links';
 import { watchForms } from '../../../src/lib/app/typing';
 import { update as realUpdate } from '../../../src/lib/app/update.svelte';
 import { PitchkinDb } from '../../../src/lib/db/schema';
@@ -157,7 +157,7 @@ describe('the frame', () => {
     vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('');
     app.phase = 'signed_out';
     await show('/new', realUpdate);
-    await button('Paste a group link').click();
+    await button('Paste a link').click();
     await page.getByRole('textbox', { name: 'Link' }).fill('no link');
     app.reason = 'expired';
     await wait(100);
@@ -229,7 +229,7 @@ describe('the welcome screen', () => {
   it('opens a link that was copied with a whole message', async () => {
     copied(`Join us here: ${url} see you`);
     await show();
-    await button('Paste a group link').click();
+    await button('Paste a link').click();
     await vi.waitFor(() => expect(open.mock.calls).toEqual([[GROUP]]));
     expect(page.getByRole('dialog').elements()).toEqual([]);
   });
@@ -237,7 +237,7 @@ describe('the welcome screen', () => {
   it('asks for the link when the browser gives nothing', async () => {
     copied(new DOMException('no', 'NotAllowedError'));
     await show();
-    await button('Paste a group link').click();
+    await button('Paste a link').click();
     const field = page.getByRole('textbox', { name: 'Link' });
     await expect.element(field).toBeVisible();
     expect(text()).not.toContain("That isn't a Pitchkin link.");
@@ -254,7 +254,7 @@ describe('the welcome screen', () => {
   it('says that something else was copied, and never shows it', async () => {
     copied('my secret note');
     await show();
-    await button('Paste a group link').click();
+    await button('Paste a link').click();
     await expect.element(page.getByText("That isn't a Pitchkin link.")).toBeVisible();
     await expect.element(page.getByRole('textbox', { name: 'Link' })).toHaveValue('');
     expect(text()).not.toContain('my secret note');
@@ -264,26 +264,26 @@ describe('the welcome screen', () => {
     app.unsent = { ...app.unsent, kept: 2, keptGuest: 2 };
     await show();
     await expect.element(button("Open the group's link again")).toBeVisible();
-    expect(text()).not.toContain('Paste a group link');
+    expect(text()).not.toContain('Paste a link');
   });
 
   it('asks an account whose changes are still here to sign in, before anything else', async () => {
     app.unsent = { ...app.unsent, kept: 2, keptGuest: 0 };
     await show();
-    await expect.element(button('Paste a group link')).toBeVisible();
+    await expect.element(button('Paste a link')).toBeVisible();
     expect(text()).not.toContain("Open the group's link again");
   });
 
   it('forgets the text of last time when the link is asked for again', async () => {
     copied('');
     await show();
-    await button('Paste a group link').click();
+    await button('Paste a link').click();
     const field = page.getByRole('textbox', { name: 'Link' });
     await field.fill('https://example.com/g/1');
     await wait(450);
     await button('Close').click();
     await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
-    await button('Paste a group link').click();
+    await button('Paste a link').click();
     await expect.element(field).toHaveValue('');
   });
 });
@@ -378,10 +378,28 @@ describe('the error screen', () => {
     await expect.element(heading('Something went wrong')).toBeVisible();
     expect(text()).not.toContain('The link may be old');
     expect(find(container, 'a').getAttribute('href')).toBe('/');
+    // A page beside the screen for joining may fail too, and the start would forget the link.
+    opened.put(GROUP);
+    await expect.poll(() => find(container, 'a').getAttribute('href')).toBe(`/g/${GROUP.id}`);
+    opened.clear();
     await rerender({ why: 'old' });
     await expect.element(heading("This part couldn't be loaded.")).toBeVisible();
     await button('Try again').click();
     expect(reload).toHaveBeenCalledOnce();
     await expectNoAxe(container);
+  });
+
+  it("leads to the start from the open link's own screen, and not to what has just failed", async () => {
+    const before = location.href;
+    history.replaceState(history.state, '', `/g/${GROUP.id}`);
+    opened.put(GROUP);
+    try {
+      const { container } = await render(Failed, { reload: () => Promise.resolve() });
+      await expect.element(heading('Something went wrong')).toBeVisible();
+      expect(find(container, 'a').getAttribute('href')).toBe('/');
+    } finally {
+      opened.clear();
+      history.replaceState(history.state, '', before);
+    }
   });
 });

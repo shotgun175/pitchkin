@@ -18,7 +18,7 @@ export type { SyncOutcome } from './round';
 export { dueAt, waitAfter, type Trigger } from './schedule';
 export { findOwnOp, OVER_WHEN_BACK, unowned } from './settle';
 export { httpTransport, type FetchFn } from './transport';
-export { viewGroup, viewGroups, type GroupView } from './view';
+export { awayOf, viewGroup, viewGroups, type Away, type GroupView } from './view';
 export type {
   Commit,
   Identity,

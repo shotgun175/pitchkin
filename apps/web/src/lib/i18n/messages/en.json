@@ -48,8 +48,8 @@
     "note": "Shown once to a person who made an account with a passkey, when the answer with the recovery codes was lost, or when they left before they said that they saved them."
   },
   "auth.codes.unseen_password": {
-    "message": "You may not have your recovery codes. Making new ones comes in a later version. Add a passkey as your second way in.",
-    "note": "Shown once to a person who made an account with an email and a password, when the answer with the recovery codes was lost, or when they left before they said that they saved them."
+    "message": "You may not have your recovery codes. Making new ones comes in a later version. Next time you sign in with your password, say yes to a passkey.",
+    "note": "Shown once to a person who made an account with an email and a password, when the answer with the recovery codes was lost, or when they left before they said that they saved them. The app offers a passkey right after a sign-in with a password."
   },
   "auth.error.again": {
     "message": "That didn't go through. Try again in a moment.",
@@ -292,8 +292,8 @@
     "note": "Takes the place of banner.install in the browser inside another app on an iPhone, such as Instagram, which has no way to the Home Screen."
   },
   "banner.later": {
-    "message": "Your changes are saved on this phone and will be sent within a day.",
-    "note": "A banner: the server has used up what it may do today."
+    "message": "Your changes are saved on this phone. Pitchkin sends them while it's open, so look in again later.",
+    "note": "A banner: the server takes nothing for some time, for hours perhaps. A closed app sends nothing."
   },
   "banner.later_long": {
     "message": "Changes haven't been sent for over a day. Pitchkin keeps trying.",
@@ -318,6 +318,10 @@
   "banner.offline_kept": {
     "message": "Changes are saved on this phone and sent later.",
     "note": "Follows banner.offline on the same banner, but not where nothing can be saved, such as on a full phone."
+  },
+  "banner.offline_off": {
+    "message": "Nothing can be saved until you've been online for a moment.",
+    "note": "Follows banner.offline on the same banner, when the app was closed before it heard whether a sign-in worked."
   },
   "banner.only_here": {
     "message": "{n, plural, one {# change is saved only in this browser. Keep this page open until it is sent.} other {# changes are saved only in this browser. Keep this page open until they are sent.}}",
@@ -396,8 +400,8 @@
     "note": "A banner, whatever the number of changes."
   },
   "banner.unsure": {
-    "message": "Your sign-in may have gone through. Sign in again to go on.",
-    "note": "A banner: the answer to a sign-in never came, the app was started again, and nobody is signed in."
+    "message": "Your last try may have worked. Sign in again, or open your group's link again.",
+    "note": "A banner: the answer to a sign-in, or to joining a group by its link, never came, the app was started again, and nobody is signed in."
   },
   "banner.update": {
     "message": "A new version is ready.",
@@ -448,8 +452,8 @@
     "note": "The heading of the screen when the app cannot use this browser."
   },
   "codes.copied": {
-    "message": "Copied. Now paste the codes somewhere safe.",
-    "note": "After a tap on codes.copy."
+    "message": "Copied. Now paste the codes somewhere safe. They stay in the clipboard, where your other devices may see them.",
+    "note": "After a tap on codes.copy. Many phones and computers share what was copied with the other devices of the same person."
   },
   "codes.copy": {
     "message": "Copy",
@@ -482,6 +486,10 @@
   "codes.filed": {
     "message": "Look for {file} in your downloads.",
     "note": "After a tap on codes.download. {file} is the name of the file."
+  },
+  "codes.late": {
+    "message": "It was too late to cancel: your email was confirmed, so you have an account now. Pitchkin can't erase an account yet.",
+    "note": "A warning at the top of the screen with the recovery codes, for somebody who tapped verify.cancel or verify.other in the moment in which the account was made."
   },
   "codes.manager": {
     "message": "Save to your password manager",
@@ -867,6 +875,10 @@
     "message": "Deleted",
     "note": "Below the name of a group in the list that was deleted. It can be brought back for 90 days."
   },
+  "groups.away_unused": {
+    "message": "Put away",
+    "note": "Below the name of a group in the list that Pitchkin put away by itself because nobody used it. It can be brought back for 90 days."
+  },
   "groups.bills": {
     "message": "Bills are coming in the next version.",
     "note": "Below the people of a group: this version of the app has no bills yet."
@@ -921,7 +933,7 @@
   },
   "groups.deleted.where": {
     "message": "To bring it back, go to Settings.",
-    "note": "After groups.deleted or groups.deleted.until at the top of the group. Settings is the button groups.settings below."
+    "note": "After groups.deleted, groups.unused or one of the two with a day, at the top of the group. Settings is the button groups.settings below."
   },
   "groups.empty": {
     "message": "No groups yet",
@@ -1203,6 +1215,14 @@
     "message": "Couldn't be sent",
     "note": "Beside a person or a group with a warning sign: the server refused it."
   },
+  "groups.unused": {
+    "message": "Pitchkin put this group away because nobody used it.",
+    "note": "Takes the place of groups.deleted for a group that the app put away by itself after a long time without a change."
+  },
+  "groups.unused.until": {
+    "message": "Pitchkin put this group away because nobody used it. Anyone in it can bring it back until {day}.",
+    "note": "The same as groups.unused, when the last day is known. day is a date."
+  },
   "groups.waiting": {
     "message": "Not sent yet",
     "note": "Beside a group in the list, with a small cloud: something in it is only on this phone so far."
@@ -1290,6 +1310,14 @@
   "invite.home": {
     "message": "Go to your groups",
     "note": "The button below invite.here."
+  },
+  "invite.inside_chrome": {
+    "message": "You're inside another app, where a passkey may not work. Copy the link and open it in Chrome to sign up.",
+    "note": "The same as invite.inside_safari, on an Android phone."
+  },
+  "invite.inside_safari": {
+    "message": "You're inside another app, where a passkey may not work. Copy the link and open it in Safari to sign up.",
+    "note": "At the top of the screen on which a person signs up, when the invite was opened on an iPhone in the browser inside another app, such as a chat."
   },
   "invite.invalid": {
     "message": "A part of it may be missing. Copy the whole message and paste it, or ask for a new invite.",
@@ -1632,8 +1660,8 @@
     "note": "The title of a question to somebody who signs in, on a phone where a person without an account made changes that were not sent. It may be another person, so nothing else is said of the changes."
   },
   "link.away_off": {
-    "message": "This group was put away because nobody used it, and its link is off.",
-    "note": "On the screen for sharing the link of a group that the app put away by itself after a long time without a change. While the link is off nobody can come back by it."
+    "message": "This group was put away because nobody used it, and its link is off. To turn the link on again, first bring the group back in its Settings.",
+    "note": "On the screen for sharing the link of a group that the app put away by itself after a long time without a change. While the link is off nobody can come back by it. Settings is groups.settings."
   },
   "link.change": {
     "message": "Make a new link",
@@ -1703,6 +1731,10 @@
     "message": "You can also turn the link off. Then nobody new can join until you turn it on again.",
     "note": "Above the button that turns the link of a group off."
   },
+  "link.off.away": {
+    "message": "The link you sent never works again. To turn the link on again, first bring the group back in its Settings. Without an account nobody can come back on another phone while it is off.",
+    "note": "Takes the place of link.off.more for a group that the app put away by itself because nobody used it. Settings is groups.settings."
+  },
   "link.off.body": {
     "message": "Nobody new can join until you turn it on again.",
     "note": "What the button link.off does."
@@ -1747,13 +1779,17 @@
     "message": "Join {group} on Pitchkin: {link}",
     "note": "The message that a friend gets with the link of a group. The link has to come last, with nothing after it."
   },
+  "link.text_plain": {
+    "message": "Join our group on Pitchkin: {link}",
+    "note": "The message that a friend gets with the link of a group whose name looks like the address of a website, which could lead them somewhere else. The link has to come last, with nothing after it."
+  },
   "link.unsent": {
     "message": "This group hasn't been sent yet. Its link works once it has.",
-    "note": "On the screen for sharing the link of a group that was made without a network."
+    "note": "Below the button groups.share, which is off, and on the screen for sharing the link of a group that was made without a network."
   },
   "link.unsure": {
     "message": "Nobody can say yet whether that worked. Try again in a moment.",
-    "note": "Shown when the answer to a change of the link of a group was lost. To try again does no harm."
+    "note": "Shown when the answer to a change of a group, such as its name or its link, was lost. To try again does no harm."
   },
   "offer.add": {
     "message": "Add a passkey",
@@ -1875,6 +1911,10 @@
     "message": "On the screen You, tap \"Sign out\", or \"Remove from this phone\" if you are a guest. That removes everything Pitchkin keeps on this phone. Without a network, the cookie and one of the marks stay until you open Pitchkin on this phone again while you're online.",
     "note": "A paragraph of the page about privacy. \"You\" is tab.you, \"Sign out\" is signout.account and \"Remove from this phone\" is signout.guest: use the same words."
   },
+  "privacy.out_signup": {
+    "message": "To remove a sign-up you haven't finished from this phone, tap \"Finish signing up\", then \"Cancel the sign-up\". It also goes when you open Pitchkin after 14 days. Google may keep the email and a scrambled form of the password.",
+    "note": "A paragraph of the page about privacy, below privacy.out. The words in quotes are banner.signup_go and verify.cancel: use the same words. The invite to sign up lasts 14 days. The login at Google can be deleted only by the page that made it, so the text must not promise that it goes."
+  },
   "privacy.out_title": {
     "message": "How to remove it",
     "note": "A heading of the page about privacy: how to take off the phone what privacy.phone_title is about."
@@ -1992,7 +2032,7 @@
     "note": "Below the heading signin.forgot."
   },
   "reset.sent": {
-    "message": "If that email has an account, a reset link is on its way. It can take a few minutes; check your junk folder. Resetting signs out your other phones.",
+    "message": "If that email has an account, a reset link is on its way. It can take a few minutes; check your junk folder. After you reset it, sign in with the new password: that signs out your other phones.",
     "note": "Below reset.sent_title. It must not say whether the email is known."
   },
   "reset.sent_title": {
@@ -2319,6 +2359,10 @@
     "message": "Send it again",
     "note": "A button that sends the email once more."
   },
+  "verify.cancel": {
+    "message": "Cancel the sign-up",
+    "note": "A small button below verify.other, for somebody who changed their mind: what they typed is removed from the phone."
+  },
   "verify.junk": {
     "message": "It can take a few minutes. If it doesn't come, look in your junk folder for an address that ends in {sender}.",
     "note": "Below verify.sent and verify.look. {sender} is a part of an email address."
@@ -2372,8 +2416,8 @@
     "note": "Below the buttons of the first screen. The link leads to a group, the invite to an account."
   },
   "welcome.paste": {
-    "message": "Paste a group link",
-    "note": "A button on the first screen and in an empty list of groups. It takes the link of a group that the person copied, such as from a chat."
+    "message": "Paste a link",
+    "note": "A button on the first screen and in an empty list of groups. It takes the link of a group, or an invite, that the person copied, such as from a chat."
   },
   "welcome.privacy": {
     "message": "Your privacy",

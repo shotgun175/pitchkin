@@ -52,6 +52,7 @@
   </Card>
   <Card title={t('privacy.out_title')}>
     <p><Msg key="privacy.out" /></p>
+    <p><Msg key="privacy.out_signup" /></p>
     <p><Msg key="privacy.both" /></p>
     <p><Msg key="signout.passkey" /></p>
     <p><Msg key="ended.history" /></p>

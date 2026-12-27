@@ -39,7 +39,8 @@ export type View =
   /** There may be an account already, so the person signs in. */
   | { at: 'signin'; problem: Problem }
   | { at: 'stopped'; problem: Problem }
-  | { at: 'codes'; name: string; codes: readonly string[]; made: number };
+  /** `isLate` says that the person wanted to give the sign-up up while the account was being made. */
+  | { at: 'codes'; name: string; codes: readonly string[]; made: number; isLate: boolean };
 /** What is under way. `look` is a look at the email that nobody asked for. */
 export type Tried = 'passkey' | 'password' | 'tapped' | 'look' | 'resend' | 'cancel' | 'finish';
 /** What went wrong with it, and what the button beside it does. */
@@ -126,6 +127,8 @@ export class Registration {
   /** The link that it has looked at last. */
   private link: Link | null = null;
   private hasLooked = false;
+  /** The look at the email that is under way, or the last one. */
+  private glancing: Promise<unknown> = Promise.resolve();
   /** Counts the looks at an invite, so that a late answer to an earlier one says nothing. */
   private turn = 0;
   /** What the person agreed to lose. */
@@ -281,7 +284,9 @@ export class Registration {
     // It asks nothing and says nothing: nobody has tapped.
     if (this.isHere || !this.hasLogin || !this.p.app.online || this.asked !== null || this.mayLose)
       return;
-    await this.attempt('look', async () => this.heed(await this.signup.tapped()));
+    if (this.tried !== null) return;
+    this.glancing = this.attempt('look', async () => this.heed(await this.signup.tapped()));
+    await this.glancing;
   }
 
   /** Sends the email once more. */
@@ -291,7 +296,7 @@ export class Registration {
 
   /** Gives the sign-up up, and leads back to the form with what was typed. */
   another(): Promise<boolean> {
-    return this.attempt('cancel', async () => {
+    return this.drops(async () => {
       const { invite } = this;
       await this.signup.cancel();
       if (invite === null) return false;
@@ -302,6 +307,28 @@ export class Registration {
       await this.begin(link);
       return true;
     });
+  }
+
+  /** Ends the sign-up for good, because the person changed their mind: nothing of it stays on this phone. */
+  cancel(): Promise<boolean> {
+    return this.drops(async () => {
+      await this.signup.cancel();
+      this.shown = { at: 'over' };
+      return true;
+    });
+  }
+
+  /**
+   * Gives the sign-up up, also when the person taps while the app looks by itself. Nobody can call that look
+   * back, and it may be making the account: the tap waits for it, and an account that is there is not given up.
+   */
+  private async drops(send: () => Promise<boolean>): Promise<boolean> {
+    if (this.tried === 'look') {
+      this.tried = 'cancel';
+      await this.glancing;
+      if (this.shown.at !== 'verify') return false;
+    }
+    return this.attempt('cancel', send);
   }
 
   /** Goes on with what was tried: the person agrees to lose what the question is about. */
@@ -657,7 +684,8 @@ export class Registration {
   private came(codes: readonly string[], name: string, made: Made): true {
     this.asked = null;
     this.made = made;
-    this.shown = { at: 'codes', name, codes, made: this.p.clock.now() };
+    const isLate = this.tried === 'cancel';
+    this.shown = { at: 'codes', name, codes, made: this.p.clock.now(), isLate };
     if (!this.isLeft) forgetInvite();
     // A sign-up that waits on this phone holds a name, an email and an invite, and nobody needs it now. It
     // takes its login along, which nobody has confirmed.

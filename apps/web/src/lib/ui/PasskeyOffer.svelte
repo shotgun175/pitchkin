@@ -1,5 +1,6 @@
 <script lang="ts">
   import { deviceName } from '../app/device.ts';
+  import { keepFocus } from '../app/page.ts';
   import type { Way } from '../auth/api.ts';
   import type { Problem } from '../auth/errors.ts';
   import { endPasskeys, passkeyAdd } from '../auth/passkey.ts';
@@ -37,6 +38,8 @@
       else {
         ({ problem } = answer);
         isOver = OVER.includes(answer.code);
+        // The button goes then.
+        if (isOver) keepFocus();
       }
     } finally {
       isBusy = false;

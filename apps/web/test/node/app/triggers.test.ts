@@ -46,11 +46,11 @@ class Page {
     return this.timers.clock.now();
   }
   /** Lets some rounds bring no answer. The wait that they store is the least one, unless the server named one. */
-  fail(times: number, wait = 2 * SECOND): void {
+  fail(times: number, wait = 2 * SECOND, how: Ended = 'failed'): void {
     for (let n = 0; n < times; n += 1)
       this.script.push(() => {
         this.meta = { ...this.meta, nextAt: this.now + wait };
-        return 'failed';
+        return how;
       });
   }
   /** Lets time pass, and everything that hangs on it. */
@@ -303,7 +303,7 @@ describe('the triggers of a sync', () => {
     expect(page.rounds).toHaveLength(3);
   });
 
-  it('ask a server that never answers less often each time', async () => {
+  it('ask a server that takes nothing less often each time', async () => {
     const page = new Page();
     page.fail(100);
     void page.triggers.fire('change');
@@ -315,6 +315,38 @@ describe('the triggers of a sync', () => {
       expect(wait).toBeGreaterThanOrEqual(step * 500);
       expect(wait).toBeLessThan(step * 1_500);
     }
+  });
+
+  it('ask when nothing comes back less often at first, and then twice a minute at the least', async () => {
+    const page = new Page();
+    page.fail(200, 2 * SECOND, 'silent');
+    void page.triggers.fire('change');
+    await page.pass(HOUR);
+    const waits = page.rounds.slice(1).map((at, n) => at - (page.rounds[n] ?? 0));
+    expect(waits.length).toBeGreaterThan(100);
+    for (const [n, wait] of waits.entries()) {
+      const step = [5, 10, 20, 40][n] ?? 60;
+      expect(wait).toBeGreaterThanOrEqual(step * 500);
+      // The changes of others come with the same round, and a phone with nothing to send asks as often.
+      expect(wait).toBeLessThanOrEqual(Math.min(step * 1_500, 30 * SECOND));
+    }
+  });
+
+  it('do not forget how often it failed when another tab was at it', async () => {
+    const page = new Page();
+    page.hasUnsent = true;
+    page.fail(3);
+    void page.triggers.fire('change');
+    while (page.rounds.length < 3) await page.pass(SECOND);
+    page.script.push(() => 'busy');
+    page.fail(1);
+    while (page.rounds.length < 5) await page.pass(SECOND);
+    // The fourth in a row that failed: with the first wait again the next one would come within 7.5 seconds.
+    const [, , , , last = 0] = page.rounds;
+    await page.pass(last + 19_999 - page.now);
+    expect(page.rounds).toHaveLength(5);
+    await page.pass(40_001);
+    expect(page.rounds).toHaveLength(6);
   });
 
   it('begin with the first wait again once the server has answered', async () => {

@@ -7,12 +7,13 @@
   import { watchGroup, type GroupSource } from '../groups/watch.svelte.ts';
   import { i18n, t } from '../i18n/index.svelte.ts';
   import { formatDayOf } from '../i18n/intl.ts';
-  import { canPass } from '../sync';
+  import { awayOf, canPass } from '../sync';
   import AddPerson from './AddPerson.svelte';
   import Banner from './Banner.svelte';
   import Busy from './Busy.svelte';
   import Button from './Button.svelte';
   import Card from './Card.svelte';
+  import GroupAway from './GroupAway.svelte';
   import GroupGone from './GroupGone.svelte';
   import Icon from './Icon.svelte';
   import Live from './Live.svelte';
@@ -47,9 +48,7 @@
   const name = $derived(view === null ? '' : (view.group?.name ?? view.member.name));
   /** The title without a name. */
   const title = $derived(view === null && group.isTried ? t('groups.gone.title') : t('ui.loading'));
-  const isDeleted = $derived(
-    view !== null && (view.member.deleted_at !== null || view.group?.del === 1),
-  );
+  const isDeleted = $derived(view !== null && awayOf(view) !== null);
   const isAccount = $derived(app.identity?.account != null);
   const people = $derived(peopleOf(read, i18n.region));
   let isAll = $state(false);
@@ -87,7 +86,11 @@
         // Another tab was first, so the group may well be there now.
         isRemoved = false;
         note = 'groups.removed_none';
-      } else if (unsure > 0) note = 'groups.removed_unsure';
+      } else if (unsure > 0) {
+        note = 'groups.removed_unsure';
+        // In the sheet, too, the button goes with what it did.
+        keepFocus();
+      }
       if (!isGroup || dropped === 0) isAsking = false;
       else if (unsure === 0) goHome();
     } catch {
@@ -174,11 +177,7 @@
         <Banner tone="warn"><Msg key="groups.gone.unknown" /></Banner>
       {:else if isDeleted}
         <Banner tone="warn">
-          {#if view.member.purge_after === null}<Msg key="groups.deleted" />
-          {:else}<Msg
-              key="groups.deleted.until"
-              args={{ day: formatDayOf(view.member.purge_after, i18n.region) }}
-            />{/if}
+          <GroupAway {view} />
           <Msg key="groups.deleted.where" />
         </Banner>
       {/if}
@@ -233,6 +232,9 @@
           disabled={view.item !== undefined || view.group === null}
           href={`/g/${view.id}/share`}><Icon name="share" /><Msg key="groups.share" /></Button
         >
+        {#if view.item !== undefined && view.reason === undefined}
+          <p class="later"><Msg key="link.unsent" /></p>
+        {/if}
       {/if}
       <!-- ui-lint href: a path made of a group id -->
       <Button kind="quiet" href={`/g/${view.id}/settings`}
