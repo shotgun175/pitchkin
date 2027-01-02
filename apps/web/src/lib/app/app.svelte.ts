@@ -1092,7 +1092,7 @@ export class App {
       const outcome = await this.tryTo(() => this.now.client.sync());
       if (this.answers > answers) this.isSettled = true;
       if (outcome !== null && !this.isOver()) this.lastOutcome = outcome;
-      await this.settle(before, outcome?.status ?? null, outcome ?? undefined);
+      await this.settle(before, outcome?.status ?? null, outcome);
       // Only an answer from after the last sign-in says what the server knows of this session.
       if (this.answers > answers) {
         void this.settlePush(choices);
@@ -1115,12 +1115,12 @@ export class App {
   private async settle(
     before: Look,
     status: SyncOutcome['status'] | null,
-    { gone, discarded }: Pick<SyncOutcome, 'gone' | 'discarded'> = {
-      gone: [],
-      discarded: before.items.length,
-    },
+    outcome: SyncOutcome | null = null,
   ): Promise<void> {
-    if (this.isRevoked) await this.revoke(discarded);
+    // Only a round that emptied the store itself has counted what went. One that found it closed or emptied by
+    // the browser has not, nor does it know what was typed since it began.
+    if (this.isRevoked)
+      await this.revoke(outcome?.status === 'device_revoked' ? outcome.discarded : this.held);
     if (this.isOver()) return;
     if (status === 'signed_out') {
       this.isSignedOut = true;
@@ -1131,7 +1131,7 @@ export class App {
       this.lastOutcome = { status, discarded: 0, newOps: 0, gone: [] };
     try {
       const now = await this.look();
-      await this.keepList(before, now, gone);
+      await this.keepList(before, now, outcome?.gone);
       await this.keepPush(before, now);
       await this.claim(before, now);
     } catch {

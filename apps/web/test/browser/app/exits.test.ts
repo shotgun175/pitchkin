@@ -1003,6 +1003,41 @@ describe('a phone that was signed out from elsewhere', () => {
     expect(await leftovers(world.name)).toEqual([]);
   });
 
+  it('counts what was typed while the round was under way that heard of it', async () => {
+    const app = await world.started();
+    await world.pass(5 * SECOND);
+    let goOn = (): void => undefined;
+    world.before = () => new Promise((done) => (goOn = () => done(null)));
+    await app.create(addBill(1));
+    await until(() => world.sent.length === 1);
+    await app.create(addBill(2));
+    await app.create(addBill(3));
+    // The same round sends these two next, and the browser empties its storage with the answer to that.
+    world.before = async () => {
+      await new Promise<void>((done) => {
+        indexedDB.deleteDatabase(world.name).onsuccess = () => done();
+      });
+      return problem(401, 'device_revoked');
+    };
+    goOn();
+    await until(() => app.phase === 'ended' && app.reason === 'revoked');
+    expect(world.server.landed.has(addBill(1).id)).toBe(true);
+    expect(app.lost).toBe(2);
+  });
+
+  it('counts what waited also when another request heard of it during a round', async () => {
+    const app = await world.started();
+    await world.pass(5 * SECOND);
+    let answer = (): void => undefined;
+    world.before = () => new Promise((done) => (answer = () => done({ kind: 'ended' })));
+    await app.create(addBill(1));
+    await until(() => world.sent.length === 1);
+    app['heed'](problem(401, 'device_revoked'), app['signIns'], app.identity?.tag ?? null);
+    answer();
+    await until(() => app.phase === 'ended');
+    expect([app.reason, app.lost]).toEqual(['revoked', 1]);
+  });
+
   it('is not emptied by a late answer once somebody has signed in again', async () => {
     const app = await world.started();
     await world.pass(5 * SECOND);
