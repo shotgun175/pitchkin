@@ -4,6 +4,7 @@
   import type { Leave } from '../app/leave.svelte.ts';
   import { focused, focusHeading, focusWrong, goesNext } from '../app/page.ts';
   import { submits } from '../app/typing.ts';
+  import { hold } from '../app/update.svelte.ts';
   import { Entrance, type EntrancePorts, type Tried } from '../auth/entrance.svelte.ts';
   import { firebaseClient } from '../auth/firebase.ts';
   import { hasPlatformPasskey } from '../auth/passkey.ts';
@@ -95,6 +96,10 @@
   }
 
   $effect(() => () => entrance.leave());
+  const saysIn = $derived(step === 'in');
+  // What it says then is nowhere else, and a passkey may be under way: a page that loads again would lose both.
+  // i18n-lint words: the name of the hold
+  $effect(() => (saysIn ? hold('session') : undefined));
   // Each of them is told once when it turns true, whatever else changes in the app meanwhile.
   const canOffer = $derived(entrance.canOffer);
   const isDone = $derived(entrance.done);
