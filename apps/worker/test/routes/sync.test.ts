@@ -156,6 +156,44 @@ describe('a request that is not one', () => {
     expect(await dumpAll()).toEqual(before);
   });
 
+  describe('has too many names', () => {
+    const many = (n: number): string[] => Array.from({ length: n }, (_, i) => seatNo(i));
+    const map = (n: number): object => Object.fromEntries(many(n).map((seat) => [seat, 1]));
+    const wrong = { cursors: 'no map' as never };
+    const expense = { ek: 'expense', e: newId(), b: 1, u: 1 };
+
+    it.each<[string, (n: number) => object]>([
+      ['who owe', (n) => ({ owed: map(n) })],
+      ['in the split only', (n) => ({ owed: {}, split: { m: 'shares', in: map(n) } })],
+      ['who pay', (n) => ({ owed: map(1), pay: many(n).map((s) => ({ s, a: 1 })) })],
+    ])('past 2,500, %s', async (_where, state) => {
+      const ana = await person();
+      const before = await dumpAll();
+      const bills = (last: number): PhoneOp[] =>
+        [...Array.from({ length: 49 }, () => 51), last].map((n) => puts(newId(), 0, state(n)));
+      const refused = await problemOf(await post(ana, { ...wrong, ops: bills(2) }));
+      expect(refused).toEqual([413, 'too_heavy', { names: 2_501, most: 2_500 }]);
+      // One less is let through to the schema.
+      const light = await problemOf(await post(ana, { ...wrong, ops: bills(1) }));
+      expect(light.slice(0, 2)).toEqual([400, 'invalid']);
+      expect(await dumpAll()).toEqual(before);
+    });
+
+    it.each<[string, () => PhoneOp]>([
+      ['edits', () => puts(newId(), 1, { owed: map(1) })],
+      ['deletions', () => op('expense.delete', { e: newId(), b: 1 })],
+      ['undos', () => op('undo', expense)],
+      ['returns to an old version', () => op('version.restore', expense)],
+    ])('when it has more than 12 %s, as each reads a bill of up to 200', async (_what, make) => {
+      const ana = await person();
+      const ops = Array.from({ length: 13 }, make);
+      const refused = await problemOf(await post(ana, { ...wrong, ops }));
+      expect(refused).toEqual([413, 'too_heavy', { names: 2_600, most: 2_500 }]);
+      const light = await problemOf(await post(ana, { ...wrong, ops: ops.slice(1) }));
+      expect(light.slice(0, 2)).toEqual([400, 'invalid']);
+    });
+  });
+
   it.each([[null], [[]], ['text'], [{ ops: 7 }], [{ ops: [null] }]])(
     'is invalid: %j',
     async (body) => {

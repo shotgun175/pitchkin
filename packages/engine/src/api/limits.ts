@@ -6,7 +6,7 @@ export const SYNC_LIMITS = {
   bodyBytes: 524_288,
   /** The sum of the ops' sync weights in one request. */
   weight: 5_000,
-  /** Names on all the bills of one request, which the phone sizes its batches by. */
+  /** The sum of the names that the ops of one request bring, as syncNames counts them. */
   seats: 2_500,
   /** The names a guest of a group leaves free below the most it can have. */
   guestSeatMargin: 50,

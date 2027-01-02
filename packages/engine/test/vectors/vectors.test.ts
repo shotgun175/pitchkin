@@ -7,7 +7,7 @@ import { computeOwed } from '../../src/splits/owed';
 import { text } from '../../src/schemas/common';
 import { parseWith } from '../../src/schemas/issues';
 import { graphemeCount, isBlank, normalizeText } from '../../src/text/normalize';
-import { syncWeight } from '../../src/weight';
+import { syncNames, syncWeight } from '../../src/weight';
 
 const E1 = '0199f2a0-0000-7000-8000-000000000001';
 const GROUP = '0199f2a0-0000-7000-8000-0000000000aa';
@@ -189,6 +189,26 @@ describe('cross-runtime vectors (spec 7.11, 12.2; Review Focus 1)', () => {
       syncWeight({ items: lines, owed: {}, split: { m: 'shares', in: 7 } }),
       syncWeight({ items: lines, owed: {}, split: 'x' }),
     ]).toEqual([9, 7, 3, 3]);
+  });
+
+  it('counts the names of a sync the same way', () => {
+    const creates = (s: unknown): unknown => ({ k: 'expense.put', b: 0, s });
+    const [two, three] = [
+      { a: 1, b: 2 },
+      { a: 1, b: 2, c: 3 },
+    ];
+    expect(
+      [
+        creates({ owed: three, split: { m: 'shares', in: two }, pay: [{}] }),
+        creates({ owed: {}, split: { m: 'equal', in: { seats: ['a', 'b', 'c', 'd'] } } }),
+        creates({ owed: two, pay: [{}, {}, {}, {}, {}] }),
+        { k: 'expense.put', b: 1, s: { owed: three } },
+        { k: 'undo', ek: 'expense', b: 1, u: 1 },
+        { k: 'undo', ek: 'comment', b: 1, u: 1 },
+        { k: 'seat.add', s: { name: 'x' } },
+        'x',
+      ].map(syncNames),
+    ).toEqual([3, 4, 5, 200, 200, 0, 0, 0]);
   });
 
   it('derives and makes ids the same way (M18)', () => {

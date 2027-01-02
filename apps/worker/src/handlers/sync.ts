@@ -1,6 +1,7 @@
 import {
   isObject,
   parseWith,
+  syncNames,
   SyncRequestSchema,
   syncWeight,
   type MembershipRow,
@@ -31,6 +32,10 @@ function requireWeight({ deps }: Ctx, body: unknown): void {
   );
   const allowed = deps.limits.weight;
   if (weight > allowed) fail('too_heavy', { details: { weight, allowed } });
+  // A phone takes `allowed` for a weight. Without it, it halves what it sends, which fits soon.
+  const names = ops.reduce<number>((sum, op) => sum + syncNames(op), 0);
+  const most = deps.limits.seats;
+  if (names > most) fail('too_heavy', { details: { names, most } });
 }
 
 /**

@@ -187,6 +187,13 @@ describe('the next batch', () => {
     const many = Array.from({ length: 200 }, (_, i) => seat(i + 1));
     const items = Array.from({ length: 50 }, (_, i) => queued(addBill(i + 1, many), i + 1));
     expect(batches(items).map((batch) => batch.length)).toEqual([12, 12, 12, 12, 2]);
+    // Names that only pay count as well, as they do for the server.
+    const paid = items.map(({ op, n }) => {
+      const bill = addBill(n, [seat(1)]) as PhoneOp & { s: { pay: unknown } };
+      bill.s.pay = many.map((s) => ({ s, a: 5 }));
+      return queued({ ...bill, id: op.id }, n);
+    });
+    expect(batches(paid).map((batch) => batch.length)).toEqual([12, 12, 12, 12, 2]);
   });
 
   it('holds 480,000 bytes at most, counted as they are sent', () => {

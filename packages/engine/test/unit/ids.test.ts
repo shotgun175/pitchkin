@@ -2,7 +2,7 @@ import { seededRng, TEST_EPOCH, testClock } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
 import { deriveId, newEntityId, newShortId } from '../../src/ids';
 import { SHORT_ID, UUID } from '../../src/schemas/common';
-import { syncWeight } from '../../src/weight';
+import { syncNames, syncWeight } from '../../src/weight';
 
 describe('ids (spec 7.1)', () => {
   it('makes UUIDv7 ids from the Clock and Rng ports, ordered by time', () => {
@@ -56,5 +56,45 @@ describe('the sync weight (spec 8.5, S12)', () => {
       { owed: 'x' },
     ])
       expect(syncWeight(input)).toBe(1);
+  });
+});
+
+describe('the names of a sync', () => {
+  const creates = (s: unknown): unknown => ({ k: 'expense.put', b: 0, s });
+
+  it('are the most that one list of a new bill has', () => {
+    const [one, two] = [{ a: 1 }, { a: 1, b: 2 }];
+    expect(syncNames(creates({ owed: two, split: { m: 'shares', in: one }, pay: [{}] }))).toBe(2);
+    expect(syncNames(creates({ owed: {}, split: { m: 'shares', in: two } }))).toBe(2);
+    expect(syncNames(creates({ owed: one, split: { m: 'equal', in: { seats: [1, 2] } } }))).toBe(2);
+    expect(syncNames(creates({ owed: one, pay: [{}, {}] }))).toBe(2);
+    expect(syncNames(creates({ owed: one, fx: { split0: { m: 'shares', in: two } } }))).toBe(2);
+  });
+
+  it('are as many as a group may have for what reads a stored bill, or more when it brings more', () => {
+    const many = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`n${i}`, 1]));
+    expect(syncNames({ k: 'expense.put', b: 3, s: { owed: { a: 1 } } })).toBe(200);
+    expect(syncNames({ k: 'expense.put', b: 3, s: { owed: many } })).toBe(201);
+    expect(syncNames({ k: 'expense.delete', b: 0 })).toBe(200);
+    for (const k of ['undo', 'version.restore'])
+      expect([
+        syncNames({ k, ek: 'expense', b: 1, u: 1 }),
+        syncNames({ k, ek: 'seat', b: 1, u: 1 }),
+      ]).toEqual([200, 0]);
+  });
+
+  it('are none for anything else, and raw input never throws', () => {
+    for (const op of [
+      null,
+      7,
+      [],
+      {},
+      { k: 7, ek: null, s: 'x' },
+      { k: 'seat.add', s: { name: 'Bo' } },
+      { k: 'comment.delete', b: 2 },
+      creates(null),
+      creates({ owed: 'x', split: 7, pay: {}, fx: [] }),
+    ])
+      expect(syncNames(op)).toBe(0);
   });
 });

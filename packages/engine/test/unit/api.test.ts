@@ -112,6 +112,7 @@ describe('the public API (spec 7.11)', () => {
       'redactionsOf',
       'rotationStart',
       'shownCategory',
+      'syncNames',
       'syncWeight',
       'toIssues',
       'undoState',
