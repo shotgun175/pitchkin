@@ -19,7 +19,7 @@ import {
   TODAY,
   undoes,
 } from '../helpers/plan';
-import { given, log, sync } from '../helpers/sync';
+import { ANY_NAMES, given, log, sync } from '../helpers/sync';
 import { makeGrant, makeGroup, makeSeat } from '../helpers/world';
 
 const rng = seededRng(41);
@@ -28,7 +28,7 @@ const newId = (): string => newEntityId(clock, rng);
 const [S0, S1] = [seatNo(0), seatNo(1)] as const;
 const NEXT = 'B'.repeat(22);
 
-beforeEach(() => given());
+beforeEach(() => given(ANY_NAMES));
 afterEach(() => overrideDeps(null));
 
 /** What the last request read, as the database counts it. To write the count reads a row more. */

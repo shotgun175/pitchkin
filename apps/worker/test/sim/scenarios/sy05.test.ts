@@ -61,3 +61,31 @@ it('SY5: 50 bills of 12 people from a weekend offline go out in pages, in order 
   for (const phone of [ana, bo]) expect(await phone.memory.entities(trip.g)).toHaveLength(50);
   await end(w);
 });
+
+it('a phone that counts the names otherwise than the server sends less until it fits, and loses nothing', async () => {
+  // 50 bills of 12 people, 32 names each: below what the phone keeps to, and six times what this server takes.
+  const most = 266;
+  const w = await stage(1, { limits: { seats: most as 2_500 } });
+  const ana = w.phone(0);
+  await signIn(w, ana);
+  const trip = await party(w, ana, 11);
+  const before = logOf(w, trip.g).length;
+
+  w.net.offline(ana.name);
+  const bills: BillOp[] = [];
+  for (let n = 0; n < 50; n += 1) bills.push(await queueBill(w, ana, trip, 1_200 + n));
+  w.net.offline(ana.name, false);
+  const { talk, rounds: ends } = await round(w, ana);
+
+  expect(ends).toMatchObject([{ status: 'done', newOps: 50 }]);
+  const sends = sendsIn(talk);
+  expect(sends[0]?.reply).toMatchObject({ code: 'too_heavy', details: { names: 1_600, most } });
+  const [refused, taken] = [413, 200].map((code) => sends.filter(({ status }) => status === code));
+  // By halves, and not one bill less each time: a round would be over before it had sent anything.
+  expect(refused?.length).toBeLessThanOrEqual(4);
+  for (const { sync } of taken ?? []) expect(sync.ops.length * 32).toBeLessThanOrEqual(most);
+  const added = logOf(w, trip.g).slice(before);
+  expect(added.map(({ op_id }) => op_id)).toEqual(bills.map(({ id }) => id));
+  expect(await ana.memory.outbox()).toEqual([]);
+  await end(w);
+});

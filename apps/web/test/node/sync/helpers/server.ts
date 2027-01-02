@@ -9,6 +9,7 @@ import {
   parseWith,
   redactOp,
   SyncRequestSchema,
+  syncNames,
   syncWeight,
   TOMBSTONE,
   validateOpState,
@@ -106,6 +107,7 @@ export class LedgerServer {
     history: 100,
     farBehind: 2_000,
     weight: 5_000,
+    seats: 2_500,
     /** Ops of one thing in a conflict. */
     since: 100,
     /** Events of an account in one answer. */
@@ -344,6 +346,9 @@ export class LedgerServer {
     const weight = req.ops.reduce((sum, op) => sum + syncWeight('s' in op ? op.s : null), 0);
     const allowed = this.limits.weight;
     if (weight > allowed) return problem(413, 'too_heavy', { details: { weight, allowed } });
+    const names = req.ops.reduce((sum, op) => sum + syncNames(op), 0);
+    const most = this.limits.seats;
+    if (names > most) return problem(413, 'too_heavy', { details: { names, most } });
 
     if (this.broken.writes && req.ops.length > 0)
       return problem(503, 'quota_exhausted', { retryAfter: restOf(now) });

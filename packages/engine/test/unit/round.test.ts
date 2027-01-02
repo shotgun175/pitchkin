@@ -144,7 +144,39 @@ describe('allocate (spec 7.7, T7)', () => {
     );
   });
 
+  it('takes fractions that are not in lowest terms, with one denominator or several', () => {
+    // 10.01 over shares 2, 1, 1 once more: 500.5, 250.25 and 250.25.
+    const owed = new Map([
+      [S1, 501n],
+      [S2, 250n],
+      [S3, 250n],
+    ]);
+    const one = new Map([
+      [S1, { n: 2_002_000n, d: 4_000n }],
+      [S2, { n: 1_001_000n, d: 4_000n }],
+      [S3, { n: 1_001_000n, d: 4_000n }],
+    ]);
+    const several = new Map([...one, [S3, { n: 2_002n, d: 8n }], [S1, { n: 5_005n, d: 10n }]]);
+    expect(allocate(1001n, one, E2)).toEqual(owed);
+    expect(allocate(1001n, several, E2)).toEqual(owed);
+    // A tie that only shows once both are brought to one denominator: 1/2 and 2/4.
+    const tie = new Map([
+      [S1, { n: 1n, d: 2n }],
+      [S2, { n: 2n, d: 4n }],
+    ]);
+    expect([...allocate(1n, tie, E1).values(), ...allocate(1n, tie, E2).values()]).toEqual([
+      ...allocate(1n, new Map([...tie].map(([s]) => [s, ratio(1n, 2n)])), E1).values(),
+      ...allocate(1n, new Map([...tie].map(([s]) => [s, ratio(1n, 2n)])), E2).values(),
+    ]);
+  });
+
   it('refuses shares that do not add up to the total exactly, and an empty split', () => {
+    const over = { n: 1_000n, d: 4n };
+    const four = (last: bigint) =>
+      new Map([S1, S2, S3, S4].map((s) => [s, s === S4 ? { n: last, d: 4n } : over]));
+    expect(() => allocate(1000n, four(1_000n), E1)).not.toThrow();
+    for (const last of [999n, 1_001n, 1_004n])
+      expect(() => allocate(1000n, four(last), E1), String(last)).toThrow('bad_shares');
     expect(() => allocate(1000n, new Map([[S1, ratio(999n, 1n)]]), E1)).toThrow('bad_shares');
     // 1000.5 truncates to the total, and 1000/3 has the total as its numerator: both are fractions.
     expect(() => allocate(1000n, new Map([[S1, ratio(2001n, 2n)]]), E1)).toThrow('bad_shares');

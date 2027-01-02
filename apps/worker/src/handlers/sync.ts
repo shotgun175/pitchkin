@@ -1,6 +1,7 @@
 import {
   isObject,
   parseWith,
+  syncNames,
   SyncRequestSchema,
   syncWeight,
   type MembershipRow,
@@ -22,7 +23,10 @@ import { pullPage, type Want } from '../sync/pull';
 import { applyOps, type Applied } from '../write/apply';
 import { isWayOut } from '../write/plan';
 
-/** Refuses more work than one request may bring. It reads the raw body, since checking is that work. */
+/**
+ * Refuses more work than one request may bring. It reads the raw body, since checking is that work, and
+ * so it knows nothing of what stands in the groups.
+ */
 function requireWeight({ deps }: Ctx, body: unknown): void {
   const ops = isObject(body) && Array.isArray(body['ops']) ? (body['ops'] as unknown[]) : [];
   const weight = ops.reduce<number>(
@@ -31,6 +35,10 @@ function requireWeight({ deps }: Ctx, body: unknown): void {
   );
   const allowed = deps.limits.weight;
   if (weight > allowed) fail('too_heavy', { details: { weight, allowed } });
+  // A phone takes `allowed` for a weight. Without it, it halves what it sends, which fits soon.
+  const names = ops.reduce<number>((sum, op) => sum + syncNames(op), 0);
+  const most = deps.limits.seats;
+  if (names > most) fail('too_heavy', { details: { names, most } });
 }
 
 /**

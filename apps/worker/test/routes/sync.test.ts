@@ -156,6 +156,50 @@ describe('a request that is not one', () => {
     expect(await dumpAll()).toEqual(before);
   });
 
+  describe('has too many names', () => {
+    const many = (n: number): string[] => Array.from({ length: n }, (_, i) => seatNo(i));
+    const map = (n: number): object => Object.fromEntries(many(n).map((seat) => [seat, 1]));
+    const wrong = { cursors: 'no map' as never };
+    const expense = { ek: 'expense', e: newId(), b: 1, u: 1 };
+    const notes = '\u{1F600}'.repeat(2_000);
+    const says = (text: string): PhoneOp =>
+      op('comment.add', { e: newId(), s: { on: newId(), text } });
+
+    it.each<[string, (n: number) => object]>([
+      ['who owe', (n) => ({ owed: map(n) })],
+      ['in the split only', (n) => ({ owed: {}, split: { m: 'shares', in: map(n) } })],
+      ['who pay', (n) => ({ owed: map(1), pay: many(n).map((s) => ({ s, a: 1 })) })],
+    ])('past 2,500, %s', async (_where, state) => {
+      const ana = await person();
+      const before = await dumpAll();
+      const bills = (last: number): PhoneOp[] =>
+        [...Array.from({ length: 49 }, () => 30), last].map((n) => puts(newId(), 0, state(n)));
+      const refused = await problemOf(await post(ana, { ...wrong, ops: bills(31) }));
+      expect(refused).toEqual([413, 'too_heavy', { names: 2_501, most: 2_500 }]);
+      // One less is let through to the schema.
+      const light = await problemOf(await post(ana, { ...wrong, ops: bills(30) }));
+      expect(light.slice(0, 2)).toEqual([400, 'invalid']);
+      expect(await dumpAll()).toEqual(before);
+    });
+
+    it.each<[string, number, number, () => PhoneOp]>([
+      ['edits', 11, 220, () => puts(newId(), 1, { owed: map(1) })],
+      ['deletions', 11, 220, () => op('expense.delete', { e: newId(), b: 1 })],
+      ['undos', 5, 470, () => op('undo', expense)],
+      ['returns to an old version', 5, 470, () => op('version.restore', expense)],
+      ['undos of comments', 17, 145, () => op('undo', { ...expense, ek: 'comment' })],
+      ['long comments', 17, 145, () => says('\u{1F600}'.repeat(1_000))],
+      ['bills with long notes', 9, 271, () => puts(newId(), 0, { owed: map(1), notes })],
+    ])('when it has more %s than %i', async (_what, fit, names, make) => {
+      const ana = await person();
+      const ops = Array.from({ length: fit + 1 }, make);
+      const refused = await problemOf(await post(ana, { ...wrong, ops }));
+      expect(refused).toEqual([413, 'too_heavy', { names: names * (fit + 1), most: 2_500 }]);
+      const light = await problemOf(await post(ana, { ...wrong, ops: ops.slice(1) }));
+      expect(light.slice(0, 2)).toEqual([400, 'invalid']);
+    });
+  });
+
   it.each([[null], [[]], ['text'], [{ ops: 7 }], [{ ops: [null] }]])(
     'is invalid: %j',
     async (body) => {

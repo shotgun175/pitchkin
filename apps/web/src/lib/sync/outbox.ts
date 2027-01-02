@@ -1,4 +1,11 @@
-import { isObject, SYNC_LIMITS, syncWeight, utf8Length, type PhoneOp } from '@pitchkin/engine';
+import {
+  isObject,
+  SYNC_LIMITS,
+  syncNames,
+  syncWeight,
+  utf8Length,
+  type PhoneOp,
+} from '@pitchkin/engine';
 import type { Identity, LocalStore, OutboxItem, OutboxReason } from './types';
 
 /** What one request may hold: ops, their weight, the names on their bills, and their bytes. */
@@ -33,13 +40,6 @@ export const entityOf = (op: PhoneOp): string => ('e' in op ? op.e : op.g);
 function isCreate(op: PhoneOp): boolean {
   if (op.k === 'expense.put') return op.b === 0;
   return op.k === 'group.create' || op.k === 'seat.add' || op.k === 'comment.add';
-}
-
-/** How many names an op puts on a bill. */
-function namesOn(op: PhoneOp): number {
-  const state = stateOf(op);
-  const owed = isObject(state) ? state['owed'] : null;
-  return isObject(owed) ? Object.keys(owed).length : 0;
 }
 
 /**
@@ -208,7 +208,7 @@ export function nextBatch(
     if (needsOf(item, queue).some((other) => !send.includes(other))) continue;
     left.ops -= 1;
     left.weight -= weight;
-    left.seats -= namesOn(op);
+    left.seats -= syncNames(op);
     left.bytes -= utf8Length(JSON.stringify(op)) + 1;
     if (send.length > 0 && Object.values(left).some((room) => room < 0)) break;
     send.push(item);

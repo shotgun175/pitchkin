@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import {
   parseOpRecord,
+  SYNC_LIMITS,
   type MembershipRow,
   type PhoneOp,
   type SyncReply,
@@ -22,6 +23,12 @@ export function given(partial: Partial<Deps> = {}, now = TEST_EPOCH): void {
   log = memoryLogger();
   overrideDeps({ log, clock: testClock(now), usage: keepingUsage(), ...partial });
 }
+
+/**
+ * For the tests that count what each of 50 ops reads: the limit of names would refuse 50 ops on stored bills
+ * before anything is read, and the rows of an op must stay few whatever that limit is.
+ */
+export const ANY_NAMES: Partial<Deps> = { limits: { ...SYNC_LIMITS, seats: Infinity } };
 
 /** Sends a sync as a phone would, as its own session unless told, and gives the answer. */
 export async function post(who: Who, body: Partial<SyncRequest> = {}): Promise<Response> {

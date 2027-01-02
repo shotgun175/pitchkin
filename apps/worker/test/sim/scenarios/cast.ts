@@ -293,8 +293,11 @@ export async function change(w: World, phone: SimPhone, op: PhoneOp): Promise<vo
   expect(value).toMatchObject({ result: { status: 200 } });
 }
 
-/** How many ops one request brings while a group is filled, and how many of them change a bill. */
-const [POUR, CHANGED] = [50, 10];
+/**
+ * How many ops one request brings while a group is filled, and how many of them change a bill. Each of
+ * those counts 220 of the 2,500 names that a request may bring.
+ */
+const [POUR, CHANGED] = [50, 5];
 
 /**
  * Puts so many ops into a group: bills, and among them changes of the bills before. The session of a phone

@@ -125,7 +125,7 @@ export {
   type OpStateInput,
 } from './schemas/validate';
 export { deriveId, newEntityId, newShortId } from './ids';
-export { syncWeight } from './weight';
+export { syncNames, syncWeight } from './weight';
 export { upcast } from './upcast';
 export { ERROR_STATUS, type ErrorCode, type RejectReason } from './api/codes';
 export { SYNC_LIMITS } from './api/limits';

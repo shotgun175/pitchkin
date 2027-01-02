@@ -51,9 +51,11 @@ const MARK = /^\p{M}$/u;
 /**
  * A run of marks past its first 30, the most Unicode's Stream-Safe Text Format allows. NFC sorts
  * each run of marks in time that grows with the square of its length, so a hostile run is cut
- * before NFC sees it. No real text comes near 30, and at most three marks stay in the end.
+ * before NFC sees it. No real text comes near 30, and at most three marks stay in the end. The
+ * pattern takes every run whole, a short one too: one that needs 30 marks would look again from each
+ * mark of a run that is not longer.
  */
-const EXCESS_MARKS = /(\p{M}{30})\p{M}+/gu;
+const EXCESS_MARKS = /(\p{M}{1,30})\p{M}*/gu;
 
 /** Runs of spaces of any width, for one-line text. */
 const SPACES = /\p{Zs}+/gu;

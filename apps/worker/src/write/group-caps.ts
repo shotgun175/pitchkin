@@ -1,5 +1,5 @@
 import type { SeatRow } from '@pitchkin/db';
-import { addUnits, type Effect } from '@pitchkin/engine';
+import { addEffect, type Effect } from '@pitchkin/engine';
 
 /** What a group counts against its caps: its names and the currencies it has a balance in. */
 export type GroupCounts = { seats: number; currencies: number };
@@ -54,11 +54,11 @@ export function capReason(
 export function balancesWith(balances: Effect, delta: Effect): Effect | null {
   const next: Effect = { ...balances };
   for (const [cur, row] of Object.entries(delta)) {
-    next[cur] = { ...next[cur] };
-    for (const [seat, n] of Object.entries(row)) {
-      if (!Number.isSafeInteger((next[cur]?.[seat] ?? 0) + n)) return null;
-      addUnits(next, cur, seat, n);
-    }
+    const before = { ...next[cur] };
+    if (Object.entries(row).some(([seat, n]) => !Number.isSafeInteger((before[seat] ?? 0) + n)))
+      return null;
+    next[cur] = before;
   }
+  addEffect(next, delta, 1);
   return next;
 }
