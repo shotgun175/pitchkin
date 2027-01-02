@@ -38,11 +38,12 @@ describe('exact shares (spec 7.8)', () => {
   });
 
   it('splits a total pro rata to weights in thousandths, and answers null when no weight is above zero', () => {
+    // 2002000/4000 is 500.5 and 1001000/4000 is 250.25: one denominator, the sum of the weights.
     expect(weightedShares(1001n, { [S1]: 2000, [S2]: 1000, [S3]: 1000 })).toEqual(
       new Map([
-        [S1, ratio(1001n, 2n)],
-        [S2, ratio(1001n, 4n)],
-        [S3, ratio(1001n, 4n)],
+        [S1, { n: 2_002_000n, d: 4_000n }],
+        [S2, { n: 1_001_000n, d: 4_000n }],
+        [S3, { n: 1_001_000n, d: 4_000n }],
       ]),
     );
     expect(weightedShares(5n, { [S1]: 0, [S2]: 0 })).toBeNull();

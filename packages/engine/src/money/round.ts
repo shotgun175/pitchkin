@@ -1,5 +1,5 @@
 import { EngineError } from '../errors';
-import { addRational, compareRational, floorOf, ratio, type Rational } from './rational';
+import { addRational, compareRational, floorOf, type Rational } from './rational';
 import { rotationStart } from './rotation';
 
 /** Orders seat ids by UTF-16 code units, the same on every runtime (never a locale order). */
@@ -16,7 +16,9 @@ export function bySeatId(a: string, b: string): number {
  * 4. Equal remainders go first to the seat met first when walking the seats sorted by id from
  *    rotationStart(entity id, n), wrapping around; n counts every seat given, zero shares included.
  *
- * The shares must add up to the total exactly; anything else breaks the contract.
+ * The shares must add up to the total exactly; anything else breaks the contract. Shares that have one
+ * denominator, in lowest terms or not, are added and compared without shortening a fraction for each
+ * seat, which for 200 seats takes longer than everything else here.
  */
 export function allocate(
   total: bigint,
@@ -24,10 +26,12 @@ export function allocate(
   entityId: string,
 ): Map<string, bigint> {
   const entries = [...shares.entries()].sort(([a], [b]) => bySeatId(a, b));
-  if (entries.length === 0) throw new EngineError('no_seats');
-  let sum = ratio(0n, 1n);
-  for (const [, share] of entries) sum = addRational(sum, share);
-  if (sum.d !== 1n || sum.n !== total) throw new EngineError('bad_shares');
+  const [first] = entries;
+  if (first === undefined) throw new EngineError('no_seats');
+  let sum: Rational = { n: 0n, d: first[1].d };
+  for (const [, share] of entries)
+    sum = sum.d === share.d ? { n: sum.n + share.n, d: sum.d } : addRational(sum, share);
+  if (sum.n !== total * sum.d) throw new EngineError('bad_shares');
   const n = entries.length;
   const start = rotationStart(entityId, n);
   const rows = entries.map(([seat, share], index) => {
@@ -35,7 +39,7 @@ export function allocate(
     return {
       seat,
       owed: floor,
-      remainder: ratio(share.n - floor * share.d, share.d),
+      remainder: { n: share.n - floor * share.d, d: share.d },
       rank: (index - start + n) % n,
     };
   });

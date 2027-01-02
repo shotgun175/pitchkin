@@ -1,6 +1,6 @@
 import { EngineError } from '../errors';
 
-/** An exact fraction n/d with d above zero and no common factor (spec 7.7). */
+/** An exact fraction n/d with d above zero (spec 7.7). Only ratio and addRational give lowest terms. */
 export type Rational = { readonly n: bigint; readonly d: bigint };
 
 /** The greatest common divisor of two non-negative integers. */
@@ -36,7 +36,6 @@ export function floorOf(value: Rational): bigint {
 
 /** Orders two fractions: negative, zero or positive, like a sort comparator. */
 export function compareRational(a: Rational, b: Rational): number {
-  const left = a.n * b.d;
-  const right = b.n * a.d;
+  const [left, right] = a.d === b.d ? [a.n, b.n] : [a.n * b.d, b.n * a.d];
   return left < right ? -1 : left > right ? 1 : 0;
 }
