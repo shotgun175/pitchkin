@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-svelte';
 import type { App } from '../../src/lib/app/app.svelte';
 import { Leave, type Go } from '../../src/lib/app/leave.svelte';
 import { opened } from '../../src/lib/app/links';
+import { isHeld } from '../../src/lib/app/update.svelte';
 import { setMarker } from '../../src/lib/app/wipe';
 import { firebaseClient } from '../../src/lib/auth/firebase';
 import { endPasskeys } from '../../src/lib/auth/passkey';
@@ -1090,6 +1091,32 @@ describe('a passkey', () => {
     await signIn();
     await hasGone();
   });
+});
+
+it('has the page stay while it says that somebody is in, though a sign-out was finished just now', async () => {
+  const { held, letGo } = gate();
+  world.before = async ({ path }) => {
+    if (path !== '/api/auth/signout') return null;
+    await held;
+    return { kind: 'ok', body: {} };
+  };
+  setMarker();
+  hasPasskey = true;
+  const reload = vi.fn();
+  app = world.tab({ reload });
+  const started = app.start();
+  const { unmount } = await screen();
+  await signIn();
+  letGo();
+  await started;
+  await expect.element(heading("You're signed in")).toBeVisible();
+  // Longer than the page rests after the last thing that held it.
+  await new Promise((done) => setTimeout(done, 2_000));
+  expect(reload).not.toHaveBeenCalled();
+  expect(isHeld('session')).toBe(true);
+  await unmount();
+  expect(isHeld('session')).toBe(false);
+  await soon(() => expect(reload).toHaveBeenCalledOnce());
 });
 
 describe('a phone with changes that a guest left', () => {
