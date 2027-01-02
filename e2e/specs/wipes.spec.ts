@@ -304,34 +304,36 @@ test('a page that is closed in the middle of a sign-out ends clean at the next s
     expect(await oldSession({ api, open }, cookies)).toBe(401);
   }));
 
-test('a page that is closed right after Sign out anyway ends clean, and nothing is sent', async ({
-  account,
-  group,
-  api,
-  open,
-}) =>
-  withSite(async (site) => {
-    const { ana, trip } = await anaAt(site, { account, group });
-    const { page, context } = ana;
-    const cookies = await context.cookies();
-    await context.setOffline(true);
-    await add(page, 'Kim');
-    await signOut(page);
-    // Before this note nothing has been done yet, and the person is still signed in.
-    await page.waitForFunction((name) => localStorage.getItem(name) !== null, MARKER);
-    await page.close();
-    site.asked.length = 0;
-    await context.setOffline(false);
+for (const isEmpty of [false, true])
+  test(`a page that is closed ${isEmpty ? 'when the phone is empty' : 'right after Sign out anyway'} ends clean, and nothing is sent`, async ({
+    account,
+    group,
+    api,
+    open,
+  }) =>
+    withSite(async (site) => {
+      const { ana, trip } = await anaAt(site, { account, group });
+      const { page, context } = ana;
+      const cookies = await context.cookies();
+      await context.setOffline(true);
+      await add(page, 'Kim');
+      await signOut(page);
+      // Before this note nothing has been done yet, and the person is still signed in.
+      await page.waitForFunction((name) => localStorage.getItem(name) !== null, MARKER);
+      if (isEmpty) await expect.poll(() => storedOn(page)).toEqual(ONLY_MARKER);
+      await page.close();
+      site.asked.length = 0;
+      await context.setOffline(false);
 
-    const next = await context.newPage();
-    await next.goto(site.origin);
-    // The last page may have come as far as the service worker before it was closed. Nobody can say beforehand.
-    const isFirst = await next.evaluate(() => navigator.serviceWorker.controller === null);
-    await isAsNew(next, [TRIP, trip.secret, 'Kim', ana.id], isFirst);
-    expect(site.asked.filter(({ ops }) => ops > 0)).toEqual([]);
-    expect(await sessionOf(context)).toBeNull();
-    expect(await oldSession({ api, open }, cookies)).toBe(401);
-  }));
+      const next = await context.newPage();
+      await next.goto(site.origin);
+      // The last page may have come as far as the service worker before it was closed. Nobody can say beforehand.
+      const isFirst = await next.evaluate(() => navigator.serviceWorker.controller === null);
+      await isAsNew(next, [TRIP, trip.secret, 'Kim', ana.id], isFirst);
+      expect(site.asked.filter(({ ops }) => ops > 0)).toEqual([]);
+      expect(await sessionOf(context)).toBeNull();
+      expect(await oldSession({ api, open }, cookies)).toBe(401);
+    }));
 
 test('a phone that is signed out from elsewhere is emptied, and says what was lost', async ({
   account,
