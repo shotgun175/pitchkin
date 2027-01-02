@@ -132,6 +132,24 @@ describe('a page that comes back out of the memory of the browser', () => {
       expect(document.activeElement).toBe(find(main, 'h1'));
     });
 
+    it.each<[string, (field: HTMLInputElement) => void]>([
+      ['hidden', (field) => (field.hidden = true)],
+      ['invisible', (field) => (field.style.visibility = 'hidden')],
+      ['disabled', (field) => (field.disabled = true)],
+    ])('at the heading when what had it is %s and no frame was drawn since', async (_, change) => {
+      const field = find<HTMLInputElement>(main, 'input');
+      field.focus();
+      stop = watchReturn(() => Promise.resolve());
+      turn('pagehide');
+      change(field);
+      turn('pageshow');
+      await Promise.resolve();
+      expect(isSeen()).toBe(true);
+      // A browser takes the focus from such an element only with the next frame, and still names it until then.
+      await pause(50);
+      expect(document.activeElement).toBe(find(main, 'h1'));
+    });
+
     it('at the heading of another screen also when nothing had it', async () => {
       await goAndCome(other);
       expect(document.activeElement).toBe(find(main, 'h1'));

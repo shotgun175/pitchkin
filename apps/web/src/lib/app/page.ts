@@ -181,7 +181,7 @@ export function watchReturn(
   function giveBack(): void {
     if (had instanceof HTMLElement && had !== document.body) {
       focusShown(had);
-      if (focused() === had) return;
+      if (focused() === had && !isOff(had)) return;
     } else if (title === null || title.isConnected) return;
     focusFront();
   }
@@ -226,6 +226,15 @@ export function watchReturn(
     uncover();
   };
 }
+
+/**
+ * Says whether an element cannot hold the focus any more. Browsers take it away from such a one only with the
+ * next frame, and until then they name it as the one that has it.
+ */
+const isOff = (one: Element): boolean =>
+  one.getClientRects().length === 0 ||
+  getComputedStyle(one).visibility !== 'visible' ||
+  one.matches(':disabled');
 
 /** Hears what the service worker says. */
 function hearWorker(tell: (message: Partial<WorkerMessage>) => void, signal: AbortSignal): void {
