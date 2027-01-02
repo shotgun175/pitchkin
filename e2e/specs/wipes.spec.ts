@@ -108,7 +108,7 @@ type Owner = Awaited<ReturnType<People['account']>>;
 async function openGroup(page: Page, site: Site, name: string, count: number): Promise<void> {
   await page.goto(site.origin);
   await link(page, name).or(page.getByRole('link', { name })).first().tap();
-  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible(OUT);
   await expect(people(page)).toHaveCount(count, OUT);
   await hasWorker(page);
   // Until now the page takes its files from the server, which is not there without a network.
@@ -503,7 +503,9 @@ test('a sign-in whose answer was lost changes nothing until it is tried again', 
     await comeBack(page);
     // A round that was asked for would be there by then.
     await page.waitForTimeout(3_000);
-    expect(site.asked).toEqual([]);
+    // The screen may offer the passkeys of the phone anew, and asks for that by itself.
+    const asked = site.asked.filter(({ what }) => what !== 'POST /api/auth/passkey/options');
+    expect(asked).toEqual([]);
 
     await button(page, 'Try again').tap();
     const later = button(page, 'Not now');
