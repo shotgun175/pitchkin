@@ -215,9 +215,23 @@ for (const isSilent of [false, true])
       const { page, context } = ana;
       const cookies = await context.cookies();
       const words = [TRIP, trip.secret, trip.id, ana.email, ana.id, 'Ana'];
+      // The app itself keeps a note there only for a while, so there would be nothing to delete.
+      await page.evaluate(() => {
+        localStorage.setItem('left-here', '1');
+        sessionStorage.setItem('left-in-tab', '1');
+      });
       const before = JSON.stringify(await storedOn(page));
       // What is looked for afterwards has to be there now, or the search proves nothing.
-      for (const word of [TRIP, trip.secret, trip.id, ana.id, 'Ana', 'shell-e2e-a'])
+      for (const word of [
+        TRIP,
+        trip.secret,
+        trip.id,
+        ana.id,
+        'Ana',
+        'shell-e2e-a',
+        'left-here',
+        'left-in-tab',
+      ])
         expect(before).toContain(word);
 
       Object.assign(site, { isBare: true, isSilent });
