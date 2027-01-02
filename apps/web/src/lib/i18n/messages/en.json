@@ -524,7 +524,7 @@
     "note": "The label of a field that nobody sees; a password manager may show it when it saves the recovery codes."
   },
   "codes.why": {
-    "message": "They are the only way back in if you lose your passkey or password. Each one works once, and you see them only now.",
+    "message": "These codes are the only way back in if you lose your passkey or password. Each one works once, and you see them only now.",
     "note": "Below codes.title."
   },
   "diagnostics.copied": {

@@ -37,7 +37,7 @@ describe('the screen with the recovery codes', () => {
     expect(shown).toEqual(CODES);
     for (const code of shown)
       expect(parseWith(RecoverySchema.entries.code, code)).toMatchObject({ ok: true, value: code });
-    await expect.element(page.getByText(/^They are the only way back in/)).toBeVisible();
+    await expect.element(page.getByText(/^These codes are the only way back in/)).toBeVisible();
     await expect.element(page.getByText(/and you see them only now\.$/)).toBeVisible();
     await expect.element(page.getByText(/^A screenshot goes to your photo library/)).toBeVisible();
   });
