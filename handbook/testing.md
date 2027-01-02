@@ -4,17 +4,35 @@ The engine (`packages/engine`) turns bills into what each person owes. The phone
 
 ## What runs where
 
-| Vitest project   | Runs in                             | What it runs                                                                                                                                                                                       |
-| ---------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `engine-node`    | Node                                | Every engine and test kit test: unit tests, the oracle, properties at 1,000 runs, golden cases, upcasters (the code that reads data written by older versions) and vectors, with the coverage gate |
-| `engine-workerd` | workerd, the Worker's runtime       | Golden cases, upcasters, vectors and properties at 100 runs                                                                                                                                        |
-| `engine-webkit`  | WebKit, the iPhone's browser engine | Golden cases, upcasters and vectors                                                                                                                                                                |
-| `db`             | workerd with local D1               | The ledger schema, its hot statements and their query plans                                                                                                                                        |
-| `worker`         | workerd with local D1               | The Worker's own tests, with the bindings of the `test` environment in `wrangler.jsonc`                                                                                                            |
-| `app-node`       | Node                                | The web app's own tests, among them its sync: three phones that lose answers and are stopped half way, against a small server in memory, at 100 runs                                               |
-| `scripts`        | Node                                | The repository checks, the migration lint and the release comparisons                                                                                                                              |
+| Vitest project   | Runs in                             | What it runs                                                                                                                                                                                           |
+| ---------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `engine-node`    | Node                                | Every engine and test kit test: unit tests, the oracle, properties at 1,000 runs, golden cases, upcasters (the code that reads data written by older versions) and vectors, with the coverage gate     |
+| `engine-workerd` | workerd, the Worker's runtime       | Golden cases, upcasters, vectors and properties at 100 runs                                                                                                                                            |
+| `engine-webkit`  | WebKit, the iPhone's browser engine | Golden cases, upcasters and vectors                                                                                                                                                                    |
+| `db`             | workerd with local D1               | The ledger schema, its hot statements and their query plans                                                                                                                                            |
+| `worker`         | workerd with local D1               | The Worker's own tests, with the bindings of the `test` environment in `wrangler.jsonc`                                                                                                                |
+| `app-node`       | Node                                | The web app's own tests, among them its sync: three phones that lose answers and are stopped half way, against a small server in memory, at 100 runs                                                   |
+| `app-browser`    | Chromium and WebKit                 | What needs a real browser: the components and screens, the database of the phone, the start of the app, signing in and push, with stand-ins for the server. The real server is in the end-to-end tests |
+| `scripts`        | Node                                | The repository checks, the migration lint and the release comparisons                                                                                                                                  |
 
-`npm run test:engine` runs `engine-node` with coverage, then `engine-workerd` and `engine-webkit` in a second run, because coverage is measured in Node only. Before the first run of it or of `npm test`, install WebKit once with `npx --no-install playwright install webkit`. `npm run test:db` runs the `db` project and `npm run test:scripts` the `scripts` project.
+`npm run test:engine` runs `engine-node` with coverage, then `engine-workerd` and `engine-webkit` in a second run, because coverage is measured in Node only. Before the first run of it or of `npm test`, install WebKit once with `npx --no-install playwright install webkit`. `npm run test:db` runs the `db` project, `npm run test:scripts` the `scripts` project, and `npm run test:app` both projects of the app. `app-browser` needs Chromium as well as WebKit, and so does `npm test`: `npx --no-install playwright install chromium webkit`.
+
+## The parts on GitHub
+
+`.github/workflows/ci.yml` runs all of it for every pull request. A suite that would take more than about 10 minutes there is split into parts that run side by side, and a job that keeps the name of the suite sums them up:
+
+| Suite | Its jobs                                                                                                                                                                                                                    | Summed up by |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| App   | `app-build` (the build and its checks, the project `app-node`, the content policy, the build for the end-to-end tests) and `app-browser` (the components: Chromium in one part, WebKit in three, because it is much slower) | `app`        |
+| E2E   | `e2e-parts`: the sweep of the phone, its other tests in two parts, the phone in Chromium, and the other five projects                                                                                                       | `e2e`        |
+
+- **The sum.** `app` and `e2e` run `scripts/ci-ok.mjs`, as `ci-ok` does for all jobs. They are red when a part failed, was canceled or did not run. One reason not to run is accepted: `e2e-parts` is skipped when the job `changes` says that a pull request touches only the handbook or Markdown files at the root. It says so only for a pull request to `main`: the result belongs to the commit, and a commit on top of another branch holds all the code of that branch.
+- **Which test is in which part.** `--shard=2/3` takes the second of three parts. Vitest would give each the same number of files, and most of the slow ones would be in one, so `EvenParts` in `vitest.config.ts` deals them out by size, the largest first. Playwright does it by the number of tests.
+- **One more part.** When a part takes more than 10 minutes, add an entry to its `matrix` and count up the second number of each `shard`. `scripts/test/ci-workflow.test.ts` fails when a part, a browser or a project is missing. It also counts the jobs that run at the same time: a free account has 20 for all its pull requests together, and the long jobs of one pull request may take 16 of them. CodeQL's are not counted; they need some of the other four, and a push to `main` at the same time has to wait.
+- **A suite that stands still.** Now and then a browser process can hang where the limit of a test does not reach it. On GitHub `globalTimeout` in `e2e/playwright.config.ts` (14 minutes) and `e2e/policy.config.ts` (5 minutes, or 15 with `POLICY_WALK=all`) ends the run red before the job is over. The report then says "Timed out waiting" and how many tests did not run, not which one hung.
+- **One suite more in parts.** Give the parts a job whose name begins with that of the suite, let the job of the old name need them as `app` does, and add both to `ci-ok` and to `GATES` in `ci-workflow.test.ts`.
+
+What is too much for every pull request is for the night: `E2E_SCOPE=full npm run test:e2e`, which sweeps every screen, also in the made-up language, and fails for a test that needed a second try.
 
 ## Rules for every test
 
@@ -108,6 +126,104 @@ The shortest story that breaks the same rule, ready for STORIES in stories.test.
 4. Find out who is wrong. Mostly it is the app or the Worker; now and then a rule in `invariants.ts` expects too much. Fix that one, never by making the story tamer or the rule weaker than what a person may count on.
 5. Leave the story in the list for good, so that every run tells it.
 
+## The sweep of the screens
+
+`e2e/screens.ts` lists every screen of the app in each of its states, and `e2e/specs/sweep.spec.ts` holds each of them to the same rules, which `e2e/sweep.ts` puts together. [getting-started.md](getting-started.md#end-to-end-tests) says how to run the end-to-end tests.
+
+| Project                                  | What the sweep checks                                                                                                                                                                                                                                                                                                             |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `iphone-webkit`, `android-chromium`      | The page is as wide as the phone. No text and no control is cut off, also with letters twice as large and with the text spacing of WCAG 1.4.12. A finger can hit every control (44 by 44 px; links in a sentence are free). axe finds nothing, light and dark. Nothing moves after a tap for a person who asked for less movement |
+| `iphone-webkit`, in the made-up language | Every text has gone through the translation and still fits when it is longer                                                                                                                                                                                                                                                      |
+| `reflow-320`                             | The layout and the controls at 320 px                                                                                                                                                                                                                                                                                             |
+| `desktop-keyboard`                       | Tab reaches every control in the order of the page, and nothing hides what shows the focus                                                                                                                                                                                                                                        |
+| `iphone-standalone`, core screens only   | No text and no control lies under the notch, the home bar or the bar of the tabs                                                                                                                                                                                                                                                  |
+
+In all of them the title is `Pitchkin`, the console has no error and the content policy refused nothing. `iphone-webkit` leaves pictures in `e2e/__screenshots__/`, named `<id>.<theme>.<language>.png`; on GitHub they are the download `phone-screens`.
+
+A run by hand sweeps every screen. For a pull request CI sets `E2E_ROUTES`, and the sweep takes the core screens and those whose route it touches. A pull request that touches what every screen is made of (`lib/ui`, `app.html`, `app.css`, `static/`, the messages) or anything in `e2e/` sweeps them all. `E2E_SCOPE=full` sweeps every screen whatever `E2E_ROUTES` says.
+
+To add a screen:
+
+1. Add an entry to `SCREENS`: an `id` of small letters and hyphens, the `route` as the folder of its `+page.svelte` says it (`/g/[id]`), `core: true` for the few that every pull request checks, and `open`. A page without an entry fails `screens-complete.spec.ts`.
+2. `open` gets a world (`e2e/world.ts`): `visitor()`, `robin()` and `bo()` give a new phone with an empty page, and `trip()` the link to the group they share. Go to the screen, wait for something that only the finished screen shows, and return the page. When that is its title, `heading(page, 'privacy.title')` of `e2e/texts.ts` knows it in every language; any `main h1` would do for the error screen too, which the sweep refuses for every screen but `error`. Never wait for a time. A screen whose phone has no network says `isOffline: true`; only there may the browser write that a request to the API did not arrive.
+3. Robin, Bo and the trip are shared by all the screens of a run. A screen that changes them makes people of its own with `w.people`. The sweep taps the first link or button of the screen, or of the dialog in front, so that counts as a change too. It holds links back. When that control loads a new page on purpose, as "Continue" does after a sign-out, `loadsAnew` says why, and the next one is tapped instead.
+4. Run `npm run build:e2e`, then `npm run test:e2e -- sweep screens-complete`, and look at the pictures.
+
+A text that is no message of ours, such as a name, an amount or a date, needs `data-raw` around it. When axe is wrong about a screen, `e2e/a11y-exceptions.ts` can let one rule pass there, with a reason and a date; the other checks have no exceptions. What axe is not sure of about contrast, such as text on a picture or a gradient, counts as a fault, but for the elements that `UNSURE` in the same file names with the test that holds them. `e2e/specs/page-checks.spec.ts` shows for each check what it finds and what it lets pass, and `sweep-problems.spec.ts` that the sweep makes all of them.
+
+So that the checks can tell a fault from a plan:
+
+- A link in a sentence may be as low as its line. Words above it in a paragraph of their own make no sentence.
+- A list may cut off what it can be scrolled to. Sideways that is only a strip, which has nothing to scroll in height. Its texts still count as cut off, and a list that scrolls inside a sheet still counts as covered at its end, so look for another way first.
+- A field for text is large itself. For a box to tick or a file, the label counts too, and it counts alone when the box cannot be seen.
+
+What the sweep does not see, and what you have to look at in the pictures or try by hand:
+
+- text under a box or under other text, and a control that something covers, such as a round button over the last row or a bar that stays at the top;
+- the value of a field, the options of a `select`, words from the `content` of a style, and text that stands directly in an element with `display: contents`;
+- anything in a shadow root, except by axe;
+- an order that only runs from right to left, such as `row-reverse`, when Tab goes through it, and something to tap that has no role;
+- movement after any control but the first, which on most screens is the arrow back. The tap follows no link, so nothing is said about the way to another screen;
+- a control that loads a new page only after the look for movement is over.
+
+## The content policy
+
+The page carries a content security policy, which says what a browser may load, run and ask for, and the server adds headers to every answer. A policy that is too strict leaves a white screen, and one that is too loose protects nobody. So `npm run test:policy` starts the app as it is deployed, in Chromium, WebKit and Firefox:
+
+```bash
+npm run build
+npm run test:policy
+npm run test:policy -- --project=webkit boot
+POLICY_WALK=all npm run test:policy
+```
+
+It takes the production build, unlike `test:e2e`, and serves it with the real Worker, the real `_headers` and databases of its own ([getting-started.md](getting-started.md#end-to-end-tests) says what has to be installed and which ports must be free). Nothing is tried a second time.
+
+The last command is for the night, and for a change of the policy itself: `POLICY_WALK=all` opens every screen of the inventory and takes the walk in the three engines. Without it, as for a pull request, Chromium takes the walk and no engine opens the inventory. It takes about four minutes on a developer's computer.
+
+| Tests in `e2e/specs-policy` | What they check                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boot.spec.ts`              | Each kind of address opens its screen, from the server and then from the service worker, as every later start does. The policy refuses nothing, the console has no error and no warning, the API refuses exactly what it must (nobody is signed in, and nobody made the link of the group or the invite), the address loses the secret of a link, and the title is `Pitchkin` |
+| `walk.spec.ts`              | One person goes through the app: an account with a passkey and its recovery codes, a group with a second person and its link, every fixed page, another look, a new version of the app, and the end of the session. In WebKit and Firefox, which cannot play a passkey, the person is signed in already                                                                       |
+| `inventory.spec.ts`         | Every screen of `e2e/screens.ts`, only with `POLICY_WALK=all`                                                                                                                                                                                                                                                                                                                 |
+| `proof.spec.ts`             | `boot.spec.ts` can fail: a script, a style, a string for `innerHTML` and a request to another site are put into the page. None of them does anything, each is counted once, and the browser names its directive. A directive that no browser knows is heard as well, and so is what a page was refused that is gone by the time of the look                                   |
+| `headers.spec.ts`           | One answer of each kind has exactly the headers written there, each of them once. The cookies of a sign-in are out of reach of scripts. A group and an invite get the same page as the start, byte for byte, whether they exist or not. In Chromium only, because the server is the same for all three                                                                        |
+
+`static/tt.js` counts what the policy refuses, by directive, in `window.__pkCsp`. When `boot.spec.ts` finds something there, the message of the console says what was refused. Mend the code that needed it; the policy in `apps/web/config/csp.ts` stays as strict as it is.
+
+- **A new kind of address** gets a line in `ADDRESSES` of `boot.spec.ts`, with the heading of its finished screen.
+- **A new screen** comes into the inventory with its entry in `e2e/screens.ts`. When it cannot be opened that way in the build for people, `OPEN` in `inventory.spec.ts` has another one. No screen is left out but the two behind an email of the sign-in service, `signin-reset-sent` and `invite-verify`, and those only while the build has no key for that service.
+- **A new thing to do**, such as an export, gets a step in `walk.spec.ts`: a policy may refuse something only after a tap.
+- **A new header** goes into `apps/web/static/_headers`, into `HEADERS` in `apps/web/config/csp.ts` and into `headers.spec.ts`. That is three times on purpose: the last one is what the server must send, whatever it makes of the file. A rule that changes a header of an earlier rule takes it away first (`! Cache-Control`), or the answer has both values.
+- **A feature in `Permissions-Policy`** that a browser does not know is heard in Chromium only; WebKit and Firefox say nothing of it. Chromium on Linux does not know `bluetooth`, which stays in the header for the systems that do: `e2e/console.ts` lets that one sentence pass there, and no other.
+- **A style attribute in a component** is counted in Chromium and Firefox only. WebKit lets it pass when it comes out of a template, as the elements of Svelte do, and shows it. So a green run in WebKit alone proves nothing about styles.
+
+The local server stands in for Cloudflare here. What Cloudflare adds or changes on the way shows only at the real address.
+
+## From one version of the app to the next
+
+`e2e/specs/service-worker.spec.ts` gives a phone one build and then another, as a deployment does. `npm run build:e2e` makes the builds: `apps/web/build-e2e`, which all other tests use, `build-e2e-b`, the same code under another build id, and `build-e2e-kill`, which has the kill switch. For anything else the first is enough, and `node scripts/app-build.mjs --env e2e` makes only that one. On GitHub only the part with the project `iphone-chromium` makes all three (`builds: all` in `ci.yml`), because only that project looks at a service worker.
+
+`startSite` in `e2e/two-builds.ts` gives a test an address of its own, where `serve('b')` puts the next build in the place of the last one. The files come from there with the headers of `_headers`; requests to `/api` go on to the Worker of the stack. The stack itself always serves the same build: a new one there would reach the phones of the tests that run beside it. The browser keeps nothing of one address for another, but the cookies hold for all of `localhost`, so the phones of `account` and `guest` are signed in there too.
+
+- A new version comes by itself only in the first 3 seconds of a page that nobody has touched. A test that wants the button presses a key first.
+- Call `endWorkers` before a new worker has to take over. Playwright is a debugger, and with one Chromium now and then keeps the old worker alive after it was told to make room.
+- Only `iphone-chromium` runs this file, `offline.spec.ts` and `push.spec.ts`: Playwright has its tools for service workers in Chromium alone.
+
+`e2e/specs/push.spec.ts` hands messages to the service worker with the browser's own tools. No push service is asked: a stand-in gives the page an address, which the Worker stores and never writes to, because the local environments have no scheduled job. It needs the full Chromium, which `playwright install chromium` brings along, because the small one that the other tests use shows no notices. That browser asks its maker for things by itself, and the options at the top of the file keep it from that.
+
+`e2e/specs/timing.spec.ts` measures how long a slow phone takes to show 20 groups. It runs only with `E2E_SCOPE=full`, writes a line to the summary of the job, and never fails a run.
+
+## What is left on a phone, and names that mean harm
+
+`e2e/specs/wipes.spec.ts` holds what a sign-out leaves, however it came about. `storedOn` in `e2e/stored.ts` reads the places where a page can keep something: the databases and their tables, the caches, the service workers and both kinds of storage. No test there turns notices on, so that the address for messages, the notices on the screen and the badge go is held only by `apps/web/test/browser/app/wipe.test.ts`. After a sign-out the app starts again at once and fills some of them anew, so the first look has to come before that: the test then gets an empty page in the place of the app, from a server of its own (`withSite`), which works in WebKit too. A new place where the app keeps something belongs into `storedOn`.
+
+`e2e/specs/comes-back.spec.ts` lets Chromium keep a page in its memory, which Playwright turns off, and holds that such a page is covered until it has looked who is here, and shows nothing of before after a sign-out in another tab. It has a file of its own because only the whole Chromium has such a memory, not the smaller one of the other tests. That one asks Google for things of its own, which the proxy refuses as always; this file alone does not count them.
+
+`e2e/specs/hostile.spec.ts` opens every screen of `e2e/screens.ts` twice, with plain names and with names made of markup and code, and holds both to the same elements. A new screen that shows the name of a person or a group fails there until it stands in `WITH_NAMES`. For that every screen takes its names from the world (`w.names`), never from a text of its own: a name that stands in `e2e/screens.ts` itself is not seen. Not on any screen of the list are the invite for somebody who is signed in, a group that is gone but whose name is known, the sheet for removing a person, two names at once in the settings, and the text to copy for changes whose name was taken. One more test takes each entry of `HOSTILE_TEXT` through a group, its settings, its link, the message with the link and the screen for joining.
+
+A journey that proves something of `tests/parity/features.json` with the layer `e2e` ends its title in the id, as in `[group.create]`.
+
 ## Golden cases and frozen fixtures
 
 Golden cases under `packages/engine/test/golden/cases/` are worked out by hand, with the arithmetic in each case's `why`; CONTRIBUTING.md says how to add one. If the engine and a golden case disagree, find which one breaks the rule before changing either, and never paste the engine's answer into a case.
@@ -170,9 +286,28 @@ A longer `MAY_SHOW` changes what the privacy notice promises, and a longer `MAY_
 
 ## The size of the Worker
 
-`npm run check:bundle` builds the Worker as a deploy to production would, with wrangler's dry run, into a temporary folder. It needs no Cloudflare account and sends nothing. It compares the size of the upload, and the size after gzip, with `workerUpload` and `workerGzip` in `size-budgets.json`, in bytes. It also fails when the bundle holds code that only tests or the local sign-in emulator use.
+`npm run check:bundle` builds the Worker as a deploy to production would, with wrangler's dry run, into a temporary folder. A deploy uploads the built app too, so run `npm run build` first. It needs no Cloudflare account and sends nothing. It compares the size of the upload, and the size after gzip, with `workerUpload` and `workerGzip` in `size-budgets.json`, in bytes. It also fails when the bundle holds code that only tests or the local sign-in emulator use.
 
 When a size is above its budget, first look at what made it grow: `npx wrangler deploy --dry-run --env="" --outdir=<a folder> --metafile=<a file>` in `apps/worker` writes the size of every module. A budget rises only in a pull request that says why. Cloudflare's free plan takes at most 3 MiB after gzip.
+
+## The size of the app
+
+`npm run check:size` measures the app that `npm run build` made and compares it with `size-budgets.json`. It prints one line for each figure:
+
+- `shellJsGzip`: the scripts that a phone loads before it shows the first page. These are the ones that `index.html` names, the root layout, the error page and the page `/`, and every script that one of them imports. A script that they load later, with `import()`, does not count.
+- `routeChunkGzip`: what a route adds to that. The line shows the route that adds most.
+- `cssGzip`: every style sheet of the build together.
+- `serviceWorkerGzip`: the service worker.
+- `precache`: every file that the service worker keeps on the phone, not compressed.
+- `fontFiles` and `fontFile`: how many font files there are, and the bytes of the largest.
+
+The names that end in `Gzip` are bytes after gzip at its highest level, each file by itself. When a figure is above its budget, look in `apps/web/.svelte-kit/output/client/.vite/manifest.json` which script a page imports, and load what the first page does not need with `import()`. A budget rises only in a pull request that says why.
+
+## The texts of the licenses
+
+Every build of the app writes `licenses.txt` (`scripts/licenses-txt.mjs`): our own license, the license and notice texts of each package whose code ships, the font, and the note that the name and the icon are not covered. Nobody keeps that list by hand. Vite writes down which files the app is made of (`apps/web/config/modules-plugin.ts`), and wrangler's dry run does so for the Worker. The versions come from `package-lock.json`. Vite and Rolldown are in the list when they put code of their own into the app, such as the helper that loads a script later.
+
+Every file at the top of a package counts whose name says license, copying, notice or third party. The build stops when a package that ships has no license text, is not in the lockfile, has another version there than in `node_modules`, or is there as a tool of development. In the first case ask its author for the text or use another package; in the last one move it from `devDependencies` to `dependencies`. `npm run check:build` compares the file with the packages of the build once more. Which ones these are is in `apps/web/.svelte-kit/shipped/`, which is not part of the build. So `check:build` works only in the clone that made the build: a workflow builds and checks in one job, and only then hands the build on.
 
 ## Vectors across runtimes
 

@@ -109,8 +109,21 @@ describe('wrangler.jsonc', () => {
     for (const [name, each] of Object.entries(everywhere)) {
       expect(Object.keys(each.vars), name).toEqual(Object.keys(production.vars));
       expect(each.version_metadata, name).toEqual({ binding: 'CF_VERSION_METADATA' });
-      expect(each.assets, name).toBeUndefined();
     }
+  });
+
+  it('serves the app beside the API, in dev and test from a folder that needs no build', () => {
+    const from = (directory: string): unknown => ({
+      directory,
+      not_found_handling: 'single-page-application',
+      run_worker_first: ['/api/*'],
+    });
+    expect(production.assets).toEqual(from('apps/web/build'));
+    // wrangler passes the block of the top level down, so staging serves the same folder.
+    expect(env['staging']?.assets).toBeUndefined();
+    expect(env['dev']?.assets).toEqual(from('apps/web/static'));
+    expect(env['test']?.assets).toEqual(from('apps/web/static'));
+    expect(env['e2e']?.assets).toEqual(from('apps/web/build-e2e'));
   });
 
   it('sends between 1 and 40 pushes a run wherever pushes are real', () => {

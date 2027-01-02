@@ -66,17 +66,17 @@ Signed-off-by: Your Name <your email>
 
 ## How CI works
 
-Every pull request runs one workflow, `.github/workflows/ci.yml`. Its jobs run in parallel and the `ci-ok` job sums them up; `ci-ok` and CodeQL must be green before a merge. Pull request CI holds no secrets. A flaky test gets one retry on a pull request. Run the same checks locally:
+Every pull request runs one workflow, `.github/workflows/ci.yml`. Its jobs run in parallel and the `ci-ok` job sums them up. `app` and `e2e` are summed up from [parts](handbook/testing.md#the-parts-on-github) in the same way; `ci-ok` and CodeQL must be green before a merge. Pull request CI holds no secrets. A flaky test gets one retry on a pull request, and every retried test is listed in the job summary. Run the same checks locally:
 
-| Job                                                      | Locally                                                                                                                                  |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `static`                                                 | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run test:scripts` and every `npm run check:*` script in `package.json` |
-| `engine`                                                 | `npm run test:engine` (install WebKit once first: `npx --no-install playwright install webkit`)                                          |
-| `worker`                                                 | `npm run test:worker`, then `npm run test:db`                                                                                            |
-| `app`                                                    | `npm run test:app`                                                                                                                       |
-| `e2e`                                                    | `npm run test:e2e` (install the browsers first: `npx --no-install playwright install chromium firefox webkit`)                           |
-| `windows`                                                | `npm run test:windows`                                                                                                                   |
-| `dco`, `commit-lint`, `pr-metadata`, `dependency-review` | run on GitHub against your pull request's commits and text                                                                               |
+| Job                                                      | Locally                                                                                                                                       |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `static`                                                 | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run test:scripts` and every `npm run check:*` script but the three of `app` |
+| `engine`                                                 | `npm run test:engine` (install WebKit once first: `npx --no-install playwright install webkit`)                                               |
+| `worker`                                                 | `npm run test:worker`, then `npm run test:db`                                                                                                 |
+| `app`                                                    | `npm run build`, `npm run check:build`, `npm run check:size`, `npm run check:bundle`, `npm run test:app`, `npm run test:policy`               |
+| `e2e`                                                    | `npm run build:e2e`, then `npm run test:e2e` ([what to install first](handbook/getting-started.md#end-to-end-tests))                          |
+| `windows`                                                | `npm run test:windows`, `npm run build`, then `npm run check:build`                                                                           |
+| `dco`, `commit-lint`, `pr-metadata`, `dependency-review` | run on GitHub against your pull request's commits and text                                                                                    |
 
 ## Adding a golden case
 
@@ -90,7 +90,12 @@ Once a release contains a case, the case is append-only, and `npm run check:appe
 
 ## Adding a translation key
 
-Every word on screen will go through a translation layer; it and the English catalog do not exist yet. Once they do, add the key to the English catalog with a note for translators and use it through the translation helper. Never build a sentence from pieces or put a word straight into a template.
+Every word on screen goes through the translation. [handbook/translations.md](handbook/translations.md) has the details.
+
+1. Add the key to `apps/web/src/lib/i18n/messages/en.json`, at its place in the alphabet, with the `message` and a `note` that tells a translator where it stands and what each argument is.
+2. Use it: the component `Msg` in the page, the function `t` for a label or a title. Never build a sentence from pieces, and never put a word straight into a template.
+3. Run `npm run check:i18n`.
+4. Look at the screen in the made-up language `en-XA`: run `npm run dev` and choose "English (Pseudo-Accents)" under "Language" on the screen You.
 
 ## What the maintainer does
 

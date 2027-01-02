@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "rootDir": ".",
+    "outDir": "dist",
+    "lib": ["es2023"],
+    "types": []
+  },
+  "include": [
+    "src/lib/sync/**/*.ts",
+    "src/lib/ports/clock.ts",
+    "src/lib/ports/rng.ts",
+    "src/lib/push/reconcile.ts",
+    "package.json"
+  ],
+  "references": [{ "path": "../../packages/engine" }]
+}

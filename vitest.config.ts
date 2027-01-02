@@ -1,10 +1,17 @@
 import { generateKeyPairSync, randomBytes, randomInt } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
+import { BaseSequencer, type TestSpecification } from 'vitest/node';
+import { compileTime, flavorFrom } from './apps/web/config/flavor.ts';
+import { tokensPlugin } from './apps/web/config/tokens-plugin.ts';
+import { catalogPlugin } from './apps/web/src/lib/i18n/catalog-plugin.ts';
+import { ensureAppConfig } from './scripts/lib/app-config.mjs';
+import { partOf } from './scripts/lib/parts.mjs';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -23,6 +30,8 @@ const COMPATIBILITY_DATE = '2026-10-01';
 
 /** The repository root: the folder of this file, which Vite keeps when it bundles the config. */
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
+
+ensureAppConfig(ROOT);
 
 /**
  * Reads a whole number from the environment, or the fallback. The nightly sets these (spec 12.2, L8).
@@ -80,6 +89,26 @@ function testKeys(): { SERVER_KEY: string; VAPID_PRIVATE_KEY: string; VAPID_PUBL
 }
 
 /**
+ * For the page around the browser tests. When a file cannot be loaded, Vite lays an error over that page, and
+ * the next click of another test goes to the error. Vitest leaves no setting for it, so it gets an empty one.
+ */
+const NO_OVERLAY = `customElements.define('vite-error-overlay', class extends HTMLElement { close() { this.remove(); } });`;
+
+/** Makes the parts of --shard about equal in time, where Vitest makes them equal in files. */
+class EvenParts extends BaseSequencer {
+  override async shard(specs: TestSpecification[]): Promise<TestSpecification[]> {
+    const { root, shard } = this.ctx.config;
+    if (shard === undefined) return specs;
+    const files = specs.map((spec) => ({
+      spec,
+      name: `${spec.moduleId.slice(root.length)} ${spec.project.name}`,
+      size: statSync(spec.moduleId).size,
+    }));
+    return partOf(files, shard.index, shard.count).map(({ spec }) => spec);
+  }
+}
+
+/**
  * The Vitest projects (spec 12.2). New projects go after these, which are never renamed. The Worker's
  * tests run at the bindings and the compatibility date of wrangler.jsonc. Coverage is a root setting in
  * Vitest 4, so npm run test:engine runs engine-node alone with --coverage.
@@ -87,6 +116,7 @@ function testKeys(): { SERVER_KEY: string; VAPID_PRIVATE_KEY: string; VAPID_PUBL
 export default defineConfig({
   test: {
     allowOnly: false,
+    sequence: { sequencer: EvenParts },
     coverage: {
       provider: 'v8',
       include: ['packages/engine/src/**/*.ts'],
@@ -177,6 +207,8 @@ export default defineConfig({
       },
       {
         extends: true,
+        plugins: [catalogPlugin({ pseudo: true })],
+        define: compileTime(flavorFrom({})),
         test: {
           name: 'app-node',
           include: ['apps/web/test/node/**/*.test.ts'],
@@ -234,6 +266,37 @@ export default defineConfig({
           setupFiles: ['packages/db/test/setup.ts'],
           // As for the Worker.
           testTimeout: 30_000,
+        },
+      },
+      {
+        extends: true,
+        // Components run without SvelteKit, so nothing they import may need it; ESLint sees to that.
+        plugins: [svelte({ configFile: false }), catalogPlugin({ pseudo: true }), tokensPlugin()],
+        define: compileTime(flavorFrom({})),
+        // Only for the real layout of the routes, which hears of the router.
+        resolve: {
+          alias: {
+            '$app/navigation': join(ROOT, 'apps/web/test/browser/fixtures/navigation.ts'),
+            '$app/state': join(ROOT, 'apps/web/test/browser/fixtures/state.svelte.ts'),
+          },
+        },
+        test: {
+          name: 'app-browser',
+          include: ['apps/web/test/browser/**/*.test.ts'],
+          // Pages for each browser. Vitest does not hand --maxWorkers on to a project, and would open up to 12;
+          // VITEST_MAX_WORKERS wins over this. Projects with another number need a turn of their own, so these
+          // begin when the others are through.
+          maxWorkers: 3,
+          sequence: { groupOrder: 1 },
+          browser: {
+            enabled: true,
+            // The day there is far ahead of the day of most people, which finds a date that moves.
+            provider: playwright({ contextOptions: { timezoneId: 'Pacific/Kiritimati' } }),
+            headless: true,
+            screenshotFailures: false,
+            orchestratorScripts: [{ type: 'text/javascript', content: NO_OVERLAY }],
+            instances: [{ browser: 'chromium' }, { browser: 'webkit' }],
+          },
         },
       },
     ],

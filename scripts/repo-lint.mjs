@@ -93,6 +93,8 @@ export const MUST_IGNORE = [
   'backup/ledger.sql',
   'node_modules/vitest/package.json',
   'apps/web/build/index.html',
+  'apps/web/build-e2e/index.html',
+  'apps/web/build-e2e-b/index.html',
   'apps/web/.svelte-kit/generated/root.js',
   'packages/engine/dist/index.d.ts',
   'tsconfig.tsbuildinfo',

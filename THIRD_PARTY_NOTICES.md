@@ -4,15 +4,15 @@ Pitchkin's own code is under the MIT license in [LICENSE](LICENSE). This file na
 
 ## The Pitchkin name and icon
 
-The name Pitchkin and the files under [assets/icon/](assets/icon/) are not covered by the MIT license. All rights are reserved: you may use them only to build and run Pitchkin as published, not for other projects or forks. The terms are in [assets/icon/LICENSE](assets/icon/LICENSE), and [REUSE.toml](REUSE.toml) records the exception for license tools.
+The name Pitchkin, the files under [assets/icon/](assets/icon/) and the pictures made from them under [apps/web/static/icons/](apps/web/static/icons/) are not covered by the MIT license. All rights are reserved: you may use them only to build and run Pitchkin as published, not for other projects or forks. The terms are in [assets/icon/LICENSE](assets/icon/LICENSE), and [REUSE.toml](REUSE.toml) records the exception for license tools.
 
 ## Font
 
-Bricolage Grotesque, Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage), will be used under the SIL Open Font License 1.1. Its license text will ship beside the font files as `OFL.txt`. The font's license declares no Reserved Font Name, so the subset files will keep the name.
+Bricolage Grotesque, Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage), is used for headings and amounts under the SIL Open Font License 1.1. The app ships two of the variable font files of the npm package `@fontsource-variable/bricolage-grotesque`, `latin` and `latin-ext`, unchanged. The license text ships with the app as `/fonts/OFL.txt` ([apps/web/static/fonts/OFL.txt](apps/web/static/fonts/OFL.txt)).
 
 ## Packages that ship
 
-The app's About screen will link `/licenses.txt`, which the build will generate with `scripts/third-party-notices.mjs` from the license and NOTICE texts of every package that ships to phones or the Worker, including Tesseract.js and its language data.
+Every build of the app holds `/licenses.txt`, which `scripts/licenses-txt.mjs` writes from the license and NOTICE texts of every package whose code ships to phones or in the Worker. A package without a license text stops the build. The app's About screen will link the file, and it will name Tesseract.js and its language data once they ship.
 
 ## Texts
 

@@ -51,8 +51,23 @@ export type SyncPorts = {
    * thrown away: a late 401 must not end the session that has just begun.
    */
   signIns?: () => number;
+  /** Is called once it is stored who has come in, by whatever way, while nobody else can change that. */
+  welcomed?: () => void;
   /** Waits. Without it a change the server was too busy for is sent again at once. */
   pause?: (ms: number) => Promise<void>;
+  /**
+   * The queued changes that somebody gave up to come in. After an answer that was lost only the server can
+   * say whether that worked, so a round sends none of them.
+   */
+  givenUp?: {
+    /** The ids of those that are still in the queue. */
+    ids: () => readonly string[];
+    /**
+     * Hears who is here once the server has said so, null for nobody, before anything more is sent or given
+     * up. It takes those out of the queue that go. When it rejects, the round ends.
+     */
+    decide: (me: Identity | null) => Promise<void>;
+  };
 };
 
 /** The answer to a change that was sent at once. */
@@ -233,7 +248,10 @@ export class SyncClient {
 
   /** The next request of a round: ops and a pull in one, else a page of a load. */
   private async step(round: Round): Promise<End | null> {
-    if (round.isConfirmed) await this.discard(round);
+    if (round.isConfirmed) {
+      await this.p.givenUp?.decide((await this.p.store.meta()).identity);
+      await this.discard(round);
+    }
     const batch = await this.nextOps(round);
     round.asks ??= await this.asksOf(round);
     const ask = await this.nextAsk(round, batch);
@@ -323,12 +341,13 @@ export class SyncClient {
     if (identity === null || round.failed !== null || round.hunt !== 'none') return [];
     const { trouble } = this;
     if (trouble.isPaused('')) return [];
+    const givenUp = this.p.givenUp?.ids() ?? [];
     const items = (await this.p.store.outbox())
       .filter(({ g }) => !trouble.isPaused(g) && !round.tries.isOver('busy', g))
       .map((item): OutboxItem => {
         // A guest who signs in keeps the tag, so only the server can say that this is still the guest.
         const isAGuests = item.by.account === null && !round.isConfirmed;
-        const mustWait = isAGuests || trouble.isAside(item.id);
+        const mustWait = isAGuests || trouble.isAside(item.id) || givenUp.includes(item.id);
         // As if it were refused, so that what needs it waits too.
         return mustWait ? { ...item, reason: 'invalid' } : item;
       });
@@ -477,12 +496,15 @@ export class SyncClient {
    * from elsewhere: so all that waited is counted.
    */
   private async exit(reply: Reply, round: Round): Promise<End | null> {
+    // Another request of this page has heard that, and the app does the rest.
+    if (reply.kind === 'ended') return { status: 'busy', wait: 'none' };
     if (reply.kind !== 'problem' || reply.status !== 401) return null;
+    if (reply.code !== 'device_revoked' && reply.code !== 'signed_out') return null;
+    await this.p.givenUp?.decide(null);
     if (reply.code === 'device_revoked') {
       round.outcome.discarded += await this.wipe('all');
       return { status: 'device_revoked', wait: 'none' };
     }
-    if (reply.code !== 'signed_out') return null;
     await this.wipe('keepOutbox');
     return { status: 'signed_out', wait: 'none' };
   }
@@ -520,9 +542,11 @@ export class SyncClient {
       meta: {
         identity: me,
         asked: wasAsked && account === null,
+        listed: false,
         ...(isOther ? { discarded } : {}),
       },
     }));
+    this.p.welcomed?.();
     this.remember(me);
   }
 
@@ -594,6 +618,7 @@ export class SyncClient {
       config,
       refresh: null,
       asked: false,
+      listed: true,
       ...(account === null ? {} : { accountSeq: account.seq }),
       ...(account === null || account.set === null
         ? {}
@@ -610,6 +635,7 @@ export class SyncClient {
       me: { tag: me.tag, account: me.account },
     };
     const settled = await this.store(commit, answer, groups);
+    if (identity === null) this.p.welcomed?.();
     this.remember(answer.me);
 
     for (const [g, key] of compared) this.compared.set(g, key);

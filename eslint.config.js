@@ -5,10 +5,12 @@
 import { builtinModules } from 'node:module';
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
+import compat from 'eslint-plugin-compat';
+import svelte from 'eslint-plugin-svelte';
 import tseslint from 'typescript-eslint';
 import { noJoinedSql } from './scripts/lib/no-joined-sql.mjs';
 
-const SOURCE = '**/*.{js,mjs,cjs,ts,mts,cts}';
+const SOURCE = '**/*.{js,mjs,cjs,ts,mts,cts,svelte}';
 
 const CLOCK_MESSAGE = 'Read the time through the Clock port.';
 const RANDOM_MESSAGE = 'Draw randomness through the Rng port.';
@@ -115,6 +117,14 @@ const RANDOM_PROPERTIES = [
 ];
 const CLOCK_AND_RANDOM_PROPERTIES = [...CLOCK_PROPERTIES, ...RANDOM_PROPERTIES];
 
+/** Static methods that came after iOS 16.4 (the support floor), which eslint-plugin-compat lets pass. */
+const LATER_PROPERTIES = [
+  { object: 'URL', property: 'canParse', message: 'iOS 16.4 lacks it: use new URL() in a try.' },
+  { object: 'URL', property: 'parse', message: 'iOS 16.4 lacks it: use new URL() in a try.' },
+  { object: 'Response', property: 'json', message: 'iOS 16.4 lacks it: use new Response().' },
+  { object: 'AbortSignal', property: 'any', message: 'iOS 16.4 lacks it: abort one controller.' },
+];
+
 /** Cloudflare modules stay out of handlers, auth, push, jobs, write and sync (spec 10.1). */
 const CLOUDFLARE_IMPORTS = {
   patterns: [
@@ -148,6 +158,46 @@ const importCalls = (pattern, message) => [
 
 /** The test kit behind import(), by its package name or by a path. */
 const TESTKIT_CALLS = importCalls('(^|\\W)testkit(\\W|$)', TESTKIT.message);
+
+const APP_MESSAGE =
+  'Only routes, hooks.client.ts and the service worker use SvelteKit; components get what they need as props.';
+
+/** SvelteKit's own modules stay out of the components, which tests run without it. */
+const APP_MODULES = { regex: '^\\$(?:app/|service-worker)', message: APP_MESSAGE };
+
+/** Playwright's own test, also as its default export, which would run without the guard of e2e/fixtures.ts. */
+const PLAYWRIGHT_TEST = ['@playwright/test', 'playwright/test'].map((name) => ({
+  name,
+  importNames: ['test', 'default'],
+  message:
+    'Import test from fixtures.ts: it refuses and records what leaves this machine (spec 12.1).',
+}));
+
+const OWN_PROXY_MESSAGE =
+  'fixtures.ts sets the proxy, which records what leaves this machine (spec 12.1).';
+
+/** The same test behind import(); a selector cannot hold a slash, so a dot stands for it. */
+const PLAYWRIGHT_TEST_CALLS = importCalls(
+  '^@?playwright.test$',
+  'Import test from fixtures.ts: it refuses and records what leaves this machine (spec 12.1).',
+);
+
+/** A context or a browser with a proxy of its own would go around the one that records (spec 12.1). */
+const OWN_PROXY = ['Property[key', 'MemberExpression[property'].flatMap((start) =>
+  ['name', 'value'].map((part) => ({
+    selector: `${start}.${part}='proxy']`,
+    message: OWN_PROXY_MESSAGE,
+  })),
+);
+/** Chromium's options for a proxy, such as --no-proxy-server. */
+const PROXY_ARGS = ['Literal[value', 'TemplateElement[value.raw'].map((start) => ({
+  selector: `${start}=/^--(no-)?proxy-/]`,
+  message: OWN_PROXY_MESSAGE,
+}));
+const GUARDED = [...OWN_PROXY, ...PROXY_ARGS, ...PLAYWRIGHT_TEST_CALLS];
+
+/** The same modules behind import(). */
+const APP_CALLS = importCalls('^\\$(app\\W|service-worker)', APP_MESSAGE);
 
 /**
  * Node built-ins by their whole names, which the engine and the db package never use: they run on
@@ -188,6 +238,8 @@ export default defineConfig([
     '**/node_modules/',
     '**/dist/',
     'apps/web/build/',
+    'apps/web/build-e2e/',
+    'apps/web/build-e2e-*/',
     'apps/web/.svelte-kit/',
     'coverage/',
     '**/test-results/',
@@ -210,10 +262,25 @@ export default defineConfig([
       'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM],
     },
   },
+  svelte.configs.recommended,
   {
-    files: ['packages/**/*.ts', 'apps/**/*.ts', 'e2e/**/*.ts'],
+    files: ['**/*.svelte', '**/*.svelte.ts'],
+    languageOptions: { parserOptions: { parser: tseslint.parser } },
+    rules: {
+      'svelte/no-at-html-tags': 'error',
+      'svelte/no-inline-styles': 'error',
+      // resolve() adds the folder an app is served from, and this one is always served from the root.
+      'svelte/no-navigation-without-resolve': 'off',
+    },
+  },
+  {
+    files: ['packages/**/*.ts', 'apps/**/*.{ts,svelte}', 'e2e/**/*.ts'],
     languageOptions: {
-      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+        extraFileExtensions: ['.svelte'],
+      },
     },
     rules: { '@typescript-eslint/no-floating-promises': 'error' },
   },
@@ -241,7 +308,22 @@ export default defineConfig([
   {
     // The Worker refuses every import() already.
     files: [`apps/web/src/${SOURCE}`],
-    rules: { 'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...TESTKIT_CALLS] },
+    ...compat.configs['flat/recommended'],
+    rules: {
+      'compat/compat': 'error',
+      'no-restricted-properties': ['error', ...CLOCK_AND_RANDOM_PROPERTIES, ...LATER_PROPERTIES],
+      'no-restricted-imports': ['error', { patterns: [TESTKIT, APP_MODULES] }],
+      'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...TESTKIT_CALLS, ...APP_CALLS],
+    },
+  },
+  {
+    files: ['routes/**', 'hooks.client.ts', 'service-worker*.ts'].map(
+      (path) => `apps/web/src/${path}`,
+    ),
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [TESTKIT] }],
+      'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...TESTKIT_CALLS],
+    },
   },
   {
     files: [
@@ -288,15 +370,40 @@ export default defineConfig([
   {
     files: ['apps/web/src/**/ports/clock*.ts'],
     rules: {
-      'no-restricted-properties': ['error', ...RANDOM_PROPERTIES],
-      'no-restricted-syntax': ['error', ...RANDOM, ...TESTKIT_CALLS],
+      'no-restricted-properties': ['error', ...RANDOM_PROPERTIES, ...LATER_PROPERTIES],
+      'no-restricted-syntax': ['error', ...RANDOM, ...TESTKIT_CALLS, ...APP_CALLS],
     },
   },
   {
     files: ['apps/web/src/**/ports/rng*.ts'],
     rules: {
+      'no-restricted-properties': ['error', ...CLOCK_PROPERTIES, ...LATER_PROPERTIES],
+      'no-restricted-syntax': ['error', ...CLOCK, ...TESTKIT_CALLS, ...APP_CALLS],
+    },
+  },
+  {
+    // Playwright takes a spec with any of these endings.
+    files: ['e2e/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'],
+    languageOptions: { parser: tseslint.parser },
+    ignores: ['e2e/fixtures.ts', 'e2e/playwright.config.ts', 'e2e/policy.config.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: PLAYWRIGHT_TEST }],
+      'no-restricted-properties': ['error', ...CLOCK_AND_RANDOM_PROPERTIES],
+      'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...GUARDED],
+    },
+  },
+  {
+    files: ['e2e/ports/clock.ts'],
+    rules: {
+      'no-restricted-properties': ['error', ...RANDOM_PROPERTIES],
+      'no-restricted-syntax': ['error', ...RANDOM, ...GUARDED],
+    },
+  },
+  {
+    files: ['e2e/ports/rng.ts'],
+    rules: {
       'no-restricted-properties': ['error', ...CLOCK_PROPERTIES],
-      'no-restricted-syntax': ['error', ...CLOCK, ...TESTKIT_CALLS],
+      'no-restricted-syntax': ['error', ...CLOCK, ...GUARDED],
     },
   },
   {

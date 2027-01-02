@@ -12,6 +12,13 @@
   "workers_dev": true,
   // A preview address would reach the production databases under another host name.
   "preview_urls": false,
+  // The app itself. A path that is no file is a screen of the app, so it gets the one page of the app; only
+  // the API reaches the Worker. staging inherits this block.
+  "assets": {
+    "directory": "apps/web/build",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
   "triggers": { "crons": ["* * * * *"] },
   // Invocation logs hold whole addresses, and a group id is part of some; the Worker logs its own line.
   "observability": {
@@ -122,9 +129,15 @@
     // The three below run on one computer and are never deployed: workers_dev is false, so a deploy by
     // mistake has no address. Local D1 keeps one file per id, so each id differs.
     //
-    // dev: npm run dev.
+    // dev: npm run dev. Vite serves the app there, so the assets of dev and test are a folder that every
+    // clone has, and neither needs a build.
     "dev": {
       "workers_dev": false,
+      "assets": {
+        "directory": "apps/web/static",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*"],
+      },
       "triggers": { "crons": [] },
       "define": { "__DEV_AUTH_EMULATOR__": "true", "__TEST_HOOKS__": "false" },
       "version_metadata": { "binding": "CF_VERSION_METADATA" },
@@ -176,6 +189,11 @@
     // test: the Worker suites. Every request comes from one address, so there is no rate limit binding.
     "test": {
       "workers_dev": false,
+      "assets": {
+        "directory": "apps/web/static",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*"],
+      },
       "triggers": { "crons": [] },
       "define": { "__DEV_AUTH_EMULATOR__": "true", "__TEST_HOOKS__": "true" },
       "version_metadata": { "binding": "CF_VERSION_METADATA" },
@@ -221,9 +239,14 @@
         "BUILD_SHA": "unset",
       },
     },
-    // e2e: the browser suites, with every counter cap 100 times as high.
+    // e2e: the browser suites on npm run build:e2e, with every counter cap 100 times as high.
     "e2e": {
       "workers_dev": false,
+      "assets": {
+        "directory": "apps/web/build-e2e",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*"],
+      },
       "triggers": { "crons": [] },
       "define": { "__DEV_AUTH_EMULATOR__": "true", "__TEST_HOOKS__": "false" },
       "version_metadata": { "binding": "CF_VERSION_METADATA" },

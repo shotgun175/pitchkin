@@ -27,6 +27,30 @@
       "name": "Balances per person in each currency, never mixed"
     },
     { "id": "history.undo", "layer": "engine", "name": "Undo a change, and redo it" },
-    { "id": "history.restore_deleted", "layer": "engine", "name": "Restore a deleted bill" }
+    { "id": "history.restore_deleted", "layer": "engine", "name": "Restore a deleted bill" },
+    {
+      "id": "account.signup",
+      "layer": "e2e",
+      "name": "Make an account from an invite"
+    },
+    { "id": "account.signin", "layer": "e2e", "name": "Sign in again, on any phone" },
+    { "id": "group.create", "layer": "e2e", "name": "Make a group" },
+    { "id": "group.rename", "layer": "e2e", "name": "Give a group another name" },
+    { "id": "group.restore_deleted", "layer": "e2e", "name": "Bring a deleted group back" },
+    {
+      "id": "group.join_by_link",
+      "layer": "e2e",
+      "name": "Join a group by its link, as a name on the list"
+    },
+    {
+      "id": "group.add_person",
+      "layer": "e2e",
+      "name": "Add a person to a group by name, before they have the app"
+    },
+    {
+      "id": "offline.create",
+      "layer": "e2e",
+      "name": "Make a group and add people without a network, and have them sent later"
+    }
   ]
 }

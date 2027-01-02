@@ -1,13 +1,11 @@
 {
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "composite": true,
-    "emitDeclarationOnly": true,
-    "rootDir": ".",
-    "outDir": "dist",
-    "lib": ["es2023"],
-    "types": []
-  },
-  "include": ["src/**/*.ts", "package.json"],
-  "references": [{ "path": "../../packages/engine" }]
+  "extends": ["../../tsconfig.base.json", "$app/tsconfig"],
+  "compilerOptions": { "lib": ["es2023", "DOM", "DOM.Iterable"] },
+  "include": ["src", "test/browser", "test/node", "config", "vite.config.ts"],
+  "exclude": ["test/node/sync", "test/node/manifest.test.ts", "src/service-worker*.ts"],
+  "references": [
+    { "path": "./tsconfig.lib.json" },
+    { "path": "./tsconfig.sw.json" },
+    { "path": "./test" }
+  ]
 }

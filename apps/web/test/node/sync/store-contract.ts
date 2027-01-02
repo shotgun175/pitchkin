@@ -1,7 +1,13 @@
-import type { OpRecord } from '@pitchkin/engine';
+import type { AccountEvent, OpRecord } from '@pitchkin/engine';
 import { GroupScript, TEST_EPOCH } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
-import { EMPTY_META, type LocalStore, type SyncMeta } from '../../../src/lib/sync/types';
+import { retry } from '../../../src/lib/sync/outbox';
+import {
+  EMPTY_META,
+  type LocalStore,
+  type OutboxItem,
+  type SyncMeta,
+} from '../../../src/lib/sync/types';
 import {
   addBill,
   addSeat,
@@ -54,6 +60,7 @@ const META: SyncMeta = {
   discarded: 2,
   wiped: true,
   asked: true,
+  listed: true,
 };
 
 /** The seqs of ops. */
@@ -95,6 +102,17 @@ export function storeContract(makeStore: MakeStore): void {
       expect(await store.ops(G, { limit: 10 })).toEqual([]);
       expect(await store.opsOf(G, uuid('thing', 1))).toEqual([]);
       expect(await store.outbox()).toEqual([]);
+      expect(await store.events({ limit: 10 })).toEqual([]);
+    });
+
+    it('gives the newest events of the account first, and not all of them', async () => {
+      const { store } = await filled();
+      const event = (seq: number): AccountEvent => ({
+        ...{ seq, kind: 'device.signin', payload: { l: 'Safari on iPhone' }, at: TEST_EPOCH },
+      });
+      await store.commit({ events: [event(10), event(2), event(9)] });
+      expect(await store.events({ limit: 3 })).toEqual([event(10), event(9), event(2)]);
+      expect(await store.events({ limit: 9 })).toHaveLength(4);
     });
 
     it('gives back what was put, also after a restart', async () => {
@@ -141,6 +159,40 @@ export function storeContract(makeStore: MakeStore): void {
       expect(seqs(await store.opsOf(G, uuid('thing', 1)))).toEqual([3, 4, 6]);
     });
 
+    it('keeps a doubt about who made a change, and loses it only with the change', async () => {
+      const { store, reopen } = await makeStore();
+      const doubted = queued(addBill(1), 1, { doubt: true, tries: 2 });
+      await store.commit({ outboxPut: [doubted, queued(addBill(2), 2)] });
+      expect(await store.outbox()).toEqual([doubted, queued(addBill(2), 2)]);
+      const again = await reopen();
+      expect(await again.outbox()).toEqual([doubted, queued(addBill(2), 2)]);
+      // What comes in its place says so itself, or there is no doubt any more.
+      await again.commit({ outboxPut: [queued(addBill(1), 1, { tries: 2 })] });
+      expect(Object.keys((await again.outbox())[0] ?? {})).not.toContain('doubt');
+    });
+
+    it('lets a refused change wait again without what was wrong with it', async () => {
+      const { store } = await makeStore();
+      const issues = [{ path: ['s'], code: 'invalid' }] as unknown as OutboxItem['issues'];
+      const refused = queued(addBill(1), 1, { reason: 'seat_cap', doubt: true });
+      await store.commit({
+        meta: { identity: { tag: TAG, account: refused.by.account } },
+        outboxPut: [{ ...refused, ...(issues ? { issues } : {}) }],
+      });
+      expect(await retry(store, refused.id)).toBe(true);
+      expect(await store.outbox()).toEqual([{ ...refused, reason: null }]);
+      expect(Object.keys((await store.outbox())[0] ?? {})).not.toContain('issues');
+      expect(await retry(store, uuid('op', 9))).toBe(false);
+    });
+
+    it('lets a refused change be while nobody is here, whose it could be', async () => {
+      const { store } = await makeStore();
+      const refused = queued(addBill(1), 1, { reason: 'seat_cap' });
+      await store.commit({ outboxPut: [refused] });
+      expect(await retry(store, refused.id)).toBe(false);
+      expect(await store.outbox()).toEqual([refused]);
+    });
+
     it('gives the queue in its order, and never takes one place twice', async () => {
       const { store } = await makeStore();
       const [a, b, c] = [addBill(1), addBill(2), addBill(3)];
@@ -160,6 +212,20 @@ export function storeContract(makeStore: MakeStore): void {
       await store.commit({ seats: [{ g: G, rows: [seatView(seat(2), { name: 'Dario' })] }] });
       expect(await store.seats(G)).toEqual([seatView(seat(2), { name: 'Dario' })]);
       expect(await store.seats(G2)).toHaveLength(2);
+    });
+
+    it('keeps, changes, adds and drops names in one commit', async () => {
+      const { store, reopen } = await filled();
+      const rows = [seat(1), seat(2), seat(4)].map((id) => seatView(id));
+      await store.commit({ seats: [{ g: G, rows }] });
+      const next = [seatView(seat(1)), seatView(seat(2), { name: 'Dario' }), seatView(seat(3))];
+      await store.commit({ seats: [{ g: G, rows: next }] });
+      for (const each of [store, await reopen()]) {
+        expect(await each.seats(G)).toEqual(next);
+        expect(await each.seats(G2)).toHaveLength(2);
+      }
+      await store.commit({ seats: [{ g: G, rows: [] }] });
+      expect(await store.seats(G)).toEqual([]);
     });
 
     it('answers copies, and keeps none of what it was given', async () => {

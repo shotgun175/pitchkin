@@ -7,7 +7,7 @@ import { newCodes } from '../../src/auth/recovery';
 import { overrideDeps, type Deps } from '../../src/deps';
 import { Authenticator } from '../helpers/authenticator';
 import { dumpAll } from '../helpers/db';
-import { memoryLogger } from '../helpers/fakes';
+import { fakeRateLimit, memoryLogger } from '../helpers/fakes';
 import { call, problemOf } from '../helpers/request';
 import {
   beforeBatch,
@@ -380,6 +380,33 @@ describe('signing up with a passkey', () => {
     const other = await makeInvite(ana);
     expect(await problemOf(await finish(phone, at, other))).toEqual([401, 'challenge_invalid']);
     expect(await others()).toHaveLength(1);
+  });
+
+  it('that a network brings twice is never told busy or a bad name the second time', async () => {
+    // After those two the app has the phone forget the new passkey, which must open no account then.
+    const [phone, at] = [await Authenticator.create(), await begin(invite)];
+    let first: Response | undefined;
+    const once = (session?: string): Promise<Response> => finish(phone, at, invite, {}, session);
+    given(
+      withDb(
+        beforeBatch(HOT_STATEMENTS.guardInvite, async () => {
+          given();
+          first = await once();
+        }),
+      ),
+    );
+    const used = [404, 'invite_invalid'];
+    expect(await problemOf(await once())).toEqual(used);
+    expect(first?.status).toBe(200);
+    given();
+    expect(await problemOf(await once())).toEqual(used);
+    const session = cookieOf(first as Response) ?? '';
+    expect(await problemOf(await once(session))).toEqual([401, 'challenge_invalid']);
+    given({ rate: fakeRateLimit(false) });
+    expect((await problemOf(await once())).slice(0, 2)).toEqual([429, 'rate_limited']);
+    given({ clock: testClock(TEST_EPOCH + 600_000) });
+    expect(await problemOf(await once())).toEqual([401, 'challenge_invalid']);
+    expect(await rowsOf('passkeys')).toHaveLength(1);
   });
 
   it('that loses its invite in the last moment makes nothing', async () => {

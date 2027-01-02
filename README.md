@@ -35,12 +35,11 @@ npm run setup
 npx --no-install playwright install chromium firefox webkit
 npm test
 npm run lint
-npm run test:e2e
 ```
 
 `npm run setup` installs a commit hook in your clone, which adds the sign-off every commit needs (see [CONTRIBUTING.md](CONTRIBUTING.md)). The Playwright line downloads the test browsers; `npm test` needs WebKit. [handbook/getting-started.md](handbook/getting-started.md) explains each step.
 
-To run the server on your computer, with a local database and a local sign-in and without any account:
+To run the app and its server on your computer, with a local database and a local sign-in and without any account:
 
 ```bash
 npm ci --ignore-scripts --prefix tools/firebase-emulator
@@ -49,7 +48,7 @@ npm run db:local
 npm run dev
 ```
 
-Then, in a second terminal, `npm run dev:account` makes an account to try it with. The app itself has no screens yet; [getting started](handbook/getting-started.md#run-it-on-your-computer) shows what you can do until then.
+Then open <http://localhost:5173>. In a second terminal, `npm run dev:account` makes an account and prints its email and password; sign in with them. [Getting started](handbook/getting-started.md#run-it-on-your-computer) says more, and how to run the end-to-end tests.
 
 ## Handbook
 

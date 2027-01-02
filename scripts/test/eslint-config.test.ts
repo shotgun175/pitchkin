@@ -80,6 +80,7 @@ describe('eslint.config.js (spec 12.2)', () => {
       'apps/worker/src/handlers/sync.ts',
       'apps/web/src/lib/x.ts',
       'packages/engine/src/money/x.ts',
+      'e2e/specs/x.spec.ts',
     ])
       for (const read of reads)
         expect(await ruleIds(path, `export const x = ${read};`), `${path}: ${read}`).toHaveLength(
@@ -107,7 +108,7 @@ describe('eslint.config.js (spec 12.2)', () => {
       'crypto.getRandomValues(new Uint8Array(4))',
       'globalThis.crypto.randomUUID()',
     ];
-    for (const ports of ['apps/worker/src/ports', 'apps/web/src/lib/ports']) {
+    for (const ports of ['apps/worker/src/ports', 'apps/web/src/lib/ports', 'e2e/ports']) {
       const found = async (file: string, call: string): Promise<number> =>
         (await ruleIds(`${ports}/${file}`, `export const x = ${call};`)).length;
       for (const call of clock) {
@@ -118,6 +119,54 @@ describe('eslint.config.js (spec 12.2)', () => {
         expect(await found('clock.ts', call), `${ports}/clock.ts: ${call}`).toBe(1);
         expect(await found('rng.ts', call), `${ports}/rng.ts: ${call}`).toBe(0);
       }
+    }
+  });
+
+  it('keeps every end-to-end test behind the proxy that records (spec 12.1)', async () => {
+    const guarded = [
+      ...['e2e/specs/x.spec.ts', 'e2e/specs-policy/x.spec.ts', 'e2e/people.ts'],
+      ...['js', 'mjs', 'cjs', 'jsx', 'mts', 'cts', 'tsx'].map((end) => `e2e/specs/x.spec.${end}`),
+    ];
+    const free = ['e2e/fixtures.ts', 'e2e/playwright.config.ts', 'e2e/policy.config.ts'];
+    for (const code of [
+      "import { test } from '@playwright/test';",
+      "import { expect, test as base } from '@playwright/test';",
+      "import base from '@playwright/test';",
+      "import * as playwright from '@playwright/test';",
+      "import { test } from 'playwright/test';",
+    ]) {
+      for (const path of guarded)
+        expect(await ruleIds(path, code), `${path}: ${code}`).toEqual(['no-restricted-imports']);
+      for (const path of free) expect(await ruleIds(path, code), `${path}: ${code}`).toEqual([]);
+    }
+    for (const code of [
+      "export const x = { proxy: { server: 'per-context' } };",
+      "export const x = { 'proxy': undefined };",
+      "export const x = { ['proxy']: undefined };",
+      'export const f = (proxy: object) => ({ proxy });',
+      'export const f = (x: { proxy?: object }) => { x.proxy = {}; };',
+      "export const f = (x: { proxy?: object }) => { x['proxy'] = {}; };",
+      "export const x = { launchOptions: { args: ['--no-proxy-server'] } };",
+      "export const x = ['--proxy-server=http://127.0.0.1:1'];",
+      'export const f = (list: string) => [`--proxy-bypass-list=${list}`];',
+      "export const f = async () => import('@playwright/test');",
+      'export const f = async () => import(`playwright/test`);',
+    ]) {
+      for (const path of [...guarded, 'e2e/ports/clock.ts', 'e2e/ports/rng.ts'])
+        expect(await ruleIds(path, code), `${path}: ${code}`).toEqual(['no-restricted-syntax']);
+      for (const path of free) expect(await ruleIds(path, code), `${path}: ${code}`).toEqual([]);
+    }
+    for (const path of [...guarded, ...free]) {
+      expect(await ruleIds(path, 'export const t = Date.now();')).toEqual([
+        'no-restricted-properties',
+      ]);
+      expect(await ruleIds(path, 'export const t = new Date();')).toEqual(['no-restricted-syntax']);
+      expect(await ruleIds(path, 'export const n = globalThis.Math.random();')).toEqual([
+        'no-restricted-syntax',
+      ]);
+      expect(await ruleIds(path, "import { expect, type Page } from '@playwright/test';")).toEqual(
+        [],
+      );
     }
   });
 
@@ -447,5 +496,80 @@ describe('eslint.config.js (spec 12.2)', () => {
       ]);
       expect(await ruleIds(path, "export const x = import('./process');"), path).toEqual([]);
     }
+  });
+
+  it('refuses static methods that the oldest phones lack, which compat does not see', async () => {
+    const calls = [
+      "URL.canParse('/')",
+      "URL.parse('/')",
+      'AbortSignal.any([])',
+      'Response.json(1)',
+    ];
+    for (const path of ['lib/x.ts', 'routes/+page.ts', 'lib/ports/clock.ts', 'lib/ports/rng.ts'])
+      for (const call of calls)
+        expect(
+          await ruleIds(`apps/web/src/${path}`, `export const x = ${call};`),
+          `${path}: ${call}`,
+        ).toEqual(['no-restricted-properties']);
+    expect(await ruleIds('scripts/x.mjs', "export const x = URL.canParse('/');")).toEqual([]);
+    expect(
+      await ruleIds('apps/web/src/lib/x.ts', "export const x = Date.now() + new URL('/').port;"),
+    ).toEqual(['no-restricted-properties']);
+  });
+
+  it('keeps SvelteKit in the routes, the client hook and the service worker', async () => {
+    const codes = ['$app/state', '$app/navigation', '$app/env/public', '$service-worker'].flatMap(
+      (name) => [
+        [`export { x } from '${name}';`, 'no-restricted-imports'],
+        [`export const x = import('${name}');`, 'no-restricted-syntax'],
+      ],
+    );
+    for (const [code = '', rule] of codes) {
+      for (const path of ['lib/ui/Button.svelte', 'lib/x.svelte.ts', 'lib/ports/clock.ts', 'x.ts'])
+        expect(await ruleIds(`apps/web/src/${path}`, code), `${path}: ${code}`).toEqual([rule]);
+      for (const path of ['routes/+page.svelte', 'hooks.client.ts', 'service-worker.ts'])
+        expect(await ruleIds(`apps/web/src/${path}`, code), `${path}: ${code}`).toEqual([]);
+    }
+    for (const path of ['lib/x.ts', 'routes/+page.ts', 'hooks.client.ts', 'service-worker-kill.ts'])
+      expect(
+        await ruleIds(`apps/web/src/${path}`, "export { a } from '@pitchkin/testkit';"),
+        path,
+      ).toEqual(['no-restricted-imports']);
+    expect(await ruleIds('apps/web/src/lib/x.ts', "export { x } from './$app/x';")).toEqual([]);
+  });
+
+  it('holds Svelte files to every rule, with types', async () => {
+    // The text stands in for a file of the app, because typed linting needs one that a tsconfig includes.
+    const lint = async (code: string): Promise<(string | null)[]> => {
+      const [result] = await eslint.lintText(code, {
+        filePath: 'apps/web/src/routes/+page.svelte',
+      });
+      return result?.messages.map((message) => message.ruleId ?? message.message) ?? [];
+    };
+    const script = (code: string): string => `<script lang="ts">\n  ${code}\n</script>\n`;
+    expect(await lint(`${script("const name: string = 'a';")}<p>{name}</p>\n`)).toEqual([]);
+    expect(await lint(`${script("const name = 'a';")}{@html name}\n`)).toEqual([
+      'svelte/no-at-html-tags',
+    ]);
+    expect(await lint('<p style="color: red">a</p>\n')).toEqual(['svelte/no-inline-styles']);
+    expect(await lint(`${script('const at = Date.now();')}<p>{at}</p>\n`)).toEqual([
+      'no-restricted-properties',
+    ]);
+    expect(await lint(script("console.log('a');"))).toEqual(['no-console']);
+    expect(await lint(script('const send = async (): Promise<void> => {};\n  send();'))).toEqual([
+      '@typescript-eslint/no-floating-promises',
+    ]);
+    expect(await lint(script('export const pick = new EyeDropper();'))).toContain('compat/compat');
+    // The app is always served from the root, so an address needs no resolve() around it.
+    expect(
+      await lint(
+        `${script("import { goto } from '$app/navigation';\n  void goto('/you');")}<a href="/privacy">a</a>\n`,
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  it('leaves the builds of the app alone', async () => {
+    for (const folder of ['build', 'build-e2e', 'build-e2e-b', 'build-e2e-kill'])
+      expect(await eslint.isPathIgnored(`apps/web/${folder}/x.js`), folder).toBe(true);
   });
 });

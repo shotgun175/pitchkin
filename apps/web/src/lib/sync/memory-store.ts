@@ -128,6 +128,11 @@ export class MemoryStore implements LocalStore {
     return Promise.resolve(copy(Object.values(this.tables.outbox).sort((a, b) => a.n - b.n)));
   }
 
+  events({ limit }: { limit: number }): Promise<AccountEvent[]> {
+    const all = Object.values(this.tables.events).sort((a, b) => b.seq - a.seq);
+    return Promise.resolve(copy(all.slice(0, limit)));
+  }
+
   /** Without a pause between reading and writing, so that no other commit comes in between. */
   async commit(c: Commit): Promise<void> {
     const change = copy(c);

@@ -2,6 +2,7 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "allowJs": true,
     "checkJs": true,
     "lib": ["es2024"],
@@ -9,5 +10,11 @@
     "noUncheckedIndexedAccess": false,
     "exactOptionalPropertyTypes": false
   },
-  "include": ["scripts/**/*.mjs", "scripts/test/**/*.ts", "vitest.config.ts"]
+  "include": [
+    "scripts/**/*.mjs",
+    "scripts/test/**/*.ts",
+    "vitest.config.ts",
+    "apps/web/src/app.d.ts",
+    "apps/web/src/lib/i18n/virtual.d.ts"
+  ]
 }

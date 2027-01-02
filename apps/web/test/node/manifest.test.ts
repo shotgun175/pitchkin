@@ -17,6 +17,8 @@ const ALLOWED_RUNTIME = [
   'dexie',
   '@simplewebauthn/browser',
   'tesseract.js',
+  // The font ships as files of the app.
+  '@fontsource-variable/bricolage-grotesque',
 ];
 
 /** Returns the names in a manifest's dependencies field. */
