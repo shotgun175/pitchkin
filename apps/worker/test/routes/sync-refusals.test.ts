@@ -20,7 +20,7 @@ import {
   undoes,
   uuid,
 } from '../helpers/plan';
-import { given, log, sync } from '../helpers/sync';
+import { ANY_NAMES, given, log, sync } from '../helpers/sync';
 
 const rng = seededRng(77);
 const clock = testClock(TEST_EPOCH);
@@ -30,7 +30,7 @@ const [NEXT, OTHER] = ['B'.repeat(22), 'D'.repeat(22)] as const;
 /** The groups of the world: 50, each a copy of the first. */
 const GROUPS = 50;
 
-beforeEach(() => given());
+beforeEach(() => given(ANY_NAMES));
 afterEach(() => overrideDeps(null));
 
 const run = (sql: string, ...params: unknown[]): Promise<unknown> =>
