@@ -69,6 +69,8 @@ test(
     await page.goBack();
     await expect(heading(page, 'Groups')).toBeVisible();
     await page.getByRole('link', { name: 'Lakeside trip' }).tap();
+    // Until the group is there nothing says "Not sent yet", as after it was sent.
+    await expect(people(page).getByText('Not sent yet')).toHaveCount(2);
 
     const sent: SyncRequest['ops'][] = [];
     page.on('request', (request: Request) => {

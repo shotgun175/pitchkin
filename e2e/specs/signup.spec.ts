@@ -24,6 +24,15 @@ const button = (page: Page, name: string): ReturnType<Page['getByRole']> =>
 /** The bar of the tabs, which only somebody who is in has. */
 const isIn = (page: Page): Promise<void> =>
   expect(page.getByRole('link', { name: 'Friends', exact: true })).toBeVisible();
+/** Holds that nothing is said of codes that nobody saw, which would come with the first answer of the server. */
+async function saysNothing(page: Page, load: () => Promise<unknown>): Promise<void> {
+  const heard = page.waitForResponse('**/api/sync');
+  await load();
+  await isIn(page);
+  await heard;
+  await page.waitForTimeout(500);
+  await expect(page.getByText(/^You may not have/)).toBeHidden();
+}
 const newEmail = (): string => `new-${newShortId(rng).toLowerCase()}@example.com`;
 
 /** Waits until the server has said that the invite is good. */
@@ -195,9 +204,7 @@ test('after an answer that was lost the same email and password sign in', async 
   await button(page, 'Not now').or(button(page, 'Continue')).tap();
   await isIn(page);
   expect(await signupOn(page)).toMatchObject({ signup: [] });
-  await page.reload();
-  await isIn(page);
-  await expect(page.getByText(/^You may not have/)).toBeHidden();
+  await saysNothing(page, () => page.reload());
 });
 
 for (const how of ['tries again', 'opens the page again'])
@@ -403,9 +410,7 @@ test.describe('a passkey', () => {
     await expect(page.getByText(/^You may not have your recovery codes/)).toBeVisible();
     await button(page, 'Continue').tap();
     await isIn(page);
-    await page.reload();
-    await isIn(page);
-    await expect(page.getByText(/^You may not have/)).toBeHidden();
+    await saysNothing(page, () => page.reload());
   });
 
   test('that was made says at once that nobody saw the codes when only the session arrived', async ({
@@ -432,9 +437,7 @@ test.describe('a passkey', () => {
     await codesOf(page);
     // Another tab opens while they are on the screen, and says nothing yet.
     const other = await context.newPage();
-    await other.goto('/');
-    await isIn(other);
-    await expect(other.getByText(/^You may not have/)).toBeHidden();
+    await saysNothing(other, () => other.goto('/'));
     await page.close({ runBeforeUnload: false });
     await expect(other.getByText(/^You may not have your recovery codes/)).toBeVisible();
   });

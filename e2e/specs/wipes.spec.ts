@@ -9,6 +9,7 @@ import { rng } from '../ports/rng';
 import { hasWorker } from '../queue';
 import type { Link } from '../stack';
 import { countsOf, NOTHING, storedOn, type Stored } from '../stored';
+import { buildOf } from '../two-builds';
 
 // What is left on a phone after a sign-out, however it came about: nothing of the person, looked for in every
 // place where a page can keep something, by a page that is not the app.
@@ -187,7 +188,7 @@ async function isAsNew(page: Page, words: readonly string[], isFirst = false): P
   await expect(async () => {
     const { tables, ...rest } = await storedOn(page);
     expect(isFirst ? Number(await isServed(page)) : rest.workers).toBe(1);
-    expect(Object.keys(rest.caches)).toEqual(['shell-e2e-a']);
+    expect(Object.keys(rest.caches)).toEqual([`shell-${String(await buildOf(page))}`]);
     expect(rest).toMatchObject({ databases: ['pitchkin'], local: [], hasPush: false });
     const { meta = [], settings = [], ...others } = tables ?? {};
     expect(Object.values(others).flat()).toEqual([]);
@@ -228,7 +229,7 @@ for (const isSilent of [false, true])
         trip.id,
         ana.id,
         'Ana',
-        'shell-e2e-a',
+        `shell-${String(await buildOf(page))}`,
         'left-here',
         'left-in-tab',
       ])
@@ -376,8 +377,9 @@ test('a session that has run out takes everything but what was not sent', async 
     );
     for (const isAgain of [false, true]) {
       if (isAgain) await page.goto(site.origin);
-      await expect(people(page)).toHaveCount(0);
+      // The banner first: a page that has nothing to show yet has no people either.
       await expect(page.locator('[data-banner="expired"]')).toBeVisible();
+      await expect(people(page)).toHaveCount(0);
       const left = await storedOn(page);
       expect({ ...countsOf(left), settings: 0 }).toEqual({ meta: 1, outbox: 1, settings: 0 });
       // The group of the change stays known, so that it can be found, but without its name and whose it was.

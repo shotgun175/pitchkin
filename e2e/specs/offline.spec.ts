@@ -317,6 +317,7 @@ test('a change that is being sent when the person signs out is given up at once'
   await page.waitForTimeout(3_000);
   expect(sent).toHaveLength(1);
   await page.goto(`/g/${id}`);
+  await expect(page.locator('main h1')).toHaveText(/^(?!Loading)./);
   await expect(page.getByText('Kim')).toHaveCount(0);
 });
 
