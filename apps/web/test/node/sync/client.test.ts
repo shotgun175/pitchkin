@@ -1,10 +1,11 @@
-import type {
-  GoneReason,
-  GroupState,
-  OpRecord,
-  OpResult,
-  SyncReply,
-  SyncRequest,
+import {
+  syncNames,
+  type GoneReason,
+  type GroupState,
+  type OpRecord,
+  type OpResult,
+  type SyncReply,
+  type SyncRequest,
 } from '@pitchkin/engine';
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import { describe, expect, it } from 'vitest';
@@ -544,6 +545,17 @@ describe('a request that is too much', () => {
     phone.requests.length = 0;
     await phone.client.sync();
     expect(phone.syncs.map(({ ops }) => ops.length)).toEqual([4, 2, 2]);
+    expect(await left(phone)).toEqual([]);
+  });
+
+  it('is halved when it brings too many names, as the answer does not say what to send', async () => {
+    const { server, phone } = world();
+    await phone.client.sync();
+    await type(phone, ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => addBill(n)));
+    server.limits.seats = 3 * syncNames(addBill(1));
+    phone.requests.length = 0;
+    await phone.client.sync();
+    expect(phone.syncs.map(({ ops }) => ops.length)).toEqual([8, 3, 3, 2]);
     expect(await left(phone)).toEqual([]);
   });
 

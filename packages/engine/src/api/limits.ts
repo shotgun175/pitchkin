@@ -6,7 +6,11 @@ export const SYNC_LIMITS = {
   bodyBytes: 524_288,
   /** The sum of the ops' sync weights in one request. */
   weight: 5_000,
-  /** The sum of the names that the ops of one request bring, as syncNames counts them. */
+  /**
+   * The sum of what the ops of one request bring, as syncNames counts it: names, and text and item
+   * lines in names. It does not bound what stands in the groups they are about, such as the balances
+   * of 200 names in 20 currencies, which only a count after the read can.
+   */
   seats: 2_500,
   /** The names a guest of a group leaves free below the most it can have. */
   guestSeatMargin: 50,

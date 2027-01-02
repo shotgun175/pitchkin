@@ -63,8 +63,8 @@ it('SY5: 50 bills of 12 people from a weekend offline go out in pages, in order 
 });
 
 it('a phone that counts the names otherwise than the server sends less until it fits, and loses nothing', async () => {
-  // 50 bills of 12 people: far below what the phone keeps to, and six times what this server takes.
-  const most = 100;
+  // 50 bills of 12 people, 32 names each: below what the phone keeps to, and six times what this server takes.
+  const most = 266;
   const w = await stage(1, { limits: { seats: most as 2_500 } });
   const ana = w.phone(0);
   await signIn(w, ana);
@@ -79,11 +79,11 @@ it('a phone that counts the names otherwise than the server sends less until it 
 
   expect(ends).toMatchObject([{ status: 'done', newOps: 50 }]);
   const sends = sendsIn(talk);
-  expect(sends[0]?.reply).toMatchObject({ code: 'too_heavy', details: { names: 600, most } });
+  expect(sends[0]?.reply).toMatchObject({ code: 'too_heavy', details: { names: 1_600, most } });
   const [refused, taken] = [413, 200].map((code) => sends.filter(({ status }) => status === code));
   // By halves, and not one bill less each time: a round would be over before it had sent anything.
   expect(refused?.length).toBeLessThanOrEqual(4);
-  for (const { sync } of taken ?? []) expect(sync.ops.length * 12).toBeLessThanOrEqual(most);
+  for (const { sync } of taken ?? []) expect(sync.ops.length * 32).toBeLessThanOrEqual(most);
   const added = logOf(w, trip.g).slice(before);
   expect(added.map(({ op_id }) => op_id)).toEqual(bills.map(({ id }) => id));
   expect(await ana.memory.outbox()).toEqual([]);

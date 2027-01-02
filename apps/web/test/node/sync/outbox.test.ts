@@ -186,24 +186,33 @@ describe('the next batch', () => {
   it('holds 2,500 names on bills at most', () => {
     const many = Array.from({ length: 200 }, (_, i) => seat(i + 1));
     const items = Array.from({ length: 50 }, (_, i) => queued(addBill(i + 1, many), i + 1));
-    expect(batches(items).map((batch) => batch.length)).toEqual([12, 12, 12, 12, 2]);
+    expect(batches(items).map((batch) => batch.length)).toEqual([11, 11, 11, 11, 6]);
     // Names that only pay count as well, as they do for the server.
     const paid = items.map(({ op, n }) => {
       const bill = addBill(n, [seat(1)]) as PhoneOp & { s: { pay: unknown } };
       bill.s.pay = many.map((s) => ({ s, a: 5 }));
       return queued({ ...bill, id: op.id }, n);
     });
-    expect(batches(paid).map((batch) => batch.length)).toEqual([12, 12, 12, 12, 2]);
+    expect(batches(paid).map((batch) => batch.length)).toEqual([11, 11, 11, 11, 6]);
+    // A long text counts as names do.
+    const notes = '\u{1F600}'.repeat(2_000);
+    const told = items.map(({ op, n }) => {
+      const bill = addBill(n, [seat(1)]) as PhoneOp & { s: object };
+      return queued({ ...bill, id: op.id, s: { ...bill.s, notes } } as PhoneOp, n);
+    });
+    expect(batches(told).map((batch) => batch.length)).toEqual([9, 9, 9, 9, 9, 5]);
   });
 
   it('holds 480,000 bytes at most, counted as they are sent', () => {
     // Two bytes for each letter, so three such texts are 480,000 bytes without anything around them.
     const long = '\u{E9}'.repeat(80_000);
     const items = [1, 2, 3].map((n) => queued(addBill(n, undefined, { d: long }), n));
-    expect(batches(items)).toEqual([[1, 2], [3]]);
+    // No text that the server takes is as long, and the names alone would part these.
+    const any = { ...BATCH_LIMITS, seats: Infinity };
+    expect(batches(items, any)).toEqual([[1, 2], [3]]);
     const bytes = utf8Length(JSON.stringify(items.slice(0, 2).map(({ op }) => op)));
-    expect(batches(items, { ...BATCH_LIMITS, bytes })).toEqual([[1, 2], [3]]);
-    expect(batches(items, { ...BATCH_LIMITS, bytes: bytes - 1 })).toEqual([[1], [2], [3]]);
+    expect(batches(items, { ...any, bytes })).toEqual([[1, 2], [3]]);
+    expect(batches(items, { ...any, bytes: bytes - 1 })).toEqual([[1], [2], [3]]);
   });
 
   it('sends what is over a limit by itself, alone', () => {

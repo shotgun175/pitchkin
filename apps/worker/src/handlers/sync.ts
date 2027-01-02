@@ -23,7 +23,10 @@ import { pullPage, type Want } from '../sync/pull';
 import { applyOps, type Applied } from '../write/apply';
 import { isWayOut } from '../write/plan';
 
-/** Refuses more work than one request may bring. It reads the raw body, since checking is that work. */
+/**
+ * Refuses more work than one request may bring. It reads the raw body, since checking is that work, and
+ * so it knows nothing of what stands in the groups.
+ */
 function requireWeight({ deps }: Ctx, body: unknown): void {
   const ops = isObject(body) && Array.isArray(body['ops']) ? (body['ops'] as unknown[]) : [];
   const weight = ops.reduce<number>(

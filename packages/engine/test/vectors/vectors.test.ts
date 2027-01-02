@@ -191,6 +191,22 @@ describe('cross-runtime vectors (spec 7.11, 12.2; Review Focus 1)', () => {
     ]).toEqual([9, 7, 3, 3]);
   });
 
+  it('cuts runs of marks the same way, wherever they begin and however long they are', () => {
+    const marks = '\u{323}\u{301}\u{1D165}';
+    // At most 30 of a run go on, which shows when the last of them belongs before the others.
+    for (const [n, kept] of [
+      [29, '\u{316}\u{301}\u{301}'],
+      [30, '\u{301}\u{301}\u{301}'],
+    ] as const)
+      for (const before of ['', 'a', 'b\u{301}\u{200D}'])
+        expect(normalizeText(`${before}x${'\u{301}'.repeat(n)}\u{316}y`, 'multiline')).toBe(
+          `${before}x${kept}y`.normalize('NFC'),
+        );
+    expect(normalizeText(`x${marks.repeat(40)}y`.repeat(3), 'line')).toBe(
+      normalizeText(`x${marks.repeat(10)}y`.repeat(3), 'line'),
+    );
+  });
+
   it('counts the names of a sync the same way', () => {
     const creates = (s: unknown): unknown => ({ k: 'expense.put', b: 0, s });
     const [two, three] = [
@@ -206,9 +222,14 @@ describe('cross-runtime vectors (spec 7.11, 12.2; Review Focus 1)', () => {
         { k: 'undo', ek: 'expense', b: 1, u: 1 },
         { k: 'undo', ek: 'comment', b: 1, u: 1 },
         { k: 'seat.add', s: { name: 'x' } },
+        creates({
+          owed: two,
+          notes: '\u{1F600}'.repeat(20),
+          d: '\u{E9}\u{FB2C}\u{D800}'.repeat(4),
+        }),
         'x',
       ].map(syncNames),
-    ).toEqual([3, 4, 5, 200, 200, 0, 0, 0]);
+    ).toEqual([23, 24, 25, 220, 470, 145, 20, 25, 0]);
   });
 
   it('derives and makes ids the same way (M18)', () => {
