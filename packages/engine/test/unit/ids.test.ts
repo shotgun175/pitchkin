@@ -127,6 +127,14 @@ describe('the names of a sync', () => {
     );
   });
 
+  it('are no more for a text that is refused for its length than for the longest that is read', () => {
+    const says = (text: string): number => beyond({ k: 'comment.add', s: { text } });
+    const longest = '\u{FB2C}'.repeat(2 * LIMITS.note * 4);
+    expect([says(longest), says(`${longest}x`), says('x'.repeat(200_000))]).toEqual([
+      1_500, 1_500, 1_500,
+    ]);
+  });
+
   it('are as many as a group may have for what reads a stored bill, or more when it brings more', () => {
     expect(beyond({ k: 'expense.put', b: 3, s: { owed: many(1) } })).toBe(200);
     expect(beyond({ k: 'expense.put', b: 3, s: { owed: many(201) } })).toBe(201);

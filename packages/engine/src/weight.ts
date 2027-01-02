@@ -59,6 +59,12 @@ const NAMES_PER_OP = 20;
 /** So many bytes of text count as one name: to clean and measure them takes about as long. */
 const BYTES_PER_NAME = 32;
 
+/**
+ * The most bytes one text counts: three for each of the units that the longest may have before it is
+ * cleaned. What is longer is refused for that, by its length alone, and a phone is told so.
+ */
+const MOST_TEXT_BYTES = 2 * LIMITS.note * BYTES_PER_GRAPHEME.multiline * 3;
+
 /** The longest text of a stored bill or comment, in names, which an op reads that brings it back. */
 const STORED_TEXT: ReadonlyMap<unknown, number> = new Map([
   ['expense', (LIMITS.note * BYTES_PER_GRAPHEME.multiline) / BYTES_PER_NAME],
@@ -75,7 +81,10 @@ function splitNames(split: unknown): number {
 function textBytes(part: unknown): number {
   if (!isObject(part)) return 0;
   const texts = ['name', 'hh', 'd', 'notes', 'text'].map((key) => part[key]);
-  return texts.reduce<number>((sum, t) => sum + (typeof t === 'string' ? utf8Length(t) : 0), 0);
+  return texts.reduce<number>(
+    (sum, t) => sum + (typeof t === 'string' ? Math.min(utf8Length(t), MOST_TEXT_BYTES) : 0),
+    0,
+  );
 }
 
 /**
