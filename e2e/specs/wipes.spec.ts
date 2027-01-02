@@ -344,9 +344,12 @@ test('a phone that is signed out from elsewhere is emptied, and says what was lo
     const cookies = await context.cookies();
     expect((await api(context, 'POST', '/api/auth/signout')).ok()).toBe(true);
     await context.addCookies(cookies);
+    const heard = page.waitForResponse((answer) => answer.status() === 401, { timeout: 20_000 });
     await context.setOffline(false);
     await comeBack(page);
-    await expect(page.getByText('This phone was signed out.')).toBeVisible();
+    await heard;
+    // The server may take its time, but not the phone once it knows.
+    await expect(page.getByText('This phone was signed out.')).toBeVisible({ timeout: 5_000 });
     await expect(page.getByText("1 change that hadn't been sent was removed too.")).toBeVisible();
     await expect.poll(() => storedOn(page)).toEqual(NOTHING);
     expect(await sessionOf(context)).toBeNull();

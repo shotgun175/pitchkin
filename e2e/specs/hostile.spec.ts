@@ -25,6 +25,8 @@ const linesFor = (limit: number): { text: string; line: string }[] =>
   HOSTILE_TEXT.flatMap(({ text, line }) =>
     line !== null && graphemeCount(line) <= limit ? [{ text, line }] : [],
   );
+/** Those of them that a chat may take for an address, because of their dot. */
+const LIKE_ADDRESSES = ['Ana gpj.exe', '"},{"k":"group.delete'];
 const PEOPLE = linesFor(LIMITS.seatName);
 const GROUPS = linesFor(LIMITS.groupName);
 
@@ -102,6 +104,8 @@ const wordsOf = async (page: Page): Promise<string> => {
 
 for (const screen of SCREENS)
   test(`the screen ${screen.id} takes names for nothing but text`, async ({ open, nextInvite }) => {
+    // It opens the screen twice, and each step may wait for twenty seconds.
+    test.setTimeout(60_000);
     /** Opens it with these names, and gives how many of them it shows. */
     const look = async (
       names: Names,
@@ -206,9 +210,9 @@ test('every name that the server takes is shown letter by letter, and shared as 
     // One line, whose only address is the link of the group, at its end.
     expect(shared, group).toMatch(new RegExp(`^Join .* on Pitchkin: \\S+/g/${id}#[\\w-]{22}$`));
     expect(shared.match(/https?:/gi), group).toHaveLength(1);
-    // The name stands in it letter by letter, or not at all: a name that is an address may stay out.
+    // The name stands in it letter by letter. Only one that a chat would take for an address may stay out.
     const said = shared.slice('Join '.length, shared.indexOf(' on Pitchkin: '));
-    expect([group, 'our group'], group).toContain(said);
+    expect(LIKE_ADDRESSES.includes(group) ? [group, 'our group'] : [group]).toContain(said);
     await isInPlace(page);
 
     const visitor = await open();
