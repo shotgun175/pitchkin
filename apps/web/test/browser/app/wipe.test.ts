@@ -3,6 +3,7 @@ import { CHANNEL } from '../../../src/lib/app/channel';
 import {
   hasMarker,
   leftovers,
+  noteWorker,
   PENDING,
   setMarker,
   wipePhone,
@@ -193,6 +194,18 @@ describe('the wipe', () => {
       badgeAsBefore();
     }
     expect(seen).toEqual(['badge', 'push', 'notice', 'notice', 'worker']);
+  });
+
+  it('ends the worker that the page knows of when the browser lists none', async () => {
+    vi.spyOn(navigator.serviceWorker, 'getRegistrations').mockResolvedValue([]);
+    const unregister = vi.fn(() => Promise.resolve(true));
+    noteWorker({ unregister } as unknown as ServiceWorkerRegistration);
+    try {
+      expect(await wipePhone(name)).toEqual([]);
+    } finally {
+      noteWorker(null);
+    }
+    expect(unregister).toHaveBeenCalledOnce();
   });
 
   it.each(['pushManager', 'getNotifications'])(

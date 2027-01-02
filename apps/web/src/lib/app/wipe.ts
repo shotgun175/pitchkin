@@ -78,6 +78,13 @@ export function within<T>(ms: number, work: Promise<T>, limit: Limit = realLimit
 const workers = async (): Promise<readonly ServiceWorkerRegistration[]> =>
   (await (navigator.serviceWorker as ServiceWorkerContainer | undefined)?.getRegistrations()) ?? [];
 
+/** The worker that this page was told of. */
+let known: ServiceWorkerRegistration | null = null;
+/** Takes note of the worker that serves the app from now on. */
+export const noteWorker = (registration: ServiceWorkerRegistration | null): void => {
+  known = registration;
+};
+
 /** Closes the notices of the app that are shown. A browser without notices has no list of them. */
 export async function closeNotices(): Promise<void> {
   for (const worker of (await workers()) as readonly Partial<ServiceWorkerRegistration>[])
@@ -122,7 +129,11 @@ const stepsFor = (
   },
   notices: closeNotices,
   worker: async () => {
-    for (const worker of await workers()) await worker.unregister();
+    const listed = await workers();
+    for (const worker of listed) await worker.unregister();
+    // WebKit lists none in a page that follows one whose worker was ended. One that stays without its files never
+    // fetches them again, so the next person would have no app without a network.
+    if (listed.length === 0) await known?.unregister();
   },
   storage: async () => {
     // The router keeps where each page was scrolled to for as long as the tab is open.
