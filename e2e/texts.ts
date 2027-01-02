@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect } from './patient';
 import { ROOT } from './stack';
 
 /** What the build of the app makes the texts with. It is code of the app, which has a project of its own. */

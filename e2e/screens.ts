@@ -1,5 +1,6 @@
-import { expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { newEntityId, newShortId } from '@pitchkin/engine';
+import { expect } from './patient';
 import { randomText } from './people';
 import { clock } from './ports/clock';
 import { rng } from './ports/rng';
@@ -74,19 +75,12 @@ async function openYou(page: Page): Promise<Page> {
   return page;
 }
 
-/**
- * How long a group may take to be there the first time. In the WebKit of these tests every request to the
- * database of the phone takes a tick of the clock of Windows, about 15 ms, to read as well as to write, and a
- * group takes hundreds. That says nothing of a real phone. The server of the tests can be slow as well.
- */
-const FIRST_TIME = { timeout: 15_000 };
-
 /** Makes a group for a screen that changes it, and opens it on the phone of its maker. */
 async function openOwnGroup(w: World): Promise<{ page: Page; g: string }> {
   const owner = await w.people.account(w.names.robin);
   const { id } = await w.people.group(owner, { name: w.names.trip, seats: [w.names.bo] });
   await owner.page.goto(`/g/${id}`);
-  await expect(owner.page.locator('main li')).toHaveCount(2, FIRST_TIME);
+  await expect(owner.page.locator('main li')).toHaveCount(2);
   return { page: owner.page, g: id };
 }
 /** Adds a person on the screen of a group. */
@@ -107,7 +101,7 @@ async function openUnsent(w: World): Promise<Page> {
   const { id, path } = await w.people.group(owner, { name: w.names.trip, seats: [w.names.bo] });
   const { page } = await w.people.guest(path, w.names.bo);
   await page.goto(`/g/${id}`);
-  await expect(page.locator('main li')).toHaveCount(2, FIRST_TIME);
+  await expect(page.locator('main li')).toHaveCount(2);
   await page.context().setOffline(true);
   await addPerson(page, w.names.others[0]);
   return page;
@@ -269,7 +263,7 @@ export const SCREENS: readonly Screen[] = [
     open: async (w) => {
       const page = await w.robin();
       await page.goto(`/g/${(await w.trip()).id}`);
-      await expect(page.locator('main li')).toHaveCount(4, FIRST_TIME);
+      await expect(page.locator('main li')).toHaveCount(4);
       return page;
     },
   },

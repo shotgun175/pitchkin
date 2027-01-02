@@ -1,8 +1,9 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { newEntityId, type SyncRequest } from '@pitchkin/engine';
-import { expect, test } from '../fixtures';
+import { test } from '../fixtures';
 import { askStack, startFront, type Answer } from '../front';
 import type { People, Phone } from '../people';
+import { expect } from '../patient';
 import { clock } from '../ports/clock';
 import { rng } from '../ports/rng';
 import { hasWorker } from '../queue';
@@ -19,8 +20,6 @@ test.skip(
 // A sign-out may wait eight seconds for its answer, and a round comes seconds after the last one.
 test.setTimeout(90_000);
 
-/** How long a sign-out may take, with a server that answers, and with the start that follows. */
-const OUT = { timeout: 20_000 };
 /** The only note that a sign-out leaves which the server has not heard of. */
 const MARKER = 'pending_signout';
 const SESSION = /pk_s$/;
@@ -108,8 +107,8 @@ type Owner = Awaited<ReturnType<People['account']>>;
 async function openGroup(page: Page, site: Site, name: string, count: number): Promise<void> {
   await page.goto(site.origin);
   await link(page, name).or(page.getByRole('link', { name })).first().tap();
-  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible(OUT);
-  await expect(people(page)).toHaveCount(count, OUT);
+  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+  await expect(people(page)).toHaveCount(count);
   await hasWorker(page);
   // Until now the page takes its files from the server, which is not there without a network.
   await page.reload();
@@ -200,7 +199,7 @@ async function isAsNew(page: Page, words: readonly string[], isFirst = false): P
     expect(settings).toEqual([]);
     const all = JSON.stringify([tables, rest]);
     for (const word of words) expect(all).not.toContain(word);
-  }).toPass(OUT);
+  }).toPass({ timeout: 20_000 });
   await expect(link(page, 'Sign in')).toBeVisible();
 }
 
@@ -223,8 +222,8 @@ for (const isSilent of [false, true])
 
       Object.assign(site, { isBare: true, isSilent });
       await signOut(page);
-      await expect(page).toHaveTitle('Bare', OUT);
-      await expect.poll(() => storedOn(page), OUT).toEqual(NOTHING);
+      await expect(page).toHaveTitle('Bare');
+      await expect.poll(() => storedOn(page)).toEqual(NOTHING);
       // Neither the session nor a passkey that was begun.
       expect(await context.cookies()).toEqual([]);
       expect(await oldSession({ api, open }, cookies)).toBe(401);
@@ -248,11 +247,9 @@ test('a sign-out without a network leaves a note, and the next start finishes it
     await context.setOffline(true);
     await add(page, 'Kim');
     await signOut(page);
-    await expect(page.getByRole('heading', { level: 1, name: "You're signed out" })).toBeVisible(
-      OUT,
-    );
+    await expect(page.getByRole('heading', { level: 1, name: "You're signed out" })).toBeVisible();
     await expect(page.getByText('Signing out finishes when you open Pitchkin')).toBeVisible();
-    await expect.poll(() => storedOn(page), OUT).toEqual(ONLY_MARKER);
+    await expect.poll(() => storedOn(page)).toEqual(ONLY_MARKER);
 
     site.asked.length = 0;
     await context.setOffline(false);
@@ -335,9 +332,9 @@ test('a phone that is signed out from elsewhere is emptied, and says what was lo
     await context.addCookies(cookies);
     await context.setOffline(false);
     await comeBack(page);
-    await expect(page.getByText('This phone was signed out.')).toBeVisible(OUT);
+    await expect(page.getByText('This phone was signed out.')).toBeVisible();
     await expect(page.getByText("1 change that hadn't been sent was removed too.")).toBeVisible();
-    await expect.poll(() => storedOn(page), OUT).toEqual(NOTHING);
+    await expect.poll(() => storedOn(page)).toEqual(NOTHING);
     expect(await sessionOf(context)).toBeNull();
     await expect(page.getByText(TRIP)).toHaveCount(0);
 
@@ -359,7 +356,6 @@ test('a session that has run out takes everything but what was not sent', async 
     await comeBack(page);
     await expect(page.locator('[data-banner="expired"]')).toContainText(
       'Your 1 unsent change is still here.',
-      OUT,
     );
     for (const isAgain of [false, true]) {
       if (isAgain) await page.goto(site.origin);
@@ -393,9 +389,9 @@ test('the other tab ends with the first one, and sends nothing any more', async 
     site.asked.length = 0;
     await page.bringToFront();
     await signOut(page);
-    await expect(other.getByText('You signed out in another tab.')).toBeVisible(OUT);
+    await expect(other.getByText('You signed out in another tab.')).toBeVisible();
     await expect(other.getByText(TRIP)).toHaveCount(0);
-    await expect.poll(() => storedOn(other), OUT).toEqual(ONLY_MARKER);
+    await expect.poll(() => storedOn(other)).toEqual(ONLY_MARKER);
     // Something that a tab does late would show by then.
     await other.waitForTimeout(5_000);
     for (const tab of [page, other]) expect(await storedOn(tab)).toEqual(ONLY_MARKER);
@@ -448,9 +444,9 @@ test('a group whose link was changed goes alone, and what waits for it arrives o
     expect(results).toMatchObject([{ status: 200 }]);
     await context.setOffline(false);
     // The other group goes on as if nothing had happened.
-    await expect(people(page)).toHaveText([/Kim.*You/, /Ana/, 'Mia'], OUT);
+    await expect(people(page)).toHaveText([/Kim.*You/, /Ana/, 'Mia']);
     await expect
-      .poll(() => rowsOf(trip.id), OUT)
+      .poll(() => rowsOf(trip.id))
       .toEqual({ groups: 0, seats: 0, entities: 0, ops: 0, outbox: 1 });
     expect((await rowsOf(club.id))['groups']).toBe(1);
     await page.goto(site.origin);
@@ -463,10 +459,10 @@ test('a group whose link was changed goes alone, and what waits for it arrives o
     await page.goto(`${site.origin}/g/${trip.id}#${secret}`);
     await people(page).getByRole('button', { name: 'Kim' }).tap();
     await page.getByRole('dialog').getByRole('button', { name: 'Join as Kim' }).press('Enter');
-    await expect(people(page)).toHaveText([/Kim.*You/, /Ana/, /Lee/], OUT);
-    await expect(page.getByText('Not sent yet', { exact: true })).toHaveCount(0, OUT);
+    await expect(people(page)).toHaveText([/Kim.*You/, /Ana/, /Lee/]);
+    await expect(page.getByText('Not sent yet', { exact: true })).toHaveCount(0);
     await ana.page.goto(`/g/${trip.id}`);
-    await expect(people(ana.page)).toHaveText([/Ana.*You/, 'Kim', 'Lee'], OUT);
+    await expect(people(ana.page)).toHaveText([/Ana.*You/, 'Kim', 'Lee']);
   }));
 
 test('a sign-in whose answer was lost changes nothing until it is tried again', async ({
@@ -496,7 +492,7 @@ test('a sign-in whose answer was lost changes nothing until it is tried again', 
     site.cut = '/api/auth/signin';
     // A round that is under way ends before the sign-in begins.
     await button(page, 'Sign in').tap();
-    await expect(page.getByText('Your sign-in may have gone through. Try again.')).toBeVisible(OUT);
+    await expect(page.getByText('Your sign-in may have gone through. Try again.')).toBeVisible();
     site.cut = null;
     site.asked.length = 0;
     expect(countsOf(await storedOn(page))).toMatchObject({ groups: 1, seats: 2 });
@@ -509,7 +505,7 @@ test('a sign-in whose answer was lost changes nothing until it is tried again', 
 
     await button(page, 'Try again').tap();
     const later = button(page, 'Not now');
-    await expect(later.or(link(page, 'Friends'))).toBeVisible(OUT);
+    await expect(later.or(link(page, 'Friends'))).toBeVisible();
     if (await later.isVisible()) await later.tap();
     await link(page, 'You').tap();
     await expect(page.locator('main').getByText('Mom', { exact: true })).toBeVisible();

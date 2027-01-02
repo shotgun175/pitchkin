@@ -8,7 +8,8 @@ import {
   type SyncReply,
 } from '@pitchkin/engine';
 import { HOSTILE_TEXT } from '@pitchkin/testkit';
-import { expect, test } from '../fixtures';
+import { test } from '../fixtures';
+import { expect } from '../patient';
 import { clock } from '../ports/clock';
 import { rng } from '../ports/rng';
 import { SCREENS } from '../screens';
@@ -205,6 +206,9 @@ test('every name that the server takes is shown letter by letter, and shared as 
     // One line, whose only address is the link of the group, at its end.
     expect(shared, group).toMatch(new RegExp(`^Join .* on Pitchkin: \\S+/g/${id}#[\\w-]{22}$`));
     expect(shared.match(/https?:/gi), group).toHaveLength(1);
+    // The name stands in it letter by letter, or not at all: a name that is an address may stay out.
+    const said = shared.slice('Join '.length, shared.indexOf(' on Pitchkin: '));
+    expect([group, 'our group'], group).toContain(said);
     await isInPlace(page);
 
     const visitor = await open();
