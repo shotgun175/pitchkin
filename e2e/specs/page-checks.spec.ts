@@ -165,7 +165,7 @@ const pages: Record<ListCheck, { good: Record<string, string>; bad: [string, str
         'low lines': '<h1 style="line-height: 1">Going home</h1>',
         'a list that scrolls': `<div style="height: 60px; overflow-y: auto">${'<p>one</p>'.repeat(9)}</div>`,
         'a long name after two lines': `<b data-raw style="display: -webkit-box; overflow: hidden;
-          -webkit-box-orient: vertical; -webkit-line-clamp: 2; width: 90px">${'Maximiliana '.repeat(6)}</b>`,
+          -webkit-box-orient: vertical; -webkit-line-clamp: 2; width: 150px">${'Maximiliana '.repeat(6)}</b>`,
         'what only a screen reader has':
           '<p style="position: absolute; width: 1px; height: 1px; overflow: hidden">A long text</p>',
         'a mark that hangs out of a low box':
@@ -208,6 +208,12 @@ const pages: Record<ListCheck, { good: Record<string, string>; bad: [string, str
           `<p style="display: -webkit-box; overflow: hidden;
           -webkit-box-orient: vertical; -webkit-line-clamp: 2; width: 90px">${'some words '.repeat(6)}</p>`,
           'higher',
+        ],
+        [
+          'a name that is cut at its side and not after its lines',
+          `<b data-raw style="display: -webkit-box; overflow: hidden;
+          -webkit-box-orient: vertical; -webkit-line-clamp: 2; width: 60px">${'Maximiliana '.repeat(6)}</b>`,
+          'wider',
         ],
         [
           'a line that something further out cuts',
@@ -613,6 +619,7 @@ test('only the refusals of the API are no fault in the console', () => {
     text: string,
     url: string,
     isStrict = false,
+    where = '',
   ): boolean =>
     isFault(
       {
@@ -622,6 +629,7 @@ test('only the refusals of the API are no fault in the console', () => {
       },
       false,
       isStrict,
+      where,
     );
   const refused = 'Failed to load resource: the server responded with a status of 401 (Refused)';
   expect(message('error', refused, `${ORIGIN}/api/sync`)).toBe(false);
@@ -654,6 +662,20 @@ test('only the refusals of the API are no fault in the console', () => {
   expect(message('warning', early.replace('debugger eval code', `${ORIGIN}/tt.js`), '', true)).toBe(
     true,
   );
+
+  // Only Chromium on Linux does not know this one word, and no other may be unknown to it either.
+  const noWord = "Error with Permissions-Policy header: Unrecognized feature: 'bluetooth'.";
+  const linux = 'chromium on linux';
+  expect(message('warning', noWord, '', true, linux)).toBe(false);
+  for (const where of ['', 'chromium on win32', 'chromium on darwin', 'firefox on linux'])
+    expect(message('warning', noWord, '', true, where), where).toBe(true);
+  for (const other of [
+    noWord.replace('bluetooth', 'no-such-feature'),
+    noWord.replace('Permissions', 'Document'),
+    `${noWord} Or else.`,
+  ])
+    expect(message('warning', other, '', true, linux), other).toBe(true);
+  expect(message('error', noWord, '', true, linux)).toBe(true);
 });
 
 test('the whole walk of the policy is asked for by its name, and a build says whether it has a key', () => {

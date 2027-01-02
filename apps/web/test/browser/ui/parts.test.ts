@@ -317,6 +317,37 @@ describe('Tile', () => {
   });
 });
 
+describe('the check for what is too wide', () => {
+  const WIDE = '<span style="white-space: nowrap">a line that is much too wide</span>';
+  const made: HTMLElement[] = [];
+  afterEach(() => {
+    for (const one of made.splice(0)) one.remove();
+  });
+  /** A text that ends after two lines, as a name does. */
+  function textOf(lines: string): { container: HTMLElement; text: HTMLElement } {
+    const container = document.createElement('div');
+    container.innerHTML = `<p style="display: -webkit-box; overflow: hidden; width: 90px; margin: 0;
+      -webkit-box-orient: vertical; -webkit-line-clamp: 2">${lines}</p>`;
+    document.body.append(container);
+    made.push(container);
+    return { container, text: find(container, 'p') };
+  }
+
+  it('finds each line that people see, and none of those below', () => {
+    const { container, text } = textOf(`one<br>two<br>${WIDE}`);
+    expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+    expectNoOverflow(container);
+    for (const lines of [`${WIDE}<br>two<br>three`, `one<br>${WIDE}<br>three`])
+      expect(() => expectNoOverflow(textOf(lines).container)).toThrow();
+  });
+
+  it('finds every line of a text that goes on', () => {
+    const { container, text } = textOf(`one<br>two<br>${WIDE}`);
+    text.style.webkitLineClamp = 'none';
+    expect(() => expectNoOverflow(container)).toThrow();
+  });
+});
+
 it('Empty holds a button with very long words', async () => {
   await page.viewport(320, 664);
   document.documentElement.style.fontSize = '200%';

@@ -14,6 +14,12 @@ const LOOKED_AT =
   /^\[JavaScript Warning: "Layout was forced before the page was fully loaded\. If stylesheets are not yet loaded this may cause a flash of unstyled content\." \{file: "debugger eval code" line: \d+\}\]$/;
 
 /**
+ * What Chromium writes on Linux, where it has no Bluetooth for pages and so does not know the word. The header
+ * names it for the systems where it does.
+ */
+const NO_BLUETOOTH = "Error with Permissions-Policy header: Unrecognized feature: 'bluetooth'.";
+
+/**
  * What WebKit writes when a page begins to ask for a sync while it is being put away for another page. A
  * request that was under way before that is cut off without a word. Nothing is lost with either: the changes
  * wait on the phone, and the next page sends them.
@@ -32,14 +38,18 @@ const LINKS = [`${ORIGIN}/api/join/peek`, `${ORIGIN}/api/invites/check`];
  * @param isStrict Whether nothing but that start is expected, or one with the link of a group or an invite
  *   that nobody made. Then every other refusal is a fault, and a warning too: that is all that Firefox has for
  *   a directive and Chromium for a feature that it does not know.
+ * @param where The engine and the system it runs on, as in "chromium on linux".
  */
 export function isFault(
   message: Pick<ConsoleMessage, 'type' | 'text' | 'location'>,
   isOffline: boolean,
   isStrict = false,
+  where = '',
 ): boolean {
-  if (message.type() === 'warning')
+  if (message.type() === 'warning') {
+    if (where === 'chromium on linux' && message.text() === NO_BLUETOOTH) return false;
     return isStrict && ![PRELOADED, LOOKED_AT].some((harmless) => harmless.test(message.text()));
+  }
   if (message.type() !== 'error') return false;
   const { url } = message.location();
   if (!url.startsWith(`${ORIGIN}/api/`)) return true;
@@ -70,8 +80,9 @@ export function listen(
   isOffline: boolean,
   isStrict = false,
 ): void {
+  const where = `${context.browser()?.browserType().name() ?? ''} on ${process.platform}`;
   context.on('console', (message) => {
-    if (isFault(message, isOffline, isStrict)) faults.push(message.text());
+    if (isFault(message, isOffline, isStrict, where)) faults.push(message.text());
   });
   const leaving = watchLeaving(context);
   context.on('weberror', (error) => {

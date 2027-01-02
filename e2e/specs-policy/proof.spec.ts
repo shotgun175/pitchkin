@@ -91,6 +91,8 @@ test('a string that was refused is heard, though the app says nothing and the pa
   listen(context, said, false, true);
   await hearRefusals(context);
   await openChanged(page, (answer) => answer);
+  // Firefox calls it an error when a page goes away while its font is still on the way.
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await page.evaluate(() => {
     for (const text of ['<b>one</b>', '<b>two</b>'])
       try {

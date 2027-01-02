@@ -195,7 +195,7 @@ The last command is for the night, and for a change of the policy itself: `POLIC
 - **A new screen** comes into the inventory with its entry in `e2e/screens.ts`. When it cannot be opened that way in the build for people, `OPEN` in `inventory.spec.ts` has another one. No screen is left out but the two behind an email of the sign-in service, `signin-reset-sent` and `invite-verify`, and those only while the build has no key for that service.
 - **A new thing to do**, such as an export, gets a step in `walk.spec.ts`: a policy may refuse something only after a tap.
 - **A new header** goes into `apps/web/static/_headers`, into `HEADERS` in `apps/web/config/csp.ts` and into `headers.spec.ts`. That is three times on purpose: the last one is what the server must send, whatever it makes of the file. A rule that changes a header of an earlier rule takes it away first (`! Cache-Control`), or the answer has both values.
-- **A feature in `Permissions-Policy`** that a browser does not know is heard in Chromium only; WebKit and Firefox say nothing of it.
+- **A feature in `Permissions-Policy`** that a browser does not know is heard in Chromium only; WebKit and Firefox say nothing of it. Chromium on Linux does not know `bluetooth`, which stays in the header for the systems that do: `e2e/console.ts` lets that one sentence pass there, and no other.
 - **A style attribute in a component** is counted in Chromium and Firefox only. WebKit lets it pass when it comes out of a template, as the elements of Svelte do, and shows it. So a green run in WebKit alone proves nothing about styles.
 
 The local server stands in for Cloudflare here. What Cloudflare adds or changes on the way shows only at the real address.

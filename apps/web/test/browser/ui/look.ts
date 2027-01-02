@@ -44,11 +44,26 @@ export function smallTargets(container: Element): string[] {
     .map(({ element, box }) => `${element.outerHTML.slice(0, 60)} ${box.width} x ${box.height}`);
 }
 
-/** Expects that nothing is wider than the place it has. */
+/**
+ * Says whether an element holds something wider than itself. Below a text that ends after some lines there are
+ * more of them that nobody sees, and WebKit makes the last of thousands too wide, because its sums are off by a
+ * little in each.
+ */
+function isTooWide(element: Element): boolean {
+  if (element.clientWidth === 0 || element.scrollWidth <= element.clientWidth) return false;
+  if (['', 'none'].includes(getComputedStyle(element).webkitLineClamp)) return true;
+  const { left, right, bottom } = element.getBoundingClientRect();
+  const inside = document.createRange();
+  inside.selectNodeContents(element);
+  return [...inside.getClientRects()].some(
+    (line) => line.top < bottom - 1 && (line.left < left - 1 || line.right > right + 1),
+  );
+}
+
+/** Expects that nothing people see is wider than the place it has. */
 export function expectNoOverflow(container: Element): void {
   const wide = [container, ...container.querySelectorAll('*')].filter(
-    (element) =>
-      isForPeople(element) && element.clientWidth > 0 && element.scrollWidth > element.clientWidth,
+    (element) => isForPeople(element) && isTooWide(element),
   );
   expect(wide.map((element) => `${element.outerHTML.slice(0, 60)} ${element.scrollWidth}`)).toEqual(
     [],
