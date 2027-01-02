@@ -1,6 +1,6 @@
 import { TEST_EPOCH } from '@pitchkin/testkit';
 import Dexie from 'dexie';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb, type PitchkinDb } from '../../../src/lib/db/schema';
 import { SettingsStore, SignupStore } from '../../../src/lib/db/settings';
 import { DexieStore } from '../../../src/lib/db/store';
@@ -23,6 +23,16 @@ function later(name: string): Dexie {
   open.push(db);
   return db;
 }
+/**
+ * What the browser tells a page when another tab wants a later version. It is a plain event with the same fields:
+ * WebKit looks up which request an IDBVersionChangeEvent came from, one that a page made has none, and on Linux
+ * the whole page is gone then. Those of the browser have one, and the app makes none.
+ */
+const wanted = (): Event =>
+  Object.assign(new Event('versionchange'), { oldVersion: 10, newVersion: 20 });
+// Should the page go away after all, the last of these lines says in which test.
+// eslint-disable-next-line no-console -- the log of the run is where it has to stand
+beforeEach(({ task }) => console.info(`begins: ${task.name}`));
 afterEach(async () => {
   const names = new Set(open.map(({ name }) => name));
   for (const db of open.splice(0)) db.close();
@@ -119,10 +129,7 @@ describe('another tab', () => {
     const db = connect({ name, deleted, upgrade, reload });
     await new DexieStore(db).meta();
     // Two tabs may want it, and the forms that are open here are asked once.
-    for (let n = 0; n < 2; n += 1)
-      db.backendDB().dispatchEvent(
-        new IDBVersionChangeEvent('versionchange', { oldVersion: 10, newVersion: 20 }),
-      );
+    for (let n = 0; n < 2; n += 1) db.backendDB().dispatchEvent(wanted());
     expect(upgrade).toHaveBeenCalledTimes(1);
     await deleteDatabase(name);
     expect(deleted).toHaveBeenCalledTimes(1);
