@@ -10,7 +10,7 @@ import {
 } from '@pitchkin/engine';
 import { checkProperty } from '@pitchkin/testkit';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { balancesWith, capReason, countsAfter, countsOf } from '../../src/write/group-caps';
 import {
   adds,
@@ -94,6 +94,23 @@ describe('counting names and currencies', () => {
     expect(balancesWith({ USD: { a: Number.MAX_SAFE_INTEGER } }, { USD: { a: 1 } })).toBeNull();
     expect(balancesWith({ USD: { a: -Number.MAX_SAFE_INTEGER } }, { USD: { a: -1 } })).toBeNull();
     expect(before).toEqual(copy);
+  });
+
+  it('reads the names a few times, not once more for each name', () => {
+    const real = Object.keys.bind(Object);
+    let read = 0;
+    const spy = vi.spyOn(Object, 'keys').mockImplementation((value: object) => {
+      const keys = real(value);
+      read += keys.length;
+      return keys;
+    });
+    const row = (n: number): Effect => ({
+      USD: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [seatNo(i), n])),
+    });
+    const settled = balancesWith(row(5), row(-5));
+    spy.mockRestore();
+    expect(settled).toEqual({});
+    expect(read).toBeLessThan(2_000);
   });
 
   it('keeps the counts up to date from each change alone', () => {
