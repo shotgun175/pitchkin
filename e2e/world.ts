@@ -12,8 +12,22 @@ export type Shared = {
   bo?: Promise<Session>;
 };
 
+/** What everybody and every group of a world is called. A screen takes all names from here. */
+export type Names = {
+  robin: string;
+  trip: string;
+  bo: string;
+  others: readonly [string, string];
+  /** An account that one screen makes for itself, and a group of it. */
+  sam: string;
+  club: string;
+};
 /** The names that a world gives them. */
-export const NAMES = { robin: 'Robin', trip: 'Lakeside trip', bo: 'Bo', others: ['Kim', 'Alex'] };
+export const NAMES: Names = {
+  ...{ robin: 'Robin', trip: 'Lakeside trip', bo: 'Bo' },
+  others: ['Kim', 'Alex'],
+  ...{ sam: 'Sam', club: 'Book club' },
+};
 
 /**
  * What a screen of the inventory is opened in. Each phone is a new one with an empty page, in the language
@@ -21,6 +35,8 @@ export const NAMES = { robin: 'Robin', trip: 'Lakeside trip', bo: 'Bo', others: 
  * a screen that changes them makes its own with `people`.
  */
 export type World = {
+  /** What they are called here. */
+  names: Names;
   /** Makes people and groups of its own for a screen that changes them. */
   people: People;
   /** A phone that is not signed in. */
@@ -45,7 +61,7 @@ export function makeWorld(
   open: () => Promise<Phone>,
   nextInvite: () => Link,
   shared: Shared,
-  names: typeof NAMES = NAMES,
+  names: Names = NAMES,
 ): World {
   const people = makePeople(open, nextInvite);
   const robin = (): Promise<Session> =>
@@ -67,6 +83,7 @@ export function makeWorld(
       .then(({ path }) => people.guest(path, names.bo))
       .then(({ context }) => context.cookies()));
   return {
+    names,
     people,
     trip,
     visitor: async () => (await open()).page,

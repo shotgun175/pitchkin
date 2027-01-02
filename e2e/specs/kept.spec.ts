@@ -9,9 +9,11 @@ import { expect, test } from '../fixtures';
 import type { People, Phone } from '../people';
 import { clock } from '../ports/clock';
 import { rng } from '../ports/rng';
+import { sentBy } from '../queue';
 import type { Link } from '../stack';
 
-// What a guest typed without a network, and what becomes of it when their session is over and they come back.
+// What somebody typed without a network, and what becomes of it when their session is over and they, or somebody
+// else, come in.
 
 const project = (): string => test.info().project.name;
 test.skip(
@@ -260,4 +262,90 @@ test('a name that somebody claimed meanwhile leaves the text to copy', async ({ 
     'Lakeside trip:\nNew person: Lee\nNew person: Mia',
     { useInnerText: true },
   );
+});
+
+/** Signs in on the screen for it, and waits for the bar of the tabs, which only somebody who is in has. */
+async function signIn(page: Page, who: { email: string; password: string }): Promise<void> {
+  await page.goto('/signin');
+  await page.getByLabel('Email').fill(who.email);
+  await page.getByLabel('Password', { exact: true }).fill(who.password);
+  await button(page, 'Sign in').tap();
+  const friends = page.getByRole('link', { name: 'Friends', exact: true });
+  const later = button(page, 'Not now');
+  await expect(later.or(friends)).toBeVisible({ timeout: 15_000 });
+  if (await later.isVisible()) await later.tap();
+  await expect(friends).toBeVisible();
+}
+
+test.describe('of an account', () => {
+  /** Ana, who adds Lee and Mia without a network and is signed out then. */
+  async function keptOfAna(
+    people: People,
+  ): Promise<{ ana: Awaited<ReturnType<People['account']>>; link: Link }> {
+    const ana = await people.account('Ana');
+    const link = await people.group(ana, TRIP);
+    await ana.page.goto(`/g/${link.id}`);
+    await expect(rows(ana.page)).toHaveCount(3);
+    await ana.context.setOffline(true);
+    await add(ana.page, 'Lee', 'Mia');
+    await endSession(ana);
+    await expect(ana.page.locator('[data-banner="expired"]')).toContainText(
+      'Your 2 unsent changes are still here.',
+    );
+    return { ana, link };
+  }
+
+  test('changes go to nobody when another account signs in', async ({ people, open }) => {
+    const { ana, link } = await keptOfAna(people);
+    const mom = await people.account('Mom');
+    const club = await people.group(mom, { name: 'Book club', seats: [] });
+    const { page, context } = ana;
+    const sent = sentBy(context);
+    await signIn(page, mom);
+    const banner = page.locator('[data-banner="discarded"]');
+    const words = "2 changes made under another name or account weren't sent.";
+    await expect(banner).toContainText(words);
+    await expect(page.getByRole('link', { name: 'Book club' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Lakeside trip' })).toHaveCount(0);
+    await page.reload();
+    await expect(banner).toContainText(words);
+    expect(sent).toEqual([]);
+
+    // Ana goes on with another phone, and nothing of it is there or comes there.
+    const other = await open();
+    await signIn(other.page, ana);
+    await other.page.goto(`/g/${link.id}`);
+    await expect(rows(other.page)).toHaveCount(3);
+    expect(await namesOf(people, other, link)).toEqual(['Ana', 'Bo', 'Kim']);
+    expect(await namesOf(people, mom, club)).toEqual(['Mom']);
+  });
+
+  test('changes go out once, as that person, when the same account signs in again', async ({
+    people,
+    open,
+  }) => {
+    const { ana, link } = await keptOfAna(people);
+    const { page, context } = ana;
+    const sent = sentBy(context);
+    await signIn(page, ana);
+    // The page stays as it is: one that loads would cut off a request, which then goes out once more.
+    await page.getByRole('link', { name: 'Lakeside trip' }).tap();
+    await expect(rows(page)).toHaveCount(5);
+    await expect(rows(page).getByText('Not sent yet')).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator('[data-banner="discarded"]')).toHaveCount(0);
+    // One more round, which would send again what it still took for unsent.
+    const next = page.waitForResponse((answer) => answer.url().endsWith('/api/sync'));
+    await comeBack(page);
+    await next;
+    expect(sent.map((ops) => ops.map(({ k }) => k))).toEqual([['seat.add', 'seat.add']]);
+
+    const other = await open();
+    await signIn(other.page, ana);
+    expect(await namesOf(people, other, link)).toEqual(['Ana', 'Bo', 'Kim', 'Lee', 'Mia']);
+    await other.page.getByRole('link', { name: 'Activity', exact: true }).tap();
+    for (const name of ['Lee', 'Mia'])
+      await expect(rows(other.page).filter({ hasText: name })).toContainText(
+        `Ana added ${name} to Lakeside trip.`,
+      );
+  });
 });

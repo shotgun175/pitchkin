@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { App } from '../../../src/lib/app/app.svelte';
+import type { App, AppPorts } from '../../../src/lib/app/app.svelte';
 import { opened } from '../../../src/lib/app/links';
 import { webLock } from '../../../src/lib/app/lock';
 import { hasMarker, leftovers, PENDING, setMarker } from '../../../src/lib/app/wipe';
@@ -471,6 +471,110 @@ describe('a sign-out that was not finished', () => {
     expect(await app.store.outbox()).toEqual([]);
   });
 
+  it('loads the page again once it is finished, and not while somebody would lose what they type', async () => {
+    // The wipe has taken the service worker, which only a page that loads brings back.
+    await world.stop(await world.started());
+    let free = (): void => undefined;
+    const ports = {
+      reload: vi.fn(),
+      upgrade: () => new Promise<void>((done) => (free = done)),
+    };
+    await world.stop(await world.started(ports));
+    expect(ports.reload).not.toHaveBeenCalled();
+
+    setMarker();
+    world.before = signsOut;
+    await world.started(ports);
+    expect(hasMarker()).toBe(false);
+    expect(ports.reload).not.toHaveBeenCalled();
+    free();
+    await until(() => ports.reload.mock.calls.length > 0);
+    await world.pass(5 * SECOND);
+    expect(ports.reload).toHaveBeenCalledOnce();
+  });
+
+  it('loads the page again only with a network, and at once when that is back', async () => {
+    let free = (): void => undefined;
+    const reload = vi.fn();
+    const upgrade = (): Promise<void> => new Promise((done) => (free = done));
+    setMarker();
+    world.before = signsOut;
+    await world.started({ reload, upgrade });
+    await world.network(false);
+    free();
+    await world.pass(5 * SECOND);
+    // The files of the app are gone, so the browser would show an error of its own.
+    expect(reload).not.toHaveBeenCalled();
+    const back = world.network(true);
+    await until(() => {
+      free();
+      return reload.mock.calls.length > 0;
+    });
+    await back;
+    await world.pass(5 * SECOND);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('does not load a page again that has ended meanwhile', async () => {
+    let free = (): void => undefined;
+    const reload = vi.fn();
+    const upgrade = (): Promise<void> => new Promise((done) => (free = done));
+    setMarker();
+    world.before = signsOut;
+    const app = await world.started({ reload, upgrade });
+    // As another tab does that signs the phone out.
+    await deleteDatabase(world.name);
+    await until(() => app.phase === 'ended');
+    free();
+    await world.pass(5 * SECOND);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('that a tap finishes lets the tap have its answer before the page loads again', async () => {
+    const reload = vi.fn();
+    let held = 0;
+    const ports: Partial<AppPorts> = {
+      reload,
+      hold: () => {
+        held += 1;
+        return () => void (held -= 1);
+      },
+      // It rests a moment after the last hold, as the real one does.
+      upgrade: async () => {
+        for (let free = 0; free < 5; free = held > 0 ? 0 : free + 1)
+          await new Promise((done) => setTimeout(done, 50));
+      },
+    };
+    setMarker();
+    world.isOnline = false;
+    const app = await world.started(ports);
+    expect(app.pending).toBe(true);
+    // The network is there again, and the tap comes before the browser says so.
+    world.isOnline = true;
+    let end = (): void => undefined;
+    const slow = new Promise<void>((done) => (end = done));
+    world.before = async (r) => {
+      if (r.path === SIGN_OUT) await slow;
+      return signsOut(r);
+    };
+    const finished = app.finishSignOut();
+    await until(() => outs() > 0);
+    expect(held).toBe(1);
+    end();
+    expect(await finished).toBe(true);
+    let loads = -1;
+    await app.enter(async () => {
+      await new Promise((done) => setTimeout(done, 400));
+      loads = reload.mock.calls.length;
+      return asks(world, BRUNO)();
+    });
+    // By the time of the answer.
+    expect(loads).toBe(0);
+    await until(() => reload.mock.calls.length > 0);
+    expect(app).toMatchObject({ phase: 'ready', identity: BRUNO });
+    expect(held).toBe(0);
+  });
+
   it('waits for the network, and until then nothing is stored or synced and nobody comes in', async () => {
     await world.stop(await world.started());
     setMarker();
@@ -897,6 +1001,41 @@ describe('a phone that was signed out from elsewhere', () => {
     await until(() => app.phase === 'ended' && app.reason === 'revoked');
     expect(app.lost).toBe(2);
     expect(await leftovers(world.name)).toEqual([]);
+  });
+
+  it('counts what was typed while the round was under way that heard of it', async () => {
+    const app = await world.started();
+    await world.pass(5 * SECOND);
+    let goOn = (): void => undefined;
+    world.before = () => new Promise((done) => (goOn = () => done(null)));
+    await app.create(addBill(1));
+    await until(() => world.sent.length === 1);
+    await app.create(addBill(2));
+    await app.create(addBill(3));
+    // The same round sends these two next, and the browser empties its storage with the answer to that.
+    world.before = async () => {
+      await new Promise<void>((done) => {
+        indexedDB.deleteDatabase(world.name).onsuccess = () => done();
+      });
+      return problem(401, 'device_revoked');
+    };
+    goOn();
+    await until(() => app.phase === 'ended' && app.reason === 'revoked');
+    expect(world.server.landed.has(addBill(1).id)).toBe(true);
+    expect(app.lost).toBe(2);
+  });
+
+  it('counts what waited also when another request heard of it during a round', async () => {
+    const app = await world.started();
+    await world.pass(5 * SECOND);
+    let answer = (): void => undefined;
+    world.before = () => new Promise((done) => (answer = () => done({ kind: 'ended' })));
+    await app.create(addBill(1));
+    await until(() => world.sent.length === 1);
+    app['heed'](problem(401, 'device_revoked'), app['signIns'], app.identity?.tag ?? null);
+    answer();
+    await until(() => app.phase === 'ended');
+    expect([app.reason, app.lost]).toEqual(['revoked', 1]);
   });
 
   it('is not emptied by a late answer once somebody has signed in again', async () => {

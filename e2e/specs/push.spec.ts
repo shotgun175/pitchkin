@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { BrowserContext, CDPSession, Page, Route } from '@playwright/test';
 import type { SyncReply } from '@pitchkin/engine';
+import { HOSTILE_TEXT } from '@pitchkin/testkit';
 import { expect, test } from '../fixtures';
 import { ORIGIN, randomText } from '../people';
 import { hasWorker } from '../queue';
@@ -104,6 +105,25 @@ test('every message shows one notice, also one that nobody can read', async ({ a
       for (const notice of all) notice.close();
     });
     await expect.poll(() => notices(page)).toEqual([]);
+  }
+});
+
+test('a text that means harm is only text in a notice', async ({ account }) => {
+  const { page } = await account('Ana');
+  await openApp(page);
+  const push = await pushTo(page);
+  // The name of a device has at most 40 letters, and the server has put it right.
+  const lines = HOSTILE_TEXT.flatMap(({ line }) =>
+    line !== null && line.length <= 40 ? [line] : [],
+  );
+  expect(lines.length).toBeGreaterThan(20);
+  for (const line of lines) {
+    await push(JSON.stringify({ v: 1, k: 'security', e: 'device.signin', l: line }));
+    const wanted = {
+      ...{ title: 'Pitchkin', tag: 'security-device.signin', path: '/activity' },
+      body: `New sign-in on ${line}. Not you? Open Pitchkin and check.`,
+    };
+    await expect.poll(() => notices(page), line).toEqual([wanted]);
   }
 });
 

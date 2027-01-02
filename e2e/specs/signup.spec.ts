@@ -103,7 +103,7 @@ const loseBody = (page: Page, path: string): Promise<unknown> =>
     { times: 1 },
   );
 
-test('somebody who was invited makes an account with an email and saves the codes @core', async ({
+test('somebody who was invited makes an account with an email and saves the codes @core [account.signup]', async ({
   invite,
   mailLink,
   open,

@@ -1,11 +1,12 @@
-import { expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { newEntityId, newShortId } from '@pitchkin/engine';
+import { expect } from './patient';
 import { randomText } from './people';
 import { clock } from './ports/clock';
 import { rng } from './ports/rng';
 import { hasWorker, queueComments } from './queue';
 import { heading } from './texts';
-import { NAMES, type World } from './world';
+import type { World } from './world';
 
 /** A screen of the app in one of its states. handbook/testing.md says how to add one. */
 export type Screen = {
@@ -53,7 +54,7 @@ async function openVerify(w: World): Promise<{ page: Page; email: string }> {
   await page.locator('main .link').first().click();
   const fields = page.locator('main form input');
   await expect(fields).toHaveCount(3);
-  for (const [at, text] of ['Sam', email, 'four words nobody knows'].entries())
+  for (const [at, text] of [w.names.sam, email, 'four words nobody knows'].entries())
     await fields.nth(at).fill(text);
   await page.locator('main form button[type="submit"]').click();
   await heading(page, 'verify.title');
@@ -74,19 +75,12 @@ async function openYou(page: Page): Promise<Page> {
   return page;
 }
 
-/**
- * How long a group may take to be there the first time. In the WebKit of these tests every request to the
- * database of the phone takes a tick of the clock of Windows, about 15 ms, to read as well as to write, and a
- * group takes hundreds. That says nothing of a real phone. The server of the tests can be slow as well.
- */
-const FIRST_TIME = { timeout: 15_000 };
-
 /** Makes a group for a screen that changes it, and opens it on the phone of its maker. */
 async function openOwnGroup(w: World): Promise<{ page: Page; g: string }> {
-  const owner = await w.people.account(NAMES.robin);
-  const { id } = await w.people.group(owner, { name: NAMES.trip, seats: [NAMES.bo] });
+  const owner = await w.people.account(w.names.robin);
+  const { id } = await w.people.group(owner, { name: w.names.trip, seats: [w.names.bo] });
   await owner.page.goto(`/g/${id}`);
-  await expect(owner.page.locator('main li')).toHaveCount(2, FIRST_TIME);
+  await expect(owner.page.locator('main li')).toHaveCount(2);
   return { page: owner.page, g: id };
 }
 /** Adds a person on the screen of a group. */
@@ -103,13 +97,13 @@ async function addPerson(page: Page, name: string): Promise<void> {
 
 /** A guest who has added somebody to a group without a network, which the phone then still has not. */
 async function openUnsent(w: World): Promise<Page> {
-  const owner = await w.people.account(NAMES.robin);
-  const { id, path } = await w.people.group(owner, { name: NAMES.trip, seats: [NAMES.bo] });
-  const { page } = await w.people.guest(path, NAMES.bo);
+  const owner = await w.people.account(w.names.robin);
+  const { id, path } = await w.people.group(owner, { name: w.names.trip, seats: [w.names.bo] });
+  const { page } = await w.people.guest(path, w.names.bo);
   await page.goto(`/g/${id}`);
-  await expect(page.locator('main li')).toHaveCount(2, FIRST_TIME);
+  await expect(page.locator('main li')).toHaveCount(2);
   await page.context().setOffline(true);
-  await addPerson(page, 'Kim');
+  await addPerson(page, w.names.others[0]);
   return page;
 }
 /** Signs in on the screen that is open, which leads to a question before the password is sent. */
@@ -138,13 +132,13 @@ export const SCREENS: readonly Screen[] = [
     id: 'groups',
     route: '/',
     core: true,
-    open: async (w) => openGroups(await w.robin(), NAMES.trip),
+    open: async (w) => openGroups(await w.robin(), w.names.trip),
   },
   {
     id: 'groups-empty',
     route: '/',
     open: async (w) => {
-      const { page } = await w.people.account('Sam');
+      const { page } = await w.people.account(w.names.sam);
       await page.goto('/');
       await expect(page.locator('main h2')).toBeVisible();
       return page;
@@ -155,7 +149,7 @@ export const SCREENS: readonly Screen[] = [
     route: '/',
     isOffline: true,
     open: async (w) => {
-      const page = await openGroups(await w.robin(), NAMES.trip);
+      const page = await openGroups(await w.robin(), w.names.trip);
       await page.context().setOffline(true);
       await expect(page.locator('[data-banner="offline"]')).toBeVisible();
       return page;
@@ -269,7 +263,7 @@ export const SCREENS: readonly Screen[] = [
     open: async (w) => {
       const page = await w.robin();
       await page.goto(`/g/${(await w.trip()).id}`);
-      await expect(page.locator('main li')).toHaveCount(4, FIRST_TIME);
+      await expect(page.locator('main li')).toHaveCount(4);
       return page;
     },
   },
@@ -281,7 +275,7 @@ export const SCREENS: readonly Screen[] = [
       const { page } = await openOwnGroup(w);
       await page.context().setOffline(true);
       await expect(page.locator('[data-banner="offline"]')).toBeVisible();
-      await addPerson(page, 'Kim');
+      await addPerson(page, w.names.others[0]);
       return page;
     },
   },
@@ -292,7 +286,7 @@ export const SCREENS: readonly Screen[] = [
     open: async (w) => {
       const { page, g } = await openOwnGroup(w);
       await page.context().setOffline(true);
-      await addPerson(page, 'Kim');
+      await addPerson(page, w.names.others[0]);
       // Meanwhile somebody deletes the group, and brings it back once the server has refused Kim.
       const life = (k: 'group.delete' | 'group.restore', b: number): Promise<unknown> =>
         w.people.sendOps(page.context(), [
@@ -372,11 +366,11 @@ export const SCREENS: readonly Screen[] = [
     isOffline: true,
     open: async (w) => {
       const { path, id } = await w.trip();
-      const { page, context } = await w.people.guest(path, NAMES.bo);
+      const { page, context } = await w.people.guest(path, w.names.bo);
       await page.goto(`/g/${id}`);
       await expect(page.locator('main li')).toHaveCount(4);
       await context.setOffline(true);
-      await addPerson(page, 'Sam');
+      await addPerson(page, w.names.sam);
       // The server forgets the phone, and then the link is opened once more.
       const cookies = await context.cookies();
       await context.clearCookies();
@@ -394,14 +388,14 @@ export const SCREENS: readonly Screen[] = [
     route: '/g/[id]',
     open: async (w) => {
       const page = await w.visitor();
-      const seats = [NAMES.bo, ...NAMES.others].map((name) => ({ id: newShortId(rng), name }));
+      const seats = [w.names.bo, ...w.names.others].map((name) => ({ id: newShortId(rng), name }));
       // Only a sweep of the server that looks back a year puts a group away.
       await page.route('**/api/join/peek', (route) =>
         route.fulfill({
           json: {
             deleted: true,
             restorable_until: Date.UTC(2027, 2, 4, 12),
-            name: NAMES.trip,
+            name: w.names.trip,
             seats,
           },
         }),
@@ -437,7 +431,7 @@ export const SCREENS: readonly Screen[] = [
     route: '/',
     loadsAnew: 'Continue starts the app again without the account that ended',
     open: async (w) => {
-      const { page, context } = await w.people.account('Sam');
+      const { page, context } = await w.people.account(w.names.sam);
       await page.goto('/');
       await expect(page.locator('main h2')).toBeVisible();
       // Somebody signs this phone out from elsewhere, and it hears of it at its next sync.
@@ -462,8 +456,11 @@ export const SCREENS: readonly Screen[] = [
     route: '/you',
     isOffline: true,
     open: async (w) => {
-      const { page, context } = await w.people.account('Sam');
-      const { path } = await w.people.group({ context }, { name: 'Book club', seats: ['Kim'] });
+      const { page, context } = await w.people.account(w.names.sam);
+      const { path } = await w.people.group(
+        { context },
+        { name: w.names.club, seats: [w.names.others[0]] },
+      );
       await page.goto('/');
       await expect(page.locator('main li small')).toBeVisible();
       await hasWorker(page);
@@ -489,7 +486,7 @@ export const SCREENS: readonly Screen[] = [
     id: 'activity',
     route: '/activity',
     open: async (w) => {
-      const page = await openGroups(await w.robin(), NAMES.trip);
+      const page = await openGroups(await w.robin(), w.names.trip);
       await page.goto('/activity');
       await expect(page.locator('main li').first()).toBeVisible();
       return page;
@@ -501,12 +498,12 @@ export const SCREENS: readonly Screen[] = [
     open: async (w) => {
       // An account has its own sign-in there, so only a guest whose last place has ended sees none.
       const { people } = w;
-      const { context } = await people.account('Sam');
+      const { context } = await people.account(w.names.sam);
       const { id, path, secret } = await people.group(
         { context },
-        { name: 'Book club', seats: [] },
+        { name: w.names.club, seats: [] },
       );
-      const { page } = await people.guest(path, 'Kim');
+      const { page } = await people.guest(path, w.names.others[0]);
       const to = randomText(16);
       const at = clock.now();
       const { results } = await people.sendOps(context, [
