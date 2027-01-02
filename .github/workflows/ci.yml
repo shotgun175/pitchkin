@@ -420,15 +420,17 @@ jobs:
             browsers: [webkit]
             tests: --grep-invert=sweep.spec.ts
             shard: 2/2
-          - part: chromium
-            projects: [iphone-chromium, android-chromium, reflow-320, desktop-keyboard]
+          - part: phone-chromium
+            projects: [iphone-chromium]
             browsers: [chromium]
             builds: all
             tests: --grep=.
             shard: 1/1
-          - part: standalone-firefox
-            projects: [iphone-standalone, firefox-policy]
-            browsers: [webkit, firefox]
+          - part: others
+            # One line, which scripts/workflow-lint.mjs can read.
+            # prettier-ignore
+            projects: [android-chromium, reflow-320, desktop-keyboard, iphone-standalone, firefox-policy]
+            browsers: [chromium, webkit, firefox]
             tests: --grep=.
             shard: 1/1
     steps:
