@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import type { Page } from '@playwright/test';
 import { assetOf, lacksApp } from './assets';
 import { askStack, startFront } from './front';
 import { ROOT } from './stack';
@@ -12,6 +13,11 @@ export type BuildName = 'a' | 'b' | 'tt' | 'kill';
 
 /** What each of them is called, which the names of the caches show. */
 export const BUILD_IDS = { a: 'e2e-a', b: 'e2e-b', tt: 'e2e-tt', kill: 'e2e-kill' } as const;
+/** Says which build a page is from. The one that the stack serves has another name on GitHub than here. */
+export const buildOf = (page: Page): Promise<string | undefined> =>
+  page.evaluate(
+    () => /\bversion: "([^"]+)"/.exec([...document.scripts].map((s) => s.text).join())?.[1],
+  );
 /** What the tt.js of the build `tt` has more than the others. */
 export const TT_MARK = '/* another tt.js */';
 

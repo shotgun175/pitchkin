@@ -70,8 +70,15 @@ test('what the pages of people ask for beyond this machine is refused and record
     [robin, 'account'],
     [bo, 'guest'],
   ] as const) {
-    // The policy of the app would stop a request of its page before anybody hears of it.
-    await expect(page.goto(`https://example.com/${path}`)).rejects.toThrow();
+    // From an empty page: the policy of the app would stop a request of its page before anybody hears of it. It
+    // does not go there either, for which WebKit on Linux opens a connection before it asks the guard.
+    const ask = (url: string): Promise<string> =>
+      fetch(url).then(
+        () => 'reached',
+        () => 'refused',
+      );
+    expect(page.url()).toBe('about:blank');
+    expect(await page.evaluate(ask, `https://example.com/${path}`)).toBe('refused');
   }
   expect(offsite.urls).toEqual(['https://example.com/account', 'https://example.com/guest']);
   offsite.urls.length = 0;

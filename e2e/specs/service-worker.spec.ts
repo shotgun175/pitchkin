@@ -3,7 +3,7 @@ import type { SyncReply } from '@pitchkin/engine';
 import { expect, test as base } from '../fixtures';
 import type { Phone } from '../people';
 import { cutOff, hasWorker, queuePeople, sentBy } from '../queue';
-import { BUILD_IDS, startSite, TT_MARK, type BuildName, type Site } from '../two-builds';
+import { BUILD_IDS, buildOf, startSite, TT_MARK, type BuildName, type Site } from '../two-builds';
 
 // How a phone gets from one version of the app to the next, with two builds that are really different and the
 // service worker of the browser. Each test has an address of its own (two-builds.ts).
@@ -33,11 +33,6 @@ const button = (page: Page, name: string): ReturnType<Page['getByRole']> =>
 const people = (page: Page): ReturnType<Page['locator']> => page.locator('main li');
 const update = (page: Page): ReturnType<Page['locator']> => page.locator('[data-banner="update"]');
 
-/** Says which build a page is from. */
-const buildOf = (page: Page): Promise<string | undefined> =>
-  page.evaluate(
-    () => /\bversion: "([^"]+)"/.exec([...document.scripts].map((s) => s.text).join())?.[1],
-  );
 /** Waits until a page is from a build and shows something. */
 async function isFrom(page: Page, build: BuildName): Promise<void> {
   // The page may load again at any moment, and then nothing can be asked.

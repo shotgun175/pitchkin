@@ -11,7 +11,7 @@ import type { App } from './app.svelte';
 import { giveBack, opened } from './links';
 import { shareLock, webLock, type Limit } from './lock';
 import { isPageSeen, reloadPage, watchHands, watchPage } from './page';
-import { TOO_SLOW, within } from './wipe';
+import { noteWorker, TOO_SLOW, within } from './wipe';
 
 /**
  * Why a page must not load again now: recovery codes are on the screen, a sign-up waits with a token in
@@ -342,6 +342,7 @@ export class Updates {
   /** Watches the workers of the app. */
   private watch(registration: ServiceWorkerRegistration, signal: AbortSignal): void {
     this.registration = registration;
+    noteWorker(registration);
     this.first = registration.active;
     const follow = (worker: ServiceWorker | null): void =>
       worker?.addEventListener('statechange', () => this.look(), { signal });

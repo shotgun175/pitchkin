@@ -262,7 +262,10 @@ test.describe('a passkey', () => {
     await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
     await page.goto('/');
     await page.getByRole('link', { name: 'Sign in' }).tap();
+    // The button is idle before the tap as well, so what the tap asks for has to be there first.
+    const asked = page.waitForResponse('**/api/auth/passkey/options');
     await button(page, 'Use a passkey').tap();
+    await asked;
     await expect(button(page, 'Use a passkey')).not.toHaveAttribute('aria-busy');
     await expect(page.locator('main [role="alert"]')).toBeHidden();
     await expect(heading(page, 'Sign in')).toBeVisible();

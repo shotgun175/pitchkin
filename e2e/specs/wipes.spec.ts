@@ -9,6 +9,7 @@ import { rng } from '../ports/rng';
 import { hasWorker } from '../queue';
 import type { Link } from '../stack';
 import { countsOf, NOTHING, storedOn, type Stored } from '../stored';
+import { buildOf } from '../two-builds';
 
 // What is left on a phone after a sign-out, however it came about: nothing of the person, looked for in every
 // place where a page can keep something, by a page that is not the app.
@@ -187,7 +188,7 @@ async function isAsNew(page: Page, words: readonly string[], isFirst = false): P
   await expect(async () => {
     const { tables, ...rest } = await storedOn(page);
     expect(isFirst ? Number(await isServed(page)) : rest.workers).toBe(1);
-    expect(Object.keys(rest.caches)).toEqual(['shell-e2e-a']);
+    expect(Object.keys(rest.caches)).toEqual([`shell-${String(await buildOf(page))}`]);
     expect(rest).toMatchObject({ databases: ['pitchkin'], local: [], hasPush: false });
     const { meta = [], settings = [], ...others } = tables ?? {};
     expect(Object.values(others).flat()).toEqual([]);
@@ -228,7 +229,7 @@ for (const isSilent of [false, true])
         trip.id,
         ana.id,
         'Ana',
-        'shell-e2e-a',
+        `shell-${String(await buildOf(page))}`,
         'left-here',
         'left-in-tab',
       ])
@@ -303,32 +304,36 @@ test('a page that is closed in the middle of a sign-out ends clean at the next s
     expect(await oldSession({ api, open }, cookies)).toBe(401);
   }));
 
-test('a page that is closed right after Sign out anyway ends clean, and nothing is sent', async ({
-  account,
-  group,
-  api,
-  open,
-}) =>
-  withSite(async (site) => {
-    const { ana, trip } = await anaAt(site, { account, group });
-    const { page, context } = ana;
-    const cookies = await context.cookies();
-    await context.setOffline(true);
-    await add(page, 'Kim');
-    await signOut(page);
-    // Before this note nothing has been done yet, and the person is still signed in.
-    await page.waitForFunction((name) => localStorage.getItem(name) !== null, MARKER);
-    await page.close();
-    site.asked.length = 0;
-    await context.setOffline(false);
+for (const isEmpty of [false, true])
+  test(`a page that is closed ${isEmpty ? 'when the phone is empty' : 'right after Sign out anyway'} ends clean, and nothing is sent`, async ({
+    account,
+    group,
+    api,
+    open,
+  }) =>
+    withSite(async (site) => {
+      const { ana, trip } = await anaAt(site, { account, group });
+      const { page, context } = ana;
+      const cookies = await context.cookies();
+      await context.setOffline(true);
+      await add(page, 'Kim');
+      await signOut(page);
+      // Before this note nothing has been done yet, and the person is still signed in.
+      await page.waitForFunction((name) => localStorage.getItem(name) !== null, MARKER);
+      if (isEmpty) await expect.poll(() => storedOn(page)).toEqual(ONLY_MARKER);
+      await page.close();
+      site.asked.length = 0;
+      await context.setOffline(false);
 
-    const next = await context.newPage();
-    await next.goto(site.origin);
-    await isAsNew(next, [TRIP, trip.secret, 'Kim', ana.id]);
-    expect(site.asked.filter(({ ops }) => ops > 0)).toEqual([]);
-    expect(await sessionOf(context)).toBeNull();
-    expect(await oldSession({ api, open }, cookies)).toBe(401);
-  }));
+      const next = await context.newPage();
+      await next.goto(site.origin);
+      // The last page may have come as far as the service worker before it was closed. Nobody can say beforehand.
+      const isFirst = await next.evaluate(() => navigator.serviceWorker.controller === null);
+      await isAsNew(next, [TRIP, trip.secret, 'Kim', ana.id], isFirst);
+      expect(site.asked.filter(({ ops }) => ops > 0)).toEqual([]);
+      expect(await sessionOf(context)).toBeNull();
+      expect(await oldSession({ api, open }, cookies)).toBe(401);
+    }));
 
 test('a phone that is signed out from elsewhere is emptied, and says what was lost', async ({
   account,
@@ -376,8 +381,9 @@ test('a session that has run out takes everything but what was not sent', async 
     );
     for (const isAgain of [false, true]) {
       if (isAgain) await page.goto(site.origin);
-      await expect(people(page)).toHaveCount(0);
+      // The banner first: a page that has nothing to show yet has no people either.
       await expect(page.locator('[data-banner="expired"]')).toBeVisible();
+      await expect(people(page)).toHaveCount(0);
       const left = await storedOn(page);
       expect({ ...countsOf(left), settings: 0 }).toEqual({ meta: 1, outbox: 1, settings: 0 });
       // The group of the change stays known, so that it can be found, but without its name and whose it was.
