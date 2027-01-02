@@ -325,7 +325,9 @@ test('a page that is closed right after Sign out anyway ends clean, and nothing 
 
     const next = await context.newPage();
     await next.goto(site.origin);
-    await isAsNew(next, [TRIP, trip.secret, 'Kim', ana.id]);
+    // The last page may have come as far as the service worker before it was closed. Nobody can say beforehand.
+    const isFirst = await next.evaluate(() => navigator.serviceWorker.controller === null);
+    await isAsNew(next, [TRIP, trip.secret, 'Kim', ana.id], isFirst);
     expect(site.asked.filter(({ ops }) => ops > 0)).toEqual([]);
     expect(await sessionOf(context)).toBeNull();
     expect(await oldSession({ api, open }, cookies)).toBe(401);
