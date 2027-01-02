@@ -21,6 +21,9 @@ export type Head = {
   readonly effect: Effect | null;
 };
 
+/** A redact event a fold has seen: its seq and its state. */
+export type SeenRedaction = { readonly seq: number; readonly r: RedactState };
+
 /** A group folded from its ops (spec 7.11): heads, exact sums, purged files and the redactions seen. */
 export type GroupFold = {
   readonly groupId: string;
@@ -36,11 +39,12 @@ export type GroupFold = {
   readonly sums: Map<string, Map<string, bigint>>;
   readonly purgedFiles: Set<string>;
   /**
-   * Every redact event applied so far, by its seq. A copy of a listed op that arrives after the
-   * event (an older page, a cached row) is rewritten as it is applied, so redacted text never
-   * comes back (spec 8.12, T3). Whoever stores a fold stores these with it.
+   * Every redact event applied so far, by the entity it rewrites, each entity's in seq order. A
+   * copy of a listed op that arrives after the event (an older page, a cached row) is rewritten as
+   * it is applied, so redacted text never comes back (spec 8.12, T3). Whoever stores a fold stores
+   * these with it.
    */
-  readonly redactions: Map<number, RedactState>;
+  readonly redactions: Map<string, SeenRedaction[]>;
 };
 
 /** A fold with nothing applied yet. */
@@ -73,15 +77,20 @@ export type OpKey = Pick<OpRecord, 'entity_kind' | 'entity_id' | 'seq'>;
  * redact event never brings the text back (spec 8.12, T3).
  */
 export function redactionsOf(fold: GroupFold, op: OpKey): RedactState[] {
-  return [...fold.redactions.keys()]
-    .sort((a, b) => a - b)
-    .map((seq) => fold.redactions.get(seq) as RedactState)
-    .filter(
-      (redaction) =>
-        redaction.ek === op.entity_kind &&
-        redaction.e === op.entity_id &&
-        redaction.seqs.includes(op.seq),
-    );
+  return (fold.redactions.get(op.entity_id) ?? [])
+    .filter(({ r }) => r.ek === op.entity_kind && r.seqs.includes(op.seq))
+    .map(({ r }) => r);
+}
+
+/** Files a redact event under its entity, in seq order; one seen before changes nothing. */
+function addRedaction(redactions: GroupFold['redactions'], seen: SeenRedaction): void {
+  const list = redactions.get(seen.r.e) ?? [];
+  // Events mostly arrive in seq order, so the place is looked for from the end.
+  let at = list.length;
+  while (at > 0 && (list[at - 1] as SeenRedaction).seq > seen.seq) at -= 1;
+  if (list[at - 1]?.seq === seen.seq) return;
+  list.splice(at, 0, seen);
+  redactions.set(seen.r.e, list);
 }
 
 /** A state after every redaction seen that lists its op, oldest first, so the result is the same whatever order the events and the op arrived in. */
@@ -109,7 +118,7 @@ function applyEvent(fold: GroupFold, op: OpRecord): void {
   }
   if (op.kind !== 'redact') return;
   const redaction = op.state as RedactState;
-  fold.redactions.set(op.seq, redaction);
+  addRedaction(fold.redactions, { seq: op.seq, r: redaction });
   const head = (redaction.ek === 'seat' ? fold.seats : fold.entities).get(redaction.e);
   if (head === undefined) return;
   head.state = redacted(
@@ -185,5 +194,33 @@ export function applyOp(fold: GroupFold, record: OpRecord): Effect {
 export function foldOps(groupId: string, ops: Iterable<OpRecord>): GroupFold {
   const fold = emptyFold(groupId);
   for (const op of ops) applyOp(fold, op);
+  return fold;
+}
+
+/** What a phone stores of a fold: its heads and the redactions seen, in any order. */
+export type StoredFold = {
+  readonly headSeq: number;
+  readonly group: Head | null;
+  readonly seats: Iterable<readonly [string, Head]>;
+  readonly entities: Iterable<readonly [string, Head]>;
+  readonly redactions: Iterable<SeenRedaction>;
+};
+
+/**
+ * A fold made from stored heads, as each was when it was stored, already rewritten by the redactions
+ * seen until then. The exact sums are added up again from the effects of the live heads, so they are
+ * never stored and cannot drift from the rows. Files purged earlier are not in it. The heads are
+ * copied, because the fold rewrites its own.
+ */
+export function foldFromHeads(groupId: string, stored: StoredFold): GroupFold {
+  const fold = emptyFold(groupId);
+  fold.headSeq = stored.headSeq;
+  fold.group = stored.group === null ? null : { ...stored.group };
+  for (const [id, head] of stored.seats) fold.seats.set(id, { ...head });
+  for (const [id, head] of stored.entities) {
+    fold.entities.set(id, { ...head });
+    if (!head.deleted && head.effect !== null) addToSums(fold.sums, head.effect);
+  }
+  for (const seen of stored.redactions) addRedaction(fold.redactions, seen);
   return fold;
 }

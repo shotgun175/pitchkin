@@ -25,18 +25,19 @@ CREATE TABLE IF NOT EXISTS accounts (
   event_seq INTEGER NOT NULL DEFAULT 0,
   rev INTEGER NOT NULL DEFAULT 1,
   pw_updated_at INTEGER NULL,
+  alerted_at INTEGER NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (id)
 );
 
+CREATE INDEX IF NOT EXISTS accounts_email ON accounts (email COLLATE NOCASE) WHERE email IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS auth_links (
   issuer TEXT NOT NULL,
   subject TEXT NOT NULL,
   account_id TEXT NOT NULL,
-  email TEXT NULL,
   created_at INTEGER NOT NULL,
-  last_used_at INTEGER NULL,
   PRIMARY KEY (issuer, subject)
 );
 
@@ -72,7 +73,6 @@ CREATE TABLE IF NOT EXISTS devices (
   account_id TEXT NULL REFERENCES accounts (id) ON DELETE CASCADE,
   session_epoch INTEGER NULL,
   auth_at INTEGER NULL,
-  challenge_hash BLOB NULL,
   label TEXT NULL,
   locale TEXT NULL,
   created_at INTEGER NOT NULL,
@@ -83,10 +83,13 @@ CREATE TABLE IF NOT EXISTS devices (
   push_p256dh TEXT NULL,
   push_auth TEXT NULL,
   push_failures INTEGER NOT NULL DEFAULT 0,
+  push_failed_at INTEGER NULL,
   ops_day TEXT NULL,
   ops_n INTEGER NOT NULL DEFAULT 0,
+  ops_bytes INTEGER NOT NULL DEFAULT 0,
   rows_day TEXT NULL,
   rows_n INTEGER NOT NULL DEFAULT 0,
+  old_secret_hash BLOB NULL,
   PRIMARY KEY (id)
 );
 
@@ -102,12 +105,18 @@ CREATE TABLE IF NOT EXISTS groups (
   balances TEXT NOT NULL DEFAULT '{}',
   link_secret TEXT NULL,
   link_epoch INTEGER NOT NULL DEFAULT 1,
+  join_epoch INTEGER NOT NULL DEFAULT 0,
   epoch INTEGER NOT NULL DEFAULT 1,
   created_by TEXT NULL,
   created_at INTEGER NOT NULL,
   last_activity_at INTEGER NOT NULL,
   quota_day TEXT NULL,
   quota_base_seq INTEGER NULL,
+  quota_bytes INTEGER NOT NULL DEFAULT 0,
+  quota_guest_resets INTEGER NOT NULL DEFAULT 0,
+  quota_account_resets INTEGER NOT NULL DEFAULT 0,
+  quota_guest_deletes INTEGER NOT NULL DEFAULT 0,
+  quota_account_deletes INTEGER NOT NULL DEFAULT 0,
   deleted_at INTEGER NULL,
   purge_after INTEGER NULL,
   purging_at INTEGER NULL,
@@ -127,7 +136,7 @@ CREATE TABLE IF NOT EXISTS guest_grants (
   PRIMARY KEY (device_id, group_id)
 );
 
-CREATE INDEX IF NOT EXISTS guest_grants_group ON guest_grants (group_id);
+CREATE INDEX IF NOT EXISTS guest_grants_group ON guest_grants (group_id, link_epoch);
 
 CREATE TABLE IF NOT EXISTS invites (
   id TEXT NOT NULL,
@@ -191,12 +200,15 @@ CREATE TABLE IF NOT EXISTS seats (
   merged_into TEXT NULL,
   rev INTEGER NOT NULL DEFAULT 1,
   last_seq INTEGER NOT NULL,
+  created_seq INTEGER NOT NULL,
+  created_op_id TEXT NOT NULL,
   claimed_at INTEGER NULL,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (group_id, id)
 );
 
-CREATE INDEX IF NOT EXISTS seats_account ON seats (account_id) WHERE account_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS seats_account ON seats (account_id, group_id) WHERE account_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS seats_active ON seats (group_id, account_id, id, name) WHERE status = 'active';
 
 CREATE TABLE IF NOT EXISTS ops (
   group_id TEXT NOT NULL REFERENCES groups (id),
@@ -269,8 +281,7 @@ CREATE TABLE IF NOT EXISTS receipt_slots (
   status TEXT NOT NULL,
   bytes_used INTEGER NOT NULL DEFAULT 0,
   file_count INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL,
-  full_at INTEGER NULL
+  created_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS jobs (
@@ -283,11 +294,15 @@ CREATE TABLE IF NOT EXISTS jobs (
   attempts INTEGER NOT NULL DEFAULT 0,
   locked_until INTEGER NULL,
   last_error TEXT NULL,
+  rank INTEGER NOT NULL DEFAULT 2,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (id)
 );
 
-CREATE INDEX IF NOT EXISTS jobs_due ON jobs (due_at);
+CREATE INDEX IF NOT EXISTS jobs_group ON jobs (group_id) WHERE group_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS jobs_heavy ON jobs (due_at) WHERE kind IN ('purge_group', 'purge_account', 'bulk', 'filepurge');
+CREATE INDEX IF NOT EXISTS jobs_alert ON jobs (ref_id, rank, due_at) WHERE kind = 'alert';
+CREATE INDEX IF NOT EXISTS jobs_light ON jobs (due_at) WHERE kind NOT IN ('alert', 'purge_group', 'purge_account', 'bulk', 'filepurge');
 
 CREATE TABLE IF NOT EXISTS fx_rates (
   day TEXT NOT NULL,

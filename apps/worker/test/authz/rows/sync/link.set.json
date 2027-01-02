@@ -1,0 +1,15 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "link.set",
+      "as": "op",
+      "lands": ["groups.link_secret"]
+    },
+    {
+      "case": "link.set, off",
+      "as": "op",
+      "lands": ["groups.link_secret"]
+    }
+  ]
+}

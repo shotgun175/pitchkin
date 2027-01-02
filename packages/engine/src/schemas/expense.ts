@@ -89,7 +89,7 @@ export const SplitSchema = v.variant(
 /** A split, by method. */
 export type Split = v.InferOutput<typeof SplitSchema>;
 
-/** One item line of an itemized bill (spec 7.8): qty is thousandths and for display only. */
+/** One item line of an itemized bill (spec 7.8): qty is thousandths and for display only; a claim is a share weight. */
 export const ItemLineSchema = v.strictObject(
   {
     id: lineId,
@@ -101,7 +101,7 @@ export const ItemLineSchema = v.strictObject(
     base: v.exactOptional(v.picklist(['items', 'items_tax'], 'enum')),
     target: v.exactOptional(lineId),
     taxable: flag,
-    claims: seatMap(count),
+    claims: seatMap(shareWeight),
     scanRef: v.exactOptional(wholeNumber(0, 99, 'amount')),
   },
   'type',

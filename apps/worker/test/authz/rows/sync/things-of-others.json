@@ -1,0 +1,93 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "comment.add on a bill of another group",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "target_missing"
+    },
+    {
+      "case": "expense.put with a name of another group",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "seat_unknown"
+    },
+    {
+      "case": "expense.put over a bill of another group",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "target_missing"
+    },
+    {
+      "case": "expense.delete of a bill of another group",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "target_missing"
+    },
+    {
+      "case": "comment.delete of a comment of another group",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "target_missing"
+    },
+    {
+      "case": "seat.set of a name of another group",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "target_missing"
+    },
+    {
+      "case": "undo of a bill of another group",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "target_missing"
+    },
+    {
+      "case": "version.restore of a bill of another group",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "target_missing"
+    }
+  ]
+}

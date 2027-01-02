@@ -3,8 +3,12 @@
   "compilerOptions": {
     "composite": true,
     "emitDeclarationOnly": true,
-    "rootDir": ".",
-    "outDir": "dist"
+    "rootDir": "../..",
+    "outDir": "dist",
+    "lib": ["es2023", "esnext.typedarrays"],
+    "types": ["@cloudflare/workers-types"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "package.json"]
+  "files": ["../../package.json"],
+  "include": ["src/**/*.ts", "worker-configuration.d.ts"],
+  "references": [{ "path": "../../packages/engine" }, { "path": "../../packages/db" }]
 }

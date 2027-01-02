@@ -10,14 +10,20 @@
     "apps/*"
   ],
   "engines": {
-    "node": ">=22.17"
+    "node": ">=22.19"
   },
   "scripts": {
-    "typecheck": "tsc -b && tsc -p tsconfig.tools.json",
+    "dev": "node scripts/dev.mjs",
+    "dev:account": "node scripts/dev-account.mjs",
+    "dev:keys": "node scripts/gen-dev-vars.mjs",
+    "typecheck": "npm run types:worker && tsc -b && tsc -p tsconfig.tools.json",
+    "types:worker": "wrangler types apps/worker/worker-configuration.d.ts --include-runtime=false",
     "test": "vitest run",
     "test:scripts": "vitest run --project scripts",
     "test:engine": "vitest run --project engine-node --coverage && vitest run --project engine-workerd --project engine-webkit",
     "test:worker": "vitest run --project worker",
+    "test:sim:nightly": "vitest run --project worker apps/worker/test/sim/model.test.ts apps/worker/test/sim/stories.test.ts",
+    "test:cost": "vitest run --project worker apps/worker/test/budgets/cost-day.test.ts",
     "test:app": "vitest run --project app-node",
     "test:windows": "vitest run --project scripts --project engine-node --project app-node",
     "lint": "eslint . --max-warnings=0",
@@ -34,9 +40,13 @@
     "check:workflows": "node scripts/workflow-lint.mjs",
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
     "test:db": "vitest run --project db",
+    "db:local": "node scripts/db-local.mjs",
     "db:snapshot": "node scripts/db-snapshot.mjs",
     "check:migrations": "node scripts/migration-lint.mjs && node scripts/db-snapshot.mjs --check && node scripts/migration-check.mjs",
-    "check:append-only": "node scripts/append-only.mjs"
+    "check:append-only": "node scripts/append-only.mjs",
+    "check:owner-sql": "node scripts/owner-sql-check.mjs",
+    "check:bundle": "node scripts/bundle-check.mjs",
+    "test:compat": "node scripts/compat.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",
@@ -53,6 +63,7 @@
     "prettier": "3.9.10",
     "typescript": "6.0.3",
     "typescript-eslint": "8.71.2",
-    "vitest": "4.1.12"
+    "vitest": "4.1.12",
+    "wrangler": "4.173.1"
   }
 }

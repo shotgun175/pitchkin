@@ -1,0 +1,10 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "undo",
+      "as": "op",
+      "lands": ["entities.rev"]
+    }
+  ]
+}

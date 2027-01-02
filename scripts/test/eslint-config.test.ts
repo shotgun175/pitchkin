@@ -173,10 +173,11 @@ describe('eslint.config.js (spec 12.2)', () => {
   it('keeps Cloudflare types in the adapters under ports/', async () => {
     const code =
       "import type { D1Database } from '@cloudflare/workers-types'; export type Db = D1Database;";
-    expect(await ruleIds('apps/worker/src/handlers/sync.ts', code)).toEqual([
-      'no-restricted-imports',
-      'no-restricted-syntax',
-    ]);
+    for (const folder of ['handlers', 'auth', 'push', 'jobs', 'write', 'sync'])
+      expect(await ruleIds(`apps/worker/src/${folder}/x.ts`, code), folder).toEqual([
+        'no-restricted-imports',
+        'no-restricted-syntax',
+      ]);
     expect(await ruleIds('apps/worker/src/ports/db.ts', code)).toEqual([]);
   });
 
@@ -263,6 +264,43 @@ describe('eslint.config.js (spec 12.2)', () => {
     for (const code of [
       "export const path = (parts: string[]) => 'a/' + parts.join('/');",
       'export const f = (ids: string[]) => { const list = JSON.stringify(ids); return [`SELECT value FROM json_each(?1)`, list]; };',
+    ])
+      expect(await ruleIds('apps/worker/src/handlers/seats.ts', code), code).toEqual([]);
+  });
+
+  it('flags every way to put a value into a statement, whatever its case', async () => {
+    for (const code of [
+      'export const f = (t: string) => `Select * from ${t}`;',
+      'export const f = (t: string) => `sElEcT a, b as c from ${t}`;',
+      'export const f = (t: string) => `Delete From ${t}`;',
+      'export const f = (t: string) => `DELETE FROM ${t}`;',
+      'export const f = (t: string) => `UPDATE ${t} SET a = 1`;',
+      'export const f = (t: string) => `INSERT INTO ${t} VALUES (1)`;',
+      'export const f = (t: string) => `INSERT OR IGNORE INTO ${t} VALUES (1)`;',
+      'export const f = (t: string) => `DROP TABLE ${t}`;',
+      'export const f = (t: string) => `drop table if exists ${t}`;',
+      'export const f = (t: string) => `DROP INDEX ${t}`;',
+      'export const f = (t: string) => `PRAGMA ${t}`;',
+      "export const f = (t: string) => 'pragma table_info(' + t + ')';",
+      'export const f = (t: string) => `CREATE TABLE ${t} (a TEXT)`;',
+      'export const f = (t: string) => `CREATE UNIQUE INDEX ${t} ON t (a)`;',
+      'export const f = (t: string) => `ALTER TABLE ${t} ADD COLUMN a TEXT`;',
+      "export const f = (t: string) => 'SELECT * FROM '.concat(t);",
+      "export const f = (t: string) => 'SELECT '.concat('* FROM ').concat(t);",
+      'export const f = (t: string) => `select id from `.concat(t);',
+    ])
+      for (const path of ['apps/worker/src/handlers/seats.ts', 'packages/db/src/rows.ts'])
+        expect(await ruleIds(path, code), code).toEqual(['pitchkin/no-joined-sql']);
+  });
+
+  it('leaves route names, and lists of whole statements, alone', async () => {
+    for (const code of [
+      'export const f = (id: string) => `DELETE /api/groups/${id}`;',
+      "export const f = (path: string) => 'DELETE ' + path;",
+      'export const f = (path: string) => `UPDATE ${path}`;',
+      'export const f = (path: string) => `INSERT ${path}`;',
+      "export const f = (path: string) => 'DELETE '.concat(path);",
+      "export const f = (all: string[]) => all.concat('SELECT id FROM t');",
     ])
       expect(await ruleIds('apps/worker/src/handlers/seats.ts', code), code).toEqual([]);
   });

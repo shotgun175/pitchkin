@@ -1,0 +1,28 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "comment.add",
+      "as": "op",
+      "lands": ["entities"]
+    },
+    {
+      "case": "comment.add beside a place by the link",
+      "as": "op",
+      "why": "Where an account has a name of its own, it acts by that and not as the guest that its phone is as well.",
+      "lands": ["entities"]
+    },
+    {
+      "case": "comment.add with the id of its group",
+      "as": "op",
+      "why": "A comment is found by its id, which must be of nothing else in the group.",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "id_taken"
+    }
+  ]
+}

@@ -23,7 +23,7 @@ Open an issue (a bug report or an idea) before you write code, and wait for a re
    git config user.email "ID+username@users.noreply.github.com"
    ```
 
-[handbook/getting-started.md](handbook/getting-started.md) has the details.
+[handbook/getting-started.md](handbook/getting-started.md) has the details, and shows how to run the server on your computer. [handbook/architecture.md](handbook/architecture.md) explains how it works and how to add a route, an op kind, a job or a row of the authorization matrix.
 
 ## Branches and commits
 

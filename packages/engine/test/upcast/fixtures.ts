@@ -7,6 +7,8 @@ import eng1SharesTwoOneOne from './eng/1/shares-two-one-one.json';
 import eng1YenTwoWay from './eng/1/yen-two-way.json';
 import v1CommentAdd from './v1/comment.add.json';
 import v1CommentDelete from './v1/comment.delete.json';
+import v1DeviceJoin from './v1/device.join.json';
+import v1DeviceSignout from './v1/device.signout.json';
 import v1ExpenseDelete from './v1/expense.delete.json';
 import v1ExpensePut from './v1/expense.put.json';
 import v1FilePurge from './v1/file.purge.json';
@@ -14,6 +16,8 @@ import v1GroupCreate from './v1/group.create.json';
 import v1GroupDelete from './v1/group.delete.json';
 import v1GroupRestore from './v1/group.restore.json';
 import v1GroupSet from './v1/group.set.json';
+import v1LinkReset from './v1/link.reset.json';
+import v1LinkSet from './v1/link.set.json';
 import v1Redact from './v1/redact.json';
 import v1SeatAdd from './v1/seat.add.json';
 import v1SeatClaim from './v1/seat.claim.json';
@@ -62,6 +66,10 @@ export const OP_FIXTURES: Readonly<Record<number, Readonly<Record<string, Frozen
     'comment.delete': v1CommentDelete,
     undo: v1Undo,
     'version.restore': v1VersionRestore,
+    'device.join': v1DeviceJoin,
+    'device.signout': v1DeviceSignout,
+    'link.set': v1LinkSet,
+    'link.reset': v1LinkReset,
     redact: v1Redact,
     'file.purge': v1FilePurge,
   },

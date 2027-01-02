@@ -14,7 +14,10 @@ export function equalShares(total: bigint, seats: readonly string[]): Map<string
   return new Map(seats.map((seat) => [seat, each]));
 }
 
-/** Exact shares of a shares split, pro rata to each seat's weight; null when no weight is above zero. */
+/**
+ * Exact shares of a shares split, pro rata to each seat's weight, all over one denominator, the sum of the
+ * weights; null when no weight is above zero.
+ */
 export function weightedShares(
   total: bigint,
   weights: Readonly<Record<string, number>>,
@@ -23,7 +26,7 @@ export function weightedShares(
   for (const weight of Object.values(weights)) sum += BigInt(weight);
   if (sum === 0n) return null;
   return new Map(
-    Object.entries(weights).map(([seat, weight]) => [seat, ratio(total * BigInt(weight), sum)]),
+    Object.entries(weights).map(([seat, weight]) => [seat, { n: total * BigInt(weight), d: sum }]),
   );
 }
 

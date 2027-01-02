@@ -1,0 +1,16 @@
+{
+  "challenge": "ziw9Zo5TBPicf4etlGxmdzekp5U2ut-p4vZyWVk0plw",
+  "response": {
+    "authenticatorAttachment": "platform",
+    "clientExtensionResults": {},
+    "id": "Jz-bFPVTkMCM6x5JVzc4bbSg85GZvgDUQL7q18jcdlc",
+    "rawId": "Jz-bFPVTkMCM6x5JVzc4bbSg85GZvgDUQL7q18jcdlc",
+    "response": {
+      "authenticatorData": "SZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2MFAAAAAg",
+      "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoieml3OVpvNVRCUGljZjRldGxHeG1kemVrcDVVMnV0LXA0dlp5V1ZrMHBsdyIsIm9yaWdpbiI6Imh0dHA6Ly9sb2NhbGhvc3Q6NTE3MyIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+      "signature": "MEYCIQD9kMcpiCi-JvO8f3jEMI_GIigYmkvdI7MOAXf193Xg5QIhANZ2PDPXJwPQsd-EJKguWWkhvqUcmIJ24DzW9dMJxTqD",
+      "userHandle": "TBaINvzlciII6ikSQvJM-A"
+    },
+    "type": "public-key"
+  }
+}

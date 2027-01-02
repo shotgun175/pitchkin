@@ -1,0 +1,19 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "..",
+    "outDir": "../dist/test",
+    "lib": ["es2023", "esnext.typedarrays"],
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types", "node"]
+  },
+  "include": ["**/*.ts", "fixtures/**/*.json", "../worker-configuration.d.ts"],
+  "references": [
+    { "path": ".." },
+    { "path": "../../../packages/engine" },
+    { "path": "../../../packages/db" },
+    { "path": "../../../packages/testkit" },
+    { "path": "../../../packages/testkit/sync-sim" }
+  ]
+}

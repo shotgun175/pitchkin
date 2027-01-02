@@ -1,0 +1,7 @@
+{
+  "kind": "device.signout",
+  "entity_kind": "event",
+  "entity_id": "0199f2a0-0000-7000-8000-0000000000aa",
+  "schema_v": 1,
+  "state": { "s": "s000000002", "ds": ["Zk3_aB-9xQ2mN7pL"], "by": "member" }
+}

@@ -1,0 +1,18 @@
+{
+  "challenge": "ZNN2GfowGWJG_wYJYvJcf_aAkgLL42FQb7O1aN1tvE0",
+  "response": {
+    "authenticatorAttachment": "platform",
+    "clientExtensionResults": {},
+    "id": "1sBrqCAItuoNYWL1TuKvQXWkfq2GhgUX4XLbGBneVds",
+    "rawId": "1sBrqCAItuoNYWL1TuKvQXWkfq2GhgUX4XLbGBneVds",
+    "response": {
+      "attestationObject": "o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YVkBZ0mWDeWIDoxodDQXD2R2YFuP5K65ooYyx5lc87qDHZdjRQAAAAEBAgMEBQYHCAECAwQFBgcIACDWwGuoIAi26g1hYvVO4q9BdaR-rYaGBRfhctsYGd5V26QBAwM5AQAgWQEAvuuMgTx75E2rijMiwUQg4uQrz19XOGHpxDfaZd_Kho4eSqpqKeNuUT1nsuqAWvUDiOb2a3byqBJYlRmjb7lBXV41O0BFOXp9xUh0Mhxl1aXoN8R20gcYgRLV3Uo_o0o4VP4EkX4qD3v-Zb5c3io4gbhWPVmORvd3G9zwIlJ2g4KFL_xp_8FamNLtjbFsCQbA5cvIawQya_TQY57XBNvaXIX06gYNDLQWBAnzVvG_zlP9Cq96egfx9UHbynZMHpUesOVZRzjxkeLrj-Bovl3GiV1IJOY6NDgE20QGo5LE8yXXr7kR5hyCupSHnf96U7JKrnndmfK4D-ODLS3a5JWSCyFDAQAB",
+      "authenticatorData": "SZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2NFAAAAAQECAwQFBgcIAQIDBAUGBwgAINbAa6ggCLbqDWFi9U7ir0F1pH6thoYFF-Fy2xgZ3lXbpAEDAzkBACBZAQC-64yBPHvkTauKMyLBRCDi5CvPX1c4YenEN9pl38qGjh5Kqmop425RPWey6oBa9QOI5vZrdvKoEliVGaNvuUFdXjU7QEU5en3FSHQyHGXVpeg3xHbSBxiBEtXdSj-jSjhU_gSRfioPe_5lvlzeKjiBuFY9WY5G93cb3PAiUnaDgoUv_Gn_wVqY0u2NsWwJBsDly8hrBDJr9NBjntcE29pchfTqBg0MtBYECfNW8b_OU_0Kr3p6B_H1QdvKdkwelR6w5VlHOPGR4uuP4Gi-XcaJXUgk5jo0OATbRAajksTzJdevuRHmHIK6lIed_3pTskqued2Z8rgP44MtLdrklZILIUMBAAE",
+      "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiWk5OMkdmb3dHV0pHX3dZSll2SmNmX2FBa2dMTDQyRlFiN08xYU4xdHZFMCIsIm9yaWdpbiI6Imh0dHA6Ly9sb2NhbGhvc3Q6NTE3MyIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+      "publicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvuuMgTx75E2rijMiwUQg4uQrz19XOGHpxDfaZd_Kho4eSqpqKeNuUT1nsuqAWvUDiOb2a3byqBJYlRmjb7lBXV41O0BFOXp9xUh0Mhxl1aXoN8R20gcYgRLV3Uo_o0o4VP4EkX4qD3v-Zb5c3io4gbhWPVmORvd3G9zwIlJ2g4KFL_xp_8FamNLtjbFsCQbA5cvIawQya_TQY57XBNvaXIX06gYNDLQWBAnzVvG_zlP9Cq96egfx9UHbynZMHpUesOVZRzjxkeLrj-Bovl3GiV1IJOY6NDgE20QGo5LE8yXXr7kR5hyCupSHnf96U7JKrnndmfK4D-ODLS3a5JWSCwIDAQAB",
+      "publicKeyAlgorithm": -257,
+      "transports": ["internal"]
+    },
+    "type": "public-key"
+  }
+}

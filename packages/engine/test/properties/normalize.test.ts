@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import { describe, it } from 'vitest';
 import { text as textSchema } from '../../src/schemas/common';
 import { parseWith } from '../../src/schemas/issues';
-import { normalizeText, type TextKind } from '../../src/text/normalize';
+import { normalizeText, utf8Length, type TextKind } from '../../src/text/normalize';
 
 const kindArb: fc.Arbitrary<TextKind> = fc.constantFrom('line', 'multiline');
 const BIDI = /[\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200E}\u{200F}\u{61C}]/u;
@@ -59,7 +59,7 @@ describe('name normalization (spec 7.11, M22)', () => {
     );
   });
 
-  it('never accepts text longer than 16 code units for each grapheme of its limit', () => {
+  it('never accepts text of more bytes than its limit allows', () => {
     const longArb = fc
       .tuple(
         unicodeTextArb,
@@ -77,7 +77,7 @@ describe('name normalization (spec 7.11, M22)', () => {
         fc.integer({ min: 1, max: 8 }),
         (text, kind, limit) => {
           const result = parseWith(textSchema(kind, limit), text);
-          return !result.ok || result.value.length <= limit * 16;
+          return !result.ok || utf8Length(result.value) <= limit * (kind === 'line' ? 16 : 4);
         },
       ),
     );

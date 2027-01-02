@@ -1,7 +1,7 @@
-import { balancesOf, foldOps, type OpRecord } from '@pitchkin/engine';
+import { balancesOf, foldOps, validateOpState, type OpRecord } from '@pitchkin/engine';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { GroupScript, scriptArb } from '../src/script';
+import { everyCommandsArb, GroupScript, runScript, scriptArb } from '../src/script';
 
 const GROUP = '0199f2a0-0000-7000-8000-0000000000aa';
 const E1 = '0199f2a0-0000-7000-8000-000000000001';
@@ -64,6 +64,31 @@ describe('GroupScript (spec 12.11)', () => {
     expect(() => script.redact({ id: E1, kind: 'expense' }, { d: 'x' })).toThrow(
       'nothing to redact',
     );
+  });
+
+  it('claims, merges and forgets names, and erases the words of a bill and a comment', () => {
+    const script = new GroupScript(GROUP);
+    const [ana, bo, c1] = ['s000000001', 's000000002', '0199f2a0-0000-7000-8000-0000000000c1'];
+    script.createGroup();
+    script.addSeat(ana, 'Ana');
+    script.addSeat(bo, 'Bo');
+    script.setHousehold(ana, 'Maple Street');
+    expect(script.claimSeat(ana, GROUP).state).toMatchObject({ name: 'Ana', acct: GROUP });
+    expect(script.mergeSeat(bo, ana).state).toEqual({ name: 'Bo', st: 'merged', into: ana });
+    script.addComment(c1, E1, 'Thanks');
+    const erased = script.redact({ id: c1, kind: 'comment' }, { text: '(erased)' });
+    expect(erased.state).toMatchObject({ ek: 'comment', seqs: [7], set: { text: '(erased)' } });
+    expect(script.head(c1)?.state).toEqual({ on: E1, text: '(erased)' });
+    const event = script.forgetSeat(ana);
+    expect(event.state).toMatchObject({ seqs: [2, 4, 5, 9], unset: ['hh'] });
+    expect(script.head(ana)?.kind).toBe('seat.forget');
+    expect(JSON.stringify(script.ops)).not.toMatch(/"Ana"|Maple/);
+  });
+
+  it('writes only states that the engine accepts', () => {
+    for (const commands of fc.sample(everyCommandsArb, { numRuns: 100, seed: 1 }))
+      for (const op of runScript(GROUP, commands).ops)
+        expect(validateOpState(op), `${op.kind} ${op.seq}`).toMatchObject({ ok: true });
   });
 
   it('makes scripts whose folds stay zero-sum', () => {

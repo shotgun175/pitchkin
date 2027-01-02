@@ -1,0 +1,51 @@
+{
+  "route": "POST /api/auth/recovery",
+  "rows": [
+    {
+      "case": "base",
+      "as": "none",
+      "own": {
+        "accounts": "409 already_signed_in",
+        "account": "ok"
+      },
+      "lands": {
+        "ok": ["devices", "account_events", "accounts.event_seq", "recovery_codes.used_at"],
+        "guests": [
+          "devices.account_id",
+          "devices.secret_hash",
+          "account_events",
+          "accounts.event_seq",
+          "recovery_codes.used_at"
+        ],
+        "accounts": [
+          "devices.auth_at",
+          "devices.secret_hash",
+          "account_events",
+          "accounts.event_seq",
+          "recovery_codes.used_at"
+        ]
+      }
+    },
+    {
+      "case": "a code that nobody has",
+      "as": "none",
+      "own": {
+        "ok": "401 code_invalid"
+      }
+    },
+    {
+      "case": "the code of a deactivated account",
+      "as": "none",
+      "own": {
+        "ok": "401 code_invalid"
+      }
+    },
+    {
+      "case": "a code that was used",
+      "as": "none",
+      "own": {
+        "ok": "401 code_invalid"
+      }
+    }
+  ]
+}

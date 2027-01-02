@@ -1,0 +1,88 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "an op that says who acts",
+      "as": "op",
+      "why": "Who acts comes from the session. An op that names a seat, a kind, an account or a device of its own is not valid, and nothing is written.",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "invalid"
+    },
+    {
+      "case": "an op of a kind that no phone sends",
+      "as": "op",
+      "why": "Nobody claims a name by an op of the phone.",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "kind_not_supported"
+    },
+    {
+      "case": "ops that another account queued",
+      "as": "device",
+      "why": "The phone has not noticed that somebody else signed in on it, so nothing it queued may go out in that name.",
+      "own": {
+        "ok": "result 409 busy"
+      }
+    },
+    {
+      "case": "ops that another device queued",
+      "as": "device",
+      "own": {
+        "ok": "result 409 busy"
+      }
+    },
+    {
+      "case": "an op that says its actor_seat_id",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "invalid"
+    },
+    {
+      "case": "an op that says its actor_kind",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "invalid"
+    },
+    {
+      "case": "an op that says its account_id",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "invalid"
+    },
+    {
+      "case": "an op that says its device_id",
+      "as": "op",
+      "own": {
+        "ok": "result 422 rejected"
+      },
+      "other": {
+        "ok": "result 422 rejected"
+      },
+      "reason": "invalid"
+    }
+  ]
+}

@@ -30,6 +30,7 @@ CREATE TABLE accounts (
   event_seq INTEGER NOT NULL DEFAULT 0,
   rev INTEGER NOT NULL DEFAULT 1,
   pw_updated_at INTEGER NULL,
+  alerted_at INTEGER NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (id)
@@ -39,9 +40,7 @@ CREATE TABLE auth_links (
   issuer TEXT NOT NULL,
   subject TEXT NOT NULL,
   account_id TEXT NOT NULL,
-  email TEXT NULL,
   created_at INTEGER NOT NULL,
-  last_used_at INTEGER NULL,
   PRIMARY KEY (issuer, subject)
 );
 
@@ -90,7 +89,6 @@ CREATE TABLE devices (
   account_id TEXT NULL REFERENCES accounts (id) ON DELETE CASCADE,
   session_epoch INTEGER NULL,
   auth_at INTEGER NULL,
-  challenge_hash BLOB NULL,
   label TEXT NULL,
   locale TEXT NULL,
   created_at INTEGER NOT NULL,
@@ -101,10 +99,13 @@ CREATE TABLE devices (
   push_p256dh TEXT NULL,
   push_auth TEXT NULL,
   push_failures INTEGER NOT NULL DEFAULT 0,
+  push_failed_at INTEGER NULL,
   ops_day TEXT NULL,
   ops_n INTEGER NOT NULL DEFAULT 0,
+  ops_bytes INTEGER NOT NULL DEFAULT 0,
   rows_day TEXT NULL,
   rows_n INTEGER NOT NULL DEFAULT 0,
+  old_secret_hash BLOB NULL,
   PRIMARY KEY (id)
 );
 
@@ -168,12 +169,18 @@ CREATE TABLE groups (
   balances TEXT NOT NULL DEFAULT '{}',
   link_secret TEXT NULL,
   link_epoch INTEGER NOT NULL DEFAULT 1,
+  join_epoch INTEGER NOT NULL DEFAULT 0,
   epoch INTEGER NOT NULL DEFAULT 1,
   created_by TEXT NULL,
   created_at INTEGER NOT NULL,
   last_activity_at INTEGER NOT NULL,
   quota_day TEXT NULL,
   quota_base_seq INTEGER NULL,
+  quota_bytes INTEGER NOT NULL DEFAULT 0,
+  quota_guest_resets INTEGER NOT NULL DEFAULT 0,
+  quota_account_resets INTEGER NOT NULL DEFAULT 0,
+  quota_guest_deletes INTEGER NOT NULL DEFAULT 0,
+  quota_account_deletes INTEGER NOT NULL DEFAULT 0,
   deleted_at INTEGER NULL,
   purge_after INTEGER NULL,
   purging_at INTEGER NULL,
@@ -217,6 +224,7 @@ CREATE TABLE jobs (
   attempts INTEGER NOT NULL DEFAULT 0,
   locked_until INTEGER NULL,
   last_error TEXT NULL,
+  rank INTEGER NOT NULL DEFAULT 2,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (id)
 );
@@ -272,8 +280,7 @@ CREATE TABLE receipt_slots (
   status TEXT NOT NULL,
   bytes_used INTEGER NOT NULL DEFAULT 0,
   file_count INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL,
-  full_at INTEGER NULL
+  created_at INTEGER NOT NULL
 );
 
 CREATE TABLE recovery_codes (
@@ -294,6 +301,8 @@ CREATE TABLE seats (
   merged_into TEXT NULL,
   rev INTEGER NOT NULL DEFAULT 1,
   last_seq INTEGER NOT NULL,
+  created_seq INTEGER NOT NULL,
+  created_op_id TEXT NOT NULL,
   claimed_at INTEGER NULL,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (group_id, id)
@@ -306,14 +315,41 @@ CREATE TABLE usage_daily (
   PRIMARY KEY (day, metric)
 );
 
+CREATE INDEX accounts_email ON accounts (email COLLATE NOCASE) WHERE email IS NOT NULL;
+
 CREATE INDEX devices_account ON devices (account_id) WHERE account_id IS NOT NULL;
 
-CREATE INDEX guest_grants_group ON guest_grants (group_id);
+CREATE INDEX guest_grants_group ON guest_grants (group_id, link_epoch);
 
 CREATE INDEX invites_creator ON invites (created_by);
 
-CREATE INDEX jobs_due ON jobs (due_at);
+CREATE INDEX jobs_alert ON jobs (ref_id, rank, due_at) WHERE kind = 'alert';
+
+CREATE INDEX jobs_group ON jobs (group_id) WHERE group_id IS NOT NULL;
+
+CREATE INDEX jobs_heavy ON jobs (due_at) WHERE kind IN ('purge_group', 'purge_account', 'bulk', 'filepurge');
+
+CREATE INDEX jobs_light ON jobs (due_at) WHERE kind NOT IN ('alert', 'purge_group', 'purge_account', 'bulk', 'filepurge');
 
 CREATE INDEX passkeys_account ON passkeys (account_id);
 
-CREATE INDEX seats_account ON seats (account_id) WHERE account_id IS NOT NULL;
+CREATE INDEX seats_account ON seats (account_id, group_id) WHERE account_id IS NOT NULL;
+
+CREATE INDEX seats_active ON seats (group_id, account_id, id, name) WHERE status = 'active';
+
+-- set: receipts
+
+CREATE TABLE blobs (
+  owner_id TEXT NOT NULL,
+  file_id TEXT NOT NULL,
+  part INTEGER NOT NULL DEFAULT 0,
+  data TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, file_id, part)
+);
+
+CREATE TABLE slot_meta (
+  environment TEXT NOT NULL,
+  slot INTEGER NOT NULL,
+  PRIMARY KEY (slot)
+);

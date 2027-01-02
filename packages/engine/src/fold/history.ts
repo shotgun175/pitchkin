@@ -70,3 +70,34 @@ export function applyRedaction(state: unknown, redaction: RedactState): unknown 
   for (const key of redaction.unset ?? []) delete next[key];
   return next;
 }
+
+/**
+ * Applies a redaction to an op's patch. A removed key that is there stays with the value null, which
+ * already means "removed" in a patch, because the patch also says which fields the op touched. A
+ * field the op removed stays removed.
+ */
+function redactPatch(patch: Record<string, unknown>, redaction: RedactState): typeof patch {
+  const next = { ...patch };
+  for (const [key, value] of Object.entries(redaction.set ?? {})) {
+    if (key in next && next[key] !== null) next[key] = value;
+  }
+  for (const key of redaction.unset ?? []) if (key in next) next[key] = null;
+  return next;
+}
+
+/**
+ * Applies a redaction to a whole op, state and patch, because a rename keeps the name in both. An op
+ * the redaction does not list comes back as it is.
+ */
+export function redactOp(op: OpRecord, redaction: RedactState): OpRecord {
+  const listed =
+    redaction.e === op.entity_id &&
+    redaction.ek === op.entity_kind &&
+    redaction.seqs.includes(op.seq);
+  if (!listed) return op;
+  return {
+    ...op,
+    state: applyRedaction(op.state, redaction) as Record<string, unknown>,
+    patch: op.patch === null ? null : redactPatch(op.patch, redaction),
+  };
+}

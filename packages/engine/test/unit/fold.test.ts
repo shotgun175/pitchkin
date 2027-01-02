@@ -303,7 +303,7 @@ describe('the fold (spec 7.11, T3)', () => {
     const event = script.redact({ id: S1, kind: 'seat' }, { name: 'Former member' });
     const fold = foldOps(GROUP, [event, script.ops[0] as OpRecord, before]);
     expect(fold.seats.get(S1)?.state).toEqual({ name: 'Former member', st: 'active' });
-    expect([...fold.redactions.keys()]).toEqual([3]);
+    expect([...fold.redactions]).toEqual([[S1, [{ seq: 3, r: event.state }]]]);
     expect(redactionsOf(fold, before)).toEqual([event.state]);
     expect(redactionsOf(fold, { ...before, seq: 9 })).toEqual([]);
     expect(redactionsOf(fold, { ...before, entity_id: S2 })).toEqual([]);

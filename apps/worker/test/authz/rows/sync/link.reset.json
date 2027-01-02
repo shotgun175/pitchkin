@@ -1,0 +1,62 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "link.reset",
+      "as": "op",
+      "writes": {
+        "guest_grants.notify": {
+          "whose": "group",
+          "why": "the places of the guests end, and with them what they want to be told"
+        },
+        "devices.push_endpoint": {
+          "whose": "group",
+          "why": "the phone of a guest who has no other place gets no more messages",
+          "only": "own"
+        },
+        "devices.push_p256dh": {
+          "whose": "group",
+          "why": "the phone of a guest who has no other place gets no more messages",
+          "only": "own"
+        },
+        "devices.push_auth": {
+          "whose": "group",
+          "why": "the phone of a guest who has no other place gets no more messages",
+          "only": "own"
+        }
+      },
+      "why": "The reset ends the places of all guests, also of the one who asked for it: that phone knows the new link and joins again.",
+      "gone": {
+        "own": {
+          "guestOther": "unknown",
+          "accountOther": "unknown",
+          "ownerStale": "unknown",
+          "ownerFresh": "unknown",
+          "guestRevoked": "signed_out",
+          "guestOldLink": "link_reset",
+          "guestClaimed": "claimed",
+          "accountRemoved": "removed",
+          "guest": "link_reset",
+          "guestRemoved": "removed",
+          "accountGuest": "link_reset"
+        },
+        "other": {
+          "guest": "unknown",
+          "guestRevoked": "unknown",
+          "guestOldLink": "unknown",
+          "guestClaimed": "unknown",
+          "account": "unknown",
+          "accountFresh": "unknown",
+          "accountResetFresh": "unknown",
+          "accountCodeFresh": "unknown",
+          "ownerStale": "unknown",
+          "ownerFresh": "unknown",
+          "guestOther": "link_reset",
+          "guestRemoved": "unknown",
+          "accountGuest": "unknown"
+        }
+      },
+      "lands": ["groups.link_secret", "groups.link_epoch"]
+    }
+  ]
+}

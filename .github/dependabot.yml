@@ -45,6 +45,13 @@ updates:
           - typescript-eslint
           - eslint-plugin-compat
           - prettier
+  - package-ecosystem: npm
+    directory: /tools/firebase-emulator
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -7,7 +7,7 @@ import { computeOwed } from '../../src/splits/owed';
 import { text } from '../../src/schemas/common';
 import { parseWith } from '../../src/schemas/issues';
 import { graphemeCount, isBlank, normalizeText } from '../../src/text/normalize';
-import { syncWeight } from '../../src/weight';
+import { syncNames, syncWeight } from '../../src/weight';
 
 const E1 = '0199f2a0-0000-7000-8000-000000000001';
 const GROUP = '0199f2a0-0000-7000-8000-0000000000aa';
@@ -41,6 +41,8 @@ describe('cross-runtime vectors (spec 7.11, 12.2; Review Focus 1)', () => {
       ['Sa\u{206A}\u{206F}m', 'Sam', 'Sam'],
       ['Sa\u{3164}m', 'Sam', 'Sam'],
       ['Sa\u{FFA0}m', 'Sam', 'Sam'],
+      ['Sa\u{2065}m', 'Sam', 'Sam'],
+      ['Sa\u{FFF0}\u{FFF4}\u{FFF8}m', 'Sam', 'Sam'],
       ['Sa\u{FFF9}\u{FFFB}m', 'Sam', 'Sam'],
       ['Sa\u{1BCA0}\u{1BCA3}m', 'Sam', 'Sam'],
       ['Sa\u{1D173}\u{1D17A}m', 'Sam', 'Sam'],
@@ -187,6 +189,47 @@ describe('cross-runtime vectors (spec 7.11, 12.2; Review Focus 1)', () => {
       syncWeight({ items: lines, owed: {}, split: { m: 'shares', in: 7 } }),
       syncWeight({ items: lines, owed: {}, split: 'x' }),
     ]).toEqual([9, 7, 3, 3]);
+  });
+
+  it('cuts runs of marks the same way, wherever they begin and however long they are', () => {
+    const marks = '\u{323}\u{301}\u{1D165}';
+    // At most 30 of a run go on, which shows when the last of them belongs before the others.
+    for (const [n, kept] of [
+      [29, '\u{316}\u{301}\u{301}'],
+      [30, '\u{301}\u{301}\u{301}'],
+    ] as const)
+      for (const before of ['', 'a', 'b\u{301}\u{200D}'])
+        expect(normalizeText(`${before}x${'\u{301}'.repeat(n)}\u{316}y`, 'multiline')).toBe(
+          `${before}x${kept}y`.normalize('NFC'),
+        );
+    expect(normalizeText(`x${marks.repeat(40)}y`.repeat(3), 'line')).toBe(
+      normalizeText(`x${marks.repeat(10)}y`.repeat(3), 'line'),
+    );
+  });
+
+  it('counts the names of a sync the same way', () => {
+    const creates = (s: unknown): unknown => ({ k: 'expense.put', b: 0, s });
+    const [two, three] = [
+      { a: 1, b: 2 },
+      { a: 1, b: 2, c: 3 },
+    ];
+    expect(
+      [
+        creates({ owed: three, split: { m: 'shares', in: two }, pay: [{}] }),
+        creates({ owed: {}, split: { m: 'equal', in: { seats: ['a', 'b', 'c', 'd'] } } }),
+        creates({ owed: two, pay: [{}, {}, {}, {}, {}] }),
+        { k: 'expense.put', b: 1, s: { owed: three } },
+        { k: 'undo', ek: 'expense', b: 1, u: 1 },
+        { k: 'undo', ek: 'comment', b: 1, u: 1 },
+        { k: 'seat.add', s: { name: 'x' } },
+        creates({
+          owed: two,
+          notes: '\u{1F600}'.repeat(20),
+          d: '\u{E9}\u{FB2C}\u{D800}'.repeat(4),
+        }),
+        'x',
+      ].map(syncNames),
+    ).toEqual([23, 24, 25, 220, 470, 145, 20, 25, 0]);
   });
 
   it('derives and makes ids the same way (M18)', () => {

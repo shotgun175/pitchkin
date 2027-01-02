@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import manifest from '../package.json';
+import manifest from '../../apps/worker/package.json';
 
 /**
  * Runtime packages the Worker may ship (spec 15.2), plus the two the spec names as
@@ -7,6 +7,7 @@ import manifest from '../package.json';
  * @pushforge/builder as the drop-in push alternative.
  */
 const ALLOWED_RUNTIME = [
+  '@pitchkin/db',
   '@pitchkin/engine',
   'hono',
   '@hono/standard-validator',

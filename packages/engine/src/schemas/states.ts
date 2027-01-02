@@ -5,8 +5,10 @@ import { ENGINE_VERSIONS } from '../version';
 import {
   allDifferent,
   checkAt,
+  count,
   currency,
   day,
+  DEVICE_ALIAS,
   entityId,
   exponent,
   flag,
@@ -199,3 +201,37 @@ export const FilePurgeStateSchema = v.strictObject({ id: entityId }, 'type');
 
 /** A file.purge event's state. */
 export type FilePurgeState = v.InferOutput<typeof FilePurgeStateSchema>;
+
+/** A per-group device alias. */
+const deviceAlias = v.pipe(v.string('type'), v.regex(DEVICE_ALIAS, 'device_id'));
+
+/** A device.join event's state: the name a phone joined as, and n 1 when the join added that name. */
+export const DeviceJoinStateSchema = v.strictObject({ s: seatId, n: flag }, 'type');
+
+/** A device.join event's state. */
+export type DeviceJoinState = v.InferOutput<typeof DeviceJoinStateSchema>;
+
+/** A device.signout event's state: the name, the aliases of the phones that lost it, and by whom. */
+export const DeviceSignoutStateSchema = v.strictObject(
+  {
+    s: seatId,
+    ds: v.array(deviceAlias, 'type'),
+    by: v.picklist(['claim', 'member', 'self', 'owner'], 'enum'),
+  },
+  'type',
+);
+
+/** A device.signout event's state. */
+export type DeviceSignoutState = v.InferOutput<typeof DeviceSignoutStateSchema>;
+
+/** A link.set event's state: whether joining by link is on. The secret is in no op. */
+export const LinkSetStateSchema = v.strictObject({ on: flag }, 'type');
+
+/** A link.set event's state. */
+export type LinkSetState = v.InferOutput<typeof LinkSetStateSchema>;
+
+/** A link.reset event's state: the new link epoch and how many phones it signed out of the group. */
+export const LinkResetStateSchema = v.strictObject({ le: count, ended: count }, 'type');
+
+/** A link.reset event's state. */
+export type LinkResetState = v.InferOutput<typeof LinkResetStateSchema>;

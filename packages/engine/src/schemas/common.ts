@@ -3,11 +3,12 @@ import { isObject } from '../json';
 import { MAX_AMOUNT } from '../money/amount';
 import { CURRENCY_EXPONENTS, currencyExponent } from '../money/currencies';
 import {
+  BYTES_PER_GRAPHEME,
   graphemeCount,
   isBlank,
   MAX_GROUP_SEATS,
   normalizeText,
-  UNITS_PER_GRAPHEME,
+  utf8Length,
   type TextKind,
 } from '../text/normalize';
 import { isCategory } from './categories';
@@ -161,19 +162,19 @@ export const decimalText = v.pipe(
 
 /**
  * Typed text: normalized (spec 7.11), never blank, at most limit graphemes and at most
- * UNITS_PER_GRAPHEME code units for each of them. A raw text over twice that size is refused
- * before it is normalized, so its size costs no CPU; a paste with stray spaces still fits. A blank
- * result answers name_invalid, the code of the Worker's 422. The return type is valibot's own.
+ * BYTES_PER_GRAPHEME bytes for each of them. A raw text of more than twice as many UTF-16 units is
+ * refused before it is normalized, so its size costs no CPU; a paste with stray spaces still fits. A
+ * blank result answers name_invalid, the code of the Worker's 422. The return type is valibot's own.
  */
 export function text(kind: TextKind, limit: number) {
+  const most = limit * BYTES_PER_GRAPHEME[kind];
   return v.pipe(
     v.string('type'),
-    v.check((raw: string) => raw.length <= 2 * limit * UNITS_PER_GRAPHEME, 'too_long'),
+    v.check((raw: string) => raw.length <= 2 * most, 'too_long'),
     v.transform((input: string) => normalizeText(input, kind)),
     v.check((normalized: string) => !isBlank(normalized), 'name_invalid'),
     v.check(
-      (normalized: string) =>
-        normalized.length <= limit * UNITS_PER_GRAPHEME && graphemeCount(normalized) <= limit,
+      (normalized: string) => utf8Length(normalized) <= most && graphemeCount(normalized) <= limit,
       'too_long',
     ),
   );

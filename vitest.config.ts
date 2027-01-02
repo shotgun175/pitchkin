@@ -1,3 +1,4 @@
+import { generateKeyPairSync, randomBytes, randomInt } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +11,10 @@ declare module 'vitest' {
     runtime: 'node' | 'workerd' | 'webkit';
     fcRuns: number;
     fcSeed: number;
+    simRuns: number;
+    simPhones: number;
+    simSeed: number;
+    costFull: number;
   }
 }
 
@@ -35,26 +40,48 @@ function fromEnvironment(name: string, fallback: number, least: number): number 
 /** The fast-check seed: fixed at pull request depth so a failure replays exactly. */
 const SEED = fromEnvironment('PITCHKIN_FC_SEED', 20_261_016, 0);
 
+/** Whether this is the long run of the simulator, which npm starts by its script's name in any shell. */
+const IS_LONG_SIM = process.env['npm_lifecycle_event'] === 'test:sim:nightly';
+/** Whether this is the run that plays the whole days of the cost model, started in the same way. */
+const IS_COST_RUN = process.env['npm_lifecycle_event'] === 'test:cost';
+
 /** The engine tests every runtime runs (spec 12.2): golden cases, upcasters, regressions, vectors, the runtime probe. */
 const ENGINE_EVERYWHERE = ['golden', 'upcast', 'regressions', 'vectors', 'runtime'].map(
   (folder) => `packages/engine/test/${folder}/**/*.test.ts`,
 );
 
-/** The ledger migrations for the db project's test-only binding; none until the folder exists. */
-async function ledgerMigrations(): Promise<Awaited<ReturnType<typeof readD1Migrations>>> {
-  const folder = join(ROOT, 'packages', 'db', 'migrations', 'ledger');
-  return existsSync(folder) ? readD1Migrations(folder) : [];
+/** One migration set for a test-only binding. */
+async function migrations(
+  set: 'ledger' | 'receipts',
+): Promise<Awaited<ReturnType<typeof readD1Migrations>>> {
+  return readD1Migrations(join(ROOT, 'packages', 'db', 'migrations', set));
 }
 
 /** The committed schema snapshot, compared with what local D1 builds; empty until it exists. */
-function ledgerSnapshot(): string {
+function schemaSnapshot(): string {
   const file = join(ROOT, 'packages', 'db', 'schema.snapshot.sql');
   return existsSync(file) ? readFileSync(file, 'utf8') : '';
 }
 
 /**
- * The Vitest projects (spec 12.2). New projects go after these, which are never renamed; `worker`
- * moves into workerd with cloudflareTest() once the Worker has code. Coverage is a root setting in
+ * The Worker's secrets for its tests, new on every start and never stored: a server key, and a VAPID
+ * pair as the private key in JWK form and the public key as an uncompressed point.
+ */
+function testKeys(): { SERVER_KEY: string; VAPID_PRIVATE_KEY: string; VAPID_PUBLIC_KEY: string } {
+  const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+    format: 'jwk',
+  });
+  const point = [jwk.x ?? '', jwk.y ?? ''].map((part) => Buffer.from(part, 'base64url'));
+  return {
+    SERVER_KEY: randomBytes(32).toString('base64url'),
+    VAPID_PRIVATE_KEY: JSON.stringify(jwk),
+    VAPID_PUBLIC_KEY: Buffer.concat([Buffer.of(4), ...point]).toString('base64url'),
+  };
+}
+
+/**
+ * The Vitest projects (spec 12.2). New projects go after these, which are never renamed. The Worker's
+ * tests run at the bindings and the compatibility date of wrangler.jsonc. Coverage is a root setting in
  * Vitest 4, so npm run test:engine runs engine-node alone with --coverage.
  */
 export default defineConfig({
@@ -118,7 +145,35 @@ export default defineConfig({
       },
       {
         extends: true,
-        test: { name: 'worker', include: ['apps/worker/test/**/*.test.ts'], environment: 'node' },
+        plugins: [
+          cloudflareTest(async () => ({
+            wrangler: { configPath: './wrangler.jsonc', environment: 'test' },
+            miniflare: {
+              bindings: {
+                LEDGER_MIGRATIONS: await migrations('ledger'),
+                RECEIPTS_MIGRATIONS: await migrations('receipts'),
+                ...testKeys(),
+              },
+            },
+          })),
+        ],
+        test: {
+          name: 'worker',
+          include: ['apps/worker/test/**/*.test.ts'],
+          setupFiles: ['apps/worker/test/net-guard.ts', 'apps/worker/test/setup.ts'],
+          // On a busy machine all tests stand still for seconds now and then.
+          testTimeout: 30_000,
+          provide: {
+            runtime: 'workerd',
+            fcRuns: 100,
+            fcSeed: SEED,
+            simRuns: fromEnvironment('SIM_RUNS', IS_LONG_SIM ? 20_000 : 100, 1),
+            simPhones: fromEnvironment('SIM_PHONES', IS_LONG_SIM ? 12 : 6, 3),
+            simSeed: fromEnvironment('SIM_SEED', randomInt(2 ** 31 - 1), 0),
+            // 1 also plays the two whole days of the cost model, which takes minutes.
+            costFull: fromEnvironment('COST_FULL', IS_COST_RUN ? 1 : 0, 0),
+          },
+        },
       },
       {
         extends: true,
@@ -126,6 +181,12 @@ export default defineConfig({
           name: 'app-node',
           include: ['apps/web/test/node/**/*.test.ts'],
           environment: 'node',
+          // Each run is a whole story of several phones, so fewer of them than the engine's.
+          provide: {
+            runtime: 'node',
+            fcRuns: fromEnvironment('PITCHKIN_FC_RUNS', 100, 1),
+            fcSeed: SEED,
+          },
         },
       },
       {
@@ -158,10 +219,11 @@ export default defineConfig({
           cloudflareTest(async () => ({
             miniflare: {
               compatibilityDate: COMPATIBILITY_DATE,
-              d1Databases: ['LEDGER'],
+              d1Databases: ['LEDGER', 'RECEIPTS'],
               bindings: {
-                LEDGER_MIGRATIONS: await ledgerMigrations(),
-                LEDGER_SNAPSHOT: ledgerSnapshot(),
+                LEDGER_MIGRATIONS: await migrations('ledger'),
+                RECEIPTS_MIGRATIONS: await migrations('receipts'),
+                SCHEMA_SNAPSHOT: schemaSnapshot(),
               },
             },
           })),
@@ -170,6 +232,8 @@ export default defineConfig({
           name: 'db',
           include: ['packages/db/test/**/*.test.ts'],
           setupFiles: ['packages/db/test/setup.ts'],
+          // As for the Worker.
+          testTimeout: 30_000,
         },
       },
     ],

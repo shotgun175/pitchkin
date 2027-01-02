@@ -11,9 +11,13 @@ type ColumnInfo = {
 };
 type ForeignKeyInfo = { table: string; from: string; to: string; on_delete: string };
 
-/** Runs a read on the ledger and returns its rows. */
-async function rows<T>(sql: string): Promise<T[]> {
-  return (await env.LEDGER.prepare(sql).all<T>()).results;
+/** Runs a read on the ledger with its values bound and returns its rows. */
+async function rows<T>(sql: string, ...values: string[]): Promise<T[]> {
+  return (
+    await env.LEDGER.prepare(sql)
+      .bind(...values)
+      .all<T>()
+  ).results;
 }
 
 /** Counts the rows a query returns in its n column. */
@@ -32,7 +36,7 @@ describe('the ledger schema (spec 7.1, 7.3, 12.4)', () => {
 
   it('matches rows.ts column by column: name, type, NOT NULL, default and key position', async () => {
     for (const [table, columns] of Object.entries(LEDGER_TABLES)) {
-      const info = await rows<ColumnInfo>(`PRAGMA table_info(${table})`);
+      const info = await rows<ColumnInfo>('SELECT * FROM pragma_table_info(?1)', table);
       expect(
         info.map((column) => [
           column.name,
@@ -56,9 +60,9 @@ describe('the ledger schema (spec 7.1, 7.3, 12.4)', () => {
 
   it('declares every key column NOT NULL', async () => {
     for (const table of Object.keys(LEDGER_TABLES)) {
-      for (const key of (await rows<ColumnInfo>(`PRAGMA table_info(${table})`)).filter(
-        (column) => column.pk > 0,
-      )) {
+      for (const key of (
+        await rows<ColumnInfo>('SELECT * FROM pragma_table_info(?1)', table)
+      ).filter((column) => column.pk > 0)) {
         expect(key.notnull, `${table}.${key.name}`).toBe(1);
       }
     }
@@ -66,7 +70,7 @@ describe('the ledger schema (spec 7.1, 7.3, 12.4)', () => {
 
   it('declares foreign keys exactly where rows.ts does, each with its ON DELETE', async () => {
     for (const [table, columns] of Object.entries(LEDGER_TABLES)) {
-      const keys = await rows<ForeignKeyInfo>(`PRAGMA foreign_key_list(${table})`);
+      const keys = await rows<ForeignKeyInfo>('SELECT * FROM pragma_foreign_key_list(?1)', table);
       const declared = Object.entries(columns).flatMap(([name, spec]) =>
         spec.references === null
           ? []
@@ -81,18 +85,23 @@ describe('the ledger schema (spec 7.1, 7.3, 12.4)', () => {
     }
   });
 
-  it('has exactly the six secondary indexes of spec 7.1', async () => {
+  it('has exactly the secondary indexes that are declared', async () => {
     const indexes = await rows<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(indexes.map((row) => row.name)).toEqual(Object.keys(LEDGER_INDEXES).sort());
     for (const [name, spec] of Object.entries(LEDGER_INDEXES)) {
       expect(
-        (await rows<{ name: string }>(`PRAGMA index_info(${name})`)).map((column) => column.name),
+        (await rows<{ name: string }>('SELECT * FROM pragma_index_info(?1)', name)).map(
+          (column) => column.name,
+        ),
         name,
       ).toEqual(spec.columns);
       const listed = (
-        await rows<{ name: string; partial: number }>(`PRAGMA index_list(${spec.table})`)
+        await rows<{ name: string; partial: number }>(
+          'SELECT * FROM pragma_index_list(?1)',
+          spec.table,
+        )
       ).find((index) => index.name === name);
       expect(listed?.partial === 1, name).toBe(spec.partial);
     }
@@ -121,7 +130,7 @@ describe('the ledger schema (spec 7.1, 7.3, 12.4)', () => {
         "INSERT INTO groups (id, kind, name, created_at, last_activity_at) VALUES ('fk-g1', 'group', 'Book club', 1, 1)",
       ),
       env.LEDGER.prepare(
-        "INSERT INTO seats (group_id, id, name, account_id, last_seq, created_at) VALUES ('fk-g1', 's000000001', 'Ana', 'fk-a1', 1, 1)",
+        "INSERT INTO seats (group_id, id, name, account_id, last_seq, created_seq, created_op_id, created_at) VALUES ('fk-g1', 's000000001', 'Ana', 'fk-a1', 1, 1, 'op-1', 1)",
       ),
     ]);
     await env.LEDGER.prepare("DELETE FROM accounts WHERE id = 'fk-a1'").run();

@@ -1,0 +1,29 @@
+{
+  "route": "PUT /api/push/subscription",
+  "rows": [
+    {
+      "case": "base",
+      "as": "device",
+      "why": "A guest whose place ended is nobody to push: nothing is stored for a phone that no group would write to. Its session stays, so that it may join again, and so the answer is not the one on which a phone deletes its copies.",
+      "own": {
+        "guestRevoked": "403 forbidden",
+        "guestOldLink": "403 forbidden",
+        "guestClaimed": "403 forbidden",
+        "guestRemoved": "403 forbidden"
+      },
+      "lands": ["devices.push_endpoint"]
+    },
+    {
+      "case": "the address of somebody else",
+      "as": "device",
+      "why": "Two people may use one browser. The other device keeps what it has: only devices of one account share an address by mistake.",
+      "own": {
+        "guestRevoked": "403 forbidden",
+        "guestOldLink": "403 forbidden",
+        "guestClaimed": "403 forbidden",
+        "guestRemoved": "403 forbidden"
+      },
+      "lands": ["devices.push_endpoint"]
+    }
+  ]
+}

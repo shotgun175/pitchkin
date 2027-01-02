@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { LEDGER_INDEXES, LEDGER_TABLES } from '../src/rows';
+import { LEDGER_INDEXES, LEDGER_TABLES, RECEIPT_TABLES } from '../src/rows';
 
 /** Collapses runs of whitespace, so two ways of splitting a migration into statements compare equal. */
 function collapse(sql: string): string {
@@ -18,17 +18,20 @@ function section(snapshot: string, set: string): string[] {
 }
 
 describe('the schema snapshot (spec 12.4)', () => {
-  it('is what the migrations build on local D1, object for object', async () => {
-    // The ledger's own objects: SQLite's, D1's and the migration log are left out.
-    const built = await env.LEDGER.prepare(
-      "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> 'd1_migrations'",
-    ).all<{
-      sql: string;
-    }>();
+  it.each([
+    ['ledger', env.LEDGER, { ...LEDGER_TABLES, ...LEDGER_INDEXES }],
+    ['receipts', env.RECEIPTS, RECEIPT_TABLES],
+  ])('is what the %s migrations build on local D1, object for object', async (set, db, objects) => {
+    // The database's own objects: SQLite's, D1's and the migration log are left out.
+    const built = await db
+      .prepare(
+        "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> 'd1_migrations'",
+      )
+      .all<{
+        sql: string;
+      }>();
     const fromD1 = built.results.map((row) => collapse(row.sql)).sort();
-    expect(fromD1).toHaveLength(
-      Object.keys(LEDGER_TABLES).length + Object.keys(LEDGER_INDEXES).length,
-    );
-    expect(fromD1).toEqual(section(env.LEDGER_SNAPSHOT, 'ledger').sort());
+    expect(fromD1).toHaveLength(Object.keys(objects).length);
+    expect(fromD1).toEqual(section(env.SCHEMA_SNAPSHOT, set).sort());
   });
 });

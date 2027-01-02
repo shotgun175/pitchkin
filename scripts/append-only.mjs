@@ -1,7 +1,8 @@
-// Golden and upcaster fixtures are append-only (spec 12.11): CI compares them with the last v* tag.
-// A released upcaster fixture never changes; a released golden case changes only with a dated entry
-// in packages/engine/test/golden/amendments.json that names the file, the tag and the corrected hand
-// arithmetic (spec 12.3); nothing released is removed. Before the first tag nothing is released, so
+// Golden and upcaster fixtures are append-only (spec 12.11), and so are the rows of the authorization
+// matrix: CI compares them with the last v* tag. A released upcaster fixture never changes; a released
+// golden case or file of rows changes only with a dated entry in
+// packages/engine/test/golden/amendments.json that names the file, the tag and the corrected hand
+// arithmetic or the changed rule (spec 12.3); nothing released is removed. Before the first tag nothing is released, so
 // that comparison passes and says so; in a shallow clone it refuses. With or without a tag, the index
 // file the tests read must import and list every fixture, or one could be switched off unseen.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -12,6 +13,9 @@ import { filesAtRef, releaseTag, summary } from './lib/release.mjs';
 
 /** The golden cases: a released one changes only with an amendment. */
 const GOLDEN = 'packages/engine/test/golden/cases';
+
+/** The rows of the authorization matrix: a released file of them changes only with an amendment. */
+const ROWS = 'apps/worker/test/authz/rows';
 
 /** The upcaster fixtures, frozen for good. */
 const UPCAST = 'packages/engine/test/upcast';
@@ -29,6 +33,7 @@ export const APPEND_ONLY = [
     amendable: true,
     index: { path: `${GOLDEN}/index.ts`, lists: ['GOLDEN_CASES'] },
   },
+  { folder: ROWS, amendable: true },
   {
     folder: UPCAST,
     amendable: false,
@@ -36,7 +41,16 @@ export const APPEND_ONLY = [
   },
 ];
 
-/** Where an explained change to a released golden case is recorded. */
+/**
+ * Says whether a released file may change with an amendment.
+ *
+ * @param {string} path A path from the repository root.
+ * @returns {boolean} True for a file in an amendable folder.
+ */
+const isAmendable = (path) =>
+  APPEND_ONLY.some(({ folder, amendable }) => amendable && path.startsWith(`${folder}/`));
+
+/** Where an explained change to a released golden case or file of rows is recorded. */
 export const AMENDMENTS_PATH = 'packages/engine/test/golden/amendments.json';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -45,9 +59,9 @@ const TAG = /^v\d+\.\d+\.\d+$/;
 /**
  * @typedef {object} Amendment
  * @property {string} date The day of the change, YYYY-MM-DD.
- * @property {string} file The case's path from the repository root.
- * @property {string} tag The release the changed case was compared with.
- * @property {string} why The corrected hand arithmetic.
+ * @property {string} file The path of the case or the rows from the repository root.
+ * @property {string} tag The release the changed file was compared with.
+ * @property {string} why The corrected hand arithmetic, or the rule that changed.
  */
 
 /**
@@ -101,14 +115,16 @@ export function parseAmendments(text) {
     const found = [];
     if (typeof date !== 'string' || !DATE.test(date))
       found.push(`${where}: date is the day of the change, YYYY-MM-DD`);
-    if (typeof file !== 'string' || !file.startsWith(`${GOLDEN}/`) || !file.endsWith('.json')) {
-      found.push(`${where}: file is a golden case, a path under ${GOLDEN}/ ending in .json`);
+    if (typeof file !== 'string' || !isAmendable(file) || !file.endsWith('.json')) {
+      found.push(
+        `${where}: file is a golden case or a matrix row file, a path under ${GOLDEN}/ or ${ROWS}/ ending in .json`,
+      );
     }
     if (typeof tag !== 'string' || !TAG.test(tag))
       found.push(`${where}: tag is the release the change was compared with, vX.Y.Z`);
     if (typeof why !== 'string' || why.trim().length < 40) {
       found.push(
-        `${where}: why explains the new hand arithmetic in at least 40 characters (spec 12.3)`,
+        `${where}: why explains the new hand arithmetic or the changed rule in at least 40 characters (spec 12.3)`,
       );
     }
     problems.push(...found);
@@ -146,16 +162,13 @@ export function appendOnlyProblems(tag, released, current, amendments) {
       continue;
     }
     if (now === text) continue;
-    const amendable = APPEND_ONLY.some(
-      (rule) => rule.amendable && path.startsWith(`${rule.folder}/`),
-    );
-    if (!amendable) {
+    if (!isAmendable(path)) {
       problems.push(
         `${path} changed since ${tag}; this fixture is frozen, so add a new one instead (spec 12.11)`,
       );
     } else if (!amendments.some((entry) => entry.file === path && entry.tag === tag)) {
       problems.push(
-        `${path} changed since ${tag} and ${AMENDMENTS_PATH} has no entry for it with tag ${tag}; a released golden value changes only with a dated, explained amendment (spec 12.3)`,
+        `${path} changed since ${tag} and ${AMENDMENTS_PATH} has no entry for it with tag ${tag}; a released golden value or matrix row changes only with a dated, explained amendment (spec 12.3)`,
       );
     }
   }

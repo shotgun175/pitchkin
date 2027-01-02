@@ -1,0 +1,25 @@
+{
+  "route": "POST /api/sync",
+  "rows": [
+    {
+      "case": "undo of the settings",
+      "as": "op",
+      "lands": ["groups.name"]
+    },
+    {
+      "case": "version.restore of the settings",
+      "as": "op",
+      "lands": ["groups.name"]
+    },
+    {
+      "case": "undo of a comment",
+      "as": "op",
+      "lands": ["entities.deleted"]
+    },
+    {
+      "case": "version.restore of a deleted comment",
+      "as": "op",
+      "lands": ["entities.deleted"]
+    }
+  ]
+}

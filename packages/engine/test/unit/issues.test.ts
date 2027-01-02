@@ -129,7 +129,7 @@ describe('validation issues (spec 7.11)', () => {
   });
 
   it('keeps every code a lower-case word', () => {
-    expect(ISSUE_CODES).toHaveLength(36);
+    expect(ISSUE_CODES).toHaveLength(37);
     for (const code of ISSUE_CODES) expect(code).toMatch(/^[a-z_]+$/);
   });
 });

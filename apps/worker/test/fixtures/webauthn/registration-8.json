@@ -1,0 +1,18 @@
+{
+  "challenge": "0DeoMtYRcxUMZ9dbA7HL1eh75KhnbcZzh4cxAaJ8Hr0",
+  "response": {
+    "authenticatorAttachment": "platform",
+    "clientExtensionResults": {},
+    "id": "C-KfCHPCDcC7ZeD38zd-w0WasbNX-o7H04jTSabnotU",
+    "rawId": "C-KfCHPCDcC7ZeD38zd-w0WasbNX-o7H04jTSabnotU",
+    "response": {
+      "attestationObject": "o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YViBSZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2NFAAAAAQECAwQFBgcIAQIDBAUGBwgAIAvinwhzwg3Au2Xg9_M3fsNFmrGzV_qOx9OI00mm56LVpAEBAycgBiFYIAkp7xSPY3k9iCyakBVUt8jgKunDD53_Dw8VqJgJYQv2",
+      "authenticatorData": "SZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2NFAAAAAQECAwQFBgcIAQIDBAUGBwgAIAvinwhzwg3Au2Xg9_M3fsNFmrGzV_qOx9OI00mm56LVpAEBAycgBiFYIAkp7xSPY3k9iCyakBVUt8jgKunDD53_Dw8VqJgJYQv2",
+      "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiMERlb010WVJjeFVNWjlkYkE3SEwxZWg3NUtobmJjWnpoNGN4QWFKOEhyMCIsIm9yaWdpbiI6Imh0dHA6Ly9sb2NhbGhvc3Q6NTE3MyIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+      "publicKey": "MCowBQYDK2VwAyEACSnvFI9jeT2ILJqQFVS3yOAq6cMPnf8PDxWomAlhC_Y",
+      "publicKeyAlgorithm": -8,
+      "transports": ["internal"]
+    },
+    "type": "public-key"
+  }
+}

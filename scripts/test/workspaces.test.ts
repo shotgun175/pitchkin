@@ -41,18 +41,30 @@ describe('workspace manifests (spec 13.3, 15.2)', () => {
     expect(kit.devDependencies).toBeUndefined();
   });
 
-  it.each(['packages/engine', 'packages/db'])(
+  it.each(['packages/engine', 'packages/db', 'apps/worker'])(
     'types the sources of %s apart from its tests, without the test plugin',
     (folder) => {
       type Project = { include?: string[]; compilerOptions?: { types?: string[] } };
       const project = (path: string): Project => JSON.parse(readFileSync(path, 'utf8')) as Project;
       const sources = project(`${folder}/tsconfig.json`);
-      expect(sources.include).toEqual(['src/**/*.ts']);
+      expect((sources.include ?? []).filter((path) => !path.endsWith('.d.ts'))).toEqual([
+        'src/**/*.ts',
+      ]);
       expect(sources.compilerOptions?.types ?? []).not.toContain('@cloudflare/vitest-plugin/types');
       expect(project(`${folder}/test/tsconfig.json`).include).toContain('**/*.ts');
       expect(readFileSync('tsconfig.json', 'utf8')).toContain(`"./${folder}/test"`);
     },
   );
+
+  it('writes the types of the Worker bindings before every type check, because git ignores them', () => {
+    const scripts = (
+      JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> }
+    ).scripts;
+    expect(scripts['types:worker']).toBe(
+      'wrangler types apps/worker/worker-configuration.d.ts --include-runtime=false',
+    );
+    expect(scripts['typecheck']).toMatch(/^npm run types:worker && tsc -b && /);
+  });
 
   it('keeps the db workspace private, MIT and free of run-time dependencies', () => {
     const db = manifest('packages/db');

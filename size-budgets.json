@@ -1,0 +1,5 @@
+{
+  "$comment": "Size budgets, in bytes. A budget rises only in a pull request that says why. Since 2026-12-24 the Worker's two are its size of that day plus 15%: 1,186.59 KiB, and 257.29 KiB after gzip. The free plan takes 3 MiB after gzip.",
+  "workerUpload": 1397760,
+  "workerGzip": 303104
+}

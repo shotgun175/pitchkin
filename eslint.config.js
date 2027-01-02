@@ -115,7 +115,7 @@ const RANDOM_PROPERTIES = [
 ];
 const CLOCK_AND_RANDOM_PROPERTIES = [...CLOCK_PROPERTIES, ...RANDOM_PROPERTIES];
 
-/** Cloudflare modules stay out of handlers, auth, push and jobs (spec 10.1). */
+/** Cloudflare modules stay out of handlers, auth, push, jobs, write and sync (spec 10.1). */
 const CLOUDFLARE_IMPORTS = {
   patterns: [
     {
@@ -195,6 +195,7 @@ export default defineConfig([
     'blob-report/',
     '.wrangler/',
     'docs/',
+    'scratch/',
     '.claude/',
     '.superpowers/',
   ]),
@@ -248,6 +249,8 @@ export default defineConfig([
       `apps/worker/src/auth/${SOURCE}`,
       `apps/worker/src/push/${SOURCE}`,
       `apps/worker/src/jobs/${SOURCE}`,
+      `apps/worker/src/write/${SOURCE}`,
+      `apps/worker/src/sync/${SOURCE}`,
     ],
     rules: {
       'no-restricted-syntax': ['error', ...CLOCK, ...RANDOM, ...WORKER, ...CLOUDFLARE_TYPES],
